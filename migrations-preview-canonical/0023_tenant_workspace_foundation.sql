@@ -182,6 +182,11 @@ CREATE INDEX IF NOT EXISTS idx_tenant_audit_events_tenant_time
 CREATE INDEX IF NOT EXISTS idx_tenant_audit_events_actor_time
   ON tenant_audit_events(actor_user_id, created_at, id);
 
+-- Bootstrap is a one-time lifecycle event, not an unbounded retry log.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tenant_audit_events_personal_bootstrap_once
+  ON tenant_audit_events(tenant_id)
+  WHERE event_type = 'PERSONAL_TENANT_BOOTSTRAP_REQUESTED';
+
 CREATE TRIGGER IF NOT EXISTS trg_tenant_audit_events_no_update
 BEFORE UPDATE ON tenant_audit_events
 BEGIN
