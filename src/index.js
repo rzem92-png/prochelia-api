@@ -37,7 +37,10 @@ export async function readBoundedRequestBody(request, maxBytes = JSON_REQUEST_MA
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!(value instanceof Uint8Array)) return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
+      if (!(value instanceof Uint8Array)) {
+        try { await reader.cancel('INVALID_BODY_CHUNK'); } catch {}
+        return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
+      }
       if (value.byteLength > maxBytes - total) {
         try { await reader.cancel(); } catch {}
         return { ok: false, status: 413, error: 'BODY_TOO_LARGE' };
@@ -46,6 +49,7 @@ export async function readBoundedRequestBody(request, maxBytes = JSON_REQUEST_MA
       chunks.push(value);
     }
   } catch {
+    try { await reader.cancel('BODY_READ_FAILED'); } catch {}
     return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
   } finally {
     try { reader.releaseLock(); } catch {}
