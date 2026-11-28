@@ -293,12 +293,134 @@ async function postMissions(request, env) {
   }, 503);
 }
 
+const AUTH_LOGIN_EMAIL_LIMIT = 5;
+const AUTH_LOGIN_IP_LIMIT = 20;
+const AUTH_LOGIN_WINDOW_SECONDS = 15 * 60;
+const AUTH_LOGIN_BODY_MAX_BYTES = 8192;
+
+function authLoginWindowStart(now = Date.now()) {
+  return Math.floor(now / 1000 / AUTH_LOGIN_WINDOW_SECONDS) * AUTH_LOGIN_WINDOW_SECONDS;
+}
+
+async function authLoginBuckets(request, email) {
+  const buckets = [];
+  const ip = clean(request.headers.get('CF-Connecting-IP'));
+  if (typeof email === 'string' && email.trim()) {
+    buckets.push({ bucket: 'email', subjectHash: await sha256Base64url('email:' + email.trim().toLowerCase()), limit: AUTH_LOGIN_EMAIL_LIMIT });
+  }
+  // CF-Connecting-IP is edge-populated; never trust client-supplied X-Forwarded-For.
+  if (ip) buckets.push({ bucket: 'ip', subjectHash: await sha256Base64url('ip:' + ip), limit: AUTH_LOGIN_IP_LIMIT });
+  return buckets;
+}
+
+async function checkAuthLoginRateLimit(env, request, email) {
+  if (!env?.DB) return { allowed: false, unavailable: true, retryAfter: 60 };
+  try {
+    const buckets = await authLoginBuckets(request, email);
+    const windowStart = authLoginWindowStart();
+    const now = Math.floor(Date.now() / 1000);
+    for (const bucket of buckets) {
+      const row = await env.DB.prepare(
+        'SELECT attempts FROM auth_login_rate_limits WHERE bucket = ? AND subject_hash = ? AND window_start = ? LIMIT 1'
+      ).bind(bucket.bucket, bucket.subjectHash, windowStart).first();
+      if (Number(row?.attempts || 0) >= bucket.limit) {
+        return { allowed: false, retryAfter: Math.max(1, windowStart + AUTH_LOGIN_WINDOW_SECONDS - now) };
+      }
+    }
+    return { allowed: true, buckets, windowStart };
+  } catch {
+    return { allowed: false, unavailable: true, retryAfter: 60 };
+  }
+}
+
+async function recordAuthLoginFailure(env, request, email) {
+  if (!env?.DB) throw new Error('AUTH_LOGIN_RATE_LIMIT_DATABASE_REQUIRED');
+  const buckets = await authLoginBuckets(request, email);
+  if (!buckets.length) return;
+  const windowStart = authLoginWindowStart();
+  const statements = buckets.map(bucket => env.DB.prepare(`
+    INSERT INTO auth_login_rate_limits (id, bucket, subject_hash, window_start, attempts, updated_at)
+    VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+    ON CONFLICT(bucket, subject_hash, window_start) DO UPDATE SET
+      attempts = attempts + 1,
+      updated_at = CURRENT_TIMESTAMP
+  `).bind(crypto.randomUUID(), bucket.bucket, bucket.subjectHash, windowStart));
+  await env.DB.batch(statements);
+}
+
+async function clearAuthLoginEmailRateLimit(env, email) {
+  if (!env?.DB || typeof email !== 'string' || !email.trim()) throw new Error('AUTH_LOGIN_RATE_LIMIT_DATABASE_REQUIRED');
+  const subjectHash = await sha256Base64url('email:' + email.trim().toLowerCase());
+  await env.DB.prepare('DELETE FROM auth_login_rate_limits WHERE bucket = ? AND subject_hash = ?')
+    .bind('email', subjectHash).run();
+}
+
+async function readBoundedLoginJson(request, maxBytes = AUTH_LOGIN_BODY_MAX_BYTES) {
+  const contentType = request.headers.get('content-type') || '';
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return { ok: false, status: 415, error: 'JSON_CONTENT_TYPE_REQUIRED' };
+  const declared = request.headers.get('content-length');
+  if (declared !== null) {
+    if (!/^\d+$/.test(declared.trim())) return { ok: false, status: 400, error: 'INVALID_CONTENT_LENGTH' };
+    if (Number(declared) > maxBytes) return { ok: false, status: 413, error: 'REQUEST_BODY_TOO_LARGE' };
+  }
+  if (!request.body) return { ok: false, status: 400, error: 'JSON_BODY_REQUIRED' };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let bytesRead = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) {
+        try { await reader.cancel('INVALID_BODY_CHUNK'); } catch {}
+        return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
+      }
+      bytesRead += value.byteLength;
+      if (bytesRead > maxBytes) {
+        try { await reader.cancel('BODY_TOO_LARGE'); } catch {}
+        return { ok: false, status: 413, error: 'REQUEST_BODY_TOO_LARGE' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    try { await reader.cancel('BODY_READ_FAILED'); } catch {}
+    return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
+  }
+  const bytes = new Uint8Array(bytesRead);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  let body;
+  try { body = JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { return { ok: false, status: 400, error: 'INVALID_JSON' }; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, status: 400, error: 'JSON_OBJECT_REQUIRED' };
+  return { ok: true, body, bytesRead };
+}
+
 async function login(request, env) {
   if (!env.DB) return json({ ok: false, database: false, version: VERSION }, 503);
-  const body = await readJson(request);
+  const ipLimit = await checkAuthLoginRateLimit(env, request, null);
+  if (!ipLimit.allowed) {
+    return json({ ok: false, error: ipLimit.unavailable ? 'LOGIN_RATE_LIMIT_UNAVAILABLE' : 'LOGIN_RATE_LIMITED', version: VERSION }, ipLimit.unavailable ? 503 : 429, { 'retry-after': String(ipLimit.retryAfter), 'cache-control': 'no-store' });
+  }
+
+  const parsed = await readBoundedLoginJson(request, AUTH_LOGIN_BODY_MAX_BYTES);
+  if (!parsed.ok) {
+    try { await recordAuthLoginFailure(env, request, null); }
+    catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
+    return json({ ok: false, error: 'INVALID_LOGIN_REQUEST', version: VERSION }, parsed.status, { 'cache-control': 'no-store' });
+  }
+
+  const body = parsed.body;
   const email = normalizeEmail(body?.email);
   const password = body?.password;
+  const emailBucket = validEmail(email) ? email : null;
+  const rateLimit = await checkAuthLoginRateLimit(env, request, emailBucket);
+  if (!rateLimit.allowed) {
+    return json({ ok: false, error: rateLimit.unavailable ? 'LOGIN_RATE_LIMIT_UNAVAILABLE' : 'LOGIN_RATE_LIMITED', version: VERSION }, rateLimit.unavailable ? 503 : 429, { 'retry-after': String(rateLimit.retryAfter), 'cache-control': 'no-store' });
+  }
   if (!validEmail(email) || !validPassword(password)) {
+    try { await recordAuthLoginFailure(env, request, emailBucket); }
+    catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
     return json({ ok: false, error: 'INVALID_CREDENTIALS', version: VERSION }, 401);
   }
 
@@ -308,8 +430,13 @@ async function login(request, env) {
   ).bind(email).first();
 
   if (!user || user.status !== 'active' || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+    try { await recordAuthLoginFailure(env, request, email); }
+    catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
     return json({ ok: false, error: 'INVALID_CREDENTIALS', version: VERSION }, 401);
   }
+
+  try { await clearAuthLoginEmailRateLimit(env, email); }
+  catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
 
   // Remove expired sessions for this user before creating a fresh one.
   await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND expires_at <= CURRENT_TIMESTAMP`).bind(user.id).run();
