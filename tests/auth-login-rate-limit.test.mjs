@@ -135,8 +135,21 @@ test("concurrent same-IP attempts cannot exceed the twenty-attempt reservation l
  const responses=await Promise.all(Array.from({length:21},(_,i)=>worker.fetch(req(body("parallel"+i+"@example.test"),ip),{DB:d1})));
  const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
  assert.deepEqual(statuses,[...Array(20).fill(401),429]);
- assert.equal(sqlite.prepare("SELECT COALESCE(SUM(attempts),0) AS attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=?").get(sha("ip:"+ip)).attempts,21,"the blocked 21st request is counted even if the test crosses a fixed-window boundary");
+ assert.equal(sqlite.prepare("SELECT COALESCE(SUM(attempts),0) AS attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=?").get(sha("ip:"+ip)).attempts,20,"the generic sensitive-route limiter rejects request 21 before the login limiter reserves it");
 });
+
+test("concurrent login requests cannot race past the atomic global sensitive-route limiter",async()=>{
+ const{sqlite,d1}=makeD1(),ip="203.0.113.70";
+ const responses=await Promise.all(Array.from({length:21},(_,i)=>worker.fetch(req(body("global"+i+"@example.test"),ip),{DB:d1})));
+ const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
+ assert.deepEqual(statuses,[...Array(20).fill(401),429]);
+ const subject=sha(ip+"|/api/auth/login");
+ const globalCount=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:/api/auth/login' AND subject_hash=?").get(subject).n;
+ assert.equal(globalCount,21,"blocked reservation must be recorded, and concurrency must not bypass the 20-request limit");
+ const authIpCount=sqlite.prepare("SELECT COALESCE(SUM(attempts),0) AS n FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=?").get(sha("ip:"+ip)).n;
+ assert.equal(authIpCount,20,"the global gate rejects the final request before the login limiter");
+});
+
 test("invalid email format returns credential error and still counts the trusted IP",async()=>{
  const{sqlite,d1}=makeD1();
  const ip="203.0.113.60";
