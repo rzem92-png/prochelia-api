@@ -1196,6 +1196,12 @@ async function paymentWebhook(request, env) {
   const provider=paymentProvider(env), eventProvider=clean(event?.provider), eventId=clean(event?.id), type=clean(event?.type);
   if(eventProvider && eventProvider!==provider) return json({ok:false,error:'WEBHOOK_PROVIDER_MISMATCH',version:VERSION},400);
   if(!eventId||!type) return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
+  const transactionEventTypes=new Set(['payment_succeeded','charge_succeeded','payment_failed','charge_failed','payment_refunded']);
+  const payoutEventTypes=new Set(['payout_processing','payout_paid','payout_failed','payout_canceled']);
+  if(!transactionEventTypes.has(type)&&!payoutEventTypes.has(type)) return json({ok:true,ignored:true,event_type:type,version:VERSION},200);
+  const preTxId=clean(event?.data?.transaction_id),prePayoutId=clean(event?.data?.payout_id);
+  if(transactionEventTypes.has(type)&&!preTxId) return json({ok:false,error:'INVALID_TRANSACTION_REFERENCE',version:VERSION},400);
+  if(payoutEventTypes.has(type)&&!prePayoutId) return json({ok:false,error:'INVALID_PAYOUT_REFERENCE',version:VERSION},400);
   const payloadHash=await sha256Base64url(raw);
   const claim=await reserveWebhookClaim(env,provider,eventId,payloadHash);
   if(!claim.ok){
