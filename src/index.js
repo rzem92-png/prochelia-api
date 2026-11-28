@@ -3690,6 +3690,7 @@ async function productionRateLimit(request,env){
     path.startsWith('/api/security/') ||
     path.startsWith('/api/payments/') ||
     path.startsWith('/api/support/') ||
+    path.startsWith('/api/tenant/') ||
     path==='/api/complaints' ||
     path==='/api/jobs/process' ||
     path==='/api/system/backup/run';
