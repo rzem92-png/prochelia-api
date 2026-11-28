@@ -228,3 +228,65 @@ test("unsupported webhook types are acknowledged without D1 and financial types 
   assert.match(handler,/INVALID_TRANSACTION_REFERENCE/);
   assert.match(handler,/INVALID_PAYOUT_REFERENCE/);
 });
+
+test("transaction settlement SQL binds wallet identity and currency in every credit guard",()=>{
+  const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
+  assert.match(handler,/SELECT \* FROM wallets WHERE user_id=\? AND currency=\? LIMIT 1/);
+  assert.match(handler,/EXISTS\(SELECT 1 FROM wallets WHERE id=\? AND user_id=\? AND currency=\?\)/);
+  assert.match(handler,/EXISTS\(SELECT 1 FROM payment_transactions WHERE id=\? AND status='paid'\)/);
+  assert.match(handler,/WHERE id=\? AND user_id=\? AND currency=\? AND EXISTS\(SELECT 1 FROM payment_transactions WHERE id=\? AND status='paid'\)/);
+});
+
+test("financial event references cannot cross transaction and payout families",()=>{
+  const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
+  assert.match(handler,/transactionEventTypes\.has\(type\)&&\(!preTxId\|\|prePayoutId\)/);
+  assert.match(handler,/payoutEventTypes\.has\(type\)&&\(!prePayoutId\|\|preTxId\)/);
+});
+
+test("refund events never mutate status until reversal ledger exists",()=>{
+  const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
+  assert.match(handler,/if\(type==='payment_refunded'\) throw new Error\(tx\.status==='paid'\?'REFUND_REVERSAL_NOT_IMPLEMENTED':'REFUND_REQUIRES_PAID_TRANSACTION'\)/);
+});
+
+test("SQLite integration: transaction credit SQL enforces wallet identity and idempotent applied ledger",()=>{
+  const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
+  const sqlFromLine=(marker)=>{
+    const line=handler.split("\\n").find(x=>x.includes(marker));
+    assert.ok(line,marker);
+    const m=line.match(/prepare\(`([^`]+)`\)/);
+    assert.ok(m,"extract SQL for "+marker);
+    return m[1];
+  };
+  const insertSql=sqlFromLine("INSERT OR IGNORE INTO payment_webhook_settlements(id,provider,event_id,transaction_id");
+  const txSql=sqlFromLine("UPDATE payment_transactions SET status=?,provider_payment_id=COALESCE");
+  const creditSql=sqlFromLine("UPDATE wallets SET available_cents=available_cents+");
+  const applySql=sqlFromLine("UPDATE payment_webhook_settlements SET applied=1,applied_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND settlement_type='transaction_credit'");
+  const db=new DatabaseSync(":memory:");
+  db.exec(migration);db.exec(fencingMigration);
+  db.exec("CREATE TABLE wallets(id TEXT PRIMARY KEY,user_id TEXT,currency TEXT,available_cents INTEGER);");
+  db.exec("CREATE TABLE payment_transactions(id TEXT PRIMARY KEY,status TEXT,intervenant_id TEXT,currency TEXT);");
+  db.exec("INSERT INTO wallets VALUES('wallet-a','user-a','EUR',50);");
+  db.exec("INSERT INTO payment_transactions VALUES('tx-a','pending','user-a','EUR');");
+  db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-a","hash-a","processing","token-a");
+  db.exec("BEGIN");
+  assert.equal(Number(db.prepare(insertSql).run("settle-a","stripe","evt-a","tx-a","transaction_credit","user-a",1000,"tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-a","stripe","evt-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(creditSql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(applySql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","token-a").changes),1);
+  db.exec("COMMIT");
+  assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-a'").get().available_cents,1050);
+  assert.equal(db.prepare("SELECT status FROM payment_transactions WHERE id='tx-a'").get().status,"paid");
+  assert.equal(db.prepare("SELECT applied FROM payment_webhook_settlements WHERE event_id='evt-a'").get().applied,1);
+  assert.equal(Number(db.prepare(creditSql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","stripe","evt-a","token-a").changes),0);
+
+  db.exec("INSERT INTO wallets VALUES('wallet-b','different-user','USD',7);");
+  db.exec("INSERT INTO payment_transactions VALUES('tx-b','pending','user-b','EUR');");
+  db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-b","hash-b","processing","token-b");
+  assert.equal(Number(db.prepare(insertSql).run("settle-b","stripe","evt-b","tx-b","transaction_credit","user-b",500,"tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
+  assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-b","stripe","evt-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
+  assert.equal(Number(db.prepare(creditSql).run("stripe","evt-b","wallet-b","user-b","EUR","tx-b","stripe","evt-b","stripe","evt-b","token-b").changes),0);
+  assert.equal(db.prepare("SELECT status FROM payment_transactions WHERE id='tx-b'").get().status,"pending");
+  assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-b'").get().available_cents,7);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM payment_webhook_settlements WHERE event_id='evt-b'").get().n,0);
+  db.close();
+});
