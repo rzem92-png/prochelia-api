@@ -1241,7 +1241,7 @@ async function handleBase(request, env) {
 
   // Fail closed: payment handlers are not wired into the canonical dispatcher or PSP acceptance.
   // Return an explicit disabled response instead of advertising/implicitly exposing a payment route.
-  if (url.pathname.startsWith('/api/payments/')) {
+  if (url.pathname === '/api/payments' || url.pathname.startsWith('/api/payments/')) {
     return json({ok:false,error:'PAYMENT_API_NOT_CONFIGURED',version:VERSION,enabled:false,write_enabled:false},503);
   }
 
