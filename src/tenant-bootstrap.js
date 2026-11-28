@@ -40,7 +40,7 @@ function requireD1(db) {
 
 function normalizeDisplayName(value) {
   if (typeof value !== 'string') return 'Espace personnel';
-  const name = value.trim().replace(/\\s+/g, ' ');
+  const name = value.trim().replace(/\s+/g, ' ');
   return name.length ? name.slice(0, 160) : 'Espace personnel';
 }
 
