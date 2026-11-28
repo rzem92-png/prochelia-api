@@ -109,7 +109,7 @@ test("successful login clears email failures but preserves IP history",async()=>
  assert.equal(success.status,200);
  assert.ok(success.headers.get("set-cookie")?.includes("HttpOnly"));
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=?").get(sha("email:"+email)).n,0);
- assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,4,"successful authentication does not increment the failed-login IP bucket");
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,5,"IP limiter counts login attempts, including a successful login");
 });
 
 test("global mutating rate limiter also fails closed if its migration is missing",async()=>{
@@ -118,4 +118,22 @@ test("global mutating rate limiter also fails closed if its migration is missing
  assert.equal(response.status,503);
  assert.equal((await response.json()).error,"RATE_LIMIT_SCHEMA_UNAVAILABLE");
  assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
+});
+
+test("concurrent same-email attempts cannot exceed the five-attempt reservation limit",async()=>{
+ const{sqlite,d1}=makeD1();
+ const email="parallel@example.test";
+ const responses=await Promise.all(Array.from({length:6},(_,i)=>worker.fetch(req(body(email),"203.0.113."+(30+i)),{DB:d1})));
+ const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
+ assert.deepEqual(statuses,[401,401,401,401,401,429]);
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=? AND window_start=?").get(sha("email:"+email),windowStart()).attempts,6);
+});
+
+test("concurrent same-IP attempts cannot exceed the twenty-attempt reservation limit",async()=>{
+ const{sqlite,d1}=makeD1();
+ const ip="203.0.113.50";
+ const responses=await Promise.all(Array.from({length:21},(_,i)=>worker.fetch(req(body("parallel"+i+"@example.test"),ip),{DB:d1})));
+ const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
+ assert.deepEqual(statuses,[...Array(20).fill(401),429]);
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,21);
 });
