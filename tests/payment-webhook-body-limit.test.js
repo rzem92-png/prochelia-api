@@ -88,6 +88,35 @@ test("accepts leading zeroes in a valid decimal Content-Length", async () => {
   });
 });
 
+
+test("cancels the stream when a non-byte chunk is received", async () => {
+  let cancelled = false;
+  const request = new Request(url, {
+    method: "POST",
+    body: new ReadableStream({
+      start(controller) { controller.enqueue({ unexpected: true }); },
+      cancel() { cancelled = true; }
+    }),
+    duplex: "half"
+  });
+  assert.equal((await readBoundedRequestBody(request, 10)).error, "BODY_READ_FAILED");
+  assert.equal(cancelled, true);
+});
+
+test("cancels oversized open streams as soon as the cap is exceeded", async () => {
+  let cancelled = false;
+  const request = new Request(url, {
+    method: "POST",
+    body: new ReadableStream({
+      start(controller) { controller.enqueue(bytes("1234")); controller.enqueue(bytes("5678")); },
+      cancel() { cancelled = true; }
+    }),
+    duplex: "half"
+  });
+  assert.equal((await readBoundedRequestBody(request, 5)).error, "BODY_TOO_LARGE");
+  assert.equal(cancelled, true);
+});
+
 test("generic request-body reader accepts exact byte limit", async () => {
   const request = streamRequest([bytes("ab"), bytes("cd")], { "content-length": "04" });
   const result = await readBoundedRequestBody(request, 4);
