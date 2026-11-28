@@ -27,9 +27,51 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
+async function cancelJsonReader(reader) {
+  try { await reader.cancel(); } catch {}
+}
+
 async function readJson(request) {
-  try { return await request.json(); }
-  catch { return null; }
+  if (!request?.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      let result;
+      try { result = await reader.read(); }
+      catch {
+        await cancelJsonReader(reader);
+        return null;
+      }
+      if (result.done) break;
+      if (!(result.value instanceof Uint8Array)) {
+        await cancelJsonReader(reader);
+        return null;
+      }
+      total += result.value.byteLength;
+      if (total > MAX_JSON_BODY_BYTES) {
+        await cancelJsonReader(reader);
+        return null;
+      }
+      chunks.push(result.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  try {
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
 }
 
 function clean(value) {
