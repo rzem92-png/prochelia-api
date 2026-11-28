@@ -95,6 +95,12 @@ export async function readBoundedJson(request, maxBytes = JSON_REQUEST_MAX_BYTES
     return { ok: false, status: 400, error: 'INVALID_JSON' };
   }
 }
+export function isJsonMediaType(value) {
+  if (typeof value !== 'string') return false;
+  const mediaType = value.split(';', 1)[0].trim().toLowerCase();
+  return mediaType === 'application/json' || /^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType);
+}
+
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -3773,6 +3779,9 @@ handle = async function(request,env){
     // Bound every mutating request body before rate-limit/schema/route side effects.
     // API request bodies are currently JSON; no upload route is wired in this Worker.
     if (isMutatingMethod(preflightMethod) && request.body) {
+      if (!isJsonMediaType(request.headers.get('content-type'))) {
+        return json({ok:false,error:'UNSUPPORTED_MEDIA_TYPE',version:VERSION},415);
+      }
       const bounded = await readBoundedRequestBody(request);
       if (!bounded.ok) return json({ok:false,error:bounded.error,version:VERSION},bounded.status);
       const headers = new Headers(request.headers);
