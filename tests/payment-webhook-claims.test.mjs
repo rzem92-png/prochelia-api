@@ -237,7 +237,9 @@ test("transaction settlement SQL binds wallet identity and currency in every cre
   assert.match(handler,/SELECT \* FROM wallets WHERE user_id=\? AND currency=\? LIMIT 1/);
   assert.match(handler,/EXISTS\(SELECT 1 FROM wallets WHERE id=\? AND user_id=\? AND currency=\?\)/);
   assert.match(handler,/EXISTS\(SELECT 1 FROM payment_transactions WHERE id=\? AND status='paid'\)/);
-  assert.match(handler,/WHERE id=\? AND user_id=\? AND currency=\? AND EXISTS\(SELECT 1 FROM payment_transactions WHERE id=\? AND status='paid'\)/);
+  assert.match(handler,/INSERT INTO payment_wallet_ledger\(id,idempotency_key,transaction_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json\)/);
+  assert.match(handler,/EXISTS\(SELECT 1 FROM payment_transactions WHERE id=\? AND status='paid'\)/);
+  assert.doesNotMatch(handler,/UPDATE wallets SET available_cents=available_cents\+/);
 });
 
 test("financial event references cannot cross transaction and payout families",()=>{
@@ -254,7 +256,7 @@ test("refund events never mutate status until reversal ledger exists",()=>{
 test("SQLite integration: webhook credits use immutable wallet ledger and wallet identity",()=>{
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
   const sqlFromLine=(marker)=>{
-    const line=handler.split("\\n").find(x=>x.includes(marker));
+    const line=handler.split("\n").find(x=>x.includes(marker));
     assert.ok(line,marker);
     const m=line.match(/prepare\(\`([^\`]+)\`\)/);
     assert.ok(m,"extract SQL for "+marker);
@@ -295,4 +297,9 @@ test("SQLite integration: webhook credits use immutable wallet ledger and wallet
   assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-b'").get().available_cents,7);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM payment_webhook_settlements WHERE event_id='evt-b'").get().n,0);
   db.close();
+});
+test("webhook schema gate requires immutable wallet-ledger table and triggers",()=>{
+  const helper=source.slice(source.indexOf("async function assertPaymentWebhookSchema"),source.indexOf("async function reserveWebhookClaim"));
+  assert.match(helper,/payment_wallet_ledger/);
+  for(const trigger of ["trg_payment_wallet_ledger_require_wallet","trg_payment_wallet_ledger_guard_balances","trg_payment_wallet_ledger_apply","trg_payment_wallet_ledger_no_update","trg_payment_wallet_ledger_no_delete"]) assert.ok(helper.includes(trigger),trigger);
 });
