@@ -245,9 +245,11 @@ test("personal tenant display names collapse tabs and newlines and default blank
   const { sqlite, d1 } = makeD1();
   const first = await bootstrapPersonalTenant(d1, "u2", "  Espace\t\tDeux\n  ");
   assert.equal(first.tenant.name, "Espace Deux");
-  const blank = await bootstrapPersonalTenant(d1, "u1", " \t\n ");
+  sqlite.prepare("INSERT INTO users(id,role,email,first_name,last_name,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run("u3","client","u3@example.test","Three","User","active","2026-01-01","2026-01-01");
+  const blank = await bootstrapPersonalTenant(d1, "u3", " \t\n ");
   assert.equal(blank.tenant.name, "Espace personnel");
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL'").get().n, 2);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL'").get().n, 3);
 });
 
 test("personal tenant bootstrap does not reactivate a revoked membership", async () => {
