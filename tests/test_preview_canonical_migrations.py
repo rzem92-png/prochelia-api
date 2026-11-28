@@ -1412,6 +1412,14 @@ db.execute("""
 assert db.execute("SELECT count(*) FROM mission_security_attempts WHERE id='security-attempt-after-revocation'").fetchone()[0] == 1
 db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='market-tenant-a'")
 db.execute("""
+    INSERT INTO mission_security_attempts(
+      id,security_id,tenant_id,purpose,actor_user_id,result
+    ) VALUES (
+      'security-attempt-after-tenant-suspension','security-market-a','market-tenant-a','ARRIVAL','market-manager-a','BLOCKED'
+    )
+""")
+assert db.execute("SELECT count(*) FROM mission_security_attempts WHERE id='security-attempt-after-tenant-suspension'").fetchone()[0] == 1
+db.execute("""
     INSERT INTO security_audit(
       id,event_type,mission_id,user_id,actor_role,result,metadata_json,tenant_id
     ) VALUES (
@@ -1419,6 +1427,14 @@ db.execute("""
     )
 """)
 assert db.execute("SELECT count(*) FROM security_audit WHERE id='security-audit-tenant-suspension'").fetchone()[0] == 1
+db.execute("""
+    INSERT INTO security_audit(
+      id,event_type,mission_id,user_id,actor_role,result,metadata_json,tenant_id
+    ) VALUES (
+      'security-audit-system','SYSTEM_SECURITY_EVENT',NULL,NULL,'SYSTEM','OK','{}','market-tenant-a'
+    )
+""")
+assert db.execute("SELECT count(*) FROM security_audit WHERE id='security-audit-system'").fetchone()[0] == 1
 db.execute("UPDATE tenants SET status='ACTIVE' WHERE id='market-tenant-a'")
 # Membership remains revoked; do not reactivate it for the remainder of this test.
 
