@@ -1390,6 +1390,30 @@ try:
 except sqlite3.IntegrityError as exc:
     assert "MISSION_SECURITY_TENANT_MISMATCH" in str(exc), str(exc)
 
+# Lifecycle events must remain auditable even after a member or tenant is
+# suspended/revoked. Authorization is checked by the application; the audit sink
+# validates identity association so the lifecycle transition itself can be recorded.
+db.execute("UPDATE tenant_memberships SET status='REVOKED', revoked_at=CURRENT_TIMESTAMP WHERE user_id='market-manager-a' AND tenant_id='market-tenant-a'")
+db.execute("""
+    INSERT INTO security_audit(
+      id,event_type,mission_id,user_id,actor_role,result,metadata_json,tenant_id
+    ) VALUES (
+      'security-audit-revocation','MEMBERSHIP_REVOKED',NULL,'market-manager-a','MANAGER','OK','{}','market-tenant-a'
+    )
+""")
+assert db.execute("SELECT count(*) FROM security_audit WHERE id='security-audit-revocation'").fetchone()[0] == 1
+db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='market-tenant-a'")
+db.execute("""
+    INSERT INTO security_audit(
+      id,event_type,mission_id,user_id,actor_role,result,metadata_json,tenant_id
+    ) VALUES (
+      'security-audit-tenant-suspension','TENANT_SUSPENDED',NULL,'market-manager-a','MANAGER','OK','{}','market-tenant-a'
+    )
+""")
+assert db.execute("SELECT count(*) FROM security_audit WHERE id='security-audit-tenant-suspension'").fetchone()[0] == 1
+db.execute("UPDATE tenants SET status='ACTIVE' WHERE id='market-tenant-a'")
+# Membership remains revoked; do not reactivate it for the remainder of this test.
+
 for sql in [
     "UPDATE mission_security_attempts SET result='TAMPERED' WHERE id='security-attempt-market-a'",
     "DELETE FROM mission_security_attempts WHERE id='security-attempt-market-a'",
