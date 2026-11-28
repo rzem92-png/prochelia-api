@@ -1402,6 +1402,14 @@ db.execute("""
     )
 """)
 assert db.execute("SELECT count(*) FROM security_audit WHERE id='security-audit-revocation'").fetchone()[0] == 1
+db.execute("""
+    INSERT INTO mission_security_attempts(
+      id,security_id,tenant_id,purpose,actor_user_id,result
+    ) VALUES (
+      'security-attempt-after-revocation','security-market-a','market-tenant-a','ARRIVAL','market-manager-a','BLOCKED'
+    )
+""")
+assert db.execute("SELECT count(*) FROM mission_security_attempts WHERE id='security-attempt-after-revocation'").fetchone()[0] == 1
 db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='market-tenant-a'")
 db.execute("""
     INSERT INTO security_audit(
