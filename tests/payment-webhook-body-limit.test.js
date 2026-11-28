@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readBoundedWebhookBody } from "../src/index.js";
+import { readBoundedWebhookBody, readBoundedRequestBody, readBoundedJson } from "../src/index.js";
 import worker from "../src/index.js";
 
 const url = "https://example.test/api/payments/webhook";
@@ -86,4 +86,46 @@ test("accepts leading zeroes in a valid decimal Content-Length", async () => {
   assert.deepEqual(await readBoundedWebhookBody(request, 10), {
     ok: true, body: "x", byteLength: 1
   });
+});
+
+test("generic request-body reader accepts exact byte limit", async () => {
+  const request = streamRequest([bytes("ab"), bytes("cd")], { "content-length": "04" });
+  const result = await readBoundedRequestBody(request, 4);
+  assert.equal(result.ok, true);
+  assert.equal(result.byteLength, 4);
+  assert.deepEqual([...result.bytes], [...bytes("abcd")]);
+});
+
+test("generic request-body reader rejects oversized stream", async () => {
+  const request = streamRequest([bytes("123"), bytes("456")]);
+  assert.equal((await readBoundedRequestBody(request, 5)).error, "BODY_TOO_LARGE");
+});
+
+test("generic request-body reader rejects invalid and mismatched lengths", async () => {
+  const invalid = streamRequest([bytes("x")], { "content-length": "1.0" });
+  assert.equal((await readBoundedRequestBody(invalid, 10)).error, "INVALID_CONTENT_LENGTH");
+  const mismatch = streamRequest([bytes("hello")], { "content-length": "4" });
+  assert.equal((await readBoundedRequestBody(mismatch, 10)).error, "CONTENT_LENGTH_MISMATCH");
+});
+
+test("bounded JSON reader parses valid UTF-8 JSON and rejects malformed input", async () => {
+  const valid = streamRequest([bytes('{"safe":true}')]);
+  assert.deepEqual(await readBoundedJson(valid, 20), {
+    ok: true, body: { safe: true }, byteLength: 13
+  });
+  const invalid = streamRequest([bytes("{bad")]);
+  assert.equal((await readBoundedJson(invalid, 20)).error, "INVALID_JSON");
+  const utf8 = streamRequest([new Uint8Array([0xff])]);
+  assert.equal((await readBoundedJson(utf8, 20)).error, "INVALID_JSON_UTF8");
+});
+
+test("global API body cap rejects oversized mutations before database access", async () => {
+  const large = new Uint8Array(256 * 1024 + 1);
+  const response = await worker.fetch(new Request("https://api.example.test/api/complaints", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: large
+  }), {});
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "BODY_TOO_LARGE");
 });
