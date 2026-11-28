@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import "../src/nexus-compliance-territory-matrix.js";
 const api=globalThis.ProcheliaNexusTerritoryActivityMatrix;
 const matrix=JSON.parse(await readFile(new URL("../docs/compliance/territory-activity-matrix-2026-11-28.json",import.meta.url),"utf8"));
-const register=JSON.parse(await readFile(new URL("../docs/compliance/official-source-register-2026-11-27.json",import.meta.url),"utf8"));
+const register=JSON.parse(await readFile(new URL("../docs/compliance/official-source-register-2026-11-28.json",import.meta.url),"utf8"));
 const now="2026-11-28";
 const expected=["FR","EU","DZ","BE","CH","LU","CA","MA","TN","ES","IT","DE","GB","US","AE","OTHER"];
 const categories=matrix.requiredCategories;
@@ -108,3 +108,5 @@ test("malformed source register fails closed without throwing",()=>{
   assert.equal(api.evaluate(matrix,badRegister,now).ok,false);
  }
 });
+
+test("FR/EU/DZ current-law source coverage is expanded but launch stays blocked",()=>{const required={FR:["FR_L22121_WITHDRAWAL_FUNCTIONALITY","FR_DAC7_FOREIGN_PLATFORM_REGISTRATION","EU_PLATFORM_WORK_2024_2831","EU_AI_ACT_2024_1689"],EU:["EU_CONSUMER_RIGHTS_2011_83","EU_ADR_2013_11","EU_PSD2_2015_2366","EU_PLATFORM_WORK_2024_2831","EU_AI_ACT_2024_1689"],DZ:["DZ_PRIVACY_AMENDMENT_25_11","DZ_PSP_REGULATION_25_02","DZ_PSP_INSTRUCTION_03_25","DZ_PSP_INSTRUCTION_06_2025"]};for(const [code,ids] of Object.entries(required)){const t=matrix.territories.find(x=>x.code===code);assert.ok(ids.every(id=>t.sourceIds.includes(id)),code);assert.equal(t.marketActivationAllowed,false);assert.equal(t.controlImplementationStatus,"UNVERIFIED");}assert.equal(matrix.sourceRegisterVersion,"2026-11-28.2");});
