@@ -38,7 +38,7 @@ test("Preview R2 backup verifies both exact resources are EU before export", () 
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
   assert.match(workflow, /\.result\.uuid == \$id and \.result\.name == \$name and \.result\.jurisdiction == "eu"/);
-  assert.match(workflow, /prochelia-preview-backups-eu-v3/);
+  assert.match(workflow, /prochelia-preview-backups-eu-v2/);
   assert.match(workflow, /f2a79e9fa41566a8ec80fb24c02c60eb\.eu\.r2\.cloudflarestorage\.com/);
 });
 
@@ -61,7 +61,7 @@ test("Preview backup token assignments close the command substitution and quoted
 });
 
 test("Preview R2 bucket target is consistent across provisioning, backup, and Worker binding", () => {
-  const bucket = "prochelia-preview-backups-eu-v3";
+  const bucket = "prochelia-preview-backups-eu-v2";
   assert.ok(workflow.includes("R2_BUCKET: " + bucket));
   assert.ok(provisionWorkflow.includes('BUCKET="' + bucket + '"'));
   assert.ok(provisionWorkflow.includes('.result.name == $bucket'));
