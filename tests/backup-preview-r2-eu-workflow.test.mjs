@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/backup-preview-d1-to-r2-eu.yml", import.meta.url), "utf8");
+const provisionWorkflow = await readFile(new URL("../.github/workflows/provision-preview-r2-eu.yml", import.meta.url), "utf8");
+const previewConfigGenerator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 
 test("Preview R2 backup is manually gated to main and pinned to the reviewed EU Preview D1 config", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
@@ -56,4 +58,18 @@ test("Preview backup token assignments close the command substitution and quoted
   const lines = workflow.split("\n").filter(line => line.includes("token=" + String.fromCharCode(34) + "$(printf"));
   assert.equal(lines.length, 2);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
+});
+
+test("Preview R2 bucket target is consistent across provisioning, backup, and Worker binding", () => {
+  const bucket = "prochelia-preview-backups-eu-v3";
+  assert.ok(workflow.includes("R2_BUCKET: " + bucket));
+  assert.ok(provisionWorkflow.includes('BUCKET="' + bucket + '"'));
+  assert.ok(provisionWorkflow.includes('.result.name == "' + bucket + '"'));
+  assert.ok(previewConfigGenerator.includes('bucket_name: "' + bucket + '"'));
+});
+
+test("R2 provisioning fails closed on lookup errors other than explicit EU 200 or 404", () => {
+  assert.ok(provisionWorkflow.includes('if [[ "$status" == "200" ]]'));
+  assert.ok(provisionWorkflow.includes('elif [[ "$status" == "404" ]]'));
+  assert.ok(provisionWorkflow.includes('refusing to create/reuse a bucket'));
 });
