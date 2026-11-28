@@ -87,8 +87,9 @@ BEGIN
   SELECT RAISE(ABORT, 'MISSION_SECURITY_TENANT_ATTRIBUTION_REQUIRED');
 END;
 
--- Attempt records must point to a security record in the same active tenant.
--- Actor identities, when present, must have an active membership in that tenant.
+-- Attempt records are security evidence. They must remain appendable while
+-- tenant/member lifecycle changes are in progress. Validate tenant association,
+-- not current authorization state; application authorization still gates actions.
 CREATE TRIGGER IF NOT EXISTS trg_mission_security_attempts_tenant_insert
 BEFORE INSERT ON mission_security_attempts
 WHEN NEW.tenant_id IS NULL
@@ -99,14 +100,12 @@ WHEN NEW.tenant_id IS NULL
       ON s.id = NEW.security_id
      AND s.tenant_id = t.id
     WHERE t.id = NEW.tenant_id
-      AND t.status = 'ACTIVE'
   )
   OR (NEW.actor_user_id IS NOT NULL AND NOT EXISTS (
     SELECT 1
     FROM tenant_memberships m
     WHERE m.user_id = NEW.actor_user_id
       AND m.tenant_id = NEW.tenant_id
-      AND m.status = 'ACTIVE'
   ))
 BEGIN
   SELECT RAISE(ABORT, 'MISSION_SECURITY_ATTEMPT_TENANT_MISMATCH');
