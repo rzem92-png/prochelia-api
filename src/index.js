@@ -2660,38 +2660,10 @@ async function handleV139(request, env) {
 
 async function ensureFinalHardeningSchema(env) {
   if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS system_config_checks (
-      id TEXT PRIMARY KEY, check_code TEXT NOT NULL, status TEXT NOT NULL,
-      details_json TEXT NOT NULL DEFAULT '{}', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_system_config_checks_code ON system_config_checks(check_code,checked_at)`,
-    `CREATE TABLE IF NOT EXISTS idempotency_records (
-      id TEXT PRIMARY KEY, scope TEXT NOT NULL, idem_key TEXT NOT NULL,
-      request_hash TEXT, response_json TEXT, status_code INTEGER,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope,idem_key)
-    )`,
-    `CREATE TABLE IF NOT EXISTS background_jobs (
-      id TEXT PRIMARY KEY, job_type TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0,
-      max_attempts INTEGER NOT NULL DEFAULT 5, run_after TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      locked_at TEXT, last_error TEXT, result_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      completed_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_background_jobs_ready ON background_jobs(status,run_after,created_at)`,
-    `CREATE TABLE IF NOT EXISTS security_rate_limits (
-      id TEXT PRIMARY KEY, bucket TEXT NOT NULL, subject_hash TEXT NOT NULL,
-      window_start TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0,
-      UNIQUE(bucket,subject_hash,window_start)
-    )`,
-    `CREATE TABLE IF NOT EXISTS integration_registry (
-      id TEXT PRIMARY KEY, integration_code TEXT NOT NULL UNIQUE, category TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'NOT_CONFIGURED', required_secrets_json TEXT NOT NULL DEFAULT '[]',
-      capabilities_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, details_json TEXT NOT NULL DEFAULT '{}'
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
+  const required = ['system_config_checks','idempotency_records','background_jobs','security_rate_limits','integration_registry'];
+  const missing = [];
+  for (const table of required) if (!await tableExists(env, table)) missing.push(table);
+  if (missing.length) throw new Error('FINAL_HARDENING_SCHEMA_MISSING:' + missing.join(','));
 }
 
 function finalSecretConfigured(env, key) {
@@ -3699,21 +3671,18 @@ handle = async function(request,env){
 
 async function productionSafetySchema(env){
   if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS production_security_events (
-    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, route TEXT, subject_hash TEXT,
-    decision TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
-  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_prod_sec_events_date ON production_security_events(event_type,created_at)`).run();
+  if(!await tableExists(env,'production_security_events')) throw new Error('PRODUCTION_SECURITY_EVENTS_SCHEMA_MISSING');
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
+  const ip=clean(request.headers.get('CF-Connecting-IP'));
+  if(!ip) return null;
+  return sha256Base64url(`${ip}|${route}`);
 }
 
 async function productionRateLimit(request,env){
   if(!isMutatingMethod(request.method)) return {ok:true};
+  if(!env?.DB) return {ok:false,response:json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503)};
   const path=new URL(request.url).pathname;
   const sensitive =
     path.startsWith('/api/auth/') ||
@@ -3727,23 +3696,35 @@ async function productionRateLimit(request,env){
   const windowSeconds=60;
   const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
   const subject=await productionSubjectHash(request,path);
+  // If Cloudflare did not provide a trusted client IP, do not use a shared
+  // X-Forwarded-For/unknown bucket that can lock out unrelated callers.
+  if(!subject) return {ok:true};
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
-  await ensureFinalHardeningSchema(env);
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
+  try{
+    if(!await tableExists(env,'security_rate_limits')) return {ok:false,response:json({ok:false,error:'RATE_LIMIT_SCHEMA_UNAVAILABLE',version:VERSION},503)};
+    const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
+    const count=Number(existing?.request_count||0)+1;
+    if(existing){
+      await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
+    }else{
+      await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
+    }
+    if(count>limit){
+      if(await tableExists(env,'production_security_events')){
+        await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
+          .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
+      }else if(await tableExists(env,'security_audit')){
+        await env.DB.prepare(`INSERT INTO security_audit(id,event_type,mission_id,user_id,actor_role,result,metadata_json) VALUES(?,?,?,?,?,?,?)`)
+          .bind(crypto.randomUUID(),'RATE_LIMIT',null,null,null,'BLOCKED',JSON.stringify({route:path,subject_hash:subject,limit,windowSeconds})).run();
+      }
+      const retry=Math.max(1,windowSeconds-(now%windowSeconds));
+      return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retry},429,{'retry-after':String(retry)})};
+    }
+    return {ok:true};
+  }catch{
+    return {ok:false,response:json({ok:false,error:'RATE_LIMIT_SCHEMA_UNAVAILABLE',version:VERSION},503)};
   }
-  if(count>limit){
-    await productionSafetySchema(env);
-    await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
-    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:Math.max(1,windowSeconds-(now%windowSeconds))},429,{'retry-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
-  }
-  return {ok:true};
 }
 
 async function strictProductionAudit(request,env){
