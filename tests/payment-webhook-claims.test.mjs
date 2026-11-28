@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 const source=await readFile(new URL("../src/index.js",import.meta.url),"utf8");
 const migration=await readFile(new URL("../migrations/0006_payment_webhook_idempotency.sql",import.meta.url),"utf8");
 const fencingMigration=await readFile(new URL("../migrations/0007_payment_webhook_claim_fencing.sql",import.meta.url),"utf8");
-const schema=source.slice(source.indexOf("async function ensurePaymentSchema"),source.indexOf("function moneyCents"));
+const schema=source.slice(source.indexOf("async function ensurePaymentSchema"),source.indexOf("async function paymentWebhook"));
 
 test("webhook claims have unique provider/event key and lease recovery fields",()=>{
   assert.match(schema,/CREATE TABLE IF NOT EXISTS payment_webhook_claims/);
@@ -18,7 +18,7 @@ test("webhook claims have unique provider/event key and lease recovery fields",(
 });
 
 test("claim reservation is atomic and only reclaims failed or expired unprocessed claims",()=>{
-  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("function moneyCents"));
+  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("async function paymentWebhook"));
   assert.match(helper,/INSERT INTO payment_webhook_claims/);
   assert.match(helper,/ON CONFLICT\(provider,event_id\) DO UPDATE/);
   assert.match(helper,/status='failed'/);
@@ -29,14 +29,14 @@ test("claim reservation is atomic and only reclaims failed or expired unprocesse
 });
 
 test("same event id with different signed payload is rejected",()=>{
-  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("function moneyCents"));
+  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("async function paymentWebhook"));
   assert.match(helper,/EVENT_ID_PAYLOAD_MISMATCH/);
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
   assert.match(handler,/WEBHOOK_EVENT_ID_REUSED/);
 });
 
 test("processed claims return duplicate and active claims fail closed",()=>{
-  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("function moneyCents"));
+  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("async function paymentWebhook"));
   assert.match(helper,/status==='processed'/);
   assert.match(helper,/reason:'DUPLICATE'/);
   assert.match(helper,/reason:'CLAIM_BUSY'/);
@@ -156,7 +156,7 @@ test("webhooks with unknown transaction or payout references fail for retry",()=
 });
 
 test("claim ownership token fences lease-reclaimed workers",()=>{
-  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("function moneyCents"));
+  const helper=source.slice(source.indexOf("async function reserveWebhookClaim"),source.indexOf("async function paymentWebhook"));
   assert.match(helper,/claim_token=excluded\.claim_token/);
   assert.match(helper,/row\?\.claim_token!==token/);
   assert.match(helper,/claim_token=\? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP/);
