@@ -89,6 +89,21 @@ test("accepts leading zeroes in a valid decimal Content-Length", async () => {
 });
 
 
+test("cancels a request body rejected by declared Content-Length", async () => {
+  let cancelled = false;
+  const request = new Request(url, {
+    method: "POST",
+    headers: { "content-length": "100" },
+    body: new ReadableStream({
+      start(controller) { controller.enqueue(bytes("small")); },
+      cancel() { cancelled = true; }
+    }),
+    duplex: "half"
+  });
+  assert.equal((await readBoundedRequestBody(request, 10)).error, "BODY_TOO_LARGE");
+  assert.equal(cancelled, true);
+});
+
 test("cancels the stream when a non-byte chunk is received", async () => {
   let cancelled = false;
   const request = new Request(url, {
