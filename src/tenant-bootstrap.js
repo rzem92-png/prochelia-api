@@ -14,7 +14,7 @@ const CREATE_OWNER_MEMBERSHIP_SQL = `
 `;
 
 const AUDIT_BOOTSTRAP_SQL = `
-  INSERT INTO tenant_audit_events (id, tenant_id, actor_user_id, event_type, details_json)
+  INSERT OR IGNORE INTO tenant_audit_events (id, tenant_id, actor_user_id, event_type, details_json)
   SELECT ?, t.id, ?, 'PERSONAL_TENANT_BOOTSTRAP_REQUESTED', ?
     FROM tenants t
    WHERE t.kind = 'PERSONAL'
@@ -40,7 +40,7 @@ function requireD1(db) {
 
 function normalizeDisplayName(value) {
   if (typeof value !== 'string') return 'Espace personnel';
-  const name = value.trim().replace(/\s+/g, ' ');
+  const name = value.trim().replace(/\\s+/g, ' ');
   return name.length ? name.slice(0, 160) : 'Espace personnel';
 }
 
