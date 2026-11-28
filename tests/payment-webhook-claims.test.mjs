@@ -112,10 +112,10 @@ test("reviewed migration mirrors runtime claim and settlement schema",()=>{
 });
 
 test("HMAC signature comparison avoids direct string equality",()=>{
-  const compare=source.slice(source.indexOf("function constantTimeStringEqual"),source.indexOf("function fromBase64url"));
-  assert.match(compare,/diff\|=\(left\[i\]\|\|0\)\^\(right\[i\]\|\|0\)/);
-  const verifier=source.slice(source.indexOf("async function verifyWebhookSignature"),source.indexOf("async function paymentWebhook"));
-  assert.match(verifier,/constantTimeStringEqual\(normalized,expected\)/);
+  const compare=source.slice(source.indexOf("function constantTimeStringEqual"),source.indexOf("export async function verifyWebhookSignature"));
+  assert.match(compare,/difference\s*\|=\s*actual\.charCodeAt\(i\)\s*\^\s*expected\.charCodeAt\(i\)/);
+  const verifier=source.slice(source.indexOf("export async function verifyWebhookSignature"),source.indexOf("export function requiresAtomicFinancialSettlement"));
+  assert.match(verifier,/constantTimeStringEqual\(supplied,base64url\(mac\)\)/);
   assert.doesNotMatch(verifier,/signature===expected/);
 });
 
