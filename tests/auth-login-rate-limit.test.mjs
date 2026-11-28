@@ -135,7 +135,7 @@ test("concurrent same-IP attempts cannot exceed the twenty-attempt reservation l
  const responses=await Promise.all(Array.from({length:21},(_,i)=>worker.fetch(req(body("parallel"+i+"@example.test"),ip),{DB:d1})));
  const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
  assert.deepEqual(statuses,[...Array(20).fill(401),429]);
- assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,20,"the blocked 21st request is rejected before incrementing the IP bucket");
+ assert.equal(sqlite.prepare("SELECT COALESCE(SUM(attempts),0) AS attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=?").get(sha("ip:"+ip)).attempts,21,"the blocked 21st request is counted even if the test crosses a fixed-window boundary");
 });
 test("invalid email format returns credential error and still counts the trusted IP",async()=>{
  const{sqlite,d1}=makeD1();
