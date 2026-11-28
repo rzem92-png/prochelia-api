@@ -37,7 +37,7 @@ const preview = {
     bucket_name: "prochelia-preview-backups-eu-v2",
     jurisdiction: "eu"
   }],
-  observability: { logs: { enabled: true, invocation_logs: true } }
+  observability: { enabled: true, logs: { enabled: true, invocation_logs: false, head_sampling_rate: 1 } }
 };
 
 if (preview.name === production.name ||
