@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 
 const source=await readFile(new URL("../src/index.js",import.meta.url),"utf8");
+const walletMigration=await readFile(new URL("../migrations/0004_atomic_wallet_ledger.sql",import.meta.url),"utf8");
 const migration=await readFile(new URL("../migrations/0006_payment_webhook_idempotency.sql",import.meta.url),"utf8");
 const fencingMigration=await readFile(new URL("../migrations/0007_payment_webhook_claim_fencing.sql",import.meta.url),"utf8");
 const schema=source.slice(source.indexOf("async function ensurePaymentSchema"),source.indexOf("async function paymentWebhook"));
@@ -69,7 +70,9 @@ test("payout finalization is batch-atomic and guarded by unique settlement",()=>
   assert.ok(handler.includes("const settlementType='payout_'+newStatus"));
   assert.ok(handler.includes("INSERT OR IGNORE INTO payment_webhook_settlements"));
   assert.ok(handler.includes("UPDATE payout_requests SET status=?"));
-  assert.ok(handler.includes("UPDATE wallets SET reserved_cents=reserved_cents-?"));
+  assert.ok(handler.includes("INSERT INTO payment_wallet_ledger(id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)"));
+  assert.ok(handler.includes("reserved_delta_cents"));
+  assert.doesNotMatch(handler,/UPDATE wallets SET reserved_cents=reserved_cents-/);
   assert.ok(handler.includes("reserved_cents>=?"));
   assert.ok(handler.includes("settlement_type=? AND applied=0)"));
   assert.ok(handler.includes("await env.DB.batch(["));
@@ -248,43 +251,46 @@ test("refund events never mutate status until reversal ledger exists",()=>{
   assert.match(handler,/if\(type==='payment_refunded'\) throw new Error\(tx\.status==='paid'\?'REFUND_REVERSAL_NOT_IMPLEMENTED':'REFUND_REQUIRES_PAID_TRANSACTION'\)/);
 });
 
-test("SQLite integration: transaction credit SQL enforces wallet identity and idempotent applied ledger",()=>{
+test("SQLite integration: webhook credits use immutable wallet ledger and wallet identity",()=>{
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
   const sqlFromLine=(marker)=>{
-    const line=handler.split("\n").find(x=>x.includes(marker));
+    const line=handler.split("\\n").find(x=>x.includes(marker));
     assert.ok(line,marker);
-    const m=line.match(/prepare\(`([^`]+)`\)/);
+    const m=line.match(/prepare\(\`([^\`]+)\`\)/);
     assert.ok(m,"extract SQL for "+marker);
     return m[1];
   };
-  const insertSql=sqlFromLine("INSERT OR IGNORE INTO payment_webhook_settlements(id,provider,event_id,transaction_id");
+  const insertSettlementSql=sqlFromLine("INSERT OR IGNORE INTO payment_webhook_settlements(id,provider,event_id,transaction_id");
   const txSql=sqlFromLine("UPDATE payment_transactions SET status=?,provider_payment_id=COALESCE");
-  const creditSql=sqlFromLine("UPDATE wallets SET available_cents=available_cents+");
+  const ledgerSql=sqlFromLine("INSERT INTO payment_wallet_ledger(id,idempotency_key,transaction_id,user_id,entry_type");
   const applySql=sqlFromLine("UPDATE payment_webhook_settlements SET applied=1,applied_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND settlement_type='transaction_credit'");
   const db=new DatabaseSync(":memory:");
-  db.exec(migration);db.exec(fencingMigration);
-  db.exec("CREATE TABLE wallets(id TEXT PRIMARY KEY,user_id TEXT,currency TEXT,available_cents INTEGER);");
+  db.exec(walletMigration);db.exec(migration);db.exec(fencingMigration);
   db.exec("CREATE TABLE payment_transactions(id TEXT PRIMARY KEY,status TEXT,intervenant_id TEXT,currency TEXT,provider_payment_id TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);");
-  db.exec("INSERT INTO wallets VALUES('wallet-a','user-a','EUR',50);");
+  db.exec("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-a','user-a','EUR',50);");
   db.exec("INSERT INTO payment_transactions VALUES('tx-a','pending','user-a','EUR',NULL,CURRENT_TIMESTAMP);");
   db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-a","hash-a","processing","token-a");
   db.exec("BEGIN");
-  assert.equal(Number(db.prepare(insertSql).run("settle-a","stripe","evt-a","tx-a","transaction_credit","user-a",1000,"tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(insertSettlementSql).run("settle-a","stripe","evt-a","tx-a","transaction_credit","user-a",1000,"tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
   assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-a","stripe","evt-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
-  assert.equal(Number(db.prepare(creditSql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","stripe","evt-a","token-a").changes),1);
-  assert.equal(Number(db.prepare(applySql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(ledgerSql).run("ledger-a","webhook:ledger-key","tx-a","user-a","PSP_PAYMENT_CREDIT",1000,"EUR",JSON.stringify({provider:"stripe",event_id:"evt-a",event_type:"payment_succeeded"}),"stripe","evt-a","tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(applySql).run("stripe","evt-a","webhook:ledger-key","tx-a","user-a","PSP_PAYMENT_CREDIT",1000,"EUR","wallet-a","user-a","EUR","tx-a","stripe","evt-a","token-a").changes),1);
   db.exec("COMMIT");
   assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-a'").get().available_cents,1050);
   assert.equal(db.prepare("SELECT status FROM payment_transactions WHERE id='tx-a'").get().status,"paid");
   assert.equal(db.prepare("SELECT applied FROM payment_webhook_settlements WHERE event_id='evt-a'").get().applied,1);
-  assert.equal(Number(db.prepare(creditSql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","stripe","evt-a","token-a").changes),0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM payment_wallet_ledger WHERE transaction_id='tx-a'").get().n,1);
+  assert.equal(Number(db.prepare(ledgerSql).run("ledger-replay","webhook:ledger-key","tx-a","user-a","PSP_PAYMENT_CREDIT",1000,"EUR",JSON.stringify({provider:"stripe",event_id:"evt-a",event_type:"payment_succeeded"}),"stripe","evt-a","tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),0);
+  assert.throws(()=>db.prepare("UPDATE payment_wallet_ledger SET metadata_json='{}' WHERE transaction_id='tx-a'").run(),/PAYMENT_WALLET_LEDGER_IMMUTABLE/);
+  assert.throws(()=>db.prepare("DELETE FROM payment_wallet_ledger WHERE transaction_id='tx-a'").run(),/PAYMENT_WALLET_LEDGER_IMMUTABLE/);
 
-  db.exec("INSERT INTO wallets VALUES('wallet-b','different-user','USD',7);");
+  db.exec("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-b','different-user','USD',7);");
   db.exec("INSERT INTO payment_transactions VALUES('tx-b','pending','user-b','EUR',NULL,CURRENT_TIMESTAMP);");
   db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-b","hash-b","processing","token-b");
-  assert.equal(Number(db.prepare(insertSql).run("settle-b","stripe","evt-b","tx-b","transaction_credit","user-b",500,"tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
+  assert.equal(Number(db.prepare(insertSettlementSql).run("settle-b","stripe","evt-b","tx-b","transaction_credit","user-b",500,"tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
   assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-b","stripe","evt-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
-  assert.equal(Number(db.prepare(creditSql).run("stripe","evt-b","wallet-b","user-b","EUR","tx-b","stripe","evt-b","stripe","evt-b","token-b").changes),0);
+  assert.equal(Number(db.prepare(ledgerSql).run("ledger-b","webhook:ledger-key-b","tx-b","user-b","PSP_PAYMENT_CREDIT",500,"EUR",JSON.stringify({provider:"stripe",event_id:"evt-b",event_type:"payment_succeeded"}),"stripe","evt-b","tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
+  assert.equal(Number(db.prepare(applySql).run("stripe","evt-b","webhook:ledger-key-b","tx-b","user-b","PSP_PAYMENT_CREDIT",500,"EUR","wallet-b","user-b","EUR","tx-b","stripe","evt-b","token-b").changes),0);
   assert.equal(db.prepare("SELECT status FROM payment_transactions WHERE id='tx-b'").get().status,"pending");
   assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-b'").get().available_cents,7);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM payment_webhook_settlements WHERE event_id='evt-b'").get().n,0);
