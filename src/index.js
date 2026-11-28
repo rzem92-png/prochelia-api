@@ -1717,6 +1717,9 @@ function financeStrategicQuote({basePriceCents=0,phaseFactor=1,urgency='normal',
 
 async function pricingQuote(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise','intervenant']); if(gate.error)return gate.error;
+  // FAIL-CLOSED: financial quote inputs/policy are not yet server-authoritative and tenant-scoped.
+  // Do not persist or present a commercial quote until the policy engine is validated.
+  return json({ok:false,error:'PRICING_POLICY_NOT_READY',version:VERSION,write_enabled:false,message:'Le moteur de devis reste désactivé tant que les paramètres financiers, la politique tarifaire versionnée et le contexte tenant ne sont pas exclusivement validés côté serveur.'},503);
   const b=await readJson(request)||{};
   const phase=String(b.phase||await getSetting(env,'project_phase','TEST')).toUpperCase();
   const cfg=PROJECT_PHASES[phase]||PROJECT_PHASES.TEST;
