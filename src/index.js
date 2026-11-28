@@ -3159,21 +3159,32 @@ async function readTenantContextJson(request,maxBytes=2048) {
   const declared=request.headers.get('content-length');
   if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>maxBytes)) return {ok:false,error:'BODY_TOO_LARGE'};
   if(!request.body) return {ok:false,error:'JSON_REQUIRED'};
+  const reader=request.body.getReader();
+  const decoder=new TextDecoder();
+  let text='',total=0;
+  async function cancelBestEffort() { try { await reader.cancel(); } catch {} }
   try {
-    const reader=request.body.getReader();
-    const decoder=new TextDecoder();
-    let text='',total=0;
     while(true) {
       const chunk=await reader.read();
       if(chunk.done) break;
+      if(!(chunk.value instanceof Uint8Array)) {
+        await cancelBestEffort();
+        return {ok:false,error:'JSON_INVALID'};
+      }
       total+=chunk.value.byteLength;
-      if(total>maxBytes) { await reader.cancel(); return {ok:false,error:'BODY_TOO_LARGE'}; }
+      if(total>maxBytes) {
+        await cancelBestEffort();
+        return {ok:false,error:'BODY_TOO_LARGE'};
+      }
       text+=decoder.decode(chunk.value,{stream:true});
     }
     text+=decoder.decode();
     return {ok:true,value:JSON.parse(text)};
   } catch {
+    await cancelBestEffort();
     return {ok:false,error:'JSON_INVALID'};
+  } finally {
+    try { reader.releaseLock(); } catch {}
   }
 }
 
