@@ -124,22 +124,23 @@ BEGIN
   SELECT RAISE(ABORT, 'MISSION_SECURITY_ATTEMPTS_APPEND_ONLY');
 END;
 
--- Security audit events are tenant-scoped and append-only.
--- System-generated events may have no actor; human actors require active membership.
+-- Security audit events must remain writable during tenant/member suspension or
+-- revocation so lifecycle events can be recorded. Validate identity association,
+-- not current authorization state: the event itself is evidence of the change.
+-- System-generated events may have no actor; human actors must be associated
+-- with the tenant, regardless of membership lifecycle status.
 CREATE TRIGGER IF NOT EXISTS trg_security_audit_tenant_insert
 BEFORE INSERT ON security_audit
 WHEN NEW.tenant_id IS NULL
   OR NOT EXISTS (
     SELECT 1 FROM tenants t
     WHERE t.id = NEW.tenant_id
-      AND t.status = 'ACTIVE'
   )
   OR (NEW.user_id IS NOT NULL AND NOT EXISTS (
     SELECT 1
     FROM tenant_memberships m
     WHERE m.user_id = NEW.user_id
       AND m.tenant_id = NEW.tenant_id
-      AND m.status = 'ACTIVE'
   ))
 BEGIN
   SELECT RAISE(ABORT, 'SECURITY_AUDIT_TENANT_MISMATCH');
