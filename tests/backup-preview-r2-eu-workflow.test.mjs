@@ -64,7 +64,7 @@ test("Preview R2 bucket target is consistent across provisioning, backup, and Wo
   const bucket = "prochelia-preview-backups-eu-v3";
   assert.ok(workflow.includes("R2_BUCKET: " + bucket));
   assert.ok(provisionWorkflow.includes('BUCKET="' + bucket + '"'));
-  assert.ok(provisionWorkflow.includes('.result.name == "' + bucket + '"'));
+  assert.ok(provisionWorkflow.includes('.result.name == $bucket'));
   assert.ok(previewConfigGenerator.includes('bucket_name: "' + bucket + '"'));
 });
 
