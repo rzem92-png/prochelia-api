@@ -986,7 +986,7 @@ async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   await ensurePaymentSchema(env);
-  let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
+  let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? AND currency=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
   const account=await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   const pending=await env.DB.prepare(`SELECT COUNT(*) total FROM payout_requests WHERE user_id=? AND status IN ('requested','processing')`).bind(auth.user.id).first();
@@ -1229,7 +1229,7 @@ async function paymentWebhook(request, env) {
         const alreadyFinal = ['paid','failed','refunded'].includes(tx.status);
         if(!alreadyFinal){
           if(newStatus==='paid'){
-            const wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(tx.intervenant_id).first();
+            const wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(tx.intervenant_id,tx.currency).first();
             if(!wallet) throw new Error('PAYMENT_WALLET_MISSING');
             if(wallet.user_id!==tx.intervenant_id) throw new Error('PAYMENT_WALLET_OWNER_MISMATCH');
             if(wallet.currency!==tx.currency) throw new Error('PAYMENT_WALLET_CURRENCY_MISMATCH');
