@@ -218,11 +218,25 @@ test("personal tenant bootstrap is idempotent and never trusts a caller tenant I
   const owner = sqlite.prepare("SELECT user_id FROM tenant_memberships WHERE tenant_id=? AND role='OWNER'").get(firstBody.tenant.id);
   assert.equal(owner.user_id, "u2");
   const events = sqlite.prepare("SELECT event_type,actor_user_id,details_json FROM tenant_audit_events WHERE tenant_id=? ORDER BY created_at,id").all(firstBody.tenant.id);
-  assert.equal(events.length, 2);
-  assert.deepEqual(events.map(event => event.event_type), ["PERSONAL_TENANT_BOOTSTRAP_REQUESTED", "PERSONAL_TENANT_BOOTSTRAP_REQUESTED"]);
+  assert.equal(events.length, 1, "bootstrap audit event is written once, not on every retry");
+  assert.deepEqual(events.map(event => event.event_type), ["PERSONAL_TENANT_BOOTSTRAP_REQUESTED"]);
   assert.ok(events.every(event => event.actor_user_id === "u2"));
   assert.throws(() => sqlite.prepare("UPDATE tenant_audit_events SET details_json='{}' WHERE tenant_id=?").run(firstBody.tenant.id), /TENANT_AUDIT_EVENTS_APPEND_ONLY/);
   assert.throws(() => sqlite.prepare("DELETE FROM tenant_audit_events WHERE tenant_id=?").run(firstBody.tenant.id), /TENANT_AUDIT_EVENTS_APPEND_ONLY/);
+});
+
+
+test("parallel personal tenant bootstrap calls converge to one tenant, OWNER and bootstrap audit event", async () => {
+  const { sqlite, d1 } = makeD1();
+  const results = await Promise.all([
+    bootstrapPersonalTenant(d1, "u2", "First name"),
+    bootstrapPersonalTenant(d1, "u2", "Second name")
+  ]);
+  assert.ok(results.every(result => result.ok));
+  assert.equal(new Set(results.map(result => result.tenant.id)).size, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='u2'").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_memberships WHERE tenant_id=? AND user_id='u2' AND role='OWNER' AND status='ACTIVE'").get(results[0].tenant.id).n, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_audit_events WHERE tenant_id=? AND event_type='PERSONAL_TENANT_BOOTSTRAP_REQUESTED'").get(results[0].tenant.id).n, 1);
 });
 
 test("personal tenant bootstrap does not reactivate a revoked membership", async () => {
