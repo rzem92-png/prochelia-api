@@ -115,7 +115,7 @@ test("HMAC signature comparison avoids direct string equality",()=>{
   const compare=source.slice(source.indexOf("function constantTimeStringEqual"),source.indexOf("export async function verifyWebhookSignature"));
   assert.match(compare,/difference\s*\|=\s*actual\.charCodeAt\(i\)\s*\^\s*expected\.charCodeAt\(i\)/);
   const verifier=source.slice(source.indexOf("export async function verifyWebhookSignature"),source.indexOf("export function requiresAtomicFinancialSettlement"));
-  assert.match(verifier,/constantTimeStringEqual\(supplied,base64url\(mac\)\)/);
+  assert.match(verifier,/constantTimeStringEqual\(supplied,\s*base64url\(mac\)\)/);
   assert.doesNotMatch(verifier,/signature===expected/);
 });
 
