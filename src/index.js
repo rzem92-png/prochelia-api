@@ -3696,8 +3696,7 @@ async function productionRateLimit(request,env){
   const windowSeconds=60;
   const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
   const subject=await productionSubjectHash(request,path);
-  // If Cloudflare did not provide a trusted client IP, do not use a shared
-  // X-Forwarded-For/unknown bucket that can lock out unrelated callers.
+  // If Cloudflare did not provide a trusted client IP, avoid a shared XFF/unknown bucket.
   if(!subject) return {ok:true};
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
@@ -3711,13 +3710,15 @@ async function productionRateLimit(request,env){
       await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
     }
     if(count>limit){
-      if(await tableExists(env,'production_security_events')){
-        await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
-          .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
-      }else if(await tableExists(env,'security_audit')){
-        await env.DB.prepare(`INSERT INTO security_audit(id,event_type,mission_id,user_id,actor_role,result,metadata_json) VALUES(?,?,?,?,?,?,?)`)
-          .bind(crypto.randomUUID(),'RATE_LIMIT',null,null,null,'BLOCKED',JSON.stringify({route:path,subject_hash:subject,limit,windowSeconds})).run();
-      }
+      try{
+        if(await tableExists(env,'production_security_events')){
+          await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
+            .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
+        }else if(await tableExists(env,'security_audit')){
+          await env.DB.prepare(`INSERT INTO security_audit(id,event_type,mission_id,user_id,actor_role,result,metadata_json) VALUES(?,?,?,?,?,?,?)`)
+            .bind(crypto.randomUUID(),'RATE_LIMIT',null,null,null,'BLOCKED',JSON.stringify({route:path,subject_hash:subject,limit,windowSeconds})).run();
+        }
+      }catch{}
       const retry=Math.max(1,windowSeconds-(now%windowSeconds));
       return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retry},429,{'retry-after':String(retry)})};
     }
