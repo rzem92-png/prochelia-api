@@ -302,10 +302,10 @@ function authLoginWindowStart(now = Date.now()) {
   return Math.floor(now / 1000 / AUTH_LOGIN_WINDOW_SECONDS) * AUTH_LOGIN_WINDOW_SECONDS;
 }
 
-async function authLoginBuckets(request, email) {
+async function authLoginBuckets(request, email, { includeIp = true, includeEmail = true } = {}) {
   const buckets = [];
-  const ip = clean(request.headers.get('CF-Connecting-IP'));
-  if (typeof email === 'string' && email.trim()) {
+  const ip = includeIp ? clean(request.headers.get('CF-Connecting-IP')) : null;
+  if (includeEmail && typeof email === 'string' && email.trim()) {
     buckets.push({ bucket: 'email', subjectHash: await sha256Base64url('email:' + email.trim().toLowerCase()), limit: AUTH_LOGIN_EMAIL_LIMIT });
   }
   // CF-Connecting-IP is edge-populated; never trust client-supplied X-Forwarded-For.
@@ -313,17 +313,27 @@ async function authLoginBuckets(request, email) {
   return buckets;
 }
 
-async function checkAuthLoginRateLimit(env, request, email) {
+// Atomically reserve an attempt using the unique bucket/window key. A read-then-write
+// check permits parallel requests to race past the configured threshold.
+async function reserveAuthLoginRateLimit(env, request, email, { includeIp = true, includeEmail = true } = {}) {
   if (!env?.DB) return { allowed: false, unavailable: true, retryAfter: 60 };
   try {
-    const buckets = await authLoginBuckets(request, email);
+    const buckets = await authLoginBuckets(request, email, { includeIp, includeEmail });
+    if (!buckets.length) return { allowed: false, unavailable: true, retryAfter: 60 };
     const windowStart = authLoginWindowStart();
     const now = Math.floor(Date.now() / 1000);
     for (const bucket of buckets) {
-      const row = await env.DB.prepare(
-        'SELECT attempts FROM auth_login_rate_limits WHERE bucket = ? AND subject_hash = ? AND window_start = ? LIMIT 1'
-      ).bind(bucket.bucket, bucket.subjectHash, windowStart).first();
-      if (Number(row?.attempts || 0) >= bucket.limit) {
+      const row = await env.DB.prepare(`
+        INSERT INTO auth_login_rate_limits (id, bucket, subject_hash, window_start, attempts, updated_at)
+        VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+        ON CONFLICT(bucket, subject_hash, window_start) DO UPDATE SET
+          attempts = attempts + 1,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING attempts
+      `).bind(crypto.randomUUID(), bucket.bucket, bucket.subjectHash, windowStart).first();
+      const attempts = Number(row?.attempts);
+      if (!Number.isFinite(attempts) || attempts < 1) return { allowed: false, unavailable: true, retryAfter: 60 };
+      if (attempts > bucket.limit) {
         return { allowed: false, retryAfter: Math.max(1, windowStart + AUTH_LOGIN_WINDOW_SECONDS - now) };
       }
     }
@@ -331,21 +341,6 @@ async function checkAuthLoginRateLimit(env, request, email) {
   } catch {
     return { allowed: false, unavailable: true, retryAfter: 60 };
   }
-}
-
-async function recordAuthLoginFailure(env, request, email) {
-  if (!env?.DB) throw new Error('AUTH_LOGIN_RATE_LIMIT_DATABASE_REQUIRED');
-  const buckets = await authLoginBuckets(request, email);
-  if (!buckets.length) return;
-  const windowStart = authLoginWindowStart();
-  const statements = buckets.map(bucket => env.DB.prepare(`
-    INSERT INTO auth_login_rate_limits (id, bucket, subject_hash, window_start, attempts, updated_at)
-    VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
-    ON CONFLICT(bucket, subject_hash, window_start) DO UPDATE SET
-      attempts = attempts + 1,
-      updated_at = CURRENT_TIMESTAMP
-  `).bind(crypto.randomUUID(), bucket.bucket, bucket.subjectHash, windowStart));
-  await env.DB.batch(statements);
 }
 
 async function clearAuthLoginEmailRateLimit(env, email) {
@@ -398,15 +393,14 @@ async function readBoundedLoginJson(request, maxBytes = AUTH_LOGIN_BODY_MAX_BYTE
 
 async function login(request, env) {
   if (!env.DB) return json({ ok: false, database: false, version: VERSION }, 503);
-  const ipLimit = await checkAuthLoginRateLimit(env, request, null);
+  const ipLimit = await reserveAuthLoginRateLimit(env, request, null, { includeIp: true, includeEmail: false });
   if (!ipLimit.allowed) {
     return json({ ok: false, error: ipLimit.unavailable ? 'LOGIN_RATE_LIMIT_UNAVAILABLE' : 'LOGIN_RATE_LIMITED', version: VERSION }, ipLimit.unavailable ? 503 : 429, { 'retry-after': String(ipLimit.retryAfter), 'cache-control': 'no-store' });
   }
 
   const parsed = await readBoundedLoginJson(request, AUTH_LOGIN_BODY_MAX_BYTES);
   if (!parsed.ok) {
-    try { await recordAuthLoginFailure(env, request, null); }
-    catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
+    /* IP attempt already atomically reserved before reading the body. */
     return json({ ok: false, error: 'INVALID_LOGIN_REQUEST', version: VERSION }, parsed.status, { 'cache-control': 'no-store' });
   }
 
@@ -414,13 +408,12 @@ async function login(request, env) {
   const email = normalizeEmail(body?.email);
   const password = body?.password;
   const emailBucket = validEmail(email) ? email : null;
-  const rateLimit = await checkAuthLoginRateLimit(env, request, emailBucket);
+  const rateLimit = await reserveAuthLoginRateLimit(env, request, emailBucket, { includeIp: false, includeEmail: true });
   if (!rateLimit.allowed) {
     return json({ ok: false, error: rateLimit.unavailable ? 'LOGIN_RATE_LIMIT_UNAVAILABLE' : 'LOGIN_RATE_LIMITED', version: VERSION }, rateLimit.unavailable ? 503 : 429, { 'retry-after': String(rateLimit.retryAfter), 'cache-control': 'no-store' });
   }
   if (!validEmail(email) || !validPassword(password)) {
-    try { await recordAuthLoginFailure(env, request, emailBucket); }
-    catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
+    /* Email/IP attempts were atomically reserved above. */
     return json({ ok: false, error: 'INVALID_CREDENTIALS', version: VERSION }, 401);
   }
 
@@ -430,8 +423,7 @@ async function login(request, env) {
   ).bind(email).first();
 
   if (!user || user.status !== 'active' || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
-    try { await recordAuthLoginFailure(env, request, email); }
-    catch { return json({ ok: false, error: 'LOGIN_RATE_LIMIT_UNAVAILABLE', version: VERSION }, 503, { 'cache-control': 'no-store' }); }
+    /* Failed authentication is already counted by the atomic reservations. */
     return json({ ok: false, error: 'INVALID_CREDENTIALS', version: VERSION }, 401);
   }
 
