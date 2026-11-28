@@ -1035,29 +1035,36 @@ export async function reservePayoutAtomically(env, input) {
       !['standard', 'express'].includes(mode)) {
     return { ok: false, reason: 'INVALID_INPUT' };
   }
+  const ledgerKey='payout-reserve:'+idempotencyKey;
+  const metadata=JSON.stringify({amount_cents:amountCents,mode});
   const statements = [
     env.DB.prepare(`INSERT INTO payout_requests
-      (id,idempotency_key,wallet_id,user_id,amount_cents,mode,provider,status)
-      SELECT ?,?,?,?, ?,?,?, 'requested'
+      (id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status)
+      SELECT ?,?,?,?, ?,currency,?,?, 'requested'
       FROM wallets
       WHERE id=? AND user_id=? AND available_cents>=?
         AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
-    `).bind(payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,walletId,userId,amountCents,idempotencyKey),
-    env.DB.prepare(`UPDATE wallets
-      SET available_cents=available_cents-?,reserved_cents=reserved_cents+?,updated_at=CURRENT_TIMESTAMP
+        AND NOT EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
+    `).bind(payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,walletId,userId,amountCents,idempotencyKey,ledgerKey),
+    env.DB.prepare(`INSERT INTO payment_wallet_ledger
+      (id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
+      SELECT ?,?,?,?,'PAYOUT_RESERVE',-?,0,?,0,currency,?
+      FROM wallets
       WHERE id=? AND user_id=? AND available_cents>=?
         AND EXISTS (SELECT 1 FROM payout_requests WHERE id=? AND user_id=? AND idempotency_key=?)
-    `).bind(amountCents,amountCents,walletId,userId,amountCents,payoutId,userId,idempotencyKey),
+        AND NOT EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
+    `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,amountCents,amountCents,metadata,walletId,userId,amountCents,payoutId,userId,idempotencyKey,ledgerKey),
     env.DB.prepare(`INSERT INTO payment_audit
       (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
       SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payout_requests WHERE id=? AND user_id=? AND idempotency_key=?)
-    `).bind(crypto.randomUUID(),payoutId,userId,JSON.stringify({amount_cents:amountCents,mode}),payoutId,userId,idempotencyKey)
+      WHERE EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=?)
+    `).bind(crypto.randomUUID(),payoutId,userId,metadata,ledgerKey,payoutId,userId)
   ];
   const results = await env.DB.batch(statements);
   const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
-  const debited = Number(results?.[1]?.meta?.changes || 0) === 1;
-  return { ok: inserted && debited, reason: inserted && debited ? null : 'NOT_RESERVED' };
+  const ledgerRecorded = Number(results?.[1]?.meta?.changes || 0) === 1;
+  const audited = Number(results?.[2]?.meta?.changes || 0) === 1;
+  return { ok: inserted && ledgerRecorded && audited, reason: inserted && ledgerRecorded && audited ? null : 'NOT_RESERVED' };
 }
 
 async function payoutRequest(request, env) {
