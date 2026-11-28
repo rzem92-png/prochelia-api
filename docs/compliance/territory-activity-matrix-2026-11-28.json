@@ -340,11 +340,11 @@
             "EU_PLATFORM_WORK_2024_2831"
           ],
           "checkedAt": "2026-11-28",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "P0: Directive (EU) 2024/2831 transposition deadline 2 December 2026. French national transposition status not verified in this cycle; existing French Code provisions are not a complete transposition analysis. Counsel must qualify PROCHÉLIA and track national implementation before deadline."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -368,7 +368,7 @@
           "controlImplementationStatus": "UNVERIFIED",
           "marketActivationAllowed": false,
           "owner": "LEGAL_COMPLIANCE",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "evidenceReferences": []
         },
         "DIRECT_SERVICE_PROVIDER": {
@@ -404,7 +404,7 @@
           "controlImplementationStatus": "UNVERIFIED",
           "marketActivationAllowed": false,
           "owner": "LEGAL_COMPLIANCE",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "evidenceReferences": []
         }
       },
@@ -663,11 +663,11 @@
             "EU_PLATFORM_WORK_2024_2831"
           ],
           "checkedAt": "2026-11-28",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "P0: Directive (EU) 2024/2831 transposition deadline 2 December 2026. French national transposition status not verified in this cycle; existing French Code provisions are not a complete transposition analysis. Counsel must qualify PROCHÉLIA and track national implementation before deadline."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -690,7 +690,7 @@
           "controlImplementationStatus": "UNVERIFIED",
           "marketActivationAllowed": false,
           "owner": "LEGAL_COMPLIANCE",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "evidenceReferences": []
         },
         "DIRECT_SERVICE_PROVIDER": {
@@ -726,7 +726,7 @@
           "controlImplementationStatus": "UNVERIFIED",
           "marketActivationAllowed": false,
           "owner": "LEGAL_COMPLIANCE",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "evidenceReferences": []
         }
       },
