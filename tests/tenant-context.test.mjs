@@ -338,3 +338,11 @@ test("personal tenant bootstrap rejects invalid display names before any tenant 
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='u2'").get().n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_audit_events").get().n, 0);
 });
+
+
+test("tenant mutations use sensitive rate limits and rate-limit identity trusts only Cloudflare IP", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(source, /path\.startsWith\('\/api\/tenant\/'\)/);
+  assert.match(source, /clean\(request\.headers\.get\('CF-Connecting-IP'\)\) \|\| 'unknown'/);
+  assert.doesNotMatch(source, /get\('X-Forwarded-For'\)/);
+});
