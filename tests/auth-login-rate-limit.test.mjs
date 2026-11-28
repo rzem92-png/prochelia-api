@@ -1,0 +1,120 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.js";
+
+const RATE_WINDOW=900;
+function windowStart(){return Math.floor(Date.now()/1000/RATE_WINDOW)*RATE_WINDOW;}
+function sha(value){return require("node:crypto").createHash("sha256").update(value).digest("base64url");}
+function makeD1({withAuthLimiter=true,withGlobalLimiter=true}={}){
+ const sqlite=new DatabaseSync(":memory:");
+ sqlite.exec("PRAGMA foreign_keys=ON;");
+ sqlite.exec(`
+  CREATE TABLE users(
+   id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT UNIQUE, first_name TEXT, last_name TEXT, phone TEXT,
+   status TEXT NOT NULL, password_hash TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),token_hash TEXT NOT NULL,expires_at TEXT NOT NULL);
+  CREATE TABLE production_security_events(id TEXT PRIMARY KEY,event_type TEXT NOT NULL,route TEXT,subject_hash TEXT,decision TEXT NOT NULL,details_json TEXT DEFAULT '{}',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE security_audit(id TEXT PRIMARY KEY,event_type TEXT NOT NULL,mission_id TEXT,user_id TEXT,actor_role TEXT,result TEXT NOT NULL,metadata_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+ `);
+ if(withGlobalLimiter)sqlite.exec(`CREATE TABLE security_rate_limits(id TEXT PRIMARY KEY,bucket TEXT NOT NULL,subject_hash TEXT NOT NULL,window_start TEXT NOT NULL,request_count INTEGER NOT NULL DEFAULT 0,UNIQUE(bucket,subject_hash,window_start));`);
+ if(withAuthLimiter)sqlite.exec(`CREATE TABLE auth_login_rate_limits(id TEXT PRIMARY KEY,bucket TEXT NOT NULL,subject_hash TEXT NOT NULL,window_start INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(bucket,subject_hash,window_start));`);
+ const statements=[];
+ const d1={
+  prepare(sql){
+   let params=[];
+   statements.push(sql);
+   return{
+    bind(...values){params=values;return this;},
+    first(){return sqlite.prepare(sql).get(...params)??null;},
+    all(){return{results:sqlite.prepare(sql).all(...params)};},
+    run(){const r=sqlite.prepare(sql).run(...params);return{meta:{changes:Number(r.changes)}};}
+   };
+  },
+  async batch(batch){
+   sqlite.exec("BEGIN IMMEDIATE;");
+   try{const r=batch.map(s=>s.run());sqlite.exec("COMMIT;");return r;}
+   catch(e){sqlite.exec("ROLLBACK;");throw e;}
+  }
+ };
+ return{sqlite,d1,statements};
+}
+function req(body,ip="203.0.113.20",contentType="application/json"){
+ return new Request("https://api.example/api/auth/login",{method:"POST",headers:{"content-type":contentType,"cf-connecting-ip":ip},body});
+}
+function body(email,password="incorrect-password"){return JSON.stringify({email,password});}
+async function passwordHash(password){
+ const salt=Uint8Array.from({length:16},(_,i)=>i+1);
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),{name:"PBKDF2"},false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},key,256);
+ const b64=x=>Buffer.from(x).toString("base64url");
+ return `pbkdf2$100000$${b64(salt)}$${b64(new Uint8Array(bits))}`;
+}
+
+test("login fails closed when auth limiter migration is absent without request-time DDL",async()=>{
+ const{d1,statements}=makeD1({withAuthLimiter:false});
+ const response=await worker.fetch(req(body("missing@example.test")), {DB:d1});
+ assert.equal(response.status,503);
+ assert.equal((await response.json()).error,"LOGIN_RATE_LIMIT_UNAVAILABLE");
+ assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
+});
+
+test("login body is bounded and malformed requests count only the IP bucket",async()=>{
+ const{sqlite,d1,statements}=makeD1();
+ const oversized=await worker.fetch(req(JSON.stringify({email:"large@example.test",password:"x".repeat(9000)})),{DB:d1});
+ assert.equal(oversized.status,413);
+ const malformed=await worker.fetch(req("{"),{DB:d1});
+ assert.equal(malformed.status,400);
+ const wrongType=await worker.fetch(req("{}", "203.0.113.20","text/plain"),{DB:d1});
+ assert.equal(wrongType.status,415);
+ const row=sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:203.0.113.20"),windowStart());
+ assert.equal(row.attempts,3);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='email'").get().n,0);
+ assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
+});
+
+test("five failed attempts for one email block the sixth and set Retry-After",async()=>{
+ const{sqlite,d1}=makeD1(),email="person@example.test",ip="203.0.113.21";
+ for(let i=0;i<5;i++){
+  const r=await worker.fetch(req(body(email),ip),{DB:d1});
+  assert.equal(r.status,401);
+ }
+ const blocked=await worker.fetch(req(body(email),ip),{DB:d1});
+ assert.equal(blocked.status,429);
+ assert.ok(Number(blocked.headers.get("retry-after"))>=1);
+ assert.equal((await blocked.json()).error,"LOGIN_RATE_LIMITED");
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=? AND window_start=?").get(sha("email:"+email),windowStart()).attempts,5);
+});
+
+test("IP bucket counts failures across distinct email addresses",async()=>{
+ const{sqlite,d1}=makeD1(),ip="203.0.113.22";
+ for(let i=0;i<20;i++){
+  const r=await worker.fetch(req(body(`person${i}@example.test`),ip),{DB:d1});
+  assert.equal(r.status,401);
+ }
+ const ipRow=sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart());
+ assert.equal(ipRow.attempts,20);
+ const blocked=await worker.fetch(req(body("another@example.test"),ip),{DB:d1});
+ assert.equal(blocked.status,429);
+});
+
+test("successful login clears email failures but preserves IP history",async()=>{
+ const{sqlite,d1}=makeD1(),email="valid@example.test",ip="203.0.113.23",password="correct-password-123";
+ const hash=await passwordHash(password);
+ sqlite.prepare("INSERT INTO users(id,role,email,first_name,last_name,status,password_hash) VALUES(?,?,?,?,?,?,?)").run("u1","client",email,"Test","User","active",hash);
+ for(let i=0;i<4;i++)await worker.fetch(req(body(email),ip),{DB:d1});
+ const success=await worker.fetch(req(body(email,password),ip),{DB:d1});
+ assert.equal(success.status,200);
+ assert.ok(success.headers.get("set-cookie")?.includes("HttpOnly"));
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=?").get(sha("email:"+email)).n,0);
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,5);
+});
+
+test("global mutating rate limiter also fails closed if its migration is missing",async()=>{
+ const{d1,statements}=makeD1({withGlobalLimiter:false});
+ const response=await worker.fetch(req(body("person@example.test")), {DB:d1});
+ assert.equal(response.status,503);
+ assert.equal((await response.json()).error,"RATE_LIMIT_SCHEMA_UNAVAILABLE");
+ assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
+});
