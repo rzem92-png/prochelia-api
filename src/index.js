@@ -13,54 +13,86 @@ const SECURITY_DEVICE_TTL_SECONDS = 60 * 60 * 24 * 30;
 const SESSION_COOKIE = 'prochelia_session';
 const PBKDF2_ITERATIONS = 100000;
 const PAYMENT_WEBHOOK_MAX_BYTES = 64 * 1024;
+const JSON_REQUEST_MAX_BYTES = 256 * 1024;
 
-export async function readBoundedWebhookBody(request, maxBytes = PAYMENT_WEBHOOK_MAX_BYTES) {
+export async function readBoundedRequestBody(request, maxBytes = JSON_REQUEST_MAX_BYTES) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new TypeError('maxBytes must be a positive safe integer');
   const declared = request.headers.get('content-length');
   let declaredLength = null;
   if (declared !== null) {
-    if (!/^\d+$/.test(declared)) return { ok: false, status: 400, error: 'INVALID_WEBHOOK_CONTENT_LENGTH' };
+    if (!/^\\d+$/.test(declared)) return { ok: false, status: 400, error: 'INVALID_CONTENT_LENGTH' };
     declaredLength = Number(declared);
-    if (!Number.isSafeInteger(declaredLength)) return { ok: false, status: 400, error: 'INVALID_WEBHOOK_CONTENT_LENGTH' };
-    if (declaredLength > maxBytes) return { ok: false, status: 413, error: 'WEBHOOK_BODY_TOO_LARGE' };
+    if (!Number.isSafeInteger(declaredLength)) return { ok: false, status: 400, error: 'INVALID_CONTENT_LENGTH' };
+    if (declaredLength > maxBytes) return { ok: false, status: 413, error: 'BODY_TOO_LARGE' };
   }
 
   const reader = request.body?.getReader();
-  if (!reader) return { ok: true, body: '', byteLength: 0 };
+  if (!reader) {
+    if (declaredLength !== null && declaredLength !== 0) return { ok: false, status: 400, error: 'CONTENT_LENGTH_MISMATCH' };
+    return { ok: true, bytes: new Uint8Array(0), byteLength: 0 };
+  }
   const chunks = [];
   let total = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!(value instanceof Uint8Array)) return { ok: false, status: 400, error: 'WEBHOOK_BODY_READ_FAILED' };
-      total += value.byteLength;
-      if (total > maxBytes) {
+      if (!(value instanceof Uint8Array)) return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
+      if (value.byteLength > maxBytes - total) {
         try { await reader.cancel(); } catch {}
-        return { ok: false, status: 413, error: 'WEBHOOK_BODY_TOO_LARGE' };
+        return { ok: false, status: 413, error: 'BODY_TOO_LARGE' };
       }
+      total += value.byteLength;
       chunks.push(value);
     }
   } catch {
-    return { ok: false, status: 400, error: 'WEBHOOK_BODY_READ_FAILED' };
+    return { ok: false, status: 400, error: 'BODY_READ_FAILED' };
   } finally {
     try { reader.releaseLock(); } catch {}
   }
 
-  if (declaredLength !== null && declaredLength !== total) {
-    return { ok: false, status: 400, error: 'WEBHOOK_CONTENT_LENGTH_MISMATCH' };
-  }
+  if (declaredLength !== null && declaredLength !== total) return { ok: false, status: 400, error: 'CONTENT_LENGTH_MISMATCH' };
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return { ok: true, bytes, byteLength: total };
+}
+
+export async function readBoundedWebhookBody(request, maxBytes = PAYMENT_WEBHOOK_MAX_BYTES) {
+  const bounded = await readBoundedRequestBody(request, maxBytes);
+  if (!bounded.ok) {
+    const errors = {
+      INVALID_CONTENT_LENGTH: 'INVALID_WEBHOOK_CONTENT_LENGTH',
+      BODY_TOO_LARGE: 'WEBHOOK_BODY_TOO_LARGE',
+      BODY_READ_FAILED: 'WEBHOOK_BODY_READ_FAILED',
+      CONTENT_LENGTH_MISMATCH: 'WEBHOOK_CONTENT_LENGTH_MISMATCH'
+    };
+    return { ok: false, status: bounded.status, error: errors[bounded.error] || 'WEBHOOK_BODY_READ_FAILED' };
+  }
   try {
-    const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-    return { ok: true, body, byteLength: total };
+    const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bounded.bytes);
+    return { ok: true, body, byteLength: bounded.byteLength };
   } catch {
     return { ok: false, status: 400, error: 'INVALID_WEBHOOK_UTF8' };
+  }
+}
+
+export async function readBoundedJson(request, maxBytes = JSON_REQUEST_MAX_BYTES) {
+  const bounded = await readBoundedRequestBody(request, maxBytes);
+  if (!bounded.ok) return bounded;
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bounded.bytes);
+  } catch {
+    return { ok: false, status: 400, error: 'INVALID_JSON_UTF8' };
+  }
+  try {
+    return { ok: true, body: JSON.parse(text), byteLength: bounded.byteLength };
+  } catch {
+    return { ok: false, status: 400, error: 'INVALID_JSON' };
   }
 }
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -77,8 +109,8 @@ function json(data, status = 200, extraHeaders = {}) {
 }
 
 async function readJson(request) {
-  try { return await request.json(); }
-  catch { return null; }
+  const result = await readBoundedJson(request);
+  return result.ok ? result.body : null;
 }
 
 function clean(value) {
@@ -3737,6 +3769,15 @@ handle = async function(request,env){
     if (preflightPath === '/api/payments/webhook') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'PAYMENT_WEBHOOK_NOT_CONFIGURED',version:VERSION,retryable:true},503);
+    }
+    // Bound every mutating request body before rate-limit/schema/route side effects.
+    // API request bodies are currently JSON; no upload route is wired in this Worker.
+    if (isMutatingMethod(preflightMethod) && request.body) {
+      const bounded = await readBoundedRequestBody(request);
+      if (!bounded.ok) return json({ok:false,error:bounded.error,version:VERSION},bounded.status);
+      const headers = new Headers(request.headers);
+      headers.delete('content-length');
+      request = new Request(request.url,{method:request.method,headers,body:bounded.bytes,signal:request.signal,redirect:request.redirect});
     }
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
