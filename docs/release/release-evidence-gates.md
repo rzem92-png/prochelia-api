@@ -1,0 +1,106 @@
+# PROCHÉLIA — Release Evidence Gates (living checklist)
+
+**Snapshot:** 2026-11-28  
+**Status:** DRAFT / PRODUCTION NO-GO  
+**Purpose:** distinguish code/CI evidence from live Preview integration, legal review and human release approval. This is an evidence ledger, not certification.
+
+## Release invariants
+- No Production deploy, live PSP/payment/payout/refund, Production D1 migration, destructive action, secret rotation, or irreversible Nexus Supra action without explicit human approval and the relevant protected release gate.
+- Fail closed on unknown tenant/session/role/schema, provider configuration, signature/replay status, jurisdiction, restore integrity, or approval state.
+- No synthetic test data mixed with real personal or sensitive data.
+- Every gate needs owner, evidence URL/commit/deployment, date, scope and expiration/recheck date.
+
+## P0 gates — must be closed before public/production launch
+
+### Identity, tenant and access
+- [ ] Canonical D1 migration chain reconciled (prefixes, IDs, checksums, registry, schema); legacy/candidate migrations reviewed for duplicate/conflicting DDL.
+- [ ] Isolated backup verified before any Preview migration; migration plan, rollback/recovery and human approval recorded.
+- [ ] Tenant/workspace foundation applied only to isolated Preview after approval; actual schema and constraints verified.
+- [ ] Server-derived active tenant context; never trust browser tenant IDs.
+- [ ] Cross-tenant isolation proven for read/write/list/search/export/background jobs/approval/finance/claims/files; adversarial tenant A/B IDOR tests.
+- [ ] Membership lifecycle: invite, accept, role change, revoke, leave, owner recovery, suspension and concurrent bootstrap tested.
+- [ ] Session lifecycle: secure cookies, expiry, rotation, logout invalidation, CSRF, Origin/Fetch Metadata and session-context change tests.
+- [ ] Account access: enforce 2FA, least privilege, token inventory, branch protection, mandatory independent approvals and immutable workflow actions.
+
+### Cloudflare / deployment / build
+- [ ] Pages and Worker branch/environment bindings verified against exact reviewed commit.
+- [ ] Preview intentionally configured and runtime smoke proven; latest audit noted Worker Builds previews_enabled=false and no Preview build records.
+- [ ] Build scripts/stacked branch dependencies resolved; exact-head build/test and artifact logs available.
+- [ ] Production/Preview origins, service bindings, D1/R2 resources and feature-worker origin drift reconciled.
+- [ ] CORS allowlist minimal, active, exact HTTPS origins; stale Preview origins removed via approved change.
+- [ ] Production deployment remains disabled until explicit release approval; rollback and deployment provenance tested.
+
+### Database / backup / restore / R2
+- [ ] Migration ledger/schema comparison on exact bound DB; do not rely on metadata table counts alone.
+- [ ] R2 bucket name, account, jurisdiction, endpoint and access policy independently verified.
+- [ ] EU backup encrypted; key custody/rotation/access reviewed; manifest/signature/hash validated.
+- [ ] Isolated restore drill: integrity_check, foreign_key_check, schema/migration diff, tenant/payment invariants; restore proof retained.
+- [ ] Retention/deletion/legal-hold policy and cleanup of temporary plaintext artifacts tested.
+- [ ] Failure drills: interrupted export/download, corruption, wrong key/bucket/region, timeout, cleanup failure, access denied.
+
+### API, security and data integrity
+- [ ] Auth/RBAC/ownership checks cover every route and method; deny-by-default tests.
+- [ ] Request limits enforced on declared and streamed bodies; invalid UTF-8, media type, schema, chunk, stream-error and cancellation paths tested.
+- [ ] Uniform response headers, CSP/CORS, cache/no-store and error/early-return coverage reviewed.
+- [ ] Rate limits/abuse protection validated under concurrency; trusted-proxy/IP assumptions reviewed.
+- [ ] Webhook remains inert until provider signature, timestamp/freshness, merchant/account binding, atomic event claim, replay, idempotency and reconciliation are proven.
+- [ ] Logs avoid request URLs/query/body/secrets/PII; retention, redaction, access and alerting documented.
+- [ ] Dependency/action versions pinned, supply-chain and secret scans, CI runner reliability and artifact retention reviewed.
+
+### Nexus Supra / automation
+- [ ] Tenant- and permission-scoped jobs; input/output schema validation and prompt-injection boundary tests.
+- [ ] Durable queue state, lease/heartbeat, fencing token and conditional finalization implemented/tested.
+- [ ] Bounded retry/backoff/jitter, max attempts, terminal DLQ and operator alert.
+- [ ] Reconcile uncertain external side effects before replay; financial/provider jobs never auto-replayed without idempotency proof.
+- [ ] Human approval binds actor, tenant, resource, payload hash, amount/currency, expiry and one-time atomic consumption.
+- [ ] Model/tool permissions, privacy, fairness, explanations and emergency stop verified; legal/financial decisions remain human-governed.
+
+### Business journeys and finance
+- [ ] Client/provider/admin onboarding, profile, verification, availability, matching, assignment, mission transitions, cancellations, claims and dispute journey tested end-to-end on Preview.
+- [ ] Quote snapshot immutable: currency, fees, taxes, commission, provider amount, expiry and version.
+- [ ] Financial ledger double-entry/reversal/idempotency, tenant scope, reconciliation and currency handling tested.
+- [ ] Dashboard distinguishes reconciled actuals, unreconciled actuals and forecast; never labels ledger balance as available cash.
+- [ ] PSP adapter and Stripe Sandbox full E2E: onboarding, intent/checkout, webhook, replay, partial/full refund, disputes, payout and reconciliation.
+- [ ] Real payment capability remains disabled until approvals, operational and legal checks.
+
+### Legal / privacy / territories
+- [ ] Model-of-activity qualification (marketplace/intermediary/direct provider/mandate/employer/regulated services/payment facilitation) reviewed per territory.
+- [ ] France/EU consumer disclosures, contracting professional identity, pricing/fees, withdrawal/exceptions, cancellation/refund, mediation, reviews, promotions and DGCCRF requirements checked against current official sources.
+- [ ] DSA classification, obligations/exemptions, trader traceability and reporting assessed; applicability recorded rather than assumed.
+- [ ] DAC7 applicability, diligence, registration and reporting reviewed.
+- [ ] GDPR/CNIL: purpose/minimization, rights, retention, processors/Art.28, transfers, AIPD screening, breach process and security evidence.
+- [ ] Algeria: current official texts, local consumer/e-commerce/data/payment rules, currency/PSP, qualifications/insurance and implementation instructions independently revalidated.
+- [ ] Each future country has its own launch gate; official sources/date and legal counsel approval attached.
+- [ ] No claim of legal compliance/certification before qualified human review.
+
+### UX, accessibility, reliability
+- [ ] Responsive mobile/desktop, keyboard/screen-reader, contrast, loading/empty/error/offline/retry states.
+- [ ] No mock/prototype/local-storage business state in production-facing flows; all actions API-backed and authorized.
+- [ ] Privacy-safe complaint/document uploads: malware scanning, access controls, retention, safe download and content type.
+- [ ] Notifications consent-aware, deduplicated and contain no sensitive payload.
+- [ ] Resilience: timeout, partial dependency failure, degraded mode, backup/restore, rollback and incident response exercises.
+
+## Current known evidence / blockers (verify freshness before relying)
+- Preview D1 UUID e3cf167c-37e1-4d72-9ac6-b3e27c14b97f: registry through 0022_supra_persisted_approvals.sql; tenant foundation tables were absent in latest read-only check. No migration executed.
+- Frontend PR #114 Preview build failure: MODULE_NOT_FOUND scripts/build-pages.mjs on stacked branch; CI run failure has missing job steps/logs, cause UNKNOWN.
+- Cloudflare account 2FA enforcement was observed false; admin action required.
+- Preview CORS contained many historical Pages Preview origins; cleanup/revalidation required.
+- API PR #496 body guard/webhook: exact-head security/build workflows passed; webhook remains inert (503); no PSP E2E.
+- API PR #478 tenant bootstrap: exact-head build, V7 and migration SQL workflows passed; draft and not deployed; D1 migration not applied.
+- API PR #486 R2 jurisdiction/cleanup: configuration/security/migration tests passed at last check; draft; no backup/restore executed.
+- API PR #491/#492 headers and body guard: tests/build reported PASS at reviewed heads; draft and undeployed; route-wide schemas/limits remain open.
+- Compliance matrix PR #498/#501 documentation only and draft; legal validation pending.
+- Production, live payments and remote Production migrations remain NO-GO.
+
+## Evidence record template
+For each checkbox, record:
+- Gate ID / scope:
+- Owner:
+- Source commit / PR / workflow / deployment / resource:
+- Test or operational evidence:
+- Result: PASS / FAIL / UNKNOWN / NOT APPLICABLE (with rationale):
+- Date verified / expiry or recheck:
+- Reviewer / approval:
+- Residual risk and follow-up:
+
+**Unknown is not PASS. CI green is not deployment/runtime acceptance. Documentation is not implementation. Preview is not Production.**
