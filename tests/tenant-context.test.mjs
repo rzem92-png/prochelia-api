@@ -191,6 +191,61 @@ test("tenant selection rejects malformed JSON and oversized payloads before D1 m
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
 });
 
+test("tenant selection rejects non-byte stream chunks and cancels the reader", async () => {
+  const { d1, sqlite } = makeD1();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue("not bytes"); },
+    cancel() { cancelled = true; }
+  });
+  const response = await worker.fetch(new Request("https://preview.example/api/tenant/context/select", {
+    method: "POST",
+    headers: { cookie: `prochelia_session=${sessionToken}`, "content-type": "application/json" },
+    body,
+    duplex: "half"
+  }), { DB: d1 });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "JSON_INVALID");
+  assert.equal(cancelled, true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
+test("tenant selection rejects errored streams without D1 mutation", async () => {
+  const { d1, sqlite } = makeD1();
+  const body = new ReadableStream({
+    start(controller) { controller.error(new Error("synthetic stream failure")); }
+  });
+  const response = await worker.fetch(new Request("https://preview.example/api/tenant/context/select", {
+    method: "POST",
+    headers: { cookie: `prochelia_session=${sessionToken}`, "content-type": "application/json" },
+    body,
+    duplex: "half"
+  }), { DB: d1 });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "JSON_INVALID");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
+test("tenant selection cancels an oversized streamed body and does not mutate D1", async () => {
+  const { d1, sqlite } = makeD1();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(JSON.stringify({ tenantId: "t2", note: "x".repeat(3000) })));
+    },
+    cancel() { cancelled = true; }
+  });
+  const response = await worker.fetch(new Request("https://preview.example/api/tenant/context/select", {
+    method: "POST",
+    headers: { cookie: `prochelia_session=${sessionToken}`, "content-type": "application/json" },
+    body,
+    duplex: "half"
+  }), { DB: d1 });
+  assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
 test("personal tenant bootstrap is idempotent and never trusts a caller tenant ID", async () => {
   const { sqlite, d1 } = makeD1();
   const first = await worker.fetch(request("/api/tenant/bootstrap", "POST", {
@@ -218,11 +273,38 @@ test("personal tenant bootstrap is idempotent and never trusts a caller tenant I
   const owner = sqlite.prepare("SELECT user_id FROM tenant_memberships WHERE tenant_id=? AND role='OWNER'").get(firstBody.tenant.id);
   assert.equal(owner.user_id, "u2");
   const events = sqlite.prepare("SELECT event_type,actor_user_id,details_json FROM tenant_audit_events WHERE tenant_id=? ORDER BY created_at,id").all(firstBody.tenant.id);
-  assert.equal(events.length, 2);
-  assert.deepEqual(events.map(event => event.event_type), ["PERSONAL_TENANT_BOOTSTRAP_REQUESTED", "PERSONAL_TENANT_BOOTSTRAP_REQUESTED"]);
+  assert.equal(events.length, 1, "bootstrap audit event is written once, not on every retry");
+  assert.deepEqual(events.map(event => event.event_type), ["PERSONAL_TENANT_BOOTSTRAP_REQUESTED"]);
   assert.ok(events.every(event => event.actor_user_id === "u2"));
   assert.throws(() => sqlite.prepare("UPDATE tenant_audit_events SET details_json='{}' WHERE tenant_id=?").run(firstBody.tenant.id), /TENANT_AUDIT_EVENTS_APPEND_ONLY/);
   assert.throws(() => sqlite.prepare("DELETE FROM tenant_audit_events WHERE tenant_id=?").run(firstBody.tenant.id), /TENANT_AUDIT_EVENTS_APPEND_ONLY/);
+});
+
+
+test("parallel personal tenant bootstrap calls converge to one tenant, OWNER and bootstrap audit event", async () => {
+  const { sqlite, d1 } = makeD1();
+  const results = await Promise.all([
+    bootstrapPersonalTenant(d1, "u2", "First name"),
+    bootstrapPersonalTenant(d1, "u2", "Second name")
+  ]);
+  assert.ok(results.every(result => result.ok));
+  assert.equal(new Set(results.map(result => result.tenant.id)).size, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='u2'").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_memberships WHERE tenant_id=? AND user_id='u2' AND role='OWNER' AND status='ACTIVE'").get(results[0].tenant.id).n, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_audit_events WHERE tenant_id=? AND event_type='PERSONAL_TENANT_BOOTSTRAP_REQUESTED'").get(results[0].tenant.id).n, 1);
+});
+
+
+
+test("personal tenant display names collapse tabs and newlines and default blank names", async () => {
+  const { sqlite, d1 } = makeD1();
+  const first = await bootstrapPersonalTenant(d1, "u2", "  Espace\t\tDeux\n  ");
+  assert.equal(first.tenant.name, "Espace Deux");
+  sqlite.prepare("INSERT INTO users(id,role,email,first_name,last_name,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
+    .run("u3","client","u3@example.test","Three","User","active","2026-01-01","2026-01-01");
+  const blank = await bootstrapPersonalTenant(d1, "u3", " \t\n ");
+  assert.equal(blank.tenant.name, "Espace personnel");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL'").get().n, 3);
 });
 
 test("personal tenant bootstrap does not reactivate a revoked membership", async () => {
@@ -240,4 +322,27 @@ test("personal tenant bootstrap batch is atomic when the user does not exist", a
   const { sqlite, d1 } = makeD1();
   await assert.rejects(() => bootstrapPersonalTenant(d1, "missing-user", "Workspace"));
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='missing-user'").get().n, 0);
+});
+
+
+test("personal tenant bootstrap rejects invalid display names before any tenant mutation", async () => {
+  const { sqlite, d1 } = makeD1();
+  const tooLong = await worker.fetch(request("/api/tenant/bootstrap", "POST", { displayName: "x".repeat(161) }, sessionTokenU2), { DB: d1 });
+  assert.equal(tooLong.status, 400);
+  assert.equal((await tooLong.json()).error, "TENANT_DISPLAY_NAME_INVALID");
+
+  const wrongType = await worker.fetch(request("/api/tenant/bootstrap", "POST", { displayName: { nested: "value" } }, sessionTokenU2), { DB: d1 });
+  assert.equal(wrongType.status, 400);
+  assert.equal((await wrongType.json()).error, "TENANT_DISPLAY_NAME_INVALID");
+
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='u2'").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_audit_events").get().n, 0);
+});
+
+
+test("tenant mutations use sensitive rate limits and rate-limit identity trusts only Cloudflare IP", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(source, /path\.startsWith\('\/api\/tenant\/'\)/);
+  assert.match(source, /clean\(request\.headers\.get\('CF-Connecting-IP'\)\) \|\| 'unknown'/);
+  assert.doesNotMatch(source, /get\('X-Forwarded-For'\)/);
 });

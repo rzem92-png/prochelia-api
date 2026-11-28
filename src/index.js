@@ -27,9 +27,51 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
+async function cancelJsonReader(reader) {
+  try { await reader.cancel(); } catch {}
+}
+
 async function readJson(request) {
-  try { return await request.json(); }
-  catch { return null; }
+  if (!request?.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      let result;
+      try { result = await reader.read(); }
+      catch {
+        await cancelJsonReader(reader);
+        return null;
+      }
+      if (result.done) break;
+      if (!(result.value instanceof Uint8Array)) {
+        await cancelJsonReader(reader);
+        return null;
+      }
+      total += result.value.byteLength;
+      if (total > MAX_JSON_BODY_BYTES) {
+        await cancelJsonReader(reader);
+        return null;
+      }
+      chunks.push(result.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  try {
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
 }
 
 function clean(value) {
@@ -3159,21 +3201,32 @@ async function readTenantContextJson(request,maxBytes=2048) {
   const declared=request.headers.get('content-length');
   if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>maxBytes)) return {ok:false,error:'BODY_TOO_LARGE'};
   if(!request.body) return {ok:false,error:'JSON_REQUIRED'};
+  const reader=request.body.getReader();
+  const decoder=new TextDecoder();
+  let text='',total=0;
+  async function cancelBestEffort() { try { await reader.cancel(); } catch {} }
   try {
-    const reader=request.body.getReader();
-    const decoder=new TextDecoder();
-    let text='',total=0;
     while(true) {
       const chunk=await reader.read();
       if(chunk.done) break;
+      if(!(chunk.value instanceof Uint8Array)) {
+        await cancelBestEffort();
+        return {ok:false,error:'JSON_INVALID'};
+      }
       total+=chunk.value.byteLength;
-      if(total>maxBytes) { await reader.cancel(); return {ok:false,error:'BODY_TOO_LARGE'}; }
+      if(total>maxBytes) {
+        await cancelBestEffort();
+        return {ok:false,error:'BODY_TOO_LARGE'};
+      }
       text+=decoder.decode(chunk.value,{stream:true});
     }
     text+=decoder.decode();
     return {ok:true,value:JSON.parse(text)};
   } catch {
+    await cancelBestEffort();
     return {ok:false,error:'JSON_INVALID'};
+  } finally {
+    try { reader.releaseLock(); } catch {}
   }
 }
 
@@ -3667,7 +3720,7 @@ async function productionSafetySchema(env){
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
   return sha256Hex(`${ip}|${route}`);
 }
 
@@ -3679,6 +3732,7 @@ async function productionRateLimit(request,env){
     path.startsWith('/api/security/') ||
     path.startsWith('/api/payments/') ||
     path.startsWith('/api/support/') ||
+    path.startsWith('/api/tenant/') ||
     path==='/api/complaints' ||
     path==='/api/jobs/process' ||
     path==='/api/system/backup/run';
