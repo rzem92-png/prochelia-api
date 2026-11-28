@@ -163,3 +163,28 @@ test("invalid email format returns credential error and still counts the trusted
  assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,1);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='email'").get().n,0);
 });
+test("unknown, inactive and malformed-hash accounts still perform one PBKDF2 verification",async()=>{
+ const original=crypto.subtle.deriveBits;
+ let calls=0;
+ crypto.subtle.deriveBits=async function(...args){calls++;return original.apply(this,args);};
+ try {
+  const cases=[
+   {email:"unknown@example.test",insert:null},
+   {email:"inactive@example.test",insert:["u-inactive","inactive@example.test","inactive",null]},
+   {email:"corrupt@example.test",insert:["u-corrupt","corrupt@example.test","active","not-a-pbkdf2-hash"]}
+  ];
+  for(const [index,item] of cases.entries()){
+   const{sqlite,d1}=makeD1();
+   if(item.insert){
+    sqlite.prepare("INSERT INTO users(id,role,email,first_name,last_name,status,password_hash) VALUES(?,?,?,?,?,?,?)")
+      .run(item.insert[0],"client",item.insert[1],"Test","User",item.insert[2],item.insert[3]);
+   }
+   calls=0;
+   const response=await worker.fetch(req(body(item.email,"wrong-password-123"),"203.0.113."+String(80+index)),{DB:d1});
+   assert.equal(response.status,401);
+   assert.equal(calls,1, item.email+" must perform one PBKDF2 verification using the account hash or dummy hash");
+  }
+ } finally {
+  crypto.subtle.deriveBits=original;
+ }
+});
