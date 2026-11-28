@@ -85,7 +85,7 @@ test("five failed attempts for one email block the sixth and set Retry-After",as
  assert.equal(blocked.status,429);
  assert.ok(Number(blocked.headers.get("retry-after"))>=1);
  assert.equal((await blocked.json()).error,"LOGIN_RATE_LIMITED");
- assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=? AND window_start=?").get(sha("email:"+email),windowStart()).attempts,5);
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=? AND window_start=?").get(sha("email:"+email),windowStart()).attempts,6,"the blocked sixth reservation is also recorded");
 });
 
 test("IP bucket counts failures across distinct email addresses",async()=>{
