@@ -137,3 +137,12 @@ test("concurrent same-IP attempts cannot exceed the twenty-attempt reservation l
  assert.deepEqual(statuses,[...Array(20).fill(401),429]);
  assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,21);
 });
+test("invalid email format returns credential error and still counts the trusted IP",async()=>{
+ const{sqlite,d1}=makeD1();
+ const ip="203.0.113.60";
+ const response=await worker.fetch(req(body("not-an-email"),ip),{DB:d1});
+ assert.equal(response.status,401);
+ assert.equal((await response.json()).error,"INVALID_CREDENTIALS");
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,1);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='email'").get().n,0);
+});
