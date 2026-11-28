@@ -268,3 +268,18 @@ test("personal tenant bootstrap batch is atomic when the user does not exist", a
   await assert.rejects(() => bootstrapPersonalTenant(d1, "missing-user", "Workspace"));
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='missing-user'").get().n, 0);
 });
+
+
+test("personal tenant bootstrap rejects invalid display names before any tenant mutation", async () => {
+  const { sqlite, d1 } = makeD1();
+  const tooLong = await worker.fetch(request("/api/tenant/bootstrap", "POST", { displayName: "x".repeat(161) }, sessionTokenU2), { DB: d1 });
+  assert.equal(tooLong.status, 400);
+  assert.equal((await tooLong.json()).error, "TENANT_DISPLAY_NAME_INVALID");
+
+  const wrongType = await worker.fetch(request("/api/tenant/bootstrap", "POST", { displayName: { nested: "value" } }, sessionTokenU2), { DB: d1 });
+  assert.equal(wrongType.status, 400);
+  assert.equal((await wrongType.json()).error, "TENANT_DISPLAY_NAME_INVALID");
+
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='u2'").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_audit_events").get().n, 0);
+});
