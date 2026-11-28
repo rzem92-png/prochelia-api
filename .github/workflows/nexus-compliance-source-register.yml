@@ -10,7 +10,7 @@ on:
       - 'tests/nexus-compliance-territory-matrix.test.mjs'
       - '.github/workflows/nexus-compliance-source-register.yml'
   push:
-    branches: [main]
+    branches: [main, supra-compliance-machine-register-current-law-20261128]
     paths:
       - 'docs/compliance/official-source-register-*.json'
       - 'docs/compliance/territory-activity-matrix-*.json'
@@ -18,6 +18,13 @@ on:
       - 'src/nexus-compliance-territory-matrix.js'
       - 'tests/nexus-compliance-source-register.test.mjs'
       - 'tests/nexus-compliance-territory-matrix.test.mjs'
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-compliance-source-register-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   metadata-only-guard:
     runs-on: ubuntu-latest
