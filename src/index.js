@@ -898,6 +898,23 @@ async function ensurePaymentSchema(env) {
       processed INTEGER NOT NULL DEFAULT 0, payload_hash TEXT, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       processed_at TEXT, UNIQUE(provider, event_id)
     )`,
+    `CREATE TABLE IF NOT EXISTS payment_webhook_claims (
+      provider TEXT NOT NULL, event_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'processing', attempts INTEGER NOT NULL DEFAULT 1,
+      lease_expires_at TEXT NOT NULL, claim_token TEXT, last_error TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      processed_at TEXT, PRIMARY KEY(provider,event_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS payment_webhook_settlements (
+      id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL, transaction_id TEXT,
+      payout_id TEXT, settlement_type TEXT NOT NULL, user_id TEXT, amount_cents INTEGER NOT NULL,
+      applied INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      applied_at TEXT, UNIQUE(provider,event_id,settlement_type)
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once
+      ON payment_webhook_settlements(transaction_id,settlement_type) WHERE transaction_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_payout_once
+      ON payment_webhook_settlements(payout_id,settlement_type) WHERE payout_id IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS payment_disputes (
       id TEXT PRIMARY KEY, mission_id TEXT, transaction_id TEXT, client_id TEXT, intervenant_id TEXT,
       status TEXT NOT NULL DEFAULT 'open', reason TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
@@ -1122,42 +1139,105 @@ export function requiresAtomicFinancialSettlement(eventType) {
   ]).has(String(eventType || '').trim());
 }
 
+async function assertPaymentWebhookSchema(env) {
+  const required=['wallets','payment_transactions','payout_requests','payment_webhook_events','payment_webhook_claims','payment_webhook_settlements','payment_audit'];
+  const rows=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${required.map(()=>'?').join(',')})`).bind(...required).all();
+  const present=new Set((rows?.results||[]).map(row=>row.name));
+  const missing=required.filter(name=>!present.has(name));
+  if(missing.length) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:'+missing.join(','));
+  const claimColumns=await env.DB.prepare('PRAGMA table_info(payment_webhook_claims)').all();
+  if(!(claimColumns?.results||[]).some(column=>column.name==='claim_token')) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:payment_webhook_claims.claim_token');
+}
+
+async function reserveWebhookClaim(env, provider, eventId, payloadHash) {
+  const token=crypto.randomUUID();
+  const result=await env.DB.prepare(`INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token)
+    VALUES(?,?,?,'processing',1,datetime('now','+5 minutes'),?)
+    ON CONFLICT(provider,event_id) DO UPDATE SET
+      payload_hash=excluded.payload_hash,status='processing',attempts=payment_webhook_claims.attempts+1,
+      lease_expires_at=excluded.lease_expires_at,claim_token=excluded.claim_token,last_error=NULL,updated_at=CURRENT_TIMESTAMP
+    WHERE payment_webhook_claims.payload_hash=excluded.payload_hash AND
+      (payment_webhook_claims.status='failed' OR
+      (payment_webhook_claims.status<>'processed' AND payment_webhook_claims.lease_expires_at<=CURRENT_TIMESTAMP))`).bind(provider,eventId,payloadHash,token).run();
+  if(result.meta?.changes){
+    const row=await env.DB.prepare('SELECT payload_hash,claim_token FROM payment_webhook_claims WHERE provider=? AND event_id=?').bind(provider,eventId).first();
+    if(row?.payload_hash!==payloadHash) return {ok:false,reason:'EVENT_ID_PAYLOAD_MISMATCH'};
+    if(row?.claim_token!==token) return {ok:false,reason:'CLAIM_FENCED'};
+    return {ok:true,token};
+  }
+  const claim=await env.DB.prepare('SELECT status,payload_hash FROM payment_webhook_claims WHERE provider=? AND event_id=?').bind(provider,eventId).first();
+  if(!claim) return {ok:false,reason:'CLAIM_UNAVAILABLE'};
+  if(claim.payload_hash!==payloadHash) return {ok:false,reason:'EVENT_ID_PAYLOAD_MISMATCH'};
+  if(claim.status==='processed') return {ok:false,reason:'DUPLICATE'};
+  return {ok:false,reason:'CLAIM_BUSY'};
+}
+
+async function renewWebhookClaim(env,provider,eventId,token) {
+  const result=await env.DB.prepare(`UPDATE payment_webhook_claims SET lease_expires_at=datetime('now','+5 minutes'),updated_at=CURRENT_TIMESTAMP
+    WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP`).bind(provider,eventId,token).run();
+  if(!result.meta?.changes) throw new Error('WEBHOOK_CLAIM_FENCED');
+}
+
+async function finalizeWebhookClaim(env,provider,eventId,token) {
+  const result=await env.DB.prepare(`UPDATE payment_webhook_claims SET status='processed',processed_at=CURRENT_TIMESTAMP,lease_expires_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+    WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP`).bind(provider,eventId,token).run();
+  return !!result.meta?.changes;
+}
+
 async function paymentWebhook(request, env) {
-  // Reject unauthenticated and malformed events before any D1 schema access.
-  // This prevents arbitrary callers from triggering CREATE TABLE/INDEX writes.
-  const boundedBody = await readBoundedWebhookBody(request);
-  if (!boundedBody.ok) return json({ok:false,error:boundedBody.error,version:VERSION},boundedBody.status);
-  const raw = boundedBody.body;
-  if (!(await verifyWebhookSignature(request, env, raw))) return json({ok:false,error:'INVALID_WEBHOOK_SIGNATURE',version:VERSION},401);
-  let event;
-  try { event = JSON.parse(raw); } catch { return json({ok:false,error:'INVALID_WEBHOOK_JSON',version:VERSION},400); }
-  const provider = clean(event?.provider) || paymentProvider(env);
-  const eventId = clean(event?.id), type = clean(event?.type);
-  if (!eventId || !type || typeof event !== 'object' || Array.isArray(event)) {
-    return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
-  }
-  // Do not accept financial state transitions until the settlement ledger can
-  // atomically deduplicate by transaction/payout, not only by provider event ID.
-  if (requiresAtomicFinancialSettlement(type)) {
-    return json({ok:false,error:'ATOMIC_SETTLEMENT_LEDGER_REQUIRED',version:VERSION,retryable:true},503);
-  }
-  await ensurePaymentSchema(env);
+  if(!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  const boundedBody=await readBoundedWebhookBody(request);
+  if(!boundedBody.ok) return json({ok:false,error:boundedBody.error,version:VERSION},boundedBody.status);
+  const raw=boundedBody.body;
+  if(!(await verifyWebhookSignature(request,env,raw))) return json({ok:false,error:'INVALID_WEBHOOK_SIGNATURE',version:VERSION},401);
+  let event; try{event=JSON.parse(raw)}catch{return json({ok:false,error:'INVALID_WEBHOOK_JSON',version:VERSION},400);}
+  if(!event || typeof event!=='object' || Array.isArray(event)) return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
+  try { await assertPaymentWebhookSchema(env); } catch { return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',version:VERSION},503); }
+  const provider=paymentProvider(env), eventProvider=clean(event?.provider), eventId=clean(event?.id), type=clean(event?.type);
+  if(eventProvider && eventProvider!==provider) return json({ok:false,error:'WEBHOOK_PROVIDER_MISMATCH',version:VERSION},400);
+  if(!eventId||!type) return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
   const payloadHash=await sha256Base64url(raw);
-  const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_events (id,provider,event_id,event_type,signature_valid,payload_hash) VALUES (?,?,?,?,1,?)`).bind(crypto.randomUUID(),provider,eventId,type,payloadHash).run();
-  if(!inserted.meta?.changes) return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
+  const claim=await reserveWebhookClaim(env,provider,eventId,payloadHash);
+  if(!claim.ok){
+    if(claim.reason==='DUPLICATE') return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
+    if(claim.reason==='EVENT_ID_PAYLOAD_MISMATCH') return json({ok:false,error:'WEBHOOK_EVENT_ID_REUSED',version:VERSION},409);
+    return json({ok:false,error:'WEBHOOK_PROCESSING_IN_PROGRESS',version:VERSION},503);
+  }
+  const claimToken=claim.token;
+  try {
+  await env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_events (id,provider,event_id,event_type,signature_valid,payload_hash) VALUES (?,?,?,?,1,?)`).bind(crypto.randomUUID(),provider,eventId,type,payloadHash).run();
   const txId=clean(event?.data?.transaction_id), payoutId=clean(event?.data?.payout_id);
   if(txId){
     const tx=await env.DB.prepare('SELECT * FROM payment_transactions WHERE id=? LIMIT 1').bind(txId).first();
+    if(!tx) throw new Error('PAYMENT_TRANSACTION_NOT_FOUND');
     if(tx){
+      const eventAmount=event?.data?.amount_cents;
+      if(eventAmount!==undefined && (!Number.isSafeInteger(Number(eventAmount)) || Number(eventAmount)!==tx.gross_cents)) throw new Error('PAYMENT_AMOUNT_MISMATCH');
+      const eventCurrency=clean(event?.data?.currency);
+      if(eventCurrency && eventCurrency.toUpperCase()!==tx.currency.toUpperCase()) throw new Error('PAYMENT_CURRENCY_MISMATCH');
+      if(tx.provider && tx.provider!==provider) throw new Error('PAYMENT_PROVIDER_MISMATCH');
       const statusMap={payment_succeeded:'paid',charge_succeeded:'paid',payment_failed:'failed',charge_failed:'failed',payment_refunded:'refunded'};
       const newStatus=statusMap[type];
+      if(type==='payment_refunded' && tx.status==='paid') throw new Error('REFUND_REVERSAL_NOT_IMPLEMENTED');
       if(newStatus){
         const alreadyFinal = ['paid','failed','refunded'].includes(tx.status);
         if(!alreadyFinal){
-          await env.DB.prepare('UPDATE payment_transactions SET status=?,provider_payment_id=COALESCE(?,provider_payment_id),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(newStatus,clean(event?.data?.provider_payment_id)||null,txId).run();
           if(newStatus==='paid'){
             const wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(tx.intervenant_id).first();
-            if(wallet) await env.DB.prepare('UPDATE wallets SET available_cents=available_cents+?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(tx.net_intervenant_cents,wallet.id).run();
+            if(!wallet) throw new Error('PAYMENT_WALLET_MISSING');
+            if(wallet.user_id!==tx.intervenant_id) throw new Error('PAYMENT_WALLET_OWNER_MISMATCH');
+            if(wallet.currency!==tx.currency) throw new Error('PAYMENT_WALLET_CURRENCY_MISMATCH');
+            if(!Number.isSafeInteger(tx.net_intervenant_cents)||tx.net_intervenant_cents<0) throw new Error('PAYMENT_NET_AMOUNT_INVALID');
+            const settlementId=crypto.randomUUID();
+            await renewWebhookClaim(env,provider,eventId,claimToken);
+            await env.DB.batch([
+              env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM payment_transactions WHERE id=? AND status NOT IN ('paid','failed','refunded')) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(settlementId,provider,eventId,txId,'transaction_credit',tx.intervenant_id,tx.net_intervenant_cents,txId,provider,eventId,claimToken),
+              env.DB.prepare(`UPDATE payment_transactions SET status=?,provider_payment_id=COALESCE(?,provider_payment_id),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('paid','failed','refunded') AND EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type='transaction_credit' AND applied=0) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payment_id)||null,txId,provider,eventId,provider,eventId,claimToken),
+              env.DB.prepare(`UPDATE wallets SET available_cents=available_cents+(SELECT amount_cents FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type='transaction_credit' AND applied=0),updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type='transaction_credit' AND applied=0) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(provider,eventId,wallet.id,provider,eventId,provider,eventId,claimToken),
+              env.DB.prepare(`UPDATE payment_webhook_settlements SET applied=1,applied_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND settlement_type='transaction_credit' AND applied=0 AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(provider,eventId,provider,eventId,claimToken)
+            ]);
+          } else {
+            await env.DB.prepare('UPDATE payment_transactions SET status=?,provider_payment_id=COALESCE(?,provider_payment_id),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN (\'paid\',\'failed\',\'refunded\') AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status=\'processing\' AND lease_expires_at>CURRENT_TIMESTAMP)').bind(newStatus,clean(event?.data?.provider_payment_id)||null,txId,provider,eventId,claimToken).run();
           }
         }
       }
@@ -1165,20 +1245,51 @@ async function paymentWebhook(request, env) {
   }
   if(payoutId){
     const payout=await env.DB.prepare('SELECT * FROM payout_requests WHERE id=? LIMIT 1').bind(payoutId).first();
+    if(!payout) throw new Error('PAYOUT_REQUEST_NOT_FOUND');
     const statusMap={payout_processing:'processing',payout_paid:'completed',payout_failed:'failed',payout_canceled:'canceled'};
     const newStatus=statusMap[type];
     if(payout&&newStatus){
+      const payoutWallet=await env.DB.prepare('SELECT id,user_id,currency,reserved_cents FROM wallets WHERE id=? LIMIT 1').bind(payout.wallet_id).first();
+      if(!payoutWallet) throw new Error('PAYOUT_WALLET_MISSING');
+      if(payoutWallet.user_id!==payout.user_id) throw new Error('PAYOUT_WALLET_OWNER_MISMATCH');
+      if(payoutWallet.currency!==payout.currency) throw new Error('PAYOUT_CURRENCY_MISMATCH');
+      if(!Number.isSafeInteger(payout.amount_cents)||payout.amount_cents<=0) throw new Error('PAYOUT_AMOUNT_INVALID');
+      if(['completed','failed','canceled'].includes(newStatus)&&payoutWallet.reserved_cents<payout.amount_cents) throw new Error('PAYOUT_RESERVED_BALANCE_INSUFFICIENT');
+      if(payout.provider && payout.provider!==provider) throw new Error('PAYOUT_PROVIDER_MISMATCH');
+      const eventAmount=event?.data?.amount_cents;
+      if(eventAmount!==undefined && (!Number.isSafeInteger(Number(eventAmount)) || Number(eventAmount)!==payout.amount_cents)) throw new Error('PAYOUT_AMOUNT_MISMATCH');
+      const eventCurrency=clean(event?.data?.currency);
+      if(eventCurrency && eventCurrency.toUpperCase()!==payout.currency.toUpperCase()) throw new Error('PAYOUT_CURRENCY_MISMATCH');
       const alreadyFinal=['completed','failed','canceled'].includes(payout.status);
       if(!alreadyFinal){
-        if(newStatus==='completed') await env.DB.prepare(`UPDATE wallets SET reserved_cents=MAX(0,reserved_cents-?),paid_cents=paid_cents+?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(payout.amount_cents,payout.amount_cents,payout.wallet_id).run();
-        if(['failed','canceled'].includes(newStatus)) await env.DB.prepare(`UPDATE wallets SET reserved_cents=MAX(0,reserved_cents-?),available_cents=available_cents+?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(payout.amount_cents,payout.amount_cents,payout.wallet_id).run();
-        await env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,clean(event?.data?.failure_code)||null,clean(event?.data?.failure_message)||null,newStatus,payoutId).run();
+        if(['completed','failed','canceled'].includes(newStatus)){
+          const settlementType='payout_'+newStatus;
+          await renewWebhookClaim(env,provider,eventId,claimToken);
+          await env.DB.batch([
+            env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_settlements(id,provider,event_id,payout_id,settlement_type,user_id,amount_cents) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM payout_requests p JOIN wallets w ON w.id=p.wallet_id AND w.user_id=p.user_id WHERE p.id=? AND p.status NOT IN ('completed','failed','canceled') AND w.reserved_cents>=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(crypto.randomUUID(),provider,eventId,payoutId,settlementType,payout.user_id,payout.amount_cents,payoutId,payout.amount_cents,provider,eventId,claimToken),
+            env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('completed','failed','canceled') AND EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0) AND EXISTS(SELECT 1 FROM wallets WHERE id=? AND reserved_cents>=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,clean(event?.data?.failure_code)||null,clean(event?.data?.failure_message)||null,newStatus,payoutId,provider,eventId,settlementType,payout.wallet_id,payout.amount_cents,provider,eventId,claimToken),
+            env.DB.prepare(`UPDATE wallets SET reserved_cents=reserved_cents-?,paid_cents=paid_cents+CASE WHEN ?='completed' THEN ? ELSE 0 END,available_cents=available_cents+CASE WHEN ? IN ('failed','canceled') THEN ? ELSE 0 END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0) AND reserved_cents>=? AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(payout.amount_cents,newStatus,payout.amount_cents,newStatus,payout.amount_cents,payout.wallet_id,provider,eventId,settlementType,payout.amount_cents,provider,eventId,claimToken),
+            env.DB.prepare(`UPDATE payment_webhook_settlements SET applied=1,applied_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0 AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(provider,eventId,settlementType,provider,eventId,claimToken)
+          ]);
+        } else {
+          await env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('completed','failed','canceled') AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,clean(event?.data?.failure_code)||null,clean(event?.data?.failure_message)||null,payoutId,provider,eventId,claimToken).run();
+        }
       }
     }
   }
-  await env.DB.prepare('UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=?').bind(provider,eventId).run();
+  await renewWebhookClaim(env,provider,eventId,claimToken);
+  const eventDone=await env.DB.prepare(`UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(provider,eventId,provider,eventId,claimToken).run();
+  if(!eventDone.meta?.changes) throw new Error('WEBHOOK_CLAIM_FENCED');
   await paymentAudit(env,'PSP_WEBHOOK_PROCESSED',{transaction_id:txId,payout_id:payoutId,metadata:{provider,event_id:eventId,event_type:type}},'OK');
+  if(!(await finalizeWebhookClaim(env,provider,eventId,claimToken))) throw new Error('WEBHOOK_CLAIM_FENCED');
   return json({ok:true,version:VERSION,processed:true,event_id:eventId},200);
+  } catch(error) {
+    try {
+      await env.DB.prepare(`UPDATE payment_webhook_claims SET status='failed',last_error=?,lease_expires_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND status='processing' AND claim_token=?`).bind(clean(error?.message).slice(0,120)||'PROCESSING_ERROR',provider,eventId,claimToken).run();
+      await env.DB.prepare(`UPDATE payment_webhook_events SET processed=0 WHERE provider=? AND event_id=? AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='failed')`).bind(provider,eventId,provider,eventId,claimToken).run();
+    } catch {}
+    return json({ok:false,error:'WEBHOOK_PROCESSING_FAILED',version:VERSION},503);
+  }
 }
 
 async function openPaymentDispute(request, env) {
