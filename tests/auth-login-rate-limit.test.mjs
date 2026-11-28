@@ -109,7 +109,7 @@ test("successful login clears email failures but preserves IP history",async()=>
  assert.equal(success.status,200);
  assert.ok(success.headers.get("set-cookie")?.includes("HttpOnly"));
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=?").get(sha("email:"+email)).n,0);
- assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,5);
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=? AND window_start=?").get(sha("ip:"+ip),windowStart()).attempts,4,"successful authentication does not increment the failed-login IP bucket");
 });
 
 test("global mutating rate limiter also fails closed if its migration is missing",async()=>{
