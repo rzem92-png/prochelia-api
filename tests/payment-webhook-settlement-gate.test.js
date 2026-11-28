@@ -22,5 +22,5 @@ test("webhook no longer blocks supported settlement types and requires migrated 
   assert.doesNotMatch(handler,/requiresAtomicFinancialSettlement\(type\)/);
   assert.match(handler,/payment_webhook_settlements/);
   assert.match(handler,/await env\.DB\.batch\(/);
-  assert.match(handler,/PAYMENT_SCHEMA_NOT_MIGRATED/);
+  assert.match(handler,/PAYMENT_SCHEMA_NOT_READY/);
 });
