@@ -408,7 +408,9 @@ async function login(request, env) {
   const email = normalizeEmail(body?.email);
   const password = body?.password;
   const emailBucket = validEmail(email) ? email : null;
-  const rateLimit = await reserveAuthLoginRateLimit(env, request, emailBucket, { includeIp: false, includeEmail: true });
+  const rateLimit = emailBucket
+    ? await reserveAuthLoginRateLimit(env, request, emailBucket, { includeIp: false, includeEmail: true })
+    : { allowed: true };
   if (!rateLimit.allowed) {
     return json({ ok: false, error: rateLimit.unavailable ? 'LOGIN_RATE_LIMIT_UNAVAILABLE' : 'LOGIN_RATE_LIMITED', version: VERSION }, rateLimit.unavailable ? 503 : 429, { 'retry-after': String(rateLimit.retryAfter), 'cache-control': 'no-store' });
   }
