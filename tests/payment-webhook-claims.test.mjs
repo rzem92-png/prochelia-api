@@ -217,7 +217,7 @@ test("payout terminal settlement checks reserved balance in all atomic writes",(
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
   assert.match(handler,/JOIN wallets w ON w\.id=p\.wallet_id AND w\.user_id=p\.user_id AND w\.currency=p\.currency WHERE p\.id=\? AND p\.status NOT IN \('completed','failed','canceled'\) AND w\.reserved_cents>=\?/);
   assert.match(handler,/AND reserved_cents>=\?/);
-  assert.match(handler,/WHERE id=\? AND EXISTS\(SELECT 1 FROM payment_webhook_settlements[^;]*reserved_cents>=\?/);
+  assert.match(handler,/WHERE id=\? AND user_id=\? AND currency=\? AND EXISTS\(SELECT 1 FROM payment_webhook_settlements[^;]*reserved_cents>=\?/);
 });
 
 test("unsupported webhook types are acknowledged without D1 and financial types require references",()=>{
@@ -266,7 +266,7 @@ test("SQLite integration: transaction credit SQL enforces wallet identity and id
   db.exec("CREATE TABLE wallets(id TEXT PRIMARY KEY,user_id TEXT,currency TEXT,available_cents INTEGER);");
   db.exec("CREATE TABLE payment_transactions(id TEXT PRIMARY KEY,status TEXT,intervenant_id TEXT,currency TEXT,provider_payment_id TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);");
   db.exec("INSERT INTO wallets VALUES('wallet-a','user-a','EUR',50);");
-  db.exec("INSERT INTO payment_transactions VALUES('tx-a','pending','user-a','EUR');");
+  db.exec("INSERT INTO payment_transactions VALUES('tx-a','pending','user-a','EUR',NULL,CURRENT_TIMESTAMP);");
   db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-a","hash-a","processing","token-a");
   db.exec("BEGIN");
   assert.equal(Number(db.prepare(insertSql).run("settle-a","stripe","evt-a","tx-a","transaction_credit","user-a",1000,"tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
@@ -280,7 +280,7 @@ test("SQLite integration: transaction credit SQL enforces wallet identity and id
   assert.equal(Number(db.prepare(creditSql).run("stripe","evt-a","wallet-a","user-a","EUR","tx-a","stripe","evt-a","stripe","evt-a","token-a").changes),0);
 
   db.exec("INSERT INTO wallets VALUES('wallet-b','different-user','USD',7);");
-  db.exec("INSERT INTO payment_transactions VALUES('tx-b','pending','user-b','EUR');");
+  db.exec("INSERT INTO payment_transactions VALUES('tx-b','pending','user-b','EUR',NULL,CURRENT_TIMESTAMP);");
   db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-b","hash-b","processing","token-b");
   assert.equal(Number(db.prepare(insertSql).run("settle-b","stripe","evt-b","tx-b","transaction_credit","user-b",500,"tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
   assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-b","stripe","evt-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
