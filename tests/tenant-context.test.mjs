@@ -239,6 +239,17 @@ test("parallel personal tenant bootstrap calls converge to one tenant, OWNER and
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_audit_events WHERE tenant_id=? AND event_type='PERSONAL_TENANT_BOOTSTRAP_REQUESTED'").get(results[0].tenant.id).n, 1);
 });
 
+
+
+test("personal tenant display names collapse tabs and newlines and default blank names", async () => {
+  const { sqlite, d1 } = makeD1();
+  const first = await bootstrapPersonalTenant(d1, "u2", "  Espace\t\tDeux\n  ");
+  assert.equal(first.tenant.name, "Espace Deux");
+  const blank = await bootstrapPersonalTenant(d1, "u1", " \t\n ");
+  assert.equal(blank.tenant.name, "Espace personnel");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL'").get().n, 2);
+});
+
 test("personal tenant bootstrap does not reactivate a revoked membership", async () => {
   const { sqlite, d1 } = makeD1();
   const first = await bootstrapPersonalTenant(d1, "u2", "U2 workspace");
