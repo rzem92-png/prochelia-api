@@ -215,7 +215,7 @@ test("webhook provider identity is bound to configured PSP, not payload",()=>{
 });
 test("payout terminal settlement checks reserved balance in all atomic writes",()=>{
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
-  assert.match(handler,/p\.id=\? AND p\.status NOT IN \('completed','failed','canceled'\) AND w\.reserved_cents>=\?/);
+  assert.match(handler,/p\.id=\? AND p\.status NOT IN \('completed','failed','canceled'\) AND w\.currency=p\.currency AND w\.reserved_cents>=\?/);
   assert.match(handler,/AND reserved_cents>=\?/);
   assert.match(handler,/WHERE id=\? AND EXISTS\(SELECT 1 FROM payment_webhook_settlements[^;]*reserved_cents>=\?/);
 });
@@ -251,7 +251,7 @@ test("refund events never mutate status until reversal ledger exists",()=>{
 test("SQLite integration: transaction credit SQL enforces wallet identity and idempotent applied ledger",()=>{
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
   const sqlFromLine=(marker)=>{
-    const line=handler.split("\\n").find(x=>x.includes(marker));
+    const line=handler.split("\n").find(x=>x.includes(marker));
     assert.ok(line,marker);
     const m=line.match(/prepare\(`([^`]+)`\)/);
     assert.ok(m,"extract SQL for "+marker);
