@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import worker from "../src/index.js";
 
 const RATE_WINDOW=900;
 function windowStart(){return Math.floor(Date.now()/1000/RATE_WINDOW)*RATE_WINDOW;}
-function sha(value){return require("node:crypto").createHash("sha256").update(value).digest("base64url");}
+function sha(value){return createHash("sha256").update(value).digest("base64url");}
 function makeD1({withAuthLimiter=true,withGlobalLimiter=true}={}){
  const sqlite=new DatabaseSync(":memory:");
  sqlite.exec("PRAGMA foreign_keys=ON;");
