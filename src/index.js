@@ -3702,9 +3702,9 @@ async function productionRateLimit(request,env){
       INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count)
       VALUES(?,?,?,?,1)
       ON CONFLICT(bucket,subject_hash,window_start) DO UPDATE SET
-        request_count=request_count+1
+        request_count=MIN(security_rate_limits.request_count+1,?)
       RETURNING request_count
-    `).bind(crypto.randomUUID(),bucket,subject,start).first();
+    `).bind(crypto.randomUUID(),bucket,subject,start,limit).first();
     const count=Number(reservation?.request_count);
     if(!Number.isSafeInteger(count)||count<1){
       return {ok:false,response:json({ok:false,error:'RATE_LIMIT_RESERVATION_UNAVAILABLE',version:VERSION},503)};
