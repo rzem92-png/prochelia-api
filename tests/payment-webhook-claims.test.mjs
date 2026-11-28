@@ -135,7 +135,7 @@ test("payout finalization rejects insufficient reserved balance",()=>{
 
 test("paid transaction refund event fails closed until reversal ledger exists",()=>{
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
-  assert.match(handler,/type==='payment_refunded' && tx\.status==='paid'/);
+  assert.match(handler,/if\(type==='payment_refunded'\) throw new Error\(tx\.status==='paid'\?'REFUND_REVERSAL_NOT_IMPLEMENTED':'REFUND_REQUIRES_PAID_TRANSACTION'\)/);
   assert.match(handler,/REFUND_REVERSAL_NOT_IMPLEMENTED/);
 });
 test("payment status transition and settlement are guarded by the unapplied ledger row",()=>{
@@ -215,7 +215,7 @@ test("webhook provider identity is bound to configured PSP, not payload",()=>{
 });
 test("payout terminal settlement checks reserved balance in all atomic writes",()=>{
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
-  assert.match(handler,/p\.id=\? AND p\.status NOT IN \('completed','failed','canceled'\) AND w\.currency=p\.currency AND w\.reserved_cents>=\?/);
+  assert.match(handler,/JOIN wallets w ON w\.id=p\.wallet_id AND w\.user_id=p\.user_id AND w\.currency=p\.currency WHERE p\.id=\? AND p\.status NOT IN \('completed','failed','canceled'\) AND w\.reserved_cents>=\?/);
   assert.match(handler,/AND reserved_cents>=\?/);
   assert.match(handler,/WHERE id=\? AND EXISTS\(SELECT 1 FROM payment_webhook_settlements[^;]*reserved_cents>=\?/);
 });
@@ -264,7 +264,7 @@ test("SQLite integration: transaction credit SQL enforces wallet identity and id
   const db=new DatabaseSync(":memory:");
   db.exec(migration);db.exec(fencingMigration);
   db.exec("CREATE TABLE wallets(id TEXT PRIMARY KEY,user_id TEXT,currency TEXT,available_cents INTEGER);");
-  db.exec("CREATE TABLE payment_transactions(id TEXT PRIMARY KEY,status TEXT,intervenant_id TEXT,currency TEXT);");
+  db.exec("CREATE TABLE payment_transactions(id TEXT PRIMARY KEY,status TEXT,intervenant_id TEXT,currency TEXT,provider_payment_id TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);");
   db.exec("INSERT INTO wallets VALUES('wallet-a','user-a','EUR',50);");
   db.exec("INSERT INTO payment_transactions VALUES('tx-a','pending','user-a','EUR');");
   db.prepare("INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,1,datetime('now','+5 minutes'),?)").run("stripe","evt-a","hash-a","processing","token-a");
