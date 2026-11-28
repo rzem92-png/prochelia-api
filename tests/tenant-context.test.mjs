@@ -191,6 +191,41 @@ test("tenant selection rejects malformed JSON and oversized payloads before D1 m
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
 });
 
+test("tenant selection rejects non-byte stream chunks and cancels the reader", async () => {
+  const { d1, sqlite } = makeD1();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue("not bytes"); },
+    cancel() { cancelled = true; }
+  });
+  const response = await worker.fetch(new Request("https://preview.example/api/tenant/context/select", {
+    method: "POST",
+    headers: { cookie: `prochelia_session=${sessionToken}`, "content-type": "application/json" },
+    body,
+    duplex: "half"
+  }), { DB: d1 });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "JSON_INVALID");
+  assert.equal(cancelled, true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
+test("tenant selection rejects errored streams without D1 mutation", async () => {
+  const { d1, sqlite } = makeD1();
+  const body = new ReadableStream({
+    start(controller) { controller.error(new Error("synthetic stream failure")); }
+  });
+  const response = await worker.fetch(new Request("https://preview.example/api/tenant/context/select", {
+    method: "POST",
+    headers: { cookie: `prochelia_session=${sessionToken}`, "content-type": "application/json" },
+    body,
+    duplex: "half"
+  }), { DB: d1 });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "JSON_INVALID");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
 test("tenant selection cancels an oversized streamed body and does not mutate D1", async () => {
   const { d1, sqlite } = makeD1();
   let cancelled = false;
