@@ -74,6 +74,7 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 - Registre des pays et modèles, versionnés, avec date d'effet, owner et blocage d'activation si gate non validée.
 - Profil professionnel : identité et coordonnées, statut/registre, vérifications, qualifications, assurances, autorisations, dates d'expiration, statut de contrôle et piste d'audit; données publiques minimisées.
 - Snapshot de l'offre/contrat avant commande : prestataire, rôle contractuel, caractéristiques, prix total TTC, commissions/frais, taxes, date/durée, règles d'annulation et version des documents.
+- Rétractation en ligne : interface facile/directe/permanente lorsque l'obligation L221-21 s'applique; preuve de demande, horodatage et accusé sur support durable; exemptions/activité/territoire qualifiés par juriste.
 - Acceptation sur serveur avec version, timestamp, identité/session et preuve durable; jamais uniquement localStorage.
 - Politique de rétractation/annulation par catégorie de prestation, demandes express de démarrage, preuve et calcul de remboursement; toute exception est documentée et testée.
 - Réclamation avec ID, accusé, statut, délais, preuves, escalade et médiateur applicable.
@@ -106,13 +107,18 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 
 ## 7. Sources initiales officielles — à revalider
 
-- France — informations précontractuelles DGCCRF : https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/les-informations-precontractuelles\n- France — droit de rétractation 14 jours L221-18 : https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032226842/2026-10-07\n- France — rétractation en ligne L221-21 (depuis 19/06/2026) : https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053310520/2026-08-21
-- France — prix DGCCRF (21/05/2026) : https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/linformation-sur-les-prix\n- France — promotions/réductions (25/08/2026) : https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/annonces-de-reduction-de-prix-ce-que-vous-devez-savoir
+- France — informations précontractuelles DGCCRF : https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/les-informations-precontractuelles
+- France — droit de rétractation 14 jours L221-18 : https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032226842/2026-10-07
+- France — rétractation en ligne L221-21 (depuis 19/06/2026) : https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053310520/2026-08-21
+- France — prix DGCCRF (21/05/2026) : https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/linformation-sur-les-prix
+- France — promotions/réductions (25/08/2026) : https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/annonces-de-reduction-de-prix-ce-que-vous-devez-savoir
 - France — marketplaces DGCCRF : https://www.economie.gouv.fr/dgccrf/laction-de-la-dgccrf/les-enquetes-et-les-controles/manque-de-transparence-sur-les-marketplaces
 - France — médiation Code conso : https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032223347/2026-04-28/
 - UE — DSA : https://eur-lex.europa.eu/eli/reg/2022/2065/oj/fra
 - UE — DAC7 : https://eur-lex.europa.eu/eli/dir/2021/514/oj
-- France — DAC7 BOFiP : https://bofip.impots.gouv.fr/bofip/13729-PGP.html/identifiant%3DBOI-INT-AEA-30-10-20230111\n- France — DAC7 diligence : https://bofip.impots.gouv.fr/bofip/13750-PGP.html/identifiant%3DBOI-INT-AEA-30-20-20-20230111\n- France — DAC7 numéro d’enregistrement : https://www.impots.gouv.fr/international-professionnel/plateforme-collaborative-je-dois-obtenir-un-numero-denregistrement
+- France — DAC7 BOFiP : https://bofip.impots.gouv.fr/bofip/13729-PGP.html/identifiant%3DBOI-INT-AEA-30-10-20230111
+- France — DAC7 diligence : https://bofip.impots.gouv.fr/bofip/13750-PGP.html/identifiant%3DBOI-INT-AEA-30-20-20-20230111
+- France — DAC7 numéro d’enregistrement : https://www.impots.gouv.fr/international-professionnel/plateforme-collaborative-je-dois-obtenir-un-numero-denregistrement
 - CNIL — principes RGPD : https://www.cnil.fr/fr/comprendre-le-rgpd/les-six-grands-principes-du-rgpd
 - CNIL — droits : https://www.cnil.fr/fr/passer-laction/les-droits-des-personnes-sur-leurs-donnees
 - CNIL — AIPD : https://www.cnil.fr/fr/ce-quil-faut-savoir-sur-lanalyse-dimpact-relative-la-protection-des-donnees-aipd
@@ -123,6 +129,7 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 - Algérie — loi modificative 25-11 (JO 2025) : https://www.joradp.dz/FTP/JO-FRANCAIS/2025/F2025048.pdf
 - Algérie — loi monétaire et bancaire 23-09 : https://www.bank-of-algeria.dz/wp-content/uploads/2023/08/Loi-monetaire-et-bancaire.pdf
 - Algérie — PSP règlement 25-02 : https://www.bank-of-algeria.dz/wp-content/uploads/2025/05/Reglement-25-02-FR.pdf
-- Algérie — instruction PSP 03-25 : https://www.bank-of-algeria.dz/stoodroa/2025/05/INSTRUCTION-ET-ANNEXES-N%C2%B003-25_FR-1.pdf\n- Algérie — instruction PSP 06-2025 : https://www.bank-of-algeria.dz/stoodroa/2025/08/Instruction-n%C2%B0-06-18082025_Fr.pdf
+- Algérie — instruction PSP 03-25 : https://www.bank-of-algeria.dz/stoodroa/2025/05/INSTRUCTION-ET-ANNEXES-N%C2%B003-25_FR-1.pdf
+- Algérie — instruction PSP 06-2025 : https://www.bank-of-algeria.dz/stoodroa/2025/08/Instruction-n%C2%B0-06-18082025_Fr.pdf
 
 **Dernière mise à jour du registre : 2026-11-28. Revue juridique, preuves d'implémentation et GO de lancement : non obtenus.**
