@@ -1239,6 +1239,12 @@ async function handleBase(request, env) {
     return securityStatus(request, env);
   }
 
+  // Fail closed: payment handlers are not wired into the canonical dispatcher or PSP acceptance.
+  // Return an explicit disabled response instead of advertising/implicitly exposing a payment route.
+  if (url.pathname.startsWith('/api/payments/')) {
+    return json({ok:false,error:'PAYMENT_API_NOT_CONFIGURED',version:VERSION,enabled:false,write_enabled:false},503);
+  }
+
   if (url.pathname === '/api/health') {
     if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return health(env);
@@ -1324,8 +1330,9 @@ async function handleBase(request, env) {
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
         '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
+        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/readiness','/api/info'
       ],
+      disabled_features: { payments: { enabled: false, reason: 'PAYMENT_API_NOT_CONFIGURED', write_enabled: false } },
       writes: { missions: false, bootstrap: true },
       status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
     });
