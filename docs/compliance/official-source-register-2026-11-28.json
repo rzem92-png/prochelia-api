@@ -651,8 +651,8 @@
       ],
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
-      "reviewDueAt": "2027-02-25",
-      "evidenceNote": "Official EUR-Lex result confirms transposition deadline 2 December 2026; PROCHÉLIA qualification and national implementation remain pending.",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official reference checked 28 November 2026. Directive transposition deadline is 2 December 2026; French transposition status was not verified this cycle. Counsel must assess PROCHÉLIA model and national implementation before deadline.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW",
       "publicationDate": "2024-10-23"
     },
@@ -727,8 +727,8 @@
       ],
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
-      "reviewDueAt": "2027-02-25",
-      "evidenceNote": "Official Légifrance result confirms rule; application depends on control over service characteristics/pricing and legal status.",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official reference checked 28 November 2026. Directive transposition deadline is 2 December 2026; French transposition status was not verified this cycle. Counsel must assess PROCHÉLIA model and national implementation before deadline.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW",
       "publicationDate": "2019-12-27"
     },
