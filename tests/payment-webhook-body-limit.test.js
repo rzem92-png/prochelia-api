@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readBoundedWebhookBody, readBoundedRequestBody, readBoundedJson } from "../src/index.js";
+import { readBoundedWebhookBody, readBoundedRequestBody, readBoundedJson, isJsonMediaType } from "../src/index.js";
 import worker from "../src/index.js";
 
 const url = "https://example.test/api/payments/webhook";
@@ -128,4 +128,42 @@ test("global API body cap rejects oversized mutations before database access", a
   }), {});
   assert.equal(response.status, 413);
   assert.equal((await response.json()).error, "BODY_TOO_LARGE");
+});
+
+
+test("JSON media type validator accepts JSON and structured JSON types", () => {
+  assert.equal(isJsonMediaType("application/json"), true);
+  assert.equal(isJsonMediaType("application/json; charset=utf-8"), true);
+  assert.equal(isJsonMediaType("application/merge-patch+json"), true);
+  assert.equal(isJsonMediaType("application/problem+json"), true);
+  assert.equal(isJsonMediaType("text/json"), false);
+  assert.equal(isJsonMediaType("text/plain"), false);
+  assert.equal(isJsonMediaType(null), false);
+});
+
+test("non-JSON mutation is rejected with 415 before D1 readiness checks", async () => {
+  const response = await worker.fetch(new Request("https://api.example.test/api/complaints", {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: "not json"
+  }), {});
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).error, "UNSUPPORTED_MEDIA_TYPE");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("JSON mutation media type with parameters passes media gate then fails closed on missing DB", async () => {
+  const response = await worker.fetch(new Request("https://api.example.test/api/complaints", {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: "{}"
+  }), {});
+  assert.equal(response.status, 503);
+  assert.notEqual((await response.json()).error, "UNSUPPORTED_MEDIA_TYPE");
+});
+
+test("bodyless mutation remains allowed without a Content-Type header", async () => {
+  const response = await worker.fetch(new Request("https://api.example.test/api/complaints", { method: "POST" }), {});
+  assert.equal(response.status, 503);
+  assert.notEqual((await response.json()).error, "UNSUPPORTED_MEDIA_TYPE");
 });
