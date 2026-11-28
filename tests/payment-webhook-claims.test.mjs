@@ -220,7 +220,7 @@ test("payout terminal settlement checks reserved balance in all atomic writes",(
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
   assert.match(handler,/JOIN wallets w ON w\.id=p\.wallet_id AND w\.user_id=p\.user_id AND w\.currency=p\.currency WHERE p\.id=\? AND p\.status NOT IN \('completed','failed','canceled'\) AND w\.reserved_cents>=\?/);
   assert.match(handler,/AND reserved_cents>=\?/);
-  assert.match(handler,/WHERE id=\? AND user_id=\? AND currency=\? AND EXISTS\(SELECT 1 FROM payment_webhook_settlements[^;]*reserved_cents>=\?/);
+  assert.match(handler,/EXISTS\(SELECT 1 FROM wallets WHERE id=\? AND user_id=\? AND currency=\? AND reserved_cents>=\?\)/);
 });
 
 test("unsupported webhook types are acknowledged without D1 and financial types require references",()=>{
@@ -276,7 +276,7 @@ test("SQLite integration: webhook credits use immutable wallet ledger and wallet
   assert.equal(Number(db.prepare(insertSettlementSql).run("settle-a","stripe","evt-a","tx-a","transaction_credit","user-a",1000,"tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
   assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-a","stripe","evt-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
   assert.equal(Number(db.prepare(ledgerSql).run("ledger-a","webhook:ledger-key","tx-a","user-a","PSP_PAYMENT_CREDIT",1000,"EUR",JSON.stringify({provider:"stripe",event_id:"evt-a",event_type:"payment_succeeded"}),"stripe","evt-a","tx-a","wallet-a","user-a","EUR","stripe","evt-a","token-a").changes),1);
-  assert.equal(Number(db.prepare(applySql).run("stripe","evt-a","webhook:ledger-key","tx-a","user-a","PSP_PAYMENT_CREDIT",1000,"EUR","wallet-a","user-a","EUR","tx-a","stripe","evt-a","token-a").changes),1);
+  assert.equal(Number(db.prepare(applySql).run("stripe","evt-a","webhook:ledger-key","tx-a","user-a",1000,"EUR","wallet-a","user-a","EUR","tx-a","stripe","evt-a","token-a").changes),1);
   db.exec("COMMIT");
   assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-a'").get().available_cents,1050);
   assert.equal(db.prepare("SELECT status FROM payment_transactions WHERE id='tx-a'").get().status,"paid");
@@ -292,7 +292,7 @@ test("SQLite integration: webhook credits use immutable wallet ledger and wallet
   assert.equal(Number(db.prepare(insertSettlementSql).run("settle-b","stripe","evt-b","tx-b","transaction_credit","user-b",500,"tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
   assert.equal(Number(db.prepare(txSql).run("paid",null,"tx-b","stripe","evt-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
   assert.equal(Number(db.prepare(ledgerSql).run("ledger-b","webhook:ledger-key-b","tx-b","user-b","PSP_PAYMENT_CREDIT",500,"EUR",JSON.stringify({provider:"stripe",event_id:"evt-b",event_type:"payment_succeeded"}),"stripe","evt-b","tx-b","wallet-b","user-b","EUR","stripe","evt-b","token-b").changes),0);
-  assert.equal(Number(db.prepare(applySql).run("stripe","evt-b","webhook:ledger-key-b","tx-b","user-b","PSP_PAYMENT_CREDIT",500,"EUR","wallet-b","user-b","EUR","tx-b","stripe","evt-b","token-b").changes),0);
+  assert.equal(Number(db.prepare(applySql).run("stripe","evt-b","webhook:ledger-key-b","tx-b","user-b",500,"EUR","wallet-b","user-b","EUR","tx-b","stripe","evt-b","token-b").changes),0);
   assert.equal(db.prepare("SELECT status FROM payment_transactions WHERE id='tx-b'").get().status,"pending");
   assert.equal(db.prepare("SELECT available_cents FROM wallets WHERE id='wallet-b'").get().available_cents,7);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM payment_webhook_settlements WHERE event_id='evt-b'").get().n,0);
