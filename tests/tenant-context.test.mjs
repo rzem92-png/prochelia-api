@@ -191,6 +191,26 @@ test("tenant selection rejects malformed JSON and oversized payloads before D1 m
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
 });
 
+test("tenant selection cancels an oversized streamed body and does not mutate D1", async () => {
+  const { d1, sqlite } = makeD1();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(JSON.stringify({ tenantId: "t2", note: "x".repeat(3000) })));
+    },
+    cancel() { cancelled = true; }
+  });
+  const response = await worker.fetch(new Request("https://preview.example/api/tenant/context/select", {
+    method: "POST",
+    headers: { cookie: `prochelia_session=${sessionToken}`, "content-type": "application/json" },
+    body,
+    duplex: "half"
+  }), { DB: d1 });
+  assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
 test("personal tenant bootstrap is idempotent and never trusts a caller tenant ID", async () => {
   const { sqlite, d1 } = makeD1();
   const first = await worker.fetch(request("/api/tenant/bootstrap", "POST", {
