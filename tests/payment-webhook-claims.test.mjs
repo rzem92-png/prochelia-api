@@ -219,3 +219,12 @@ test("payout terminal settlement checks reserved balance in all atomic writes",(
   assert.match(handler,/AND reserved_cents>=\?/);
   assert.match(handler,/WHERE id=\? AND EXISTS\(SELECT 1 FROM payment_webhook_settlements[^;]*reserved_cents>=\?/);
 });
+
+test("unsupported webhook types are acknowledged without D1 and financial types require references",()=>{
+  const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
+  assert.match(handler,/transactionEventTypes=new Set/);
+  assert.match(handler,/payoutEventTypes=new Set/);
+  assert.match(handler,/ignored:true,event_type:type/);
+  assert.match(handler,/INVALID_TRANSACTION_REFERENCE/);
+  assert.match(handler,/INVALID_PAYOUT_REFERENCE/);
+});
