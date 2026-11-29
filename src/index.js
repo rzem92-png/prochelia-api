@@ -1023,6 +1023,7 @@ async function createMissionPayment(request, env) {
   if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
   const idem=clean(request.headers.get('idempotency-key'))||clean(body?.idempotency_key);
   if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
+  if(idem.length>128 || !/^[A-Za-z0-9._:-]+$/.test(idem)) return json({ok:false,error:'INVALID_IDEMPOTENCY_KEY',version:VERSION},400);
   const old=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first();
   if(old) {
     if(old.mission_id!==missionId||old.client_id!==clientId||old.intervenant_id!==intervenantId||
