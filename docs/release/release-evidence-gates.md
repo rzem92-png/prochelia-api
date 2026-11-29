@@ -147,3 +147,29 @@ For each checkbox, record:
 - PR #117 `97825640b1879cbf606f63439f0ec4b5b6d1cc82`: GitHub Actions run `46235832002` failed to start (runner identifier `0`); Pages Preview smoke build reports **105/105 PASS**. No Worker/API deployment or E2E.
 
 - Main API audit confirms public `GET /api/prestations` currently calls `SELECT * FROM prestations ORDER BY id` and returns every row without an active filter or field projection. Draft PR #514 proposes an active-only allowlisted projection and has exact-head CI PASS, but it is **not merged/deployed**. Treat public catalogue disclosure/eligibility as P0; do not merge without human review and Preview runtime test.
+
+
+## 29 Nov 2026 refresh — exact-head evidence and blockers
+
+### Candidate CI evidence (draft / not deployed)
+- **Rate limiter PR #524**, exact head e4dc60812d44c8d3b59c3e28d2a997d189054533: production rate-limit regression **PASS**, V7 **PASS**, Worker build **PASS**. Runs: https://github.com/rzem92-png/prochelia-api/actions/runs/46298763723, https://github.com/rzem92-png/prochelia-api/actions/runs/46298763664, https://github.com/rzem92-png/prochelia-api/actions/runs/46298763708. No D1 write/migration, deployment, secret, payment or Production action. Trusted CF-Connecting-IP ingress/service-binding provenance, D1 Preview RETURNING semantics, schema drift and event-traceability design remain OPEN.
+- **Complaint intake PR #451**, exact head add6e05cb42d910e83943e34129802c5e29df4d3: complaint scope/idempotency regression **29/29 PASS** (run https://github.com/rzem92-png/prochelia-api/actions/runs/46096098074), V7 and Worker build validation PASS. Draft, unmerged.
+- **Operational case issue #527 / stacked draft PR #530**, exact head f196413f45f21e393393ab27ee1b6bfee6ed88e6: complaint regression **29/29**, V7 **72/72**, case scope/wiring **16/16**, Worker syntax/guarded Preview/Wrangler bundle PASS. Runs: https://github.com/rzem92-png/prochelia-api/actions/runs/46300428298, https://github.com/rzem92-png/prochelia-api/actions/runs/46300428311, https://github.com/rzem92-png/prochelia-api/actions/runs/46300428292, https://github.com/rzem92-png/prochelia-api/actions/runs/46300428304. Draft stacked on #451; no authenticated D1 route E2E.
+- **Compliance matrix PR #525** exact head a2060fb0cb9d586d885ea440dcfbe1696d7a28b3: documentation refresh adds L.616-1 mediation coordinates and verifies AI Act Regulation (EU) 2026/1744 dates/prohibitions. Documentation only; no counsel approval.
+- **Founder economy/Nexus Supra requirements** issue #528, draft PR #529 exact head 058b81a49306bd0ad270028e394455d009558c25: requirements baseline only; finance model, product, ledger/PSP, Supra permissions/connectors, legal and runtime implementation remain OPEN.
+- **Branding PR #526** exact head 953e1171317902e4b1789ef8f35ae0a96c575280: draft API branding change; no merge/deploy.
+
+### Superseded / duplicate-track disposition
+- PR #521 complaint fail-closed candidate is marked **superseded** by #451 + stacked #530; retained open/draft for human close/archive decision, not to merge.
+- Pages safe build PR #122 remains draft; added focused no-deploy workflow on head ea676d5be1269600663a20be0d6d1c3dfd56545b. Two attempts failed before runner startup (job steps=null); no test result.
+- Pages target resolver PR #123 is now stacked on #122 to avoid duplicate build-script changes. Its latest run failed before runner steps (runner ID 0); no exact-head code test evidence. Both remain draft.
+
+### Live/remote verification still unavailable or not executed
+- Cloudflare account resource inventory (Workers, D1, R2, MFA enforcement, deployment settings) was not completed: connector search/execute failed with Unexpected token ); no resource changes occurred. Feedback submitted to Cloudflare: f5100f73-29c6-4a3d-90d9-12595edd2089.
+- MFA enforcement/member 2FA remains a **human action**.
+- D1 migrations/tenant foundation, Production-vs-Preview schema provenance, isolated migration/restore, R2 EU jurisdiction/key/permission/backup integrity and restore drill: **NOT EXECUTED / BLOCKED**.
+- Stripe Sandbox full E2E, PSP adapter, refund/payout/reconciliation: **NOT EXECUTED**.
+- Full frontend/API-backed client/provider/admin journeys, tenant adversarial tests, production deployment provenance and legal/counsel validation: **OPEN**.
+- No PR merge, Production deployment, remote migration, R2 write/delete, real payment, secret/permission change or irreversible action.
+
+**Decision:** production and commercial activation remain **NO-GO**. CI green proves only the reviewed code/tests at those exact heads; it does not close runtime, data, jurisdiction, PSP, MFA or human approval gates.
