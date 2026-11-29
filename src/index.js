@@ -140,7 +140,7 @@ const SAFE_PROVIDER_FAILURE_CODES = new Set([
 ]);
 export function safeProviderFailureCode(value) {
   if (typeof value !== 'string') return null;
-  const token = value.trim().split(/[\\s:]/, 1)[0].toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  const token = value.trim().split(/[\s:]/, 1)[0].toUpperCase().replace(/[^A-Z0-9_]/g, '');
   return SAFE_PROVIDER_FAILURE_CODES.has(token) ? token : null;
 }
 export function safeProviderFailureMessage(value) {
