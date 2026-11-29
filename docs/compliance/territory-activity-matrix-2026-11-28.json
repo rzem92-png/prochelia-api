@@ -1,0 +1,4467 @@
+{
+  "matrixVersion": "2026-11-29.7",
+  "checkedAt": "2026-11-29",
+  "reviewDueAt": "2026-12-01",
+  "owner": "LEGAL_COMPLIANCE",
+  "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+  "legalReviewStatus": "PENDING_COUNSEL",
+  "controlImplementationStatus": "UNVERIFIED",
+  "marketActivationAllowed": false,
+  "sourceRegisterVersion": "2026-11-29.7",
+  "activityModels": [
+    "SERVICE_MARKETPLACE_INTERMEDIATION",
+    "DIRECT_SERVICE_PROVIDER",
+    "B2B_SERVICE_CONTRACT",
+    "PAYMENTS_PSP_PAYOUTS",
+    "DIGITAL_PLATFORM"
+  ],
+  "requiredCategories": [
+    "consumer_platform",
+    "precontract",
+    "pricing_fees",
+    "cancellation_refund",
+    "complaints_mediation",
+    "reviews_fair_practices",
+    "DSA",
+    "trader_traceability",
+    "tax_DAC7",
+    "privacy",
+    "retention_rights",
+    "processor_contracts_transfers",
+    "DPIA",
+    "professional_qualifications_insurance",
+    "payments_PSP",
+    "security",
+    "AI_governance",
+    "local_licensing",
+    "labor_platform_work",
+    "advertising_competition"
+  ],
+  "territoriesNotResearched": [
+    "BE",
+    "CH",
+    "LU",
+    "CA",
+    "MA",
+    "TN",
+    "ES",
+    "IT",
+    "DE",
+    "GB",
+    "US",
+    "AE",
+    "OTHER"
+  ],
+  "territories": [
+    {
+      "code": "FR",
+      "name": "France",
+      "coverageStatus": "PARTIAL_SOURCE_REGISTER",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [
+        "CNIL_AIPD_HIGH_RISK",
+        "CNIL_RETENTION_GUIDANCE",
+        "CNIL_RIGHTS_GUIDANCE",
+        "CNIL_SECURITY_GUIDANCE",
+        "CNIL_SUBPROCESSOR_SECURITY",
+        "CNIL_TRANSFER_REVIEW",
+        "EU_ADR_2013_11",
+        "EU_AI_ACT_2024_1689",
+        "EU_CONSUMER_RIGHTS_2011_83",
+        "EU_DAC7_COMMISSION",
+        "EU_DSA_2022_2065",
+        "EU_DSA_MARKETPLACE_GUIDANCE",
+        "EU_GDPR_2016_679",
+        "EU_ODR_PLATFORM_DISCONTINUATION",
+        "EU_OMNIBUS_2019_2161",
+        "EU_PLATFORM_WORK_2024_2831",
+        "EU_PSD2_2015_2366",
+        "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+        "FR_CONSUMER_MEDIATION_L612_1",
+        "FR_DAC7_DPI_PLATFORMS",
+        "FR_DAC7_FOREIGN_PLATFORM_REGISTRATION",
+        "FR_DGCCRF_ECOMMERCE_B2C",
+        "FR_DGCCRF_PLATFORM_INFORMATION",
+        "FR_DGCCRF_PRECONTRACT_INFO",
+        "FR_DGCCRF_PRICE_INFO_2026",
+        "FR_DGCCRF_PRICE_REDUCTION_30D",
+        "FR_DGCCRF_REVIEW_GUIDANCE",
+        "FR_L22121_WITHDRAWAL_FUNCTIONALITY",
+        "FR_PLATFORM_WORK_L7342_1",
+        "FR_SAP_DGCCRF",
+        "EU_AI_OMNIBUS_2026_1744",
+        "FR_PLATFORM_WORK_MISSION_REPORT_2026",
+        "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
+        "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+        "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026",
+        "FR_PLATFORM_WORK_RESOLUTION_3187_2026",
+        "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
+      ],
+      "categories": {
+        "consumer_platform": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_PLATFORM_INFORMATION",
+            "FR_DGCCRF_ECOMMERCE_B2C"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "precontract": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_PRECONTRACT_INFO",
+            "FR_DGCCRF_ECOMMERCE_B2C",
+            "EU_CONSUMER_RIGHTS_2011_83"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "pricing_fees": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_PRICE_INFO_2026",
+            "FR_DGCCRF_PRICE_REDUCTION_30D",
+            "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "cancellation_refund": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_ECOMMERCE_B2C",
+            "FR_L22121_WITHDRAWAL_FUNCTIONALITY",
+            "EU_CONSUMER_RIGHTS_2011_83"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "complaints_mediation": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_PRECONTRACT_INFO",
+            "FR_CONSUMER_MEDIATION_L612_1",
+            "EU_ADR_2013_11",
+            "EU_ODR_PLATFORM_DISCONTINUATION"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "reviews_fair_practices": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_PLATFORM_INFORMATION",
+            "FR_DGCCRF_REVIEW_GUIDANCE",
+            "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+            "EU_OMNIBUS_2019_2161"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "DSA": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_DSA_2022_2065",
+            "EU_DSA_MARKETPLACE_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "trader_traceability": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_DSA_2022_2065",
+            "EU_DSA_MARKETPLACE_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "tax_DAC7": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DAC7_DPI_PLATFORMS",
+            "EU_DAC7_COMMISSION",
+            "FR_DAC7_FOREIGN_PLATFORM_REGISTRATION"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "privacy": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679",
+            "CNIL_SUBPROCESSOR_SECURITY",
+            "CNIL_RIGHTS_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "retention_rights": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679",
+            "CNIL_RETENTION_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "processor_contracts_transfers": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "CNIL_SUBPROCESSOR_SECURITY",
+            "CNIL_TRANSFER_REVIEW"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "DPIA": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "CNIL_AIPD_HIGH_RISK"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "professional_qualifications_insurance": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_DGCCRF_PRECONTRACT_INFO",
+            "FR_SAP_DGCCRF"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "payments_PSP": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_PSD2_2015_2366"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "security": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679",
+            "CNIL_SUBPROCESSOR_SECURITY",
+            "CNIL_SECURITY_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "AI_governance": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_AI_ACT_2024_1689",
+            "EU_AI_OMNIBUS_2026_1744",
+            "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-01",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "AI Act and Regulation 2026/1744 plus Commission Article 50 FAQ opened 29 Nov: direct AI-interaction notice (unless obvious), machine-readable marking for generated/manipulated content where applicable; limited pre-2-Aug-2026 marking transition ends 2 Dec 2026. Nexus Supra use-case/role classification, notices, marking and controls remain UNVERIFIED; legal review pending."
+        },
+        "local_licensing": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_SAP_DGCCRF"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "labor_platform_work": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_PLATFORM_WORK_L7342_1",
+            "EU_PLATFORM_WORK_2024_2831",
+            "FR_PLATFORM_WORK_MISSION_REPORT_2026",
+            "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
+            "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+            "FR_PLATFORM_WORK_RESOLUTION_3187_2026",
+            "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-01",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "EUR-Lex official national-transposition search result checked 29 Nov reports France 0 communicated measures (weekly updated; search-result-only, not proof of absence). Deadline 2 Dec 2026. DGE report (published 3 Nov) recommendations only; Assembly proposals are not enacted law. Verify JORF/Légifrance and register after deadline; counsel qualification and implementation remain pending."
+        },
+        "advertising_competition": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+            "FR_DGCCRF_PRICE_REDUCTION_30D",
+            "FR_DGCCRF_REVIEW_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2026-12-01",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2026-12-01",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2026-12-01",
+      "checkedAt": "2026-11-28"
+    },
+    {
+      "code": "EU",
+      "name": "Union européenne / EEE (baseline; national implementation required)",
+      "coverageStatus": "PARTIAL_SOURCE_REGISTER",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [
+        "CNIL_AIPD_HIGH_RISK",
+        "CNIL_SUBPROCESSOR_SECURITY",
+        "CNIL_TRANSFER_REVIEW",
+        "EU_ADR_2013_11",
+        "EU_AI_ACT_2024_1689",
+        "EU_CONSUMER_RIGHTS_2011_83",
+        "EU_DAC7_COMMISSION",
+        "EU_DSA_2022_2065",
+        "EU_DSA_MARKETPLACE_GUIDANCE",
+        "EU_GDPR_2016_679",
+        "EU_ODR_PLATFORM_DISCONTINUATION",
+        "EU_OMNIBUS_2019_2161",
+        "EU_PLATFORM_WORK_2024_2831",
+        "EU_PSD2_2015_2366",
+        "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+        "EU_AI_OMNIBUS_2026_1744",
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
+      ],
+      "categories": {
+        "consumer_platform": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_DSA_2022_2065",
+            "EU_DSA_MARKETPLACE_GUIDANCE",
+            "EU_CONSUMER_RIGHTS_2011_83"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "precontract": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_CONSUMER_RIGHTS_2011_83"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "pricing_fees": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "cancellation_refund": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_CONSUMER_RIGHTS_2011_83"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "complaints_mediation": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_ADR_2013_11",
+            "EU_ODR_PLATFORM_DISCONTINUATION"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "reviews_fair_practices": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+            "EU_OMNIBUS_2019_2161"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "DSA": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_DSA_2022_2065",
+            "EU_DSA_MARKETPLACE_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "trader_traceability": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_DSA_2022_2065",
+            "EU_DSA_MARKETPLACE_GUIDANCE"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "tax_DAC7": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_DAC7_COMMISSION"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "privacy": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "retention_rights": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "processor_contracts_transfers": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679",
+            "CNIL_TRANSFER_REVIEW"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "DPIA": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679",
+            "CNIL_AIPD_HIGH_RISK"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+        },
+        "payments_PSP": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_PSD2_2015_2366"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "security": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_GDPR_2016_679",
+            "CNIL_SUBPROCESSOR_SECURITY"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "AI_governance": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_AI_ACT_2024_1689",
+            "EU_AI_OMNIBUS_2026_1744",
+            "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-01",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "AI Act and Regulation 2026/1744 plus Commission Article 50 FAQ opened 29 Nov: direct AI-interaction notice (unless obvious), machine-readable marking for generated/manipulated content where applicable; limited pre-2-Aug-2026 marking transition ends 2 Dec 2026. Nexus Supra use-case/role classification, notices, marking and controls remain UNVERIFIED; legal review pending."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+        },
+        "labor_platform_work": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_PLATFORM_WORK_2024_2831"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-01",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official EUR-Lex Directive 2024/2831 PDF opened 29 Nov 2026. Definition and scope require model-specific qualification; protections on algorithmic management/data may apply to non-employees. Member-state transposition deadline 2 Dec 2026; France's national-register status is recorded separately in the France row. Counsel review and implementation remain pending."
+        },
+        "advertising_competition": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+            "EU_OMNIBUS_2019_2161"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2026-12-01",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2026-12-01",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25",
+      "checkedAt": "2026-11-28"
+    },
+    {
+      "code": "DZ",
+      "name": "Algérie",
+      "coverageStatus": "PARTIAL_SOURCE_REGISTER",
+      "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [
+        "DZ_CONSUMER_LAW_09_03_AND_18_09",
+        "DZ_ECOMMERCE_LAW_18_05",
+        "DZ_MONETARY_BANKING_LAW_23_09",
+        "DZ_PRIVACY_AMENDMENT_25_11",
+        "DZ_PRIVACY_LAW_18_07",
+        "DZ_PSP_INSTRUCTION_03_25",
+        "DZ_PSP_INSTRUCTION_06_2025",
+        "DZ_PSP_REGULATION_25_02"
+      ],
+      "categories": {
+        "consumer_platform": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_ECOMMERCE_LAW_18_05",
+            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "precontract": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_ECOMMERCE_LAW_18_05"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "pricing_fees": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_ECOMMERCE_LAW_18_05",
+            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "cancellation_refund": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_ECOMMERCE_LAW_18_05",
+            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "complaints_mediation": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "reviews_fair_practices": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+        },
+        "trader_traceability": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_ECOMMERCE_LAW_18_05"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+        },
+        "privacy": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_LAW_18_07",
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_DPO_DESIGNATION",
+            "DZ_PROCESSING_REGISTER",
+            "DZ_PROFILING",
+            "DZ_BIOMETRIC_SCOPE",
+            "DZ_DATA_BREACH"
+          ]
+        },
+        "retention_rights": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_LAW_18_07",
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_PROCESSING_REGISTER",
+            "DZ_AUTOMATED_LOGBOOK",
+            "DZ_RETENTION_SCHEDULE",
+            "DZ_RIGHTS"
+          ]
+        },
+        "processor_contracts_transfers": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_LAW_18_07",
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_PROCESSOR_REGISTER",
+            "DZ_RECIPIENTS_ABROAD",
+            "DZ_TRANSFER_SCOPE"
+          ]
+        },
+        "DPIA": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_LAW_18_07",
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_IMPACT_ASSESSMENT_SCREENING",
+            "DZ_HIGH_RISK_SCOPE_REVIEW"
+          ]
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+        },
+        "payments_PSP": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_MONETARY_BANKING_LAW_23_09",
+            "DZ_PSP_REGULATION_25_02",
+            "DZ_PSP_INSTRUCTION_03_25",
+            "DZ_PSP_INSTRUCTION_06_2025"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "security": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_LAW_18_07",
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_AUTOMATED_LOGBOOK",
+            "DZ_DATA_BREACH",
+            "DZ_SECURITY_MEASURES"
+          ]
+        },
+        "AI_governance": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Limited source coverage only: Law 25-11 defines profiling and adds automated-decision restrictions in its special law-enforcement processing title. No general Algerian AI governance framework or applicability analysis completed; local counsel required.",
+          "controlIds": [
+            "DZ_PROFILING_SCOPE",
+            "DZ_AUTOMATED_DECISION_SCOPE"
+          ]
+        },
+        "local_licensing": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_ECOMMERCE_LAW_18_05"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+        },
+        "advertising_competition": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+          ],
+          "checkedAt": "2026-11-28",
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25",
+      "checkedAt": "2026-11-28"
+    },
+    {
+      "code": "BE",
+      "name": "Belgique",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "CH",
+      "name": "Suisse",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "LU",
+      "name": "Luxembourg",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "CA",
+      "name": "Canada",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "MA",
+      "name": "Maroc",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "TN",
+      "name": "Tunisie",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "ES",
+      "name": "Espagne",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "IT",
+      "name": "Italie",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "DE",
+      "name": "Allemagne",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "GB",
+      "name": "Royaume-Uni",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "US",
+      "name": "États-Unis",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "AE",
+      "name": "Émirats arabes unis",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    },
+    {
+      "code": "OTHER",
+      "name": "Autres territoires",
+      "coverageStatus": "NOT_RESEARCHED",
+      "legalReviewStatus": "NOT_RESEARCHED",
+      "controlImplementationStatus": "UNVERIFIED",
+      "marketActivationAllowed": false,
+      "sourceIds": [],
+      "categories": {
+        "consumer_platform": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "precontract": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "pricing_fees": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "cancellation_refund": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "complaints_mediation": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "reviews_fair_practices": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DSA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "trader_traceability": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_DAC7": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "privacy": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "retention_rights": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "processor_contracts_transfers": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "DPIA": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "professional_qualifications_insurance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "payments_PSP": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "security": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "AI_governance": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "local_licensing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "labor_platform_work": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "advertising_competition": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        }
+      },
+      "activityAssessments": {
+        "SERVICE_MARKETPLACE_INTERMEDIATION": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIRECT_SERVICE_PROVIDER": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "B2B_SERVICE_CONTRACT": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "PAYMENTS_PSP_PAYOUTS": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        },
+        "DIGITAL_PLATFORM": {
+          "status": "UNVERIFIED",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "marketActivationAllowed": false,
+          "owner": "LEGAL_COMPLIANCE",
+          "reviewDueAt": "2027-02-25",
+          "evidenceReferences": []
+        }
+      },
+      "reviewDueAt": "2027-02-25"
+    }
+  ]
+}
