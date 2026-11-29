@@ -186,10 +186,19 @@ async function getPrestations(env) {
   if (!env.DB) return json({ ok: false, database: false, message: 'D1 non connectée' }, 503);
   // Public catalogue: expose only approved active rows and an explicit public-field allowlist.
   // Avoid SELECT * so future internal columns (notes, pricing policy, audit data) cannot leak.
-  const result = await env.DB.prepare(
-    'SELECT id, name, description, active FROM prestations WHERE active = 1 ORDER BY id'
-  ).all();
-  return json({ ok: true, source: 'D1', total: result.results?.length || 0, prestations: result.results || [] });
+  try {
+    const result = await env.DB.prepare(
+      'SELECT id, name, description, active FROM prestations WHERE active = 1 ORDER BY id'
+    ).all();
+    // D1 query envelopes must be explicitly successful and structurally valid. Never
+    // turn a failed/malformed read into a misleading HTTP 200 empty catalogue.
+    if (result?.success !== true || !Array.isArray(result.results)) {
+      return json({ ok: false, error: 'CATALOGUE_UNAVAILABLE' }, 503);
+    }
+    return json({ ok: true, source: 'D1', total: result.results.length, prestations: result.results });
+  } catch {
+    return json({ ok: false, error: 'CATALOGUE_UNAVAILABLE' }, 503);
+  }
 }
 
 async function health(env) {
