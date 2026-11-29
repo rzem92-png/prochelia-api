@@ -10,6 +10,7 @@ test("API surface and source comments use current BELYBUZ brand", () => {
   assert.match(source, /BELYBUZ API/);
   assert.match(source, /BELYBUZ/);
   assert.match(source, /filename="belybuz-finance-/);
+  assert.match(source, /filename="belybuz-finance-.*csv/);
   assert.doesNotMatch(source, /filename="prochelia-finance-/);
 });
 
