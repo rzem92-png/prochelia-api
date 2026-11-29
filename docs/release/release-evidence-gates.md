@@ -209,3 +209,11 @@ For each checkbox, record:
 - `-prochelia` PR #122/#123 remain draft and stacked. Cloudflare Pages deployment of the safe-build branch above succeeded; the GitHub Actions runner failures previously reported for PR #123 had no executed test steps, so do not infer code-test results from those failures.
 
 **New release blockers from this read-only audit:** (1) account member 2FA disabled; (2) broad Super Administrator privilege; (3) Production Pages config points to nonexistent Supra Worker; (4) production API observability disabled and no schedules verified; (5) backup bucket jurisdiction/integrity/restore still unknown. Keep NO-GO and require human review for all changes.
+
+
+## Verification follow-up — Pages safe-build logs / Actions retry (29 Nov 2026)
+
+- Cloudflare Pages deployment `d7e551aa-8a33-435f-9c12-9a0523d13084` logs were read. The exact commit `ea676d5be1269600663a20be0d6d1c3dfd56545b` ran the configured Node test/build command; **14 tests passed, 0 failed**, output mode `SAFE_PREVIEW_SHELL`, no Functions directory, and asset deployment succeeded. This is Preview-only and proves the safe shell, not application/backend journeys.
+- Cloudflare's build log emits a non-fatal warning: `wrangler.json` was not recognized as a valid Pages configuration because it lacks `pages_build_output_dir`; Cloudflare skipped that configuration and continued. This should be reconciled in a separate reviewed change, not treated as a deployment failure or silently ignored.
+- GitHub Actions failed job on PR #122 was re-run. Latest attempt still fails with **zero job steps**; job logs returned BlobNotFound. This is consistent with runner/workflow infrastructure failure and is not a code-test failure. PR #123 and #120 re-runs were accepted and are queued at this snapshot; results not yet available.
+- Cross-source conclusion: the Cloudflare Pages Preview build is successful and has concrete 14/14 test evidence; GitHub Actions runner results remain infrastructure-limited. Production stays disabled and NO-GO.
