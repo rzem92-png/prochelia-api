@@ -21,7 +21,7 @@ test("disabled payment routes fail before runtime schema creation or request-bod
   const routes=["paymentOnboard","createMissionPayment","payoutRequest","openPaymentDispute"];
   for(const name of routes){
     const start=source.indexOf("async function "+name);
-    const end=source.indexOf("\\nasync function ",start+10);
+    const end=source.indexOf("\nasync function ",start+10);
     const body=source.slice(start,end);
     const guard=body.indexOf("if(!paymentsConfigured(env))");
     assert.ok(guard>=0,name+" must have an early PSP guard");
@@ -34,4 +34,14 @@ test("disabled payment routes fail before runtime schema creation or request-bod
   const webhook=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("\\nasync function openPaymentDispute"));
   assert.ok(webhook.indexOf("paymentsConfigured(env)")<webhook.indexOf("readBoundedWebhookBody(request)"));
   assert.ok(webhook.indexOf("paymentsConfigured(env)")<webhook.indexOf("assertPaymentWebhookSchema(env)"));
+});
+test("manual settlement handlers stay fail-closed without PSP adapter",()=>{
+  for(const name of ["finalizeMissionPayment","paymentAdminResolve"]){
+    const start=source.indexOf("async function "+name);
+    const end=source.indexOf("\nasync function ",start+10);
+    const body=source.slice(start,end);
+    assert.match(body,/ok:false/);
+    assert.match(body,/PSP_.*REQUIRED/);
+    assert.doesNotMatch(body,/ensurePaymentSchema\(env\)/);
+  }
 });
