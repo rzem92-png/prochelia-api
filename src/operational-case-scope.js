@@ -62,7 +62,7 @@ export function validateOperationalCaseInput(input) {
       const text = cleanText(value,max);
       if (text === null) return {ok:false,status:400,error:"CASE_CONTEXT_VALUE_INVALID"};
       if (key === "desired_outcome" && text && !OUTCOMES.has(text)) return {ok:false,status:400,error:"CASE_CONTEXT_OUTCOME_INVALID"};
-      if (key === "incident_date" && text && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(text) || !Number.isFinite(new Date(text+"T00:00:00.000Z").getTime()) || new Date(text+"T00:00:00.000Z").toISOString().slice(0,10)!==text)) return {ok:false,status:400,error:"CASE_CONTEXT_DATE_INVALID"};
+      if (key === "incident_date" && text && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(new Date(text+"T00:00:00.000Z").getTime()) || new Date(text+"T00:00:00.000Z").toISOString().slice(0,10)!==text)) return {ok:false,status:400,error:"CASE_CONTEXT_DATE_INVALID"};
       if (["complaint_id","reference","source_reference"].includes(key) && text && !ID_PATTERN.test(text)) return {ok:false,status:400,error:"CASE_CONTEXT_REFERENCE_INVALID"};
       normalizedContext[key] = text;
     } else if (typeof value === "number" && Number.isFinite(value)) normalizedContext[key] = value;
