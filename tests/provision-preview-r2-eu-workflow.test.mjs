@@ -13,7 +13,10 @@ test("R2 provisioning is manually gated to its dedicated branch and exact Previe
 
 test("R2 provisioning creates a new bucket with explicit EU jurisdiction and verifies Cloudflare response", () => {
   assert.match(workflow, /belybuz-preview-backups-eu-v2/);
-  assert.match(workflow, /r2 bucket create "\$BUCKET" --jurisdiction eu(?! --location)/);
+  assert.match(workflow, /-X POST "\$API"/);
+  assert.match(workflow, /"name":"belybuz-preview-backups-eu-v2","locationHint":"weur"/);
+  assert.match(workflow, /create_status.*200/);
+  assert.doesNotMatch(workflow, /wrangler@4 r2 bucket create/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
   assert.match(workflow, /Existing dedicated bucket is verified EU-jurisdiction/);
