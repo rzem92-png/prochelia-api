@@ -184,7 +184,11 @@ function requireRole(auth, roles) {
 
 async function getPrestations(env) {
   if (!env.DB) return json({ ok: false, database: false, message: 'D1 non connectée' }, 503);
-  const result = await env.DB.prepare('SELECT * FROM prestations ORDER BY id').all();
+  // Public catalogue: expose only approved active rows and an explicit public-field allowlist.
+  // Avoid SELECT * so future internal columns (notes, pricing policy, audit data) cannot leak.
+  const result = await env.DB.prepare(
+    'SELECT id, name, description, active FROM prestations WHERE active = 1 ORDER BY id'
+  ).all();
   return json({ ok: true, source: 'D1', total: result.results?.length || 0, prestations: result.results || [] });
 }
 
