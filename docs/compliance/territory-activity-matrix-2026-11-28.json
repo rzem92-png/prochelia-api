@@ -671,11 +671,11 @@
             "EU_PLATFORM_WORK_2024_2831"
           ],
           "checkedAt": "2026-11-29",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "P0: Directive (EU) 2024/2831 transposition deadline 2 December 2026. French national transposition status not verified in this cycle; existing French Code provisions are not a complete transposition analysis. Counsel must qualify PROCHÉLIA and track national implementation before deadline."
+          "evidenceNote": "Directive (EU) 2024/2831 transposition deadline 2 Dec 2026 for Member States. National implementation status must be checked per country before deadline; France-specific official mission report and bill evidence are recorded separately. Scope and actual duties require counsel; controls unverified."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
