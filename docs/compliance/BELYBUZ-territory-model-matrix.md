@@ -92,14 +92,15 @@ Pour chaque nouveau pays, créer une fiche dédiée: (1) société/établissemen
 - Code de la consommation L111-7 (plateformes/comparateurs): https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049571125
 - Code de la consommation L111-7-2 (avis en ligne): https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049571119
 - Code de la consommation L221-5 (version en vigueur depuis 19 juin 2026): https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221331/2026-06-19/
-- Code de la consommation L612-1 (médiation): https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032224805
+- Code de la consommation L612-1 (médiation): https://www.legifrance.gouv.fr/codes/id/LEGISCTA000032224807
 - DSA Regulation (EU) 2022/2065, Arts. 19, 29–32: https://eur-lex.europa.eu/eli/reg/2022/2065
 - DPI-DAC7 (impots.gouv.fr): https://www.impots.gouv.fr/transfert-dinformations-en-application-des-dispositifs-dpi-dac7-plateformes-deconomie-collaborative
 - Directive (EU) 2024/2831, Art. 29 deadline: https://eur-lex.europa.eu/eli/dir/2024/2831
-- Rapport gouvernemental platform-work, 3 Nov 2026: https://www.entreprises.gouv.fr/la-dge/publications/rapport-de-la-mission-sur-la-transposition-de-la-directive-europeenne-dite
-- Assemblée nationale proposition de loi n°3081, 23 Jul 2026: https://www.assemblee-nationale.fr/dyn/17/textes/l17b3081_proposition-loi
+- Rapport gouvernemental platform-work, 3 Nov 2026 (recommendations, not enacted law): https://www.entreprises.gouv.fr/la-dge/publications/rapport-de-la-mission-sur-la-transposition-de-la-directive-europeenne-dite
+- Assemblée nationale proposition de loi n°3081, 23 Jul 2026 (bill pending, not enacted): https://www.assemblee-nationale.fr/dyn/17/textes/l17b3081_proposition-loi
 - AI Act Annex III, 4(a)/(b): https://ai-act-service-desk.ec.europa.eu/en/ai-act/annex-3
-- AI Act employment examples: https://ai-act-service-desk.ec.europa.eu/fr/node/464
+- AI Act consolidated text as of 27 July 2026 (amended by Regulation (EU) 2026/1744): https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02024R1689-20260727
+- AI Act employment examples / official guidance (interpretive, not binding legislation): https://ai-act-service-desk.ec.europa.eu/fr/node/464
 - CNIL AIPD: https://www.cnil.fr/fr/RGPD-analyse-impact-protection-des-donnees-aipd
 - CNIL transfers outside EU: https://www.cnil.fr/fr/les-outils-de-la-conformite/transferer-des-donnees-hors-de-lue
 - EU Commission adequacy list: https://commission.europa.eu/law/law-topic/data-protection/international-dimension-data-protection/adequacy-decisions_en
