@@ -1155,17 +1155,7 @@ export function requiresAtomicFinancialSettlement(eventType) {
 }
 
 async function assertPaymentWebhookSchema(env) {
-  const required=['wallets','payment_transactions','payout_requests','payment_webhook_events','payment_webhook_claims','payment_webhook_settlements','payment_wallet_ledger','payment_audit'];
-  const rows=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${required.map(()=>'?').join(',')})`).bind(...required).all();
-  const present=new Set((rows?.results||[]).map(row=>row.name));
-  const missing=required.filter(name=>!present.has(name));
-  if(missing.length) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:'+missing.join(','));
-  const claimColumns=await env.DB.prepare('PRAGMA table_info(payment_webhook_claims)').all();
-  if(!(claimColumns?.results||[]).some(column=>column.name==='claim_token')) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:payment_webhook_claims.claim_token');
-  const ledgerTriggers=['trg_payment_wallet_ledger_require_wallet','trg_payment_wallet_ledger_guard_balances','trg_payment_wallet_ledger_apply','trg_payment_wallet_ledger_no_update','trg_payment_wallet_ledger_no_delete'];
-  const triggerRows=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (${ledgerTriggers.map(()=>'?').join(',')})`).bind(...ledgerTriggers).all();
-  const presentTriggers=new Set((triggerRows?.results||[]).map(row=>row.name));
-  if(ledgerTriggers.some(name=>!presentTriggers.has(name))) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:payment_wallet_ledger_triggers');
+  await assertPaymentSchemaReady(env);
 }
 
 async function reserveWebhookClaim(env, provider, eventId, payloadHash) {
