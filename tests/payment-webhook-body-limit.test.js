@@ -211,3 +211,21 @@ test("bodyless mutation remains allowed without a Content-Type header", async ()
   assert.equal(response.status, 503);
   assert.notEqual((await response.json()).error, "UNSUPPORTED_MEDIA_TYPE");
 });
+
+test("cancels a body with an unsafe Content-Length integer", async () => {
+  let cancelled = false;
+  const request = new Request(url, {
+    method: "POST",
+    headers: { "content-length": "9007199254740992" },
+    body: new ReadableStream({
+      start(controller) { controller.enqueue(bytes("x")); },
+      cancel() { cancelled = true; }
+    }),
+    duplex: "half"
+  });
+  const result = await readBoundedRequestBody(request, 10);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 400);
+  assert.equal(result.error, "INVALID_CONTENT_LENGTH");
+  assert.equal(cancelled, true);
+});
