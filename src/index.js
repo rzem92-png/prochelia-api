@@ -1622,7 +1622,7 @@ async function validateStoredOperationalCaseScope(env, c) {
     const columns=await getTableColumns(env,'missions');
     if(!columns.includes('client_id')||!columns.includes('intervenant_id'))return {ok:false,status:503,error:'MISSION_SCOPE_SCHEMA_UNAVAILABLE'};
     const select=['id','client_id','intervenant_id'];if(columns.includes('company_id'))select.push('company_id');
-    const mission=await env.DB.prepare(\`SELECT \${select.join(',')} FROM missions WHERE id=? LIMIT 1\`).bind(c.mission_id).first();
+    const mission=await env.DB.prepare('SELECT '+select.join(',')+' FROM missions WHERE id=? LIMIT 1').bind(c.mission_id).first();
     if(!mission||mission.client_id!==(c.client_id||null)||mission.intervenant_id!==(c.intervenant_id||null))return {ok:false,status:403,error:'CASE_MISSION_SCOPE_INTEGRITY_FAILED'};
     if(c.company_id&&(!columns.includes('company_id')||mission.company_id!==c.company_id))return {ok:false,status:403,error:'CASE_COMPANY_SCOPE_INTEGRITY_FAILED'};
     if(!c.company_id&&columns.includes('company_id')&&mission.company_id)return {ok:false,status:403,error:'CASE_COMPANY_SCOPE_MISSING'};
