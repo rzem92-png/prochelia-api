@@ -883,7 +883,7 @@ db.execute("""
       'market-opportunity-a', 'market-tenant-a', 'market-mission-opportunity',
       'market-consent-a', 'CLEANING', 'Nettoyage ponctuel d’un logement',
       'Aubergenville', '78', '2026-11-23T09:00:00Z', '2026-11-23T11:00:00Z',
-      4000, 'EUR', '["cleaning"]', 'market-client-a', '2026-12-01T23:00:00Z'
+      4000, 'EUR', '["cleaning"]', 'market-client-a', '2099-12-31T23:00:00Z'
     )
 """)
 db.execute("""
