@@ -137,3 +137,5 @@ For each checkbox, record:
 - EU AI Act Article 50 FAQ and Algeria Law 25-11 JORADP source opened and registered; controls remain UNVERIFIED and market activation stays false.
 
 - Table-presence recheck: Preview D1 has `d1_migrations` and backup tables, but **no** `tenants`, `tenant_memberships`, `tenant_invitations`, `tenant_session_context`, `payment_accounts`, `payment_transactions`, `payment_webhook_claims` or `payment_webhook_settlements`. Production and restore-validation D1 lack all of those plus migration/backup ledgers. Tenant and PSP schemas remain candidate migrations only.
+
+- D1 jurisdiction recheck: `prochelia-db` (the production Worker `DB` binding) reports `jurisdiction=null/default`; current GET does not return a verified region. It is **not proven EU-jurisdictional**. Preview and restore-validation D1 explicitly report `jurisdiction=eu`. Treat production data residency and any transfer assessment as P0; no database move or migration attempted.
