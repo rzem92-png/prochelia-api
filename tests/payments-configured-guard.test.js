@@ -53,7 +53,7 @@ test("payment schema readiness is read-only and the readiness job does not creat
   assert.match(helper,/PRAGMA table_info/);
   assert.match(helper,/claim_token/);
   const check=source.slice(source.indexOf("async function productionConfigCheck"),source.indexOf("async function finalProductionAudit"));
-  assert.doesNotMatch(check,/ensurePaymentSchema\(env\)/);
+  assert.doesNotMatch(check,/ensure[A-Za-z]+Schema\(env\)/);
   assert.match(check,/payment_webhook_claims/);
   assert.match(check,/payment_webhook_settlements/);
 });
