@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "2026-11-29.6",
+  "matrixVersion": "2026-11-29.7",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2026-12-01",
   "owner": "LEGAL_COMPLIANCE",
@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.6",
+  "sourceRegisterVersion": "2026-11-29.7",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -97,7 +97,8 @@
         "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
         "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
         "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026",
-        "FR_PLATFORM_WORK_RESOLUTION_3187_2026"
+        "FR_PLATFORM_WORK_RESOLUTION_3187_2026",
+        "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
       ],
       "categories": {
         "consumer_platform": {
@@ -351,14 +352,15 @@
             "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
             "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
             "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
-            "FR_PLATFORM_WORK_RESOLUTION_3187_2026"
+            "FR_PLATFORM_WORK_RESOLUTION_3187_2026",
+            "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official DGE transposition mission report page opened 29 Nov (published 3 Nov, recommendations only); Assembly bill 3081 (23 Jul) and resolution proposal 3187 (22 Sep) pages opened. Resolution authors assert no transposition action; it is non-binding and not enacted law or verified Government status. Directive deadline 2 Dec 2026. Official status, scope/qualification and PROCHÉLIA controls remain pending counsel."
+          "evidenceNote": "EUR-Lex official national-transposition search result checked 29 Nov reports France 0 communicated measures (weekly updated; search-result-only, not proof of absence). Deadline 2 Dec 2026. DGE report (published 3 Nov) recommendations only; Assembly proposals are not enacted law. Verify JORF/Légifrance and register after deadline; counsel qualification and implementation remain pending."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -449,7 +451,8 @@
         "EU_PSD2_2015_2366",
         "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
         "EU_AI_OMNIBUS_2026_1744",
-        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026",
+        "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
       ],
       "categories": {
         "consumer_platform": {
@@ -678,14 +681,15 @@
         "labor_platform_work": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "EU_PLATFORM_WORK_2024_2831"
+            "EU_PLATFORM_WORK_2024_2831",
+            "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official EUR-Lex Directive 2024/2831 PDF opened 29 Nov 2026. Definition and scope require model-specific qualification; protections on algorithmic management/data may apply to non-employees. Member-state transposition deadline 2 Dec 2026; national status not certified."
+          "evidenceNote": "Official EUR-Lex directive checked 29 Nov; national transposition deadline 2 Dec 2026. The EUR-Lex national-transposition register search result currently reports France 0 measures (search-result-only, weekly updated, not definitive proof). Member-state status must be verified and platform model qualified with counsel."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
