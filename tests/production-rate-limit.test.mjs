@@ -101,7 +101,7 @@ test("limiter executes only a single atomic INSERT/UPSERT statement; no runtime 
   await run(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),db);
   assert.equal(db.statements.length,1);
   assert.match(db.statements[0],/^INSERT INTO security_rate_limits/i);
-  assert.match(db.statements[0],/ON CONFLICT\(bucket,subject_hash,window_start\) DO UPDATE/i);
+  assert.match(db.statements[0],/ON CONFLICT\(bucket,subject_hash,window_start\)\s*DO UPDATE/i);
   assert.match(db.statements[0],/RETURNING request_count/i);
   assert.doesNotMatch(db.statements[0],/CREATE|ALTER|DROP|INSERT OR IGNORE/i);
   db.close();
