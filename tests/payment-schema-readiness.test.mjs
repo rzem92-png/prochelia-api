@@ -30,7 +30,7 @@ const COLUMNS={
   payment_wallet_ledger:["id","idempotency_key","transaction_id","payout_id","user_id","entry_type","available_delta_cents","pending_delta_cents","reserved_delta_cents","paid_delta_cents","currency","metadata_json","created_at"]
 };
 
-function fakeD1({missingTables=[],missingColumns=[],missingIndexes=[],missingTriggers=[]}={}){
+function fakeD1({missingTables=[],missingColumns=[],missingIndexes=[],missingTriggers=[],weakenedIndexes=[],weakenedTriggers=[]}={}){
   const queries=[];
   let writes=0;
   const tables=TABLES.filter(x=>!missingTables.includes(x));
