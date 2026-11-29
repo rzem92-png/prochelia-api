@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.7",
+  "registerVersion": "2026-11-29.8",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1370,6 +1370,32 @@
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-15",
       "evidenceNote": "Official Banque d’Algérie page search result identifies Regulation 25-14 dated 24 Sep 2025 modifying Regulation 24-03 on AML/CFT/proliferation; page open timed out. Current text, scope and obligations for PROCHÉLIA/PSP partners not verified; local counsel required.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "FR_EINVOICING_PLATFORM_DECREE_2026_677",
+      "jurisdiction": "FR",
+      "activityCode": "TAX_EINVOICING",
+      "scope": "French B2B e-invoicing/e-reporting and obligations of accredited platform operators; assess whether PROCHÉLIA is a PA, connects to a PA, or has its own issuer/receiver obligations.",
+      "title": "Décret n° 2026-677 du 27 juillet 2026 — généralisation de la facturation électronique",
+      "publisher": "Légifrance / JORF",
+      "officialUrl": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000054499487",
+      "publicationDate": "2026-07-27",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_EINVOICING_RECEIVE",
+        "FR_EINVOICING_ISSUE",
+        "FR_EINVOICING_PLATFORM_QUALIFICATION",
+        "FR_E_REPORTING"
+      ],
+      "owner": "LEGAL_COMPLIANCE_ACCOUNTANT",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-15",
+      "evidenceNote": "Official Légifrance decree opened 29 Nov 2026; effective provisions update CGI Annex II obligations for accredited platforms, including e-invoice services and data transmission. Article 242 nonies E and related provisions are distinct from DAC7. PROCHÉLIA's B2B invoice flows, PA status/partner, e-reporting, receipt and issue obligations and rollout dates require accountant/counsel review; implementation is unverified.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
