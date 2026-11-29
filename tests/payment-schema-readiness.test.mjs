@@ -17,10 +17,10 @@ const TRIGGERS=[
   "trg_payment_wallet_ledger_apply","trg_payment_wallet_ledger_no_update","trg_payment_wallet_ledger_no_delete"
 ];
 const COLUMNS={
-  payment_accounts:["id","user_id","provider","provider_account_id","status","onboarding_status","payouts_enabled","charges_enabled","currency"],
-  wallets:["id","user_id","currency","available_cents","pending_cents","paid_cents","reserved_cents"],
-  payment_transactions:["id","idempotency_key","mission_id","client_id","intervenant_id","type","status","gross_cents","commission_cents","provider_fee_cents","refund_cents","net_intervenant_cents","currency","provider","provider_payment_id","provider_payout_id"],
-  payout_requests:["id","idempotency_key","wallet_id","user_id","amount_cents","currency","mode","status","provider","provider_payout_id","failure_code","failure_message","requested_at","completed_at"],
+  payment_accounts:["id","user_id","provider","provider_account_id","status","onboarding_status","payouts_enabled","charges_enabled","currency","created_at","updated_at"],
+  wallets:["id","user_id","currency","available_cents","pending_cents","paid_cents","reserved_cents","created_at","updated_at"],
+  payment_transactions:["id","idempotency_key","mission_id","client_id","intervenant_id","type","status","gross_cents","commission_cents","provider_fee_cents","refund_cents","net_intervenant_cents","currency","provider","provider_payment_id","provider_payout_id","reason","metadata_json","created_at","updated_at"],
+  payout_requests:["id","idempotency_key","wallet_id","user_id","amount_cents","currency","mode","status","provider","provider_payout_id","failure_code","failure_message","requested_at","completed_at","updated_at"],
   payment_webhook_events:["id","provider","event_id","event_type","signature_valid","processed","payload_hash","received_at","processed_at"],
   payment_webhook_claims:["provider","event_id","payload_hash","status","attempts","lease_expires_at","claim_token","last_error","created_at","updated_at","processed_at"],
   payment_webhook_settlements:["id","provider","event_id","transaction_id","payout_id","settlement_type","user_id","amount_cents","applied","created_at","applied_at"],
@@ -85,7 +85,7 @@ test("missing payment tables fail closed without schema creation",async()=>{
 });
 
 test("missing claim token or payment columns fail closed",async()=>{
-  const db=fakeD1({missingColumns:["payment_webhook_claims.claim_token","payment_transactions.net_intervenant_cents"]});
+  const db=fakeD1({missingColumns:["payment_webhook_claims.claim_token","payment_transactions.net_intervenant_cents","payment_transactions.metadata_json","wallets.updated_at"]});
   await assert.rejects(()=>assertPaymentSchemaReady({DB:db}),/PAYMENT_SCHEMA_NOT_MIGRATED/);
   assert.equal(db.writes,0);
 });
