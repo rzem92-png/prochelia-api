@@ -3478,7 +3478,7 @@ export default {
 const NATIONAL_SCALE_DEFAULTS = Object.freeze({
   maxPageSize:100, defaultPageSize:50, importBatchSize:500,
   noArtificialUserCap:true, cursorPaginationRecommended:true,
-  documentsStorage:'R2', backupFrequency:'DAILY', backupRetentionDays:90
+  documentsStorage:'R2', backupFrequency:'DAILY', backupRetentionDays:null
 });
 
 async function ensureNationalContinuitySchema(env){
@@ -3559,7 +3559,7 @@ async function nationalScaleStatus(env){
 async function backupStatus(env){
   await ensureNationalContinuitySchema(env);
   const r=await env.DB.prepare(`SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20`).all();
-  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:90,runs:r.results||[]};
+  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:null,retentionPolicy:'NOT_VERIFIED',runs:r.results||[]};
 }
 
 const __procheliaNationalHandle = handle;
