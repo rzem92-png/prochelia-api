@@ -133,3 +133,17 @@ test("payment status handler is read-only",()=>{
   assert.match(handler,/wallet\?\.currency\s*\|\|\s*[\x27\x22]EUR/);
   assert.match(handler,/Number\(wallet\?\.available_cents\s*\|\|\s*0\)/);
 });
+
+
+test("mission payment idempotency rejects changed request parameters",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function createMissionPayment(request, env) {");
+  const end=source.indexOf("\nasync function finalizeMissionPayment",start);
+  assert.ok(start>=0 && end>start,"createMissionPayment function boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/old\\.mission_id!==missionId/);
+  assert.match(handler,/old\\.client_id!==clientId/);
+  assert.match(handler,/old\\.intervenant_id!==intervenantId/);
+  assert.match(handler,/Number\\(old\\.gross_cents\\)!==gross/);
+  assert.match(handler,/IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST/);
+});
