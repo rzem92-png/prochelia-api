@@ -7,7 +7,6 @@ CREATE TABLE IF NOT EXISTS payment_webhook_claims (
   status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing','failed','processed')),
   attempts INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
   lease_expires_at TEXT NOT NULL,
-  claim_token TEXT NOT NULL CHECK (length(trim(claim_token)) BETWEEN 1 AND 128),
   last_error TEXT CHECK (last_error IS NULL OR length(last_error) <= 80),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
