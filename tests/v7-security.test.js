@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
+import worker from "../src/index.js";
 import { directoryList } from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -116,4 +117,22 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+test("mission payment creation fails closed before D1 until server quote and mission scope are verified", async () => {
+  const statements = [];
+  const env = { DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } } };
+  const response = await worker.fetch(new Request("https://example.test/api/payments/mission/create", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "forged-replay-key" },
+    body: JSON.stringify({ mission_id: "foreign-mission", client_id: "foreign-client", intervenant_id: "foreign-provider", gross_eur: 9999, commission_eur: 1 })
+  }), env);
+  assert.equal(response.status, 503);
+  const payload = await response.json();
+  assert.equal(payload.ok, false);
+  assert.equal(payload.error, "PAYMENT_SCOPE_NOT_READY");
+  assert.equal(payload.write_enabled, false);
+  assert.equal(typeof payload.version, "string");
+  assert.equal(statements.length, 0, "payment create must not invoke D1 schema, rate-limit, or transaction statements");
 });
