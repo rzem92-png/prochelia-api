@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { productionRateLimit } from "../src/production-rate-limit.js";
+
+function json(data, status=200, headers={}) {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
+}
+function request(method="POST", path="/api/mission", headers={}) {
+  return new Request("https://belybuz.test"+path, { method, headers });
+}
+class SqliteD1 {
+  constructor() {
+    this.db = new DatabaseSync(":memory:");
+    this.db.exec(`CREATE TABLE security_rate_limits (
+      id TEXT PRIMARY KEY, bucket TEXT NOT NULL, subject_hash TEXT NOT NULL,
+      window_start TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0 CHECK(request_count >= 0),
+      UNIQUE(bucket,subject_hash,window_start)
+    );`);
+    this.statements = [];
+  }
+  prepare(sql) {
+    this.statements.push(sql);
+    const db=this.db;
+    return { bind(...params) { return { first() { return db.prepare(sql).get(...params) || null; } }; };
+  }
+  close(){this.db.close();}
+}
+async function run(req,db,now=120,jsonFn=json) {
+  return productionRateLimit(req,{DB:db},jsonFn,"TEST",now);
+}
+
+test("GET/HEAD bypass the limiter without touching D1", async()=>{
+  const db=new SqliteD1();
+  assert.deepEqual(await run(request("GET"),db),{ok:true});
+  assert.deepEqual(await run(request("HEAD"),db),{ok:true});
+  assert.equal(db.statements.length,0);
+  db.close();
+});
+
+test("ignores X-Forwarded-For and fails closed when Cloudflare IP is absent",async()=>{
+  const db=new SqliteD1();
+  const result=await run(request("POST","/api/auth/login",{"X-Forwarded-For":"198.51.100.1"}),db);
+  assert.equal(result.ok,false);assert.equal(result.response.status,503);
+  assert.equal((await result.response.json()).error,"RATE_LIMIT_TRUSTED_IP_UNAVAILABLE");
+  assert.equal(db.statements.length,0);
+  db.close();
+});
+
+test("only hashes CF-Connecting-IP, never the spoofable XFF value",async()=>{
+  const db=new SqliteD1();
+  const req=request("POST","/api/auth/login",{"CF-Connecting-IP":"203.0.113.10","X-Forwarded-For":"198.51.100.1"});
+  assert.equal((await run(req,db)).ok,true);
+  const stored=db.db.prepare("SELECT subject_hash FROM security_rate_limits").get();
+  const otherReq=request("POST","/api/auth/login",{"CF-Connecting-IP":"203.0.113.10","X-Forwarded-For":"203.0.113.99"});
+  assert.equal((await run(otherReq,db)).ok,true);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,2);
+  assert.equal(stored.subject_hash.length,64);
+  db.close();
+});
+
+test("atomic sensitive-route counter permits 20 and blocks the 21st with Retry-After",async()=>{
+  const db=new SqliteD1(), req=request("POST","/api/complaints",{"CF-Connecting-IP":"203.0.113.10"});
+  for(let i=1;i<=20;i++) assert.equal((await run(req,db,120)).ok,true);
+  const blocked=await run(req,db,120);
+  assert.equal(blocked.ok,false);assert.equal(blocked.response.status,429);
+  assert.equal(blocked.response.headers.get("retry-after"),"60");
+  assert.equal((await blocked.response.json()).error,"RATE_LIMITED");
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,21);
+  db.close();
+});
+
+test("general route limit is 120; window resets atomically",async()=>{
+  const db=new SqliteD1(), req=request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"});
+  for(let i=1;i<=120;i++) assert.equal((await run(req,db,120)).ok,true);
+  assert.equal((await run(req,db,120)).response.status,429);
+  assert.equal((await run(req,db,180)).ok,true);
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,2);
+  db.close();
+});
+
+test("parallel calls increment a single unique bucket without lost updates",async()=>{
+  const db=new SqliteD1(), req=request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"});
+  const results=await Promise.all(Array.from({length:80},()=>run(req,db,120)));
+  assert.equal(results.filter(r=>r.ok).length,80);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,80);
+  db.close();
+});
+
+test("missing or failing limiter storage returns 503 and never fails open",async()=>{
+  const missing=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{},json,"TEST",120);
+  assert.equal(missing.response.status,503);
+  const failing={prepare(){throw new Error("database unavailable");}};
+  const result=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{DB:failing},json,"TEST",120);
+  assert.equal(result.response.status,503);
+  assert.equal((await result.response.json()).error,"RATE_LIMIT_STORAGE_UNAVAILABLE");
+});
+
+test("limiter executes only a single atomic INSERT/UPSERT statement; no runtime DDL",async()=>{
+  const db=new SqliteD1();
+  await run(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),db);
+  assert.equal(db.statements.length,1);
+  assert.match(db.statements[0],/^INSERT INTO security_rate_limits/i);
+  assert.match(db.statements[0],/ON CONFLICT\(bucket,subject_hash,window_start\) DO UPDATE/i);
+  assert.match(db.statements[0],/RETURNING request_count/i);
+  assert.doesNotMatch(db.statements[0],/CREATE|ALTER|DROP|INSERT OR IGNORE/i);
+  db.close();
+});
