@@ -185,3 +185,15 @@ test("non-manager operational cases require explicit manager review",()=>{
   assert.match(handler,/mode:'MANAGER_APPROVAL'/);
   assert.match(handler,/rec\.action==='AUTO_RESOLVE' && rec\.mode==='AUTO'/);
 });
+
+
+test("non-manager case requests cannot attach unbound entity or mission IDs",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function createOperationalCase(request, env) {");
+  const end=source.indexOf("\nasync function getTableColumns",start);
+  assert.ok(start>=0 && end>start,"case creation boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/gate\.auth\.user\.role!=='gerante'/);
+  assert.match(handler,/client_id','company_id','intervenant_id','mission_id/);
+  assert.match(handler,/CASE_OWNERSHIP_BINDING_REQUIRED/);
+});
