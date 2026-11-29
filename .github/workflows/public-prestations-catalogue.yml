@@ -1,4 +1,4 @@
-name: PROCHÉLIA public catalogue privacy regression
+name: BELYBUZ public catalogue privacy regression
 
 on:
   pull_request:
