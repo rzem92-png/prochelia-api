@@ -181,3 +181,9 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 - **Loi 25-11 sur données personnelles** : JORADP ouvert; amendement de la loi 18-07, notamment biométrie/profilage/pseudonymisation et contrôles/registres. Analyse locale, transfert, conservation et autorité restent PENDING_COUNSEL.
 
 **Statut Algérie : PARTIAL / PENDING_LOCAL_COUNSEL / UNVERIFIED / MARKET ACTIVATION FALSE.** Pas d'attestation de conformité, de licence, de PSP, d'autorisation FX, de validation des contrats ou d'implémentation prouvée.
+
+
+## France — facturation électronique (29 novembre 2026)
+
+- **Décret n° 2026-677 du 27 juillet 2026**, dispositions en vigueur depuis le 28 novembre 2026 : source Légifrance ouverte. Les obligations des plateformes agréées (factures électroniques, transmission, statuts et données fiscales) sont distinctes de DAC7.
+- **PROCHÉLIA :** rôle B2B, PA agréée ou partenaire PA, obligations de réception/émission, e-reporting, calendrier et contrats restent à déterminer par expert-comptable/juriste. Source enregistrée, mais conformité et implémentation non vérifiées; marché France reste bloqué.
