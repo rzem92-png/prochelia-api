@@ -5,11 +5,11 @@ import { readFile } from "node:fs/promises";
 const workflow = await readFile(new URL("../.github/workflows/backup-preview-d1.yml", import.meta.url), "utf8");
 
 test("Preview D1 backup workflow checks out repository before Wrangler config use", () => {
-  const checkout = workflow.indexOf("actions/checkout@v4");
+  const checkout = workflow.indexOf("actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683");
   const exportStep = workflow.indexOf("wrangler@4 d1 export");
   assert.ok(checkout >= 0, "repository checkout must be present");
   assert.ok(exportStep > checkout, "checkout must precede Wrangler export");
-  assert.match(workflow, /persist-credentials:\s*false/);
+  assert.match(workflow, /uses:\s*actions\/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\s+# v4\.2\.2/);\n  assert.match(workflow, /persist-credentials:\s*false/);
   assert.match(workflow, /--config wrangler\.preview-migrations\.jsonc/);
 });
 
