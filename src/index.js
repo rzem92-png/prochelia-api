@@ -133,6 +133,29 @@ function clean(value) {
   return typeof value === 'string' ? value.trim() : value;
 }
 
+const SAFE_PROVIDER_FAILURE_CODES = new Set([
+  'INSUFFICIENT_FUNDS','ACCOUNT_INVALID','BANK_ACCOUNT_RESTRICTED','UNSUPPORTED_COUNTRY',
+  'INVALID_CURRENCY','PAYOUTS_DISABLED','PROVIDER_ERROR','TIMEOUT','DECLINED',
+  'CANCELED','CANCELLED','NETWORK_ERROR'
+]);
+export function safeProviderFailureCode(value) {
+  if (typeof value !== 'string') return null;
+  const token = value.trim().split(/[\\s:]/, 1)[0].toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  return SAFE_PROVIDER_FAILURE_CODES.has(token) ? token : null;
+}
+export function safeProviderFailureMessage(value) {
+  return typeof value === 'string' && value.trim()
+    ? "Le versement n'a pas abouti. Contactez le support."
+    : null;
+}
+function safeWebhookErrorCode(value) {
+  if (typeof value !== 'string') return 'PROCESSING_ERROR';
+  const token = value.trim().split(':', 1)[0];
+  return /^(PAYMENT|PAYOUT|WEBHOOK|TRANSACTION|REFUND|EVENT|CLAIM)_[A-Z0-9_]{1,60}$/.test(token)
+    ? token
+    : 'PROCESSING_ERROR';
+}
+
 function normalizeEmail(value) {
   return clean(value)?.toLowerCase() || '';
 }
@@ -1295,13 +1318,13 @@ async function paymentWebhook(request, env) {
           await renewWebhookClaim(env,provider,eventId,claimToken);
           const payoutSettlementResults=await env.DB.batch([
             env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_settlements(id,provider,event_id,payout_id,settlement_type,user_id,amount_cents) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM payout_requests p JOIN wallets w ON w.id=p.wallet_id AND w.user_id=p.user_id AND w.currency=p.currency WHERE p.id=? AND p.status NOT IN ('completed','failed','canceled') AND w.reserved_cents>=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(crypto.randomUUID(),provider,eventId,payoutId,settlementType,payout.user_id,payout.amount_cents,payoutId,payout.amount_cents,provider,eventId,claimToken),
-            env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('completed','failed','canceled') AND EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0) AND EXISTS(SELECT 1 FROM wallets WHERE id=? AND user_id=? AND currency=? AND reserved_cents>=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,clean(event?.data?.failure_code)||null,clean(event?.data?.failure_message)||null,newStatus,payoutId,provider,eventId,settlementType,payout.wallet_id,payout.user_id,payout.currency,payout.amount_cents,provider,eventId,claimToken),
+            env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('completed','failed','canceled') AND EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0) AND EXISTS(SELECT 1 FROM wallets WHERE id=? AND user_id=? AND currency=? AND reserved_cents>=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,safeProviderFailureCode(event?.data?.failure_code),safeProviderFailureMessage(event?.data?.failure_message),newStatus,payoutId,provider,eventId,settlementType,payout.wallet_id,payout.user_id,payout.currency,payout.amount_cents,provider,eventId,claimToken),
             env.DB.prepare(`INSERT INTO payment_wallet_ledger(id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json) SELECT ?,?,?,?,?,?,0,?,?,?,? WHERE EXISTS(SELECT 1 FROM payment_webhook_settlements WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0) AND EXISTS(SELECT 1 FROM payout_requests WHERE id=? AND status=?) AND EXISTS(SELECT 1 FROM wallets WHERE id=? AND user_id=? AND currency=? AND reserved_cents>=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(crypto.randomUUID(),ledgerKey,payoutId,payout.user_id,'PSP_PAYOUT_'+newStatus.toUpperCase(),availableDelta,reservedDelta,paidDelta,payout.currency,JSON.stringify({provider,event_id:eventId,event_type:type}),provider,eventId,settlementType,payoutId,newStatus,payout.wallet_id,payout.user_id,payout.currency,payout.amount_cents,provider,eventId,claimToken),
             env.DB.prepare(`UPDATE payment_webhook_settlements SET applied=1,applied_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND settlement_type=? AND applied=0 AND EXISTS(SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? AND entry_type=? AND available_delta_cents=? AND reserved_delta_cents=? AND paid_delta_cents=? AND currency=?) AND EXISTS(SELECT 1 FROM payout_requests WHERE id=? AND status=?) AND EXISTS(SELECT 1 FROM wallets WHERE id=? AND user_id=? AND currency=?) AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(provider,eventId,settlementType,ledgerKey,payoutId,payout.user_id,'PSP_PAYOUT_'+newStatus.toUpperCase(),availableDelta,reservedDelta,paidDelta,payout.currency,payoutId,newStatus,payout.wallet_id,payout.user_id,payout.currency,provider,eventId,claimToken)
           ]);
             if(payoutSettlementResults.some(result=>Number(result?.meta?.changes||0)!==1)) throw new Error('PAYOUT_SETTLEMENT_INCOMPLETE');
         } else {
-          await env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('completed','failed','canceled') AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,clean(event?.data?.failure_code)||null,clean(event?.data?.failure_message)||null,payoutId,provider,eventId,claimToken).run();
+          await env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('completed','failed','canceled') AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='processing' AND lease_expires_at>CURRENT_TIMESTAMP)`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,safeProviderFailureCode(event?.data?.failure_code),safeProviderFailureMessage(event?.data?.failure_message),payoutId,provider,eventId,claimToken).run();
         }
       }
     }
@@ -1314,7 +1337,7 @@ async function paymentWebhook(request, env) {
   return json({ok:true,version:VERSION,processed:true,event_id:eventId},200);
   } catch(error) {
     try {
-      await env.DB.prepare(`UPDATE payment_webhook_claims SET status='failed',last_error=?,lease_expires_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND status='processing' AND claim_token=?`).bind(clean(error?.message).slice(0,120)||'PROCESSING_ERROR',provider,eventId,claimToken).run();
+      await env.DB.prepare(`UPDATE payment_webhook_claims SET status='failed',last_error=?,lease_expires_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=? AND status='processing' AND claim_token=?`).bind(safeWebhookErrorCode(error?.message),provider,eventId,claimToken).run();
       await env.DB.prepare(`UPDATE payment_webhook_events SET processed=0 WHERE provider=? AND event_id=? AND EXISTS(SELECT 1 FROM payment_webhook_claims WHERE provider=? AND event_id=? AND claim_token=? AND status='failed')`).bind(provider,eventId,provider,eventId,claimToken).run();
     } catch {}
     return json({ok:false,error:'WEBHOOK_PROCESSING_FAILED',version:VERSION},503);
