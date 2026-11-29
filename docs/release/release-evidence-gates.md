@@ -141,3 +141,5 @@ For each checkbox, record:
 - D1 jurisdiction recheck: `prochelia-db` (the production Worker `DB` binding) reports `jurisdiction=null/default`; current GET does not return a verified region. It is **not proven EU-jurisdictional**. Preview and restore-validation D1 explicitly report `jurisdiction=eu`. Treat production data residency and any transfer assessment as P0; no database move or migration attempted.
 
 - PR #508 current head `4e8fcbf1cb5e79540b584371029c88692aec03c8`: V7 **138/138 PASS**, legacy/canonical migration SQL **PASS**, migration validation **PASS**, Worker build **PASS** (no deploy). The duplicate claim-token column introduced in an intermediate candidate was removed; legacy `0007` and canonical `0025` remain the claim-token additions. No remote migration.
+
+- Tenant schema candidate PR #462 head `fb7207b729c019a1a51448fbceb54841e8b25a68`: canonical migration SQL and V7 pass, but PR explicitly remains **schema-only**—no tenant resolver, no business-table ownership/backfill, no API enforcement or cross-tenant E2E. The Preview/Production D1 table checks confirm tenant tables are not currently installed.
