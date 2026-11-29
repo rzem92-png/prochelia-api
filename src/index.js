@@ -886,10 +886,10 @@ export async function assertPaymentSchemaReady(env) {
     'payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger'
   ];
   const requiredColumns = {
-    payment_accounts: ['id','user_id','provider','provider_account_id','status','onboarding_status','payouts_enabled','charges_enabled','currency'],
-    wallets: ['id','user_id','currency','available_cents','pending_cents','paid_cents','reserved_cents'],
-    payment_transactions: ['id','idempotency_key','mission_id','client_id','intervenant_id','type','status','gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents','currency','provider','provider_payment_id','provider_payout_id'],
-    payout_requests: ['id','idempotency_key','wallet_id','user_id','amount_cents','currency','mode','status','provider','provider_payout_id','failure_code','failure_message','requested_at','completed_at'],
+    payment_accounts: ['id','user_id','provider','provider_account_id','status','onboarding_status','payouts_enabled','charges_enabled','currency','created_at','updated_at'],
+    wallets: ['id','user_id','currency','available_cents','pending_cents','paid_cents','reserved_cents','created_at','updated_at'],
+    payment_transactions: ['id','idempotency_key','mission_id','client_id','intervenant_id','type','status','gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents','currency','provider','provider_payment_id','provider_payout_id','reason','metadata_json','created_at','updated_at'],
+    payout_requests: ['id','idempotency_key','wallet_id','user_id','amount_cents','currency','mode','status','provider','provider_payout_id','failure_code','failure_message','requested_at','completed_at','updated_at'],
     payment_webhook_events: ['id','provider','event_id','event_type','signature_valid','processed','payload_hash','received_at','processed_at'],
     payment_webhook_claims: ['provider','event_id','payload_hash','status','attempts','lease_expires_at','claim_token','last_error','created_at','updated_at','processed_at'],
     payment_webhook_settlements: ['id','provider','event_id','transaction_id','payout_id','settlement_type','user_id','amount_cents','applied','created_at','applied_at'],
