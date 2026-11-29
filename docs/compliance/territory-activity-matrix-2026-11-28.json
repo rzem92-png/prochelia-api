@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.6",
+  "sourceRegisterVersion": "2026-11-29.7",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -764,7 +764,13 @@
         "DZ_PRIVACY_LAW_18_07",
         "DZ_PSP_INSTRUCTION_03_25",
         "DZ_PSP_INSTRUCTION_06_2025",
-        "DZ_PSP_REGULATION_25_02"
+        "DZ_PSP_REGULATION_25_02",
+        "DZ_ELECTRONIC_TRUST_IDENTIFICATION_LAW_26_02",
+        "DZ_PSP_REGULATION_25_03",
+        "DZ_PSP_REGULATION_26_01",
+        "DZ_FOREIGN_EXCHANGE_REGULATION_26_02_2026",
+        "DZ_AML_AMENDMENT_25_10",
+        "DZ_AML_REGULATION_25_14"
       ],
       "categories": {
         "consumer_platform": {
@@ -783,14 +789,15 @@
         "precontract": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "DZ_ECOMMERCE_LAW_18_05"
+            "DZ_ECOMMERCE_LAW_18_05",
+            "DZ_ELECTRONIC_TRUST_IDENTIFICATION_LAW_26_02"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "Law 18-05 source registered; Law 26-02 opened for electronic identity/trust/e-signature context. Platform contracts, disclosures, signature proof and current implementation require local counsel."
         },
         "pricing_fees": {
           "status": "SOURCE_REGISTERED",
@@ -821,14 +828,15 @@
         "complaints_mediation": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "DZ_CONSUMER_LAW_09_03_AND_18_09"
+            "DZ_CONSUMER_LAW_09_03_AND_18_09",
+            "DZ_PSP_REGULATION_25_03"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "Consumer/marketplace complaint obligations remain unverified. Regulation 25-03 is an opened conditional source for regulated PSP/bank partner customer complaints (immediate acknowledgment, free handling, 10 business days, written reply and recourse); it does not certify PROCHÉLIA's own complaint process."
         },
         "reviews_fair_practices": {
           "status": "SOURCE_REGISTERED",
@@ -942,27 +950,33 @@
             "DZ_MONETARY_BANKING_LAW_23_09",
             "DZ_PSP_REGULATION_25_02",
             "DZ_PSP_INSTRUCTION_03_25",
-            "DZ_PSP_INSTRUCTION_06_2025"
+            "DZ_PSP_INSTRUCTION_06_2025",
+            "DZ_PSP_REGULATION_25_03",
+            "DZ_PSP_REGULATION_26_01",
+            "DZ_FOREIGN_EXCHANGE_REGULATION_26_02_2026",
+            "DZ_AML_AMENDMENT_25_10",
+            "DZ_AML_REGULATION_25_14"
           ],
-          "checkedAt": "2026-11-28",
-          "reviewDueAt": "2027-02-25",
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-15",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "Official 25-02 and Instruction 06-2025 PDFs opened: PSP authorisation, permitted scope, local PSP hosting, strong authentication, receipts, safeguarded funds and daily reconciliation; 25-03 PDF opened for customer transparency and complaints (10 business days/recourse). 26-01, FX 26-02 and AML 25-14 are search-result-only. Law 25-10 opened and prohibits virtual assets/crypto. PROCHÉLIA PSP role, licensed partner, local hosting, funds/FX flows, KYC/AML and complaint allocation require local counsel; no license or partner verified."
         },
         "security": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
             "DZ_PRIVACY_LAW_18_07",
-            "DZ_PRIVACY_AMENDMENT_25_11"
+            "DZ_PRIVACY_AMENDMENT_25_11",
+            "DZ_ELECTRONIC_TRUST_IDENTIFICATION_LAW_26_02"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "Law 18-07/25-11 privacy sources; Law 26-02 electronic identity/trust opened. Technical/security controls, local authority procedures and implementation remain unverified; local counsel and security review required."
         },
         "AI_governance": {
           "status": "NOT_RESEARCHED",
@@ -977,14 +991,15 @@
         "local_licensing": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "DZ_ECOMMERCE_LAW_18_05"
+            "DZ_ECOMMERCE_LAW_18_05",
+            "DZ_PSP_REGULATION_25_02"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "E-commerce law 18-05 registered; conditional PSP license source 25-02 opened. PROCHÉLIA platform and payment-role licenses/registration require local counsel; no authorisation evidenced."
         },
         "labor_platform_work": {
           "status": "NOT_RESEARCHED",
@@ -4427,5 +4442,5 @@
       "reviewDueAt": "2027-02-25"
     }
   ],
-  "registerVersion": "2026-11-29.6"
+  "registerVersion": "2026-11-29.7"
 }
