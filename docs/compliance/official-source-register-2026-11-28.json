@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.8",
+  "registerVersion": "2026-11-29.9",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -715,10 +715,10 @@
       "scope": "French platform social responsibility when platform determines service characteristics and fixes price; evaluate the factual operating model and affected workers.",
       "title": "Code du travail L7342-1 — platform social responsibility",
       "publisher": "Légifrance",
-      "officialUrl": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039784489/2026-05-12",
-      "checkedAt": "2026-11-28",
-      "accessLevel": "SEARCH_RESULT_ONLY",
-      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "officialUrl": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006072050/LEGISCTA000033013014/2026-07-26",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
       "legalReviewStatus": "PENDING_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
@@ -728,9 +728,34 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Official reference checked 28 November 2026. Directive transposition deadline is 2 December 2026; French transposition status was not verified this cycle. Counsel must assess PROCHÉLIA model and national implementation before deadline.",
+      "evidenceNote": "Official Légifrance Code du travail section opened 29 Nov 2026 (version 26 July 2026). Article L.7342-1: when a platform determines the service characteristics and fixes the price, it has social responsibility toward workers under the chapter. Direct article deep-link returned 403; the opened section contains the text. French transposition of Directive 2024/2831 remains NOT_VERIFIED in this search; PROCHÉLIA's actual model and legal qualification require counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW",
       "publicationDate": "2019-12-27"
+    },
+    {
+      "sourceId": "FR_PLATFORM_WORK_L7341_1_SCOPE",
+      "jurisdiction": "FR",
+      "activityCode": "PLATFORM_WORK",
+      "scope": "French Code du travail scope for independent workers using electronic matching platforms as defined in CGI Article 242 bis; evaluate the facts, contracting and work-organisation model.",
+      "title": "Code du travail L7341-1 — scope of platform workers",
+      "publisher": "Légifrance",
+      "officialUrl": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006072050/LEGISCTA000033013014/2026-07-26",
+      "publicationDate": "2016-08-10",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_PLATFORM_WORK_SCOPE",
+        "FR_PLATFORM_WORK_STATUS",
+        "FR_PLATFORM_WORK_TRANSPOSITION"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official Code du travail section opened 29 Nov 2026 (version 26 July 2026). L.7341-1 applies to independent workers using one or more electronic matching platforms defined by CGI Article 242 bis. Direct article deep-link returned 403; section page shows the article. This does not determine PROCHÉLIA's status or worker classification; counsel must assess the actual activity and current transposition.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     },
     {
       "sourceId": "FR_CONSUMER_MEDIATION_L612_1",
