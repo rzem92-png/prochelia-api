@@ -1,6 +1,6 @@
-# PROCHÉLIA — Release Evidence Gates (living checklist)
+# BELYBUZ — Release Evidence Gates (living checklist)
 
-**Snapshot:** 2026-11-28  
+**Snapshot:** 2026-11-29  
 **Status:** DRAFT / PRODUCTION NO-GO  
 **Purpose:** distinguish code/CI evidence from live Preview integration, legal review and human release approval. This is an evidence ledger, not certification.
 
@@ -173,3 +173,39 @@ For each checkbox, record:
 - No PR merge, Production deployment, remote migration, R2 write/delete, real payment, secret/permission change or irreversible action.
 
 **Decision:** production and commercial activation remain **NO-GO**. CI green proves only the reviewed code/tests at those exact heads; it does not close runtime, data, jurisdiction, PSP, MFA or human approval gates.
+
+
+## Fresh evidence update — 29 Nov 2026 (Cloudflare API read-only; 20:04 UTC)
+
+**Scope:** direct Cloudflare API GETs only. No account, Worker, Pages, D1, R2, permission, secret or deployment settings changed. Historical resource/repository names below are identifiers, not the BELYBUZ brand.
+
+### Cloudflare identity / MFA / privilege
+- Cloudflare API access is authenticated to one account; account-member inventory returns one accepted member with **Super Administrator — All Privileges**.
+- The member detail confirms `two_factor_authentication_enabled=false`. Account-level `enforce_twofactor` was previously observed false; it was not exposed by the read endpoints available in this run. **Human action: enable MFA and verify account enforcement in Dashboard; do not change access automatically.**
+- Least privilege remains a release gate. Do not create or rotate credentials through this automation.
+
+### Pages deployment / branch safety
+- Pages project identifier remains `prochelia` (historical project name). Production branch is `main`; **production deployments disabled**, Preview deployments enabled.
+- Latest Pages deployment observed is a **successful Preview** on branch `fix-pages-safe-build-main-20261129`, commit `ea676d5be1269600663a20be0d6d1c3dfd56545b`; deployment ID `d7e551aa-8a33-435f-9c12-9a0523d13084`. This verifies the safe-build Preview deployment only; it is not a production build or backend E2E.
+- Preview configuration has an empty trusted API origin and empty Supra API origin, and references service `prochelia-api-preview`; the safe shell is intended not to use the application/backend.
+- Production configuration currently contains service `prochelia-api` and `SUPRA_API_ORIGIN=https://feat-supra-intelligence-governance-v1-prochelia-api.rzem92.workers.dev/`. Read-only Worker inventory/settings confirms the corresponding script **does not exist** (Cloudflare 404 / code 10007). Treat this as a stale/invalid production config reference and P0 configuration drift. Production deployment is disabled; no config edit was made. It must be corrected/revalidated in a reviewed staged change before any production activation.
+
+### Workers / Nexus Supra / observability
+- `prochelia-api` exists; latest deployment record observed 12 Nov 2026 20:50 UTC. Its binding inventory is D1 `DB` only. Observability is **disabled**; logs are enabled/persisted with invocation logs, traces disabled. Cron schedules: none.
+- `prochelia-api-preview` exists; latest deployment record observed 18 Nov 2026. It has D1 `DB` plus non-secret configuration bindings; observability enabled, query redaction enabled, invocation logs disabled, traces disabled, issues enabled. Cron schedules: none.
+- `prochelia-api-r2-preprod` exists with R2 binding `R2_STAGING` and secret binding `R2_TEST_TOKEN` (secret value not read). Its deployment history is dated 7 Nov 2026; no schedule observed.
+- The Worker name referenced by Production Supra origin is not present in the account inventory. No Nexus Supra scheduler/Worker was verified deployed; H24/7 remains a target, not an operating capability.
+
+### D1 / R2 inventory
+- Read-only D1 inventory returns 10 databases, including `prochelia-db`, `prochelia-preview-db`, `busy-n-staging`, and several restore-validation/test DBs. API `version=production` labels are not evidence of app-environment identity. No D1 contents, migration, schema or restore test was run in this cycle.
+- R2 inventory returns four bucket names: `prochelia-preview-backups`, `prochelia-preview-backups-eu`, `prochelia-preview-backups-eu-locked`, `prochelia-production-backups-eu`. The API inventory did not establish object integrity, encryption/key custody, jurisdiction or restore success. **EU jurisdiction is not proven by bucket naming.**
+- No backup, export, object write, deletion, lock change or restore was attempted.
+
+### GitHub / CI freshness
+- PR #530 exact head `f196413f45f21e393393ab27ee1b6bfee6ed88e6`: complaint 29/29, V7 security 72/72, operational-case 16/16, Worker build PASS (4/4 workflows success).
+- PR #524 exact head `e4dc60812d44c8d3b59c3e28d2a997d189054533`: rate-limit regression, V7 and Worker build PASS (3/3).
+- PR #526 brand exact head `953e1171317902e4b1789ef8f35ae0a96c575280`: brand regression, V7 and Worker build PASS (3/3).
+- PRs #525 (territorial compliance) and #529 (user economy/Nexus Supra vision) are documentation-only drafts; their content is not implementation or legal validation.
+- `-prochelia` PR #122/#123 remain draft and stacked. Cloudflare Pages deployment of the safe-build branch above succeeded; the GitHub Actions runner failures previously reported for PR #123 had no executed test steps, so do not infer code-test results from those failures.
+
+**New release blockers from this read-only audit:** (1) account member 2FA disabled; (2) broad Super Administrator privilege; (3) Production Pages config points to nonexistent Supra Worker; (4) production API observability disabled and no schedules verified; (5) backup bucket jurisdiction/integrity/restore still unknown. Keep NO-GO and require human review for all changes.
