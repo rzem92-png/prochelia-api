@@ -7,6 +7,7 @@ function between(start,end){const a=source.indexOf(start);const b=source.indexOf
 const intake=between("async function createOperationalCase(request, env) {","async function getTableColumns(env, table) {");
 const persistence=between("async function createOperationalCaseRecord(env, input, scope, source, actorRole, actorId) {","async function createOperationalCase(request, env) {");
 const complaints=between("async function complaintCreate(request, env) {","async function setPhase(request, env) {");
+const outbox=between("async function processActionOutbox(request, env) {","async function validateStoredOperationalCaseScope(env, c) {");
 const scopeValidation=between("async function validateStoredOperationalCaseScope(env, c) {","async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {");
 const approval=between("async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {","async function approveOperationalCase(request, env) {");
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
@@ -49,4 +50,9 @@ test("operational execution rejects caller actions and restricts stored actions"
   assert.match(execution,/ACTION_PAYLOAD_FIELD_NOT_ALLOWED/);
   assert.match(execution,/All action schemas and targets are checked before the first side effect/);
   assert.match(execution,/SELECT id FROM users WHERE id=\? AND status=\?/);
+});
+test("outbox processor never marks unexecuted actions complete",()=>{
+  assert.match(outbox,/NO_SAFE_EXECUTOR_IMPLEMENTED/);
+  assert.match(outbox,/WAITING_PROVIDER/);
+  assert.doesNotMatch(outbox,/status='COMPLETED'/);
 });
