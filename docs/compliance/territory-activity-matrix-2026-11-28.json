@@ -1,13 +1,13 @@
 {
-  "matrixVersion": "2026-11-29.3",
+  "matrixVersion": "2026-11-29.4",
   "checkedAt": "2026-11-29",
-  "reviewDueAt": "2027-02-25",
+  "reviewDueAt": "2026-12-01",
   "owner": "LEGAL_COMPLIANCE",
   "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.3",
+  "sourceRegisterVersion": "2026-11-29.4",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -93,7 +93,9 @@
         "FR_SAP_DGCCRF",
         "EU_AI_OMNIBUS_2026_1744",
         "FR_PLATFORM_WORK_MISSION_REPORT_2026",
-        "FR_PLATFORM_WORK_PROPOSITION_3081_2026"
+        "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
+        "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+        "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21"
       ],
       "categories": {
         "consumer_platform": {
@@ -343,14 +345,16 @@
             "FR_PLATFORM_WORK_L7342_1",
             "EU_PLATFORM_WORK_2024_2831",
             "FR_PLATFORM_WORK_MISSION_REPORT_2026",
-            "FR_PLATFORM_WORK_PROPOSITION_3081_2026"
+            "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
+            "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Directive deadline 2 Dec 2026. Official Ministry search result says mission report handed 2 Nov 2026; official Assembly dossier identifies proposition n°3081 filed 23 Jul and referred to Commission des affaires sociales. No enacted French transposition identified in these sources; status must be checked by counsel, and the opened-page evidence is incomplete."
+          "evidenceNote": "Official EUR-Lex PDF opened 29 Nov: Directive 2024/2831 scope includes work organisation with automated monitoring/decision systems; pure directory listings without further involvement are excluded; algorithmic/data protections also apply to non-employees. Deadline 2 Dec 2026. Official Assembly transcript 21 Oct says transposition bill is being drafted and completion by deadline uncertain. Official Légifrance L613-6-1 opened: conditional social/tax precompte, monthly declaration/remittance and provider-identification requirements; mandatory relevant-receipt date 1 Jan 2027 with voluntary phased rollout from 2026 per law. Applicability to PROCHÉLIA is undetermined; counsel review required."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -675,7 +679,7 @@
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Directive (EU) 2024/2831 transposition deadline 2 Dec 2026 for Member States. National implementation status must be checked per country before deadline; France-specific official mission report and bill evidence are recorded separately. Scope and actual duties require counsel; controls unverified."
+          "evidenceNote": "Official EUR-Lex Directive 2024/2831 PDF opened 29 Nov 2026. Definition and scope require model-specific qualification; protections on algorithmic management/data may apply to non-employees. Member-state transposition deadline 2 Dec 2026; national status not certified."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
