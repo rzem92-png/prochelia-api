@@ -78,8 +78,9 @@ export async function productionRateLimit(request, env, json, version, nowSecond
   const path = new URL(request.url).pathname;
   const sensitive = isSensitivePath(path);
   const limit = sensitive ? 20 : 120;
-  const ip = request.headers.get("CF-Connecting-IP")?.trim() || "";
-  if (!ip || ip.length > 128 || ip.includes(",")) {
+  const rawIp = request.headers.get("CF-Connecting-IP") || "";
+  const ip = normalizeIP(rawIp);
+  if (!ip || rawIp.length > 128) {
     return { ok: false, response: json({
       ok: false, error: "RATE_LIMIT_TRUSTED_IP_UNAVAILABLE", version
     }, 503, { "retry-after": "5" }) };
