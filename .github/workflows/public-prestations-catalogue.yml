@@ -1,0 +1,37 @@
+name: PROCHÉLIA public catalogue privacy regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/index.js"
+      - "tests/public-prestations-catalogue.test.mjs"
+      - ".github/workflows/public-prestations-catalogue.yml"
+  push:
+    branches: [fix/public-prestations-active-catalogue-20261129]
+    paths:
+      - "src/index.js"
+      - "tests/public-prestations-catalogue.test.mjs"
+      - ".github/workflows/public-prestations-catalogue.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prochelia-public-catalogue-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  catalogue-privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify public catalogue projection and active filter
+        run: node --experimental-default-type=module --test tests/public-prestations-catalogue.test.mjs
