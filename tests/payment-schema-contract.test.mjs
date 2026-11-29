@@ -6,7 +6,7 @@ const migration = await readFile(new URL("../migrations/0004_atomic_wallet_ledge
 const webhook = await readFile(new URL("../migrations/0006_payment_webhook_idempotency.sql", import.meta.url), "utf8");
 
 function normalize(sql) {
-  return sql.toLowerCase().replace(/\\s+/g, " ").trim();
+  return sql.toLowerCase().replace(/\s+/g, " ").trim();
 }
 function extractTrigger(sql, name) {
   const re = new RegExp("create\\s+trigger\\s+(?:if\\s+not\\s+exists\\s+)?"+name+"\\b[\\s\\S]*?\\bbegin\\b[\\s\\S]*?\\bend\\s*;", "i");
@@ -94,7 +94,7 @@ test("payment ledger trigger and settlement-index SQL definitions satisfy semant
 
 test("contract validator rejects same-named but weakened SQL objects", () => {
   const weakenedTrigger = migration.replace(
-    /CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete[\\s\\S]*?END;/i,
+    /CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete[\s\S]*?END;/i,
     "CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete BEFORE DELETE ON payment_wallet_ledger BEGIN SELECT 1; END;"
   );
   const weakenedIndex = webhook.replace(
