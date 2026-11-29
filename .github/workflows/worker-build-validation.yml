@@ -9,7 +9,6 @@ on:
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
       - "tests/production-observability-config.test.mjs"
-      - "tests/production-observability-config.test.mjs"
   push:
     branches: [main]
     paths:
