@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "2026-11-29.13",
+  "matrixVersion": "2026-11-29.14",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2026-12-01",
   "owner": "LEGAL_COMPLIANCE",
@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.13",
+  "sourceRegisterVersion": "2026-11-29.14",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -25,6 +25,7 @@
     "DSA",
     "trader_traceability",
     "tax_DAC7",
+    "tax_e_invoicing",
     "privacy",
     "retention_rights",
     "processor_contracts_transfers",
@@ -220,15 +221,14 @@
           "sourceIds": [
             "FR_DAC7_DPI_PLATFORMS",
             "EU_DAC7_COMMISSION",
-            "FR_DAC7_FOREIGN_PLATFORM_REGISTRATION",
-            "FR_EINVOICING_PLATFORM_DECREE_2026_677"
+            "FR_DAC7_FOREIGN_PLATFORM_REGISTRATION"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-15",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "DAC7 applicability and platform reporting remain PENDING_COUNSEL. Separate source FR_EINVOICING_PLATFORM_DECREE_2026_677 opened: B2B e-invoicing/e-reporting and PA obligations are distinct; assess PA partner/status, receipt/issue and e-reporting scope with accountant/counsel. No compliance implementation verified."
+          "evidenceNote": "DAC7 applicability and platform reporting remain PENDING_COUNSEL. E-invoicing/e-reporting is recorded separately in tax_e_invoicing; it is not DAC7. Implementation and applicability remain unverified."
         },
         "privacy": {
           "status": "SOURCE_REGISTERED",
@@ -381,6 +381,18 @@
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "tax_e_invoicing": {
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "FR_EINVOICING_PLATFORM_DECREE_2026_677"
+          ],
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-15",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "PENDING_COUNSEL",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "Source registered: conditional PA/B2B invoice and e-reporting obligations; scope, role, rollout, controls and implementation remain unverified pending accountant/counsel."
         }
       },
       "activityAssessments": {
@@ -727,6 +739,16 @@
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -1052,6 +1074,16 @@
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -1312,6 +1344,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -1571,6 +1613,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -1830,6 +1882,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -2089,6 +2151,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -2348,6 +2420,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -2607,6 +2689,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -2866,6 +2958,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -3125,6 +3227,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -3384,6 +3496,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -3643,6 +3765,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -3902,6 +4034,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -4161,6 +4303,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -4420,6 +4572,16 @@
           "legalReviewStatus": "NOT_RESEARCHED",
           "controlImplementationStatus": "UNVERIFIED",
           "evidenceNote": "No territory/activity-specific source review recorded in this matrix."
+        },
+        "tax_e_invoicing": {
+          "status": "NOT_RESEARCHED",
+          "sourceIds": [],
+          "checkedAt": null,
+          "reviewDueAt": "2027-02-25",
+          "owner": "LEGAL_COMPLIANCE",
+          "legalReviewStatus": "NOT_RESEARCHED",
+          "controlImplementationStatus": "UNVERIFIED",
+          "evidenceNote": "No territory-specific e-invoicing source review completed; applicability and requirements are NOT_RESEARCHED."
         }
       },
       "activityAssessments": {
@@ -4472,5 +4634,5 @@
       "reviewDueAt": "2027-02-25"
     }
   ],
-  "registerVersion": "2026-11-29.13"
+  "registerVersion": "2026-11-29.14"
 }
