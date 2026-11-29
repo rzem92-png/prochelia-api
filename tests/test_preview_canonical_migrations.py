@@ -67,7 +67,7 @@ assert {"provider", "event_id", "transaction_id", "payout_id", "settlement_type"
 
 db.execute(
     "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
-    ("sandbox", "evt-1", "a" * 64, "processing", 1, "2099-01-01", "claim-token-1"),
+    ("sandbox", "evt-1", "A" * 43, "processing", 1, "2099-01-01", "claim-token-1"),
 )
 try:
     db.execute(
