@@ -62,7 +62,7 @@ export function validateOperationalCaseInput(input) {
       const text = cleanText(value,max);
       if (text === null) return {ok:false,status:400,error:"CASE_CONTEXT_VALUE_INVALID"};
       if (key === "desired_outcome" && text && !OUTCOMES.has(text)) return {ok:false,status:400,error:"CASE_CONTEXT_OUTCOME_INVALID"};
-      if (key === "incident_date" && text && !/^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return {ok:false,status:400,error:"CASE_CONTEXT_DATE_INVALID"};
+      if (key === "incident_date" && text && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(text) || !Number.isFinite(new Date(text+"T00:00:00.000Z").getTime()) || new Date(text+"T00:00:00.000Z").toISOString().slice(0,10)!==text)) return {ok:false,status:400,error:"CASE_CONTEXT_DATE_INVALID"};
       if (["complaint_id","reference","source_reference"].includes(key) && text && !ID_PATTERN.test(text)) return {ok:false,status:400,error:"CASE_CONTEXT_REFERENCE_INVALID"};
       normalizedContext[key] = text;
     } else if (typeof value === "number" && Number.isFinite(value)) normalizedContext[key] = value;
@@ -84,7 +84,8 @@ export function resolveOperationalCaseScope(input, records = {}) {
     if (!mission || mission.id !== input.missionId) return {ok:false,status:404,error:"MISSION_NOT_FOUND"};
     if (input.clientId && input.clientId !== mission.client_id) return {ok:false,status:409,error:"MISSION_CLIENT_SCOPE_MISMATCH"};
     if (input.intervenantId && input.intervenantId !== (mission.intervenant_id || null)) return {ok:false,status:409,error:"MISSION_INTERVENANT_SCOPE_MISMATCH"};
-    if (input.companyId && (!Object.prototype.hasOwnProperty.call(mission,"company_id") || input.companyId !== (mission.company_id || null))) return {ok:false,status:409,error:"MISSION_COMPANY_SCOPE_UNVERIFIABLE"};
+    if (input.companyId && !Object.prototype.hasOwnProperty.call(mission,"company_id")) return {ok:false,status:409,error:"MISSION_COMPANY_SCOPE_UNVERIFIABLE"};
+    if (input.companyId && input.companyId !== (mission.company_id || null)) return {ok:false,status:409,error:"MISSION_COMPANY_SCOPE_MISMATCH"};
     clientId = mission.client_id || null;
     intervenantId = mission.intervenant_id || null;
     companyId = mission.company_id || null;
