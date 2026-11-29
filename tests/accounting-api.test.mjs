@@ -184,3 +184,32 @@ test("accounting entity read fails closed on unsuccessful partial D1 rows", asyn
   assert.equal(body.error, "ACCOUNTING_QUERY_UNAVAILABLE");
   assert.equal(body.entities, undefined);
 });
+
+test("accounting journal detail fails closed when D1 returns partial line rows", async () => {
+  const required = ["accounting_entities", "accounting_accounts", "accounting_journals", "accounting_journal_lines"];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async all() {
+          if (sql.includes("sqlite_master")) return { success: true, results: required.map(name => ({ name })) };
+          if (sql.includes("accounting_journal_lines")) return { success: false, results: [{ id: "partial-line", amount_cents: 999 }] };
+          throw new Error("Unexpected all query");
+        },
+        async first() {
+          return { id: "journal-a", tenant_id: "tenant-a", entity_id: "entity-a", status: "DRAFT" };
+        }
+      };
+    },
+    batch: async () => []
+  };
+  const response = await handleAccountingRoute(
+    new Request("https://api.example.test/api/accounting/journals/journal-a"),
+    { DB },
+    { user: { id: "reader-a" }, tenant: { id: "tenant-a", role: "READ_ONLY" } }
+  );
+  assert.equal(response.status, 503);
+  const payload = await response.json();
+  assert.equal(payload.error, "ACCOUNTING_QUERY_UNAVAILABLE");
+  assert.equal(payload.lines, undefined);
+});
