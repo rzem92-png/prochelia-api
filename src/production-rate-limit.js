@@ -1,6 +1,55 @@
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const WINDOW_SECONDS = 60;
 
+// Parse and normalize edge IP values before hashing. This rejects malformed
+// strings and ensures alternate IPv6 spellings share the same rate-limit key.
+function normalizeIPv4(value) {
+  const parts = value.split(".");
+  if (parts.length !== 4) return null;
+  const nums = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\\d{0,2})$/.test(part)) return null;
+    const n = Number(part);
+    if (n > 255) return null;
+    nums.push(n);
+  }
+  return nums.join(".");
+}
+
+function normalizeIPv6(value) {
+  if (!value || value.includes("%") || value.startsWith("[") || value.endsWith("]")) return null;
+  let input = value.toLowerCase();
+  if (input.includes(".")) {
+    const lastColon = input.lastIndexOf(":");
+    if (lastColon < 0) return null;
+    const ipv4 = normalizeIPv4(input.slice(lastColon + 1));
+    if (!ipv4) return null;
+    const octets = ipv4.split(".").map(Number);
+    input = input.slice(0, lastColon + 1) + ((octets[0] << 8) | octets[1]).toString(16) + ":" +
+      ((octets[2] << 8) | octets[3]).toString(16);
+  }
+  if (!/^[0-9a-f:]+$/.test(input) || input.includes(":::")) return null;
+  const compressed = input.includes("::");
+  if (compressed && input.indexOf("::") !== input.lastIndexOf("::")) return null;
+  if (!compressed && (input.startsWith(":") || input.endsWith(":"))) return null;
+  const [leftText, rightText] = compressed ? input.split("::") : [input, ""];
+  const left = leftText ? leftText.split(":") : [];
+  const right = rightText ? rightText.split(":") : [];
+  if ([...left, ...right].some(group => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+  const missing = 8 - left.length - right.length;
+  if (compressed ? missing < 1 : missing !== 0) return null;
+  const groups = [...left, ...Array(missing).fill("0"), ...right].map(g => parseInt(g, 16));
+  if (groups.length !== 8) return null;
+  return groups.map(g => g.toString(16)).join(":");
+}
+
+function normalizeIP(value) {
+  if (typeof value !== "string") return null;
+  const ip = value.trim();
+  if (ip.includes(",")) return null;
+  if (ip.includes(":")) return normalizeIPv6(ip);
+  return normalizeIPv4(ip);
+}
 function isSensitivePath(path) {
   return path.startsWith("/api/auth/") ||
     path.startsWith("/api/security/") ||
