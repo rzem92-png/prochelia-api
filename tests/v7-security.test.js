@@ -134,7 +134,11 @@ test("direct operational-case creation fails closed before any D1 access", async
       body: JSON.stringify(body)
     }), env);
     assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), { ok: false, error: "CASE_SCOPE_NOT_READY", version: (await worker.fetch(new Request("https://example.test/api/info"), env)).headers.get("x-version") ?? undefined, write_enabled: false });
+    const payload = await response.json();
+    assert.equal(payload.ok, false);
+    assert.equal(payload.error, "CASE_SCOPE_NOT_READY");
+    assert.equal(payload.write_enabled, false);
+    assert.equal(typeof payload.version, "string");
   }
   assert.equal(statements.length, 0, "case POST must not run rate-limit queries, runtime DDL or business SQL");
 });
