@@ -1215,7 +1215,7 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Official Assembly page opened 29 Nov 2026; resolution proposal recorded 22 Sep 2026. Its authors assert that the Government had not engaged transposition at the level required; this is a non-binding parliamentary resolution and not proof of official Government status or enacted law. Confirm current docket and legal status with counsel.",
+      "evidenceNote": "Official Assembly page opened 29 Nov 2026; resolution proposal recorded 22 Sep 2026. Its authors assert that the Government had not engaged transposition at the level required; this is a non-binding parliamentary resolution, not enacted law, and not proof of official Government status. Confirm current docket and legal status with counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
