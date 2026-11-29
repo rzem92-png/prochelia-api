@@ -45,7 +45,7 @@ function makeD1() {
         let params = [];
         return {
           bind(...values) { params = values; return this; },
-          all() { return { results: sqlite.prepare(sql).all(...params) }; },
+          all() { return { success: true, results: sqlite.prepare(sql).all(...params) }; },
           first() { return sqlite.prepare(sql).get(...params) ?? null; },
           run() {
             const result = sqlite.prepare(sql).run(...params);
@@ -166,4 +166,20 @@ test("tenant selection rejects malformed JSON and oversized payloads before D1 m
   }), { DB: d1 });
   assert.equal(oversized.status, 413);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenant_session_context").get().n, 0);
+});
+
+
+test("tenant context listing fails closed when D1 reports unsuccessful query", async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        all() { return { success: false, results: [] }; }
+      };
+    }
+  };
+  await assert.rejects(listTenantContexts(db, "s1", "u1"), /TENANT_CONTEXT_QUERY_INVALID/);
+  const response = await worker.fetch(request("/api/tenant/context"), { DB: db });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_CONTEXT_UNAVAILABLE");
 });
