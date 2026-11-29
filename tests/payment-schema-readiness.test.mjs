@@ -221,3 +221,15 @@ test("rate-limit subject ignores untrusted X-Forwarded-For",()=>{
   assert.doesNotMatch(helper,/X-Forwarded-For/);
   assert.match(helper,/\| 'unknown'/);
 });
+
+
+test("mission payment idempotency key is bounded and character-restricted",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function createMissionPayment(request, env) {");
+  const end=source.indexOf("\nasync function finalizeMissionPayment",start);
+  assert.ok(start>=0 && end>start,"payment creation boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/idem\.length>128/);
+  assert.match(handler,/INVALID_IDEMPOTENCY_KEY/);
+  assert.match(handler,/A-Za-z0-9\._:-/);
+});
