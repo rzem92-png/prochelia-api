@@ -2562,7 +2562,7 @@ async function operationalExecute(request, env) {
   const results=[];
   for(const action of validated){
     for(const recipientId of action.recipients){
-      const q=await queueAction(env,'NOTIFY','CASE',c.id,{channel:'IN_APP',recipient_id:recipientId,type:action.type,title:action.title,message:action.message},\`\${c.id}:notify:\${recipientId}:\${action.type}\`);
+      const q=await queueAction(env,'NOTIFY','CASE',c.id,{channel:'IN_APP',recipient_id:recipientId,type:action.type,title:action.title,message:action.message},c.id+':notify:'+recipientId+':'+action.type);
       if(String(q.status||'').toUpperCase()==='DONE'){results.push({ok:true,status:'DONE',already:true,action_id:q.id});continue;}
       if(String(q.status||'').toUpperCase()!=='PENDING'){results.push({ok:false,error:'ACTION_STATUS_NOT_RETRYABLE',status:q.status,action_id:q.id});continue;}
       results.push(await executeQueuedAction(env,q));
