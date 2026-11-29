@@ -104,3 +104,23 @@ For each checkbox, record:
 - Residual risk and follow-up:
 
 **Unknown is not PASS. CI green is not deployment/runtime acceptance. Documentation is not implementation. Preview is not Production.**
+
+
+## Current evidence snapshot — 29 Nov 2026 (read-only; recheck before release)
+
+### Cloudflare / R2 / D1
+- Pages production deployments are disabled. Latest canonical Pages deployment observed: 12 Nov 2026, commit `d31e12a29e50e737736d5fa5847d9f6a712721f5`; production build command is syntax-only and `uses_functions=false`.
+- Pages Preview exact commit `73dac7e3009dc3d4d1ef3969b34a950ca4dff29e` succeeded with 103 tests, 0 failures, and `SAFE_PREVIEW_SHELL`; `uses_functions=false`. This is not app/API E2E.
+- API Worker production latest deployment observed 12 Nov; API Preview latest deployment observed 18 Nov. No current API Preview deployment/E2E evidence.
+- Preview D1 has 94 tables and 23 migration records (latest `0022_supra_persisted_approvals.sql`); backup run/object/verification tables have 0 records.
+- Production D1 has 37 tables, no `d1_migrations` or backup tables; its schema differs from Preview. Restore-validation D1 has only `_cf_KV`, no migrations or backup tables. Metadata table counts were not used as proof; read-only `sqlite_master` and SELECT checks were used.
+- Preview Worker `BACKUP_BUCKET` binding references missing `prochelia-preview-backups-eu-v2` (404). Existing R2 buckets have location `WEUR`, jurisdiction `default`; no `eu` jurisdiction proof. Backup workflow is manual (`workflow_dispatch`) and no backup/restore run evidence exists. Do not export or restore until bucket/jurisdiction, key custody and authorization are closed.
+
+### Exact-head CI — draft candidates
+- PR #504 `ee63ab0a527cfa558a7aae6b9078a2139d1d7b0f`: compliance metadata 30/30 PASS; V7 72/72 PASS; Worker build PASS, no deploy.
+- PR #514 `44192c2ee68c1fac978ebb7c10d29d73ccfb1763`: public-catalogue regression 2/2 PASS; V7 72/72 PASS; Worker build PASS. Actions pinned to immutable checkout/setup-node v5 SHAs.
+- PR #508 `3be305df5f895f5953cbec4bfc1b0715aa77303c`: migration SQL, migration validation, Worker build and V7 PASS.
+- PR #507 `724b895748b9226cd4021d8b614f109f703dfae3`: migration SQL and V7 PASS.
+- PR #118 in `-prochelia` `73dac7e3009dc3d4d1ef3969b34a950ca4dff29e`: Origin-gate syntax corrected at all 3 wrappers; Pages Preview 103/103 PASS. Draft only; API Worker not deployed.
+
+**Still NO-GO:** no PR merge, production deploy, migration, payment activation, Stripe Sandbox E2E, R2 backup/restore, tenant-isolation/API E2E, or human legal/operational approval. This snapshot is evidence of checks only, not release approval.
