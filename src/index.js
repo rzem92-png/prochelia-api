@@ -1804,8 +1804,11 @@ async function processActionOutbox(request, env) {
       processed.push({id:row.id,status:'WAITING_PROVIDER',action_type:row.action_type});
       continue;
     }
-    await env.DB.prepare(`UPDATE action_outbox SET status='COMPLETED',processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(row.id).run();
-    processed.push({id:row.id,status:'COMPLETED',action_type:row.action_type,payload});
+    // Fail closed: this processor does not execute generic business actions.
+    // Never mark an action complete merely because it is not in the provider list.
+    await env.DB.prepare(`UPDATE action_outbox SET status='WAITING_EXECUTOR',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+      .bind('No validated executor is registered for this action type.',row.id).run();
+    processed.push({id:row.id,status:'WAITING_EXECUTOR',action_type:row.action_type});
   }
   await journal(env,'gerante',gate.auth.user.id,'ACTION_OUTBOX_PROCESSED','system',null,'OK',{count:processed.length});
   return json({ok:true,version:VERSION,processed},200);
