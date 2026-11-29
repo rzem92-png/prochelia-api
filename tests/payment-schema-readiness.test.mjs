@@ -160,3 +160,28 @@ test("outbox processor never falsely completes an unexecuted action",()=>{
   assert.doesNotMatch(handler,/status='COMPLETED'/);
   assert.doesNotMatch(handler,/processed\.push\(\{[^}]*payload/);
 });
+
+
+test("automatic operational case closure has no business side effects",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {");
+  const end=source.indexOf("\nasync function processActionOutbox",start);
+  assert.ok(start>=0 && end>start,"business action executor boundaries must be found");
+  const handler=source.slice(start,end);
+  const guard=handler.indexOf("if (automatic)");
+  const firstMutation=handler.search(/UPDATE missions|enqueueAction\(|PSP_REFUND_REVIEW/);
+  assert.ok(guard>=0 && firstMutation>guard,"automatic guard must precede business effects");
+  assert.match(handler,/AUTO_RESOLVE_NO_EXTERNAL_EFFECTS/);
+  assert.match(handler,/CLOSED_WITHOUT_BUSINESS_MUTATION/);
+});
+
+test("non-manager operational cases require explicit manager review",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function createOperationalCase(request, env) {");
+  const end=source.indexOf("\nasync function getTableColumns",start);
+  assert.ok(start>=0 && end>start,"case creation boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/gate\.auth\.user\.role==='gerante' \? baseRec/);
+  assert.match(handler,/mode:'MANAGER_APPROVAL'/);
+  assert.match(handler,/rec\.action==='AUTO_RESOLVE' && rec\.mode==='AUTO'/);
+});
