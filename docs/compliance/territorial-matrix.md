@@ -187,3 +187,11 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 
 - **Décret n° 2026-677 du 27 juillet 2026**, dispositions en vigueur depuis le 28 novembre 2026 : source Légifrance ouverte. Les obligations des plateformes agréées (factures électroniques, transmission, statuts et données fiscales) sont distinctes de DAC7.
 - **PROCHÉLIA :** rôle B2B, PA agréée ou partenaire PA, obligations de réception/émission, e-reporting, calendrier et contrats restent à déterminer par expert-comptable/juriste. Source enregistrée, mais conformité et implémentation non vérifiées; marché France reste bloqué.
+
+
+## Veille transposition — 29 novembre 2026
+
+- Directive (UE) 2024/2831: échéance de transposition **2 décembre 2026**. Légifrance Code du travail, version 26 juillet 2026, section L7341-1/L7342-1 opened: L7341-1 applies to independent workers using electronic matching platforms defined by CGI 242 bis; L7342-1 imposes social responsibility where platform determines service characteristics and price. Source: https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006072050/LEGISCTA000033013014/2026-07-26
+- Sénat, compte rendu Commission affaires européennes, 22 juin 2026: search result reports risk that France may miss deadline and ongoing Government work/mission. Page open timed out; recorded **SEARCH_RESULT_ONLY**, not law: https://www.senat.fr/compte-rendu-commissions/20260622/euro.html
+- Assemblée nationale transcript 21 octobre 2026 is already registered/opened: Government stated transposition bill was being drafted and completion before deadline uncertain; statement is not law.
+- **Status:** transposition **NOT VERIFIED** as of 29 Nov 2026. No conclusion that no law exists. Counsel must check JORF/Légifrance after 2 Dec and qualify PROCHÉLIA, price/assignment/control, automated monitoring/decisions, worker rights, data, transparency and remedies. PENDING_COUNSEL, UNVERIFIED, market activation false.
