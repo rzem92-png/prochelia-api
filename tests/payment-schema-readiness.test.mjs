@@ -141,9 +141,9 @@ test("mission payment idempotency rejects changed request parameters",()=>{
   const end=source.indexOf("\nasync function finalizeMissionPayment",start);
   assert.ok(start>=0 && end>start,"createMissionPayment function boundaries must be found");
   const handler=source.slice(start,end);
-  assert.match(handler,/old\\.mission_id!==missionId/);
-  assert.match(handler,/old\\.client_id!==clientId/);
-  assert.match(handler,/old\\.intervenant_id!==intervenantId/);
-  assert.match(handler,/Number\\(old\\.gross_cents\\)!==gross/);
+  assert.match(handler,/old\.mission_id!==missionId/);
+  assert.match(handler,/old\.client_id!==clientId/);
+  assert.match(handler,/old\.intervenant_id!==intervenantId/);
+  assert.match(handler,/Number\(old\.gross_cents\)!==gross/);
   assert.match(handler,/IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST/);
 });
