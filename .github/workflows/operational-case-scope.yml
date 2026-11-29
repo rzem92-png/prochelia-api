@@ -14,6 +14,7 @@ on:
     paths:
       - "src/operational-case-scope.js"
       - "tests/operational-case-scope.test.mjs"
+      - "tests/operational-case-route-wiring.test.mjs"
       - "src/index.js"
       - ".github/workflows/operational-case-scope.yml"
   workflow_dispatch:
