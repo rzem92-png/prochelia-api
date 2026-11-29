@@ -98,7 +98,7 @@ test("contract validator rejects same-named but weakened SQL objects", () => {
     "CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete BEFORE DELETE ON payment_wallet_ledger BEGIN SELECT 1; END;"
   );
   const weakenedIndex = webhook.replace(
-    /CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once[\\s\\S]*?;/i,
+    /CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once[\s\S]*?;/i,
     "CREATE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once ON payment_webhook_settlements(transaction_id,settlement_type);"
   );
   const failures = validateContract(weakenedTrigger, weakenedIndex);
@@ -108,11 +108,11 @@ test("contract validator rejects same-named but weakened SQL objects", () => {
 
 test("contract validator rejects missing objects and weakened balance guard", () => {
   const missingTrigger = migration.replace(
-    /CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply[\\s\\S]*?END;/i,
+    /CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply[\s\S]*?END;/i,
     ""
   );
   const weakenedGuard = migration.replace(
-    /CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances[\\s\\S]*?END;/i,
+    /CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances[\s\S]*?END;/i,
     "CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances BEFORE INSERT ON payment_wallet_ledger BEGIN SELECT 1; END;"
   );
   assert.ok(validateContract(missingTrigger, webhook).includes("trigger:trg_payment_wallet_ledger_apply"));
