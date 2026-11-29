@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { assertPaymentSchemaReady } from "../src/index.js";
 
 const TABLES=[
@@ -119,4 +120,14 @@ test("same-named weakened SQL trigger/index definitions fail closed",async()=>{
   const db=fakeD1({weakenedTriggers:["trg_payment_wallet_ledger_no_delete"],weakenedIndexes:["idx_webhook_settlement_transaction_once"]});
   await assert.rejects(()=>assertPaymentSchemaReady({DB:db}),/PAYMENT_SCHEMA_NOT_MIGRATED/);
   assert.equal(db.writes,0);
+});
+
+
+test("payment status handler is read-only",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function paymentStatus(request, env) {");
+  const end=source.indexOf("\\nasync function createMissionPayment",start);
+  assert.ok(start>=0 && end>start,"paymentStatus function boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.doesNotMatch(handler,/\\.run\\(\\)|INSERT INTO|UPDATE |DELETE FROM/i);
 });
