@@ -1,4 +1,4 @@
-name: Provision PROCHÉLIA isolated Preview R2 EU bucket
+name: Provision BELYBUZ isolated Preview R2 EU bucket
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: prochelia-preview-r2-eu-provision
+  group: belybuz-preview-r2-eu-provision
   cancel-in-progress: false
 
 jobs:
@@ -46,29 +46,41 @@ jobs:
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/token.json" --write-out '%{http_code}' https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $token")"
           test "$status" = "200"
           jq -e '.success == true and .result.status == "active"' "$RUNNER_TEMP/token.json" >/dev/null
-      - name: Create a new bucket explicitly in EU jurisdiction
+      - name: Create or verify a dedicated EU-jurisdiction bucket (fail closed)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN#Bearer }"
-          BUCKET="prochelia-preview-backups-eu-v2"
-          # Never reuse or relabel the existing default-jurisdiction bucket.
-          if npx --yes wrangler@4 r2 bucket info "$BUCKET" --jurisdiction eu --json > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
-            echo "The dedicated EU bucket already exists; skip creation and verify it."
+          TOKEN="${CLOUDFLARE_API_TOKEN#Bearer }"
+          BUCKET="belybuz-preview-backups-eu-v2"
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets"
+          # Only an explicit 404 is permission to attempt creation. Auth, network,
+          # malformed response and other errors must never fall through to create.
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket-before.json" --write-out '%{http_code}' "$API/$BUCKET" -H "Authorization: Bearer $TOKEN" -H "cf-r2-jurisdiction: eu")"
+          if [ "$status" = "200" ]; then
+            jq -e '.success == true and .result.name == "belybuz-preview-backups-eu-v2" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket-before.json" >/dev/null
+            echo "Existing dedicated bucket is verified EU-jurisdiction."
+          elif [ "$status" = "404" ]; then
+            create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/create.json" --write-out '%{http_code}' -X POST "$API" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "cf-r2-jurisdiction: eu" --data '{"name":"belybuz-preview-backups-eu-v2","locationHint":"weur"}')"
+            if [ "$create_status" != "200" ]; then
+              echo "Bucket creation failed with HTTP $create_status; stopping." >&2
+              jq -r '.errors[]?.message // empty' "$RUNNER_TEMP/create.json" >&2 || true
+              exit 1
+            fi
+            jq -e '.success == true and .result.name == "belybuz-preview-backups-eu-v2" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/create.json" >/dev/null
           else
-            npx --yes wrangler@4 r2 bucket create "$BUCKET" --jurisdiction eu
+            echo "Bucket lookup returned HTTP $status; refusing to create or alter any bucket." >&2
+            cat "$RUNNER_TEMP/bucket-before.json" >&2
+            exit 1
           fi
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket.json" --write-out '%{http_code}' \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$BUCKET" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "cf-r2-jurisdiction: eu")"
-          test "$status" = "200"
-          jq -e '.success == true and .result.name == "prochelia-preview-backups-eu-v2" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null
-          echo "Verified: new bucket jurisdiction is exactly eu."
+          # Independently read back and verify the jurisdiction, regardless of path.
+          verify_status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket-verify.json" --write-out '%{http_code}' "$API/$BUCKET" -H "Authorization: Bearer $TOKEN" -H "cf-r2-jurisdiction: eu")"
+          test "$verify_status" = "200"
+          jq -e '.success == true and .result.name == "belybuz-preview-backups-eu-v2" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket-verify.json" >/dev/null
           {
-            echo "Created/verified Preview-only R2 bucket: $BUCKET."
-            echo "Cloudflare API explicitly returned jurisdiction=eu."
-            echo "No existing bucket was renamed, deleted, rebound, or copied."
+            echo "Dedicated BELYBUZ Preview R2 bucket: $BUCKET."
+            echo "Cloudflare API read-back verified jurisdiction=eu."
+            echo "Only this isolated Preview bucket is targeted; existing buckets are not reused or relabeled."
             echo "No Worker deployment, D1 migration, Production change, or customer-data transfer occurred."
           } >> "$GITHUB_STEP_SUMMARY"
