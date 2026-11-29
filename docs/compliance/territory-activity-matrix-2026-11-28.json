@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.7",
+  "sourceRegisterVersion": "2026-11-29.8",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -97,7 +97,8 @@
         "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
         "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
         "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023",
-        "FR_PLATFORM_PRECOMPTE_DECREE_2026_488"
+        "FR_PLATFORM_PRECOMPTE_DECREE_2026_488",
+        "FR_EINVOICING_PLATFORM_DECREE_2026_677"
       ],
       "categories": {
         "consumer_platform": {
@@ -216,14 +217,15 @@
           "sourceIds": [
             "FR_DAC7_DPI_PLATFORMS",
             "EU_DAC7_COMMISSION",
-            "FR_DAC7_FOREIGN_PLATFORM_REGISTRATION"
+            "FR_DAC7_FOREIGN_PLATFORM_REGISTRATION",
+            "FR_EINVOICING_PLATFORM_DECREE_2026_677"
           ],
-          "checkedAt": "2026-11-28",
-          "reviewDueAt": "2027-02-25",
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2026-12-15",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "DAC7 applicability and platform reporting remain PENDING_COUNSEL. Separate source FR_EINVOICING_PLATFORM_DECREE_2026_677 opened: B2B e-invoicing/e-reporting and PA obligations are distinct; assess PA partner/status, receipt/issue and e-reporting scope with accountant/counsel. No compliance implementation verified."
         },
         "privacy": {
           "status": "SOURCE_REGISTERED",
@@ -4442,5 +4444,5 @@
       "reviewDueAt": "2027-02-25"
     }
   ],
-  "registerVersion": "2026-11-29.7"
+  "registerVersion": "2026-11-29.8"
 }
