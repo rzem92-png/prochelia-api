@@ -898,18 +898,25 @@ export async function assertPaymentSchemaReady(env) {
     payment_audit: ['id','event_type','transaction_id','payout_id','mission_id','user_id','result','metadata_json','created_at'],
     payment_wallet_ledger: ['id','idempotency_key','transaction_id','payout_id','user_id','entry_type','available_delta_cents','pending_delta_cents','reserved_delta_cents','paid_delta_cents','currency','metadata_json','created_at']
   };
-  const requiredIndexes = [
-    'idx_payment_tx_mission','idx_payment_tx_intervenant','idx_payout_user',
-    'idx_wallet_ledger_user_date','idx_wallet_ledger_tx',
-    'idx_payment_webhook_claims_status_lease',
-    'idx_webhook_settlement_transaction_once','idx_webhook_settlement_payout_once',
-    'idx_webhook_settlements_unapplied'
-  ];
-  const requiredTriggers = [
-    'trg_payment_wallet_ledger_require_wallet','trg_payment_wallet_ledger_guard_balances',
-    'trg_payment_wallet_ledger_apply','trg_payment_wallet_ledger_no_update',
-    'trg_payment_wallet_ledger_no_delete'
-  ];
+  const indexContracts = {
+    idx_payment_tx_mission: ['on payment_transactions(mission_id,created_at)'],
+    idx_payment_tx_intervenant: ['on payment_transactions(intervenant_id,status,created_at)'],
+    idx_payout_user: ['on payout_requests(user_id,status,requested_at)'],
+    idx_wallet_ledger_user_date: ['on payment_wallet_ledger(user_id,created_at)'],
+    idx_wallet_ledger_tx: ['on payment_wallet_ledger(transaction_id)'],
+    idx_payment_webhook_claims_status_lease: ['on payment_webhook_claims(status,lease_expires_at)'],
+    idx_webhook_settlement_transaction_once: ['create unique index','on payment_webhook_settlements(transaction_id,settlement_type)','where transaction_id is not null'],
+    idx_webhook_settlement_payout_once: ['create unique index','on payment_webhook_settlements(payout_id,settlement_type)','where payout_id is not null'],
+    idx_webhook_settlements_unapplied: ['on payment_webhook_settlements(applied,created_at)']
+  };
+  const triggerContracts = {
+    trg_payment_wallet_ledger_require_wallet: ['before insert on payment_wallet_ledger','not exists','where user_id=new.user_id and currency=new.currency','payment_wallet_not_found_or_currency_mismatch'],
+    trg_payment_wallet_ledger_guard_balances: ['before insert on payment_wallet_ledger','payment_wallet_integer_overflow','payment_wallet_negative_protected_balance','pending_delta_cents','reserved_delta_cents','paid_delta_cents'],
+    trg_payment_wallet_ledger_apply: ['after insert on payment_wallet_ledger','update wallets set','available_cents=available_cents+new.available_delta_cents','pending_cents=pending_cents+new.pending_delta_cents','reserved_cents=reserved_cents+new.reserved_delta_cents','paid_cents=paid_cents+new.paid_delta_cents','where user_id=new.user_id'],
+    trg_payment_wallet_ledger_no_update: ['before update on payment_wallet_ledger','payment_wallet_ledger_immutable'],
+    trg_payment_wallet_ledger_no_delete: ['before delete on payment_wallet_ledger','payment_wallet_ledger_immutable']
+  };
+  const normalize = value => String(value||'').toLowerCase().replace(/\\s+/g,' ').trim();
   const tableRows = await env.DB.prepare(
     `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredTables.map(()=>'?').join(',')})`
   ).bind(...requiredTables).all();
@@ -922,15 +929,21 @@ export async function assertPaymentSchemaReady(env) {
     for (const column of columns) if (!present.has(column)) missing.push(`${table}.${column}`);
   }
   const indexRows = await env.DB.prepare(
-    `SELECT name FROM sqlite_master WHERE type='index' AND name IN (${requiredIndexes.map(()=>'?').join(',')})`
-  ).bind(...requiredIndexes).all();
-  const indexes = new Set((indexRows?.results||[]).map(row=>row.name));
-  missing.push(...requiredIndexes.filter(name=>!indexes.has(name)));
+    `SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN (${Object.keys(indexContracts).map(()=>'?').join(',')})`
+  ).bind(...Object.keys(indexContracts)).all();
+  const indexDefs = new Map((indexRows?.results||[]).map(row=>[row.name,normalize(row.sql)]));
+  for (const [name,fragments] of Object.entries(indexContracts)) {
+    const definition=indexDefs.get(name)||'';
+    if (!definition || fragments.some(fragment=>!definition.includes(normalize(fragment)))) missing.push(`index:${name}`);
+  }
   const triggerRows = await env.DB.prepare(
-    `SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (${requiredTriggers.map(()=>'?').join(',')})`
-  ).bind(...requiredTriggers).all();
-  const triggers = new Set((triggerRows?.results||[]).map(row=>row.name));
-  missing.push(...requiredTriggers.filter(name=>!triggers.has(name)));
+    `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${Object.keys(triggerContracts).map(()=>'?').join(',')})`
+  ).bind(...Object.keys(triggerContracts)).all();
+  const triggerDefs = new Map((triggerRows?.results||[]).map(row=>[row.name,normalize(row.sql)]));
+  for (const [name,fragments] of Object.entries(triggerContracts)) {
+    const definition=triggerDefs.get(name)||'';
+    if (!definition || fragments.some(fragment=>!definition.includes(normalize(fragment)))) missing.push(`trigger:${name}`);
+  }
   if (missing.length) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED');
   return {ok:true};
 }
