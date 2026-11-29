@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.5",
+  "sourceRegisterVersion": "2026-11-29.6",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -96,7 +96,8 @@
         "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
         "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
         "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
-        "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023"
+        "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023",
+        "FR_PLATFORM_PRECOMPTE_DECREE_2026_488"
       ],
       "categories": {
         "consumer_platform": {
@@ -349,14 +350,15 @@
             "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
             "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
             "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
-            "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023"
+            "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023",
+            "FR_PLATFORM_PRECOMPTE_DECREE_2026_488"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official Légifrance L613-6-1 opened 29 Nov (current at 27 Nov; amended by Law 2025-1403 arts 42/45): withholding, monthly reporting/remittance, provider-identification; penalties updated to 3,250 EUR provider and 15,000 EUR/platform per provider for identification failures and up to 5% for precompte failure. Law 2023-1250 Article 6 transition identified via official search result: relevant receipts from 1 Jan 2027, voluntary phased rollout from 1 Jan 2026; page open returned 403 so SEARCH_RESULT_ONLY. Directive transposition status remains NOT VERIFIED; ministerial mission report and parliamentary statement are not enacted law. PROCHÉLIA qualification, decrees/orders and counsel review remain pending."
+          "evidenceNote": "Official Légifrance L.613-6-1 opened 29 Nov (current at 27 Nov; amended by Law 2025-1403 arts 42/45): withholding, monthly reporting/remittance, identification penalties (3,250 EUR provider; 15,000 EUR/platform per provider) and max 5% for failure to withhold; initial start/restart delay requires ministerial order. Opened Decree 2026-488: voluntary-phase selected platforms must register with ACOSS and sign a convention; monthly revenue/deduction reporting and remittance, provider-category rates, notice, data list (identity/birth/address/SIRET/SIREN/contact/internal ID/VAT/revenue/deductions), retention max 5 years, and opposition excluded for ACOSS processing. Law 2023-1250 art.6 transition: relevant receipts from 1 Jan 2027; voluntary phase from 1 Jan 2026. PROCHÉLIA selection, applicability, order/list, roles, legal basis, minimization, retention and data transfer require counsel."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -4425,5 +4427,5 @@
       "reviewDueAt": "2027-02-25"
     }
   ],
-  "registerVersion": "2026-11-29.5"
+  "registerVersion": "2026-11-29.6"
 }
