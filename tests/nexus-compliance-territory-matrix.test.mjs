@@ -19,7 +19,7 @@ test("territory/activity matrix validates as metadata only and keeps every marke
  assert.equal(result.controlImplementationVerified,false);
  assert.equal(result.territoryCount,16);
  assert.equal(result.notResearchedTerritories.length,13);
- assert.equal(result.categoryCount,20);
+ assert.equal(result.categoryCount,21);
  assert.equal(result.activityModelCount,5);
 });
 
@@ -123,3 +123,6 @@ test("activity-model evidence references are source-backed while qualification r
 
 
 test("France platform-work matrix includes Senate bill 192 status source and remains closed",()=>{const fr=matrix.territories.find(t=>t.code==="FR");assert.ok(fr.sourceIds.includes("FR_PLATFORM_WORK_STATUS_SENATE_PJL192_2026_11_25"));assert.ok(fr.categories.labor_platform_work.sourceIds.includes("FR_PLATFORM_WORK_STATUS_SENATE_PJL192_2026_11_25"));for(const activity of ["SERVICE_MARKETPLACE_INTERMEDIATION","DIGITAL_PLATFORM"]){const a=fr.activityAssessments[activity];assert.ok(a.evidenceReferences.includes("FR_PLATFORM_WORK_STATUS_SENATE_PJL192_2026_11_25"));assert.equal(a.status,"UNVERIFIED");assert.equal(a.marketActivationAllowed,false);}assert.equal(fr.marketActivationAllowed,false);assert.equal(matrix.marketActivationAllowed,false);});
+
+
+test("France e-invoicing is separate from DAC7, conditional and blocked",()=>{const fr=matrix.territories.find(t=>t.code==="FR");const c=fr.categories.tax_e_invoicing;assert.equal(c.status,"SOURCE_REGISTERED");assert.deepEqual(c.sourceIds,["FR_EINVOICING_PLATFORM_DECREE_2026_677"]);assert.ok(fr.sourceIds.includes("FR_EINVOICING_PLATFORM_DECREE_2026_677"));assert.ok(register.sources.some(s=>s.sourceId==="FR_EINVOICING_PLATFORM_DECREE_2026_677"));assert.equal(fr.categories.tax_DAC7.sourceIds.includes("FR_EINVOICING_PLATFORM_DECREE_2026_677"),false);assert.equal(c.legalReviewStatus,"PENDING_COUNSEL");assert.equal(c.controlImplementationStatus,"UNVERIFIED");assert.equal(fr.marketActivationAllowed,false);for(const code of ["EU","DZ",...matrix.territoriesNotResearched])assert.equal(matrix.territories.find(t=>t.code===code).categories.tax_e_invoicing.status,"NOT_RESEARCHED");});
