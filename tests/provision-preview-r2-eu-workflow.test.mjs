@@ -16,7 +16,8 @@ test("R2 provisioning creates a new bucket with explicit EU jurisdiction and ver
   assert.match(workflow, /r2 bucket create "\$BUCKET" --jurisdiction eu(?! --location)/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
-  assert.match(workflow, /The dedicated EU bucket already exists/);\n  assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /The dedicated EU bucket already exists/);
+  assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-locked/);
 });
 
 test("R2 provisioning never deploys, migrates, or changes Production", () => {
