@@ -20,6 +20,8 @@ test("Preview R2 provisioning, binding generator, backup, migration, restore and
     assert.ok(!source.includes(LEGACY), `legacy R2 target remains in ${files[i]}`);
   }
   assert.match(contents[0], /jurisdiction:\s*"eu"/);
+  assert.match(contents[0], /redact_query_string:\s*true/);
+  assert.match(contents[0], /invocation_logs:\s*false/);
   for (const workflow of contents.slice(1)) {
     assert.match(workflow, /cf-r2-jurisdiction: eu/);
     assert.match(workflow, /\.result\.jurisdiction == "eu"/);
