@@ -192,7 +192,8 @@ async function listEntities(env, tenantId) {
   const result = await env.DB.prepare(
     "SELECT id,legal_name,country_code,base_currency,status,created_at,updated_at FROM accounting_entities WHERE tenant_id=? ORDER BY legal_name,id LIMIT 100"
   ).bind(tenantId).all();
-  return reply({ ok: true, entities: result.results || [] });
+  if (result?.success !== true || !Array.isArray(result?.results)) return reply({ ok: false, error: "ACCOUNTING_QUERY_UNAVAILABLE" }, 503);
+  return reply({ ok: true, entities: result.results });
 }
 
 async function createEntity(request, env, auth) {
@@ -238,7 +239,8 @@ async function listAccounts(request, env, auth) {
   const result = await env.DB.prepare(
     "SELECT id,entity_id,account_code,account_name,account_type,normal_balance,is_active,created_at FROM accounting_accounts WHERE tenant_id=? AND entity_id=? ORDER BY account_code,id LIMIT 500"
   ).bind(auth.tenant.id, entityId).all();
-  return reply({ ok: true, accounts: result.results || [] });
+  if (result?.success !== true || !Array.isArray(result?.results)) return reply({ ok: false, error: "ACCOUNTING_QUERY_UNAVAILABLE" }, 503);
+  return reply({ ok: true, accounts: result.results });
 }
 
 async function createAccount(request, env, auth) {
@@ -276,7 +278,8 @@ async function accountRowsForLines(env, tenantId, entityId, lines) {
   const result = await env.DB.prepare(
     `SELECT id,is_active FROM accounting_accounts WHERE tenant_id=? AND entity_id=? AND id IN (${placeholders})`
   ).bind(tenantId, entityId, ...ids).all();
-  const rows = result.results || [];
+  if (result?.success !== true || !Array.isArray(result?.results)) return { ok: false, error: "ACCOUNTING_QUERY_UNAVAILABLE" };
+  const rows = result.results;
   if (rows.length !== ids.length) return { ok: false, error: "ACCOUNT_NOT_FOUND_OR_TENANT_MISMATCH" };
   if (rows.some(row => Number(row.is_active) !== 1)) return { ok: false, error: "ACCOUNT_INACTIVE" };
   return { ok: true };
@@ -298,11 +301,13 @@ async function getJournalLines(env, tenantId, journalId) {
   const result = await env.DB.prepare(
     "SELECT id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
   ).bind(journalId, tenantId).all();
-  return result.results || [];
+  if (result?.success !== true || !Array.isArray(result?.results)) return null;
+  return result.results;
 }
 
 async function sameJournalPayload(env, tenantId, existing, value) {
   const lines = await getJournalLines(env, tenantId, existing.id);
+  if (!Array.isArray(lines)) return false;
   const sameHeader = existing.entity_id === value.entityId &&
     existing.journal_date === value.journalDate && existing.currency === value.currency &&
     existing.source_type === value.sourceType && existing.source_id === value.sourceId &&
@@ -378,7 +383,8 @@ async function listJournals(request, env, auth) {
   const result = status
     ? await env.DB.prepare(sql).bind(auth.tenant.id, entityId, status, limit, offset).all()
     : await env.DB.prepare(sql).bind(auth.tenant.id, entityId, limit, offset).all();
-  return reply({ ok: true, journals: result.results || [], limit, offset });
+  if (result?.success !== true || !Array.isArray(result?.results)) return reply({ ok: false, error: "ACCOUNTING_QUERY_UNAVAILABLE" }, 503);
+  return reply({ ok: true, journals: result.results, limit, offset });
 }
 
 async function readJournal(request, env, auth, journalId) {
@@ -386,6 +392,7 @@ async function readJournal(request, env, auth, journalId) {
   const journal = await getJournal(env, auth.tenant.id, journalId);
   if (!journal) return reply({ ok: false, error: "JOURNAL_NOT_FOUND" }, 404);
   const lines = await getJournalLines(env, auth.tenant.id, journalId);
+  if (!Array.isArray(lines)) return reply({ ok: false, error: "ACCOUNTING_QUERY_UNAVAILABLE" }, 503);
   return reply({ ok: true, journal, lines });
 }
 
@@ -473,7 +480,8 @@ async function trialBalance(request, env, auth) {
      GROUP BY a.id,a.account_code,a.account_name,a.account_type,a.normal_balance
      ORDER BY a.account_code,a.id
   `).bind(asOf, auth.tenant.id, entityId).all();
-  const accounts = (result.results || []).map(row => {
+  if (result?.success !== true || !Array.isArray(result?.results)) return reply({ ok: false, error: "ACCOUNTING_QUERY_UNAVAILABLE" }, 503);
+  const accounts = result.results.map(row => {
     const debit = Number(row.debit_cents || 0);
     const credit = Number(row.credit_cents || 0);
     return { ...row, debit_cents: debit, credit_cents: credit, balance_cents: row.normal_balance === "DEBIT" ? debit - credit : credit - debit };
