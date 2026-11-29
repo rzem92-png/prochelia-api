@@ -1189,7 +1189,7 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Commission FAQ page opened 29 Nov; page updated 24 Jul 2026. Art 50 applies from 2 Aug 2026. Direct AI interaction should be disclosed unless obvious; generated/manipulated content must be marked machine-readably where Art 50(2) applies. Limited marking grace for systems on market before 2 Aug runs to 2 Dec 2026. This is guidance, not a legal classification or proof of implementation.",
+      "evidenceNote": "Commission FAQ page opened 29 Nov; page updated 24 Jul 2026. Art 50 applies from 2 Aug 2026. Direct AI interaction should be disclosed unless obvious; generated/manipulated content must be marked machine-readably where Art 50(2) applies. Limited marking grace for systems on market before 2 Aug runs to 2 December 2026. This is guidance, not a legal classification or proof of implementation.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
