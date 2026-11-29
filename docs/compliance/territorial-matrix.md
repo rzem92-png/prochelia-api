@@ -169,3 +169,15 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 - France — mission de transposition directive plateformes, rapport remis 02/11/2026, publié 03/11/2026 (source officielle; recommandations non loi) : https://travail-emploi.gouv.fr/rapport-de-la-mission-sur-la-transposition-de-la-directive-plateformes
 - France — dossier Assemblée nationale proposition n°3081, déposée 23/07/2026, renvoi commission des affaires sociales (statut à recontrôler) : https://questions.assemblee-nationale.fr/dyn/17/dossiers/_transposer_la_directive_europeenne_relative_a_l_amelioration_des_conditions_de_travail_dans_le_cadre_du_travail_via_une_plateforme_17e
 - UE — règlement Digital Omnibus AI 2026/1744 (en vigueur, modifie les dates AI Act) : https://eur-lex.europa.eu/eli/reg/2026/1744/oj
+
+
+## Algérie — veille renforcée (29 novembre 2026)
+
+- **Loi 26-02 (17 février 2026)** sur les services de confiance et l'identification électronique : source JORADP/ARPCE ouverte; qualification de PROCHÉLIA, signature/identification, niveaux d'assurance et prestataires de confiance à vérifier par juriste local.
+- **Règlement PSP 25-02 + Instruction 06-2025** : PDF officiels ouverts. Autorisation PSP, périmètre des services, hébergement local de la plateforme et redondances PSP, authentification forte, reçus, cantonnement des fonds et rapprochement quotidien. Aucun PSP local ou agrément PROCHÉLIA démontré.
+- **Règlement 25-03** protection clientèle : PDF ouvert; transparence, contrats et réclamations des assujettis (accusé immédiat, gratuité, délai maximum 10 jours ouvrables et recours Banque d'Algérie). Application à PROCHÉLIA à qualifier; responsabilité du partenaire PSP à contractualiser.
+- **Loi 25-10 AML/CFT** : JORADP ouvert; restrictions sur actifs virtuels/crypto et obligations de diligence. Aucun crypto n'est prévu; validation du modèle de paiement local requise.
+- **Règlement 26-01**, **règlement changes 26-02 (23 juillet 2026)** et **règlement AML 25-14** : résultats de sources officielles seulement (pages non ouvertes). Marqués SEARCH_RESULT_ONLY, non validés.
+- **Loi 25-11 sur données personnelles** : JORADP ouvert; amendement de la loi 18-07, notamment biométrie/profilage/pseudonymisation et contrôles/registres. Analyse locale, transfert, conservation et autorité restent PENDING_COUNSEL.
+
+**Statut Algérie : PARTIAL / PENDING_LOCAL_COUNSEL / UNVERIFIED / MARKET ACTIVATION FALSE.** Pas d'attestation de conformité, de licence, de PSP, d'autorisation FX, de validation des contrats ou d'implémentation prouvée.
