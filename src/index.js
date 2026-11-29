@@ -1740,6 +1740,16 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
   const solution = rec?.solution || {};
   const results = [];
 
+  // Automatic case resolution is limited to closure/audit only. Caller-supplied
+  // mission IDs, replacement IDs, scheduling, notification and refund fields
+  // must never produce business side effects without explicit manager approval.
+  if (automatic) {
+    await journal(env,'copilot',actorId,'AUTO_CASE_NO_EXTERNAL_EFFECTS','operational_case',c.id,'OK',{
+      case_type:c.case_type,skipped:['mission mutation','replacement assignment','reschedule','notification','refund']
+    });
+    return [{action:'AUTO_RESOLVE_NO_EXTERNAL_EFFECTS',status:'CLOSED_WITHOUT_BUSINESS_MUTATION'}];
+  }
+
   // Safe, idempotent operational effects that do not require an external PSP/provider.
   if (c.mission_id && (action === 'AUTO_RESOLVE' || action === 'CONTINUITY' || action === 'RESOLVE_CASE')) {
     const queued = await enqueueAction(env,c.id,'MISSION_VERIFY_AND_NOTIFY',{mission_id:c.mission_id,case_id:c.id,reason:c.case_type},`${c.id}:mission-verify-notify`);
