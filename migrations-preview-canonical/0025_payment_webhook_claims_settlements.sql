@@ -6,7 +6,7 @@
 CREATE TABLE IF NOT EXISTS payment_webhook_claims (
   provider TEXT NOT NULL CHECK (length(trim(provider)) BETWEEN 1 AND 64),
   event_id TEXT NOT NULL CHECK (length(trim(event_id)) BETWEEN 1 AND 255),
-  payload_hash TEXT NOT NULL CHECK (length(payload_hash) = 64 AND payload_hash NOT GLOB '*[^0-9a-f]*'),
+  payload_hash TEXT NOT NULL CHECK (length(payload_hash) = 43 AND payload_hash NOT GLOB '*[^A-Za-z0-9_-]*'),
   status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing','failed','processed')),
   attempts INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
   lease_expires_at TEXT NOT NULL,
