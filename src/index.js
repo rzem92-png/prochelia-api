@@ -1,5 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
-// PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
+// BELYBUZ — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
 // Les écritures de missions restent volontairement désactivées tant que la chaîne
@@ -189,9 +189,9 @@ async function getPrestations(env) {
 }
 
 async function health(env) {
-  if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
+  if (!env.DB) return json({ ok: false, database: false, service: 'BELYBUZ API', version: VERSION }, 503);
   const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  return json({ ok: true, database: result?.ok === 1, service: 'BELYBUZ API', version: VERSION });
 }
 
 async function coreAccountsSchema(env) {
@@ -419,7 +419,7 @@ async function authStatus(request, env) {
 
 
 /* ============================================================
-   PROCHÉLIA V13.5.15 — IDENTITÉ / PRÉSENCE / CODE DOMICILE
+   BELYBUZ V13.5.15 — IDENTITÉ / PRÉSENCE / CODE DOMICILE
    Additif serveur : ne remplace aucun module existant.
    Principe : un code client n'est JAMAIS suffisant à lui seul.
    Chaîne : identité vérifiée -> compte -> appareil -> mission ->
@@ -748,9 +748,9 @@ async function securityStatus(request, env) {
 
 
 /* ============================================================
-   PROCHÉLIA V13.5.17 — PAIEMENTS / PORTEFEUILLE / COMMISSIONS
+   BELYBUZ V13.5.17 — PAIEMENTS / PORTEFEUILLE / COMMISSIONS
    Architecture de règlement de bout en bout.
-   IMPORTANT : les fonds réels passent par un PSP agréé ; PROCHÉLIA
+   IMPORTANT : les fonds réels passent par un PSP agréé ; BELYBUZ
    conserve le ledger métier, les états, l'idempotence et l'audit.
 =============================================================== */
 async function ensurePaymentSchema(env) {
@@ -1138,7 +1138,7 @@ async function paymentAdminResolve(request, env) {
 
 
 /* ============================================================
-   PROCHÉLIA — DIRECTORY API
+   BELYBUZ — DIRECTORY API
    Authenticated, bounded and deterministic directory pagination.
    Personal fields are limited to those required by the manager UI.
 =============================================================== */
@@ -1317,7 +1317,7 @@ async function handleBase(request, env) {
   if (url.pathname === '/api/info') {
     return json({
       ok: true,
-      service: 'PROCHÉLIA API',
+      service: 'BELYBUZ API',
       version: VERSION,
       database: !!env.DB,
       routes: [
@@ -1331,12 +1331,12 @@ async function handleBase(request, env) {
     });
   }
 
-  return json({ ok: false, error: 'NOT_FOUND', service: 'PROCHÉLIA API', version: VERSION }, 404);
+  return json({ ok: false, error: 'NOT_FOUND', service: 'BELYBUZ API', version: VERSION }, 404);
 }
 
 
 /* ============================================================
-   PROCHÉLIA V13.6.0 — CONSOLIDATION OPÉRATIONNELLE UNIQUE
+   BELYBUZ V13.6.0 — CONSOLIDATION OPÉRATIONNELLE UNIQUE
    Un seul moteur transversal : métiers → missions → incidents →
    résolution → finance → comptabilité → commercial → recrutement →
    Copilote → audit. Aucun second moteur métier n'est créé.
@@ -1521,7 +1521,7 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
   }
 
   if (context.client_notification || c.client_id || c.company_id) {
-    const queued=await enqueueAction(env,c.id,'NOTIFY_CLIENT',{client_id:c.client_id||null,company_id:c.company_id||null,mission_id:c.mission_id||null,message:context.client_notification||solution.notification||`Mise à jour de votre dossier PROCHÉLIA : ${c.case_type}.`},`${c.id}:notify-client`);
+    const queued=await enqueueAction(env,c.id,'NOTIFY_CLIENT',{client_id:c.client_id||null,company_id:c.company_id||null,mission_id:c.mission_id||null,message:context.client_notification||solution.notification||`Mise à jour de votre dossier BELYBUZ : ${c.case_type}.`},`${c.id}:notify-client`);
     results.push({action:'NOTIFY_CLIENT',...queued});
   }
 
@@ -1776,7 +1776,7 @@ async function financeSummary(request, env) {
   const paid=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first();
   const payouts=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first();
   const disputed=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first().catch(()=>null);
-  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> BELYBUZ -> intervenant',B2B:'société -> intervenant ; BELYBUZ facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
 }
 
 async function complaintCreate(request, env) {
@@ -1800,7 +1800,7 @@ async function setPhase(request, env) {
 
 async function consolidatedInfo(env) {
   const phase=await getSetting(env,'project_phase','TEST');
-  return json({ok:true,version:VERSION,architecture:'UNIQUE_TRANSVERSAL_ENGINE',phase,automation:'simple_low_impact_auto_sensitive_manager',mobile_pc:'responsive_web_required',domains:['B2C','B2B','missions','matching','metiers','incidents','remplacement','paiements','finance','comptabilite','reclamations','commercial','recrutement','RGPD','securite','audit','copilote'],b2b_rule:'societe paie intervenant; PROCHÉLIA facture commissions/service',b2c_rule:'client paie la prestation; orchestration du reversement intervenant',note:'Aucune opération financière réelle n’est simulée : les fonds passent par un PSP configuré et vérifié.'});
+  return json({ok:true,version:VERSION,architecture:'UNIQUE_TRANSVERSAL_ENGINE',phase,automation:'simple_low_impact_auto_sensitive_manager',mobile_pc:'responsive_web_required',domains:['B2C','B2B','missions','matching','metiers','incidents','remplacement','paiements','finance','comptabilite','reclamations','commercial','recrutement','RGPD','securite','audit','copilote'],b2b_rule:'societe paie intervenant; BELYBUZ facture commissions/service',b2c_rule:'client paie la prestation; orchestration du reversement intervenant',note:'Aucune opération financière réelle n’est simulée : les fonds passent par un PSP configuré et vérifié.'});
 }
 
 async function handleConsolidated(request, env) {
@@ -1824,7 +1824,7 @@ async function handleConsolidated(request, env) {
 }
 
 /* ============================================================
-   PROCHÉLIA V13.7.0 — INTELLIGENCE COMMERCIALE & PROMOTIONS
+   BELYBUZ V13.7.0 — INTELLIGENCE COMMERCIALE & PROMOTIONS
    Couche stratégique unique, branchée sur le même moteur
    transversal que les missions, incidents, conflits, finance,
    recrutement, Copilote et audit.
@@ -2210,7 +2210,7 @@ async function handleStrategic(request, env) {
 
 
 // ================================================================
-// PROCHÉLIA V13.9.0 — MOTEUR OPÉRATIONNEL COMPLET
+// BELYBUZ V13.9.0 — MOTEUR OPÉRATIONNEL COMPLET
 // Complète V13.7.0 sans supprimer le socle existant.
 // ================================================================
 
@@ -2325,7 +2325,7 @@ async function executeQueuedAction(env, action) {
         const cols = await tableColumns(env,'notification_outbox');
         const values = {id,channel,status:'PENDING',recipient_id:payload.recipient_id||null,
           user_id:payload.recipient_id||null,type:payload.type||'OPERATIONAL',
-          title:payload.title||'PROCHÉLIA',message:payload.message||'',payload_json:JSON.stringify(payload)};
+          title:payload.title||'BELYBUZ',message:payload.message||'',payload_json:JSON.stringify(payload)};
         const usable = Object.entries(values).filter(([k])=>cols.includes(k));
         if (usable.length) {
           const sql=`INSERT INTO notification_outbox(${usable.map(x=>x[0]).join(',')}) VALUES(${usable.map(()=>'?').join(',')})`;
@@ -2524,7 +2524,7 @@ async function handleV139(request, env) {
 
 
 // ================================================================
-// PROCHÉLIA V14.0.0 — FINAL HARDENING / PRODUCTION GATE
+// BELYBUZ V14.0.0 — FINAL HARDENING / PRODUCTION GATE
 // Dernier renforcement architectural du moteur backend.
 // Objectif : ne plus ajouter de "fonctionnalités manquantes" par vagues.
 // Les futures évolutions seront des branchements/adaptateurs ou des
@@ -2687,7 +2687,7 @@ function securityOriginAllowed(request,env){
 
 
 // ================================================================
-// PROCHÉLIA V14.0.0 — COPILOTE COMMERCIAL & RECRUTEMENT
+// BELYBUZ V14.0.0 — COPILOTE COMMERCIAL & RECRUTEMENT
 // Extension intégrée au moteur unique : aucun second moteur métier.
 // Objectif : prospecter, présenter, argumenter, relancer, recruter,
 // qualifier et piloter la croissance avec des fiches actionnables.
@@ -2742,7 +2742,7 @@ function commercialStageGuide(stage){
   const map={
     FIRST_CONTACT:{label:'Premier contact',objective:'Obtenir l’attention et une prise de rendez-vous',length:'COURT'},
     DISCOVERY:{label:'Découverte',objective:'Comprendre le besoin avant de vendre',length:'QUESTIONS'},
-    PRESENTATION:{label:'Présentation',objective:'Présenter PROCHÉLIA avec les bénéfices adaptés',length:'MOYEN'},
+    PRESENTATION:{label:'Présentation',objective:'Présenter BELYBUZ avec les bénéfices adaptés',length:'MOYEN'},
     ARGUMENTATION:{label:'Argumentation',objective:'Démontrer la valeur et répondre aux objections',length:'COURT'},
     PROPOSAL:{label:'Proposition',objective:'Transformer l’intérêt en proposition concrète',length:'MOYEN'},
     FOLLOW_UP:{label:'Relance',objective:'Obtenir une réponse sans pression inutile',length:'COURT'},
@@ -2765,14 +2765,14 @@ function makeObjections(target){
     {objection:'« C’est trop cher. »',answer:'« Regardons d’abord le besoin et la valeur attendue. Je peux vous proposer une formule adaptée au volume, aux horaires et à la fréquence plutôt qu’une offre standard. »'},
     {objection:'« Envoyez-moi simplement vos informations. »',answer:'« Bien sûr. Pour vous envoyer uniquement ce qui vous concerne, puis-je vous poser deux questions rapides sur vos besoins ? »'}
   ];
-  if(String(target).toUpperCase()==='INTERVENANT') common.push({objection:'« Pourquoi rejoindre PROCHÉLIA ? »',answer:'« L’intérêt est d’avoir un cadre organisé, des opportunités de missions et un suivi clair, avec des règles transparentes sur les documents, les missions et les paiements. »'});
+  if(String(target).toUpperCase()==='INTERVENANT') common.push({objection:'« Pourquoi rejoindre BELYBUZ ? »',answer:'« L’intérêt est d’avoir un cadre organisé, des opportunités de missions et un suivi clair, avec des règles transparentes sur les documents, les missions et les paiements. »'});
   return common;
 }
 
 function makeFollowups(stage,target){
   const t=String(target||'B2B').toUpperCase();
   return [
-    {delay:'J+2',channel:'email',text:`Bonjour, je reviens vers vous concernant PROCHÉLIA. Je reste disponible pour voir si notre solution peut répondre à vos besoins ${t==='INTERVENANT'?'de missions et d’activité':'d’intervention'}.`},
+    {delay:'J+2',channel:'email',text:`Bonjour, je reviens vers vous concernant BELYBUZ. Je reste disponible pour voir si notre solution peut répondre à vos besoins ${t==='INTERVENANT'?'de missions et d’activité':'d’intervention'}.`},
     {delay:'J+7',channel:'email',text:'Je me permets une dernière relance afin de savoir si le sujet est toujours d’actualité. Si oui, je peux vous proposer un échange court et ciblé.'},
     {delay:'J+21',channel:'crm',text:'Requalification du prospect et nouvelle proposition si besoin.'}
   ];
@@ -2785,10 +2785,10 @@ function makeSalesKit(body){
   const org=clean(body?.company_name)||'votre structure'; const need=clean(body?.need)||'vos besoins d’intervention';
   const benefits=commercialBenefits(target,need);
   let opening;
-  if(stage==='FIRST_CONTACT') opening=`Bonjour ${name}, je vous contacte au nom de PROCHÉLIA. Nous proposons une solution organisée pour ${need}. L’objectif est de vous faire gagner du temps et de disposer d’une solution souple lorsque vous avez besoin d’interventions fiables et structurées. Seriez-vous disponible pour un échange de 10 minutes afin de voir si cela peut être utile à ${org} ?`;
-  else if(stage==='DISCOVERY') opening=`Merci pour votre intérêt. Avant de vous présenter PROCHÉLIA en détail, j’aimerais comprendre ${need}. Quels sont aujourd’hui vos principaux besoins, vos contraintes de délai et votre fréquence d’intervention ?`;
-  else if(stage==='PRESENTATION') opening=`PROCHÉLIA accompagne ${target==='INTERVENANT'?'les intervenants dans le développement et l’organisation de leur activité':target==='B2C'?'les particuliers dans leurs besoins d’intervention':'les entreprises dans l’organisation de leurs besoins d’intervention'}. La plateforme centralise les demandes, la mise en relation, le suivi et la traçabilité afin de simplifier le parcours.`;
-  else if(stage==='FOLLOW_UP') opening=`Bonjour ${name}, je reviens vers vous au sujet de PROCHÉLIA. Je voulais simplement vérifier si ${need} est toujours d’actualité. Si oui, je peux vous proposer une solution adaptée sans vous faire perdre de temps.`;
+  if(stage==='FIRST_CONTACT') opening=`Bonjour ${name}, je vous contacte au nom de BELYBUZ. Nous proposons une solution organisée pour ${need}. L’objectif est de vous faire gagner du temps et de disposer d’une solution souple lorsque vous avez besoin d’interventions fiables et structurées. Seriez-vous disponible pour un échange de 10 minutes afin de voir si cela peut être utile à ${org} ?`;
+  else if(stage==='DISCOVERY') opening=`Merci pour votre intérêt. Avant de vous présenter BELYBUZ en détail, j’aimerais comprendre ${need}. Quels sont aujourd’hui vos principaux besoins, vos contraintes de délai et votre fréquence d’intervention ?`;
+  else if(stage==='PRESENTATION') opening=`BELYBUZ accompagne ${target==='INTERVENANT'?'les intervenants dans le développement et l’organisation de leur activité':target==='B2C'?'les particuliers dans leurs besoins d’intervention':'les entreprises dans l’organisation de leurs besoins d’intervention'}. La plateforme centralise les demandes, la mise en relation, le suivi et la traçabilité afin de simplifier le parcours.`;
+  else if(stage==='FOLLOW_UP') opening=`Bonjour ${name}, je reviens vers vous au sujet de BELYBUZ. Je voulais simplement vérifier si ${need} est toujours d’actualité. Si oui, je peux vous proposer une solution adaptée sans vous faire perdre de temps.`;
   else if(stage==='CLOSING') opening=`Au regard de votre besoin, je vous propose que nous validions la prochaine étape : un premier échange, une première mission ou une proposition adaptée à votre volume. L’objectif est de commencer simplement et de mesurer les résultats.`;
   else opening=`Pour ${org}, je recommande de mettre en avant ${benefits.slice(0,3).join(', ')}. ${g.objective}.`;
   return {target_type:target,stage,stage_label:g.label,objective:g.objective,opening,benefits,questions:[`Quel est votre besoin principal aujourd’hui ?`,`À quelle fréquence ce besoin se présente-t-il ?`,`Quelles sont vos principales contraintes (délai, zone, budget, disponibilité) ?`,`Qu’est-ce qui ferait qu’une solution serait réellement utile pour vous ?`],objections:makeObjections(target),followups:makeFollowups(stage,target),closing:'« Si cela vous convient, je vous propose de définir maintenant la prochaine étape la plus simple. »'};
@@ -2837,7 +2837,7 @@ async function recruitmentSheet(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
   const target=clean(b?.metier_code)||'METIER_A_DEFINIR'; const zone=clean(b?.city)||'zone à définir';
-  const intro=`PROCHÉLIA recherche des intervenants pour renforcer sa capacité dans ${zone}. Le rôle consiste à réaliser les missions correspondant à votre métier, dans un cadre organisé, avec suivi des documents, des missions et des paiements.`;
+  const intro=`BELYBUZ recherche des intervenants pour renforcer sa capacité dans ${zone}. Le rôle consiste à réaliser les missions correspondant à votre métier, dans un cadre organisé, avec suivi des documents, des missions et des paiements.`;
   const objections=[{objection:'« Je veux comprendre le fonctionnement avant de m’inscrire. »',answer:'« C’est normal. Nous vous expliquons d’abord le parcours, les documents requis, les règles de mission et le fonctionnement des paiements avant toute activation. »'},{objection:'« Est-ce que je suis obligé d’accepter toutes les missions ? »',answer:'« Les règles exactes dépendent du cadre contractuel et du fonctionnement de la plateforme ; elles sont présentées clairement avant l’activation. »'}];
   return json({ok:true,version:VERSION,recruitment_sheet:{metier_code:target,zone,introduction:intro,profile_recherche:['identité vérifiable','qualifications/documents applicables','disponibilités','secteur géographique','fiabilité et qualité de service'],questions:['Quel est votre métier et votre expérience ?','Dans quelle zone intervenez-vous ?','Quelles sont vos disponibilités ?','Quels types de missions recherchez-vous ?'],objections,closing:'« Si le fonctionnement vous convient, nous pouvons passer à l’étape de vérification et d’intégration. »',compliance_note:'Aucune promesse d’embauche ou d’habilitation n’est faite automatiquement ; les vérifications requises restent nécessaires.'}},200);
 }
@@ -3072,7 +3072,7 @@ async function financeExport(request,env) {
   if(format==='html' || format==='pdf') {
     const escHtml=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const body=data.map(r=>`<tr><td>${escHtml(r.date)}</td><td>${escHtml(r.type)}</td><td>${escHtml(r.status)}</td><td>${r.montant_brut_eur.toFixed(2)}</td><td>${r.remboursement_eur.toFixed(2)}</td><td>${r.commission_eur.toFixed(2)}</td><td>${r.frais_psp_eur.toFixed(2)}</td><td>${r.remuneration_intervenant_eur.toFixed(2)}</td></tr>`).join('');
-    const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>PROCHÉLIA — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>PROCHÉLIA — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
+    const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>BELYBUZ — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>BELYBUZ — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
     return new Response(html,{status:200,headers:{'content-type':'text/html; charset=UTF-8','content-disposition':`inline; filename="prochelia-finance-${id}.html"`,'cache-control':'no-store'}});
   }
   const header=['date','type','status','mission_id','montant_brut_eur','remboursement_eur','commission_eur','frais_psp_eur','remuneration_intervenant_eur','devise','motif'];
@@ -3191,7 +3191,7 @@ export default {
 
 
 /* ============================================================================
-   PROCHÉLIA — CONSOLIDATION NATIONALE / SAUVEGARDES / SCALABILITÉ
+   BELYBUZ — CONSOLIDATION NATIONALE / SAUVEGARDES / SCALABILITÉ
    - aucune limite métier artificielle sur Clients / Intervenants / Sociétés
    - pagination et traitement par lots
    - sauvegardes logiques chiffrées vers R2 si le binding est configuré
@@ -3306,7 +3306,7 @@ handle = async function(request,env){
 };
 
 /* ============================================================================
-   PROCHÉLIA — COMPLÉMENT MAÎTRE SANS DOUBLON
+   BELYBUZ — COMPLÉMENT MAÎTRE SANS DOUBLON
    Identité de marque / interfaces différenciées / centre réclamations /
    résolution Copilote multi-espace / traçabilité.
    Ce bloc complète le moteur existant : il ne remplace ni ne duplique
@@ -3315,8 +3315,8 @@ handle = async function(request,env){
    ============================================================================ */
 
 const PROCHELIA_BRAND = Object.freeze({
-  name:'PROCHÉLIA',
-  legal_name:'PROCHÉLIA',
+  name:'BELYBUZ',
+  legal_name:'BELYBUZ',
   positioning:'plateforme premium de coordination de prestations et interventions',
   visual:{
     primary:'#0D4F4A',
@@ -3348,7 +3348,7 @@ const PROCHELIA_UI = Object.freeze({
     label:'Société',
     promise:'pilotage B2B, contrôle et centralisation',
     primary_actions:['créer une demande','gérer plusieurs bénéficiaires','missions','planning','facturation','documents','réclamations'],
-    finance:['activité','commissions/service PROCHÉLIA','paiements','remboursements','factures','exports'],
+    finance:['activité','commissions/service BELYBUZ','paiements','remboursements','factures','exports'],
     support:'centre de réclamations B2B avec pièces, historique et résolution'
   },
   INTERVENANT:{
@@ -3452,8 +3452,8 @@ async function brandClearanceRecord(request,env){
   const b=await readJson(request)||{};
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO brand_clearance_log(id,search_type,term,source,result,evidence_ref,notes) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,clean(b.search_type)||'SIMILARITY',clean(b.term)||'PROCHÉLIA',clean(b.source)||'INPI',clean(b.result)||'PENDING',clean(b.evidence_ref)||null,clean(b.notes)||null).run();
-  await journal(env,a.role,a.auth.user.id,'BRAND_CLEARANCE_RECORDED','brand_clearance_log',id,'OK',{term:b.term||'PROCHÉLIA',source:b.source||'INPI'});
+    .bind(id,clean(b.search_type)||'SIMILARITY',clean(b.term)||'BELYBUZ',clean(b.source)||'INPI',clean(b.result)||'PENDING',clean(b.evidence_ref)||null,clean(b.notes)||null).run();
+  await journal(env,a.role,a.auth.user.id,'BRAND_CLEARANCE_RECORDED','brand_clearance_log',id,'OK',{term:b.term||'BELYBUZ',source:b.source||'INPI'});
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3561,7 +3561,7 @@ handle = async function(request,env){
 };
 
 /* ============================================================================
-   PROCHÉLIA — PRODUCTION SAFETY HARDENING 2026-10-06
+   BELYBUZ — PRODUCTION SAFETY HARDENING 2026-10-06
    Renforcement sans duplication :
    - rate limiting effectif sur routes sensibles
    - gate production plus strict pour les flux réellement utilisés
