@@ -20,6 +20,61 @@ actual = {row[0] for row in DB.execute("SELECT name FROM sqlite_master WHERE typ
 assert expected <= actual, f"Missing payment tables: {sorted(expected - actual)}"
 assert "claim_token" in {row[1] for row in DB.execute("PRAGMA table_info(payment_webhook_claims)")}, "claim fencing column missing"
 
+# Verify the definitions actually installed in SQLite, not merely object names.
+def sql_object(kind, name):
+    row = DB.execute("SELECT sql FROM sqlite_master WHERE type=? AND name=?", (kind, name)).fetchone()
+    assert row and row[0], f"Missing SQL definition for {kind}:{name}"
+    return " ".join(row[0].lower().split())
+
+trigger_contracts = {
+    "trg_payment_wallet_ledger_require_wallet": [
+        "before insert on payment_wallet_ledger", "not exists",
+        "where user_id=new.user_id and currency=new.currency",
+        "payment_wallet_not_found_or_currency_mismatch",
+    ],
+    "trg_payment_wallet_ledger_guard_balances": [
+        "before insert on payment_wallet_ledger", "payment_wallet_integer_overflow",
+        "payment_wallet_negative_protected_balance", "pending_delta_cents",
+        "reserved_delta_cents", "paid_delta_cents",
+    ],
+    "trg_payment_wallet_ledger_apply": [
+        "after insert on payment_wallet_ledger", "update wallets set",
+        "available_cents=available_cents+new.available_delta_cents",
+        "pending_cents=pending_cents+new.pending_delta_cents",
+        "reserved_cents=reserved_cents+new.reserved_delta_cents",
+        "paid_cents=paid_cents+new.paid_delta_cents", "where user_id=new.user_id",
+    ],
+    "trg_payment_wallet_ledger_no_update": [
+        "before update on payment_wallet_ledger", "payment_wallet_ledger_immutable",
+    ],
+    "trg_payment_wallet_ledger_no_delete": [
+        "before delete on payment_wallet_ledger", "payment_wallet_ledger_immutable",
+    ],
+}
+for name, fragments in trigger_contracts.items():
+    definition = sql_object("trigger", name)
+    assert all(fragment in definition for fragment in fragments), f"Weakened trigger definition: {name}"
+
+index_contracts = {
+    "idx_webhook_settlement_transaction_once": [
+        "create unique index", "on payment_webhook_settlements(transaction_id,settlement_type)",
+        "where transaction_id is not null",
+    ],
+    "idx_webhook_settlement_payout_once": [
+        "create unique index", "on payment_webhook_settlements(payout_id,settlement_type)",
+        "where payout_id is not null",
+    ],
+    "idx_payment_webhook_claims_status_lease": [
+        "on payment_webhook_claims(status,lease_expires_at)",
+    ],
+    "idx_webhook_settlements_unapplied": [
+        "on payment_webhook_settlements(applied,created_at)",
+    ],
+}
+for name, fragments in index_contracts.items():
+    definition = sql_object("index", name)
+    assert all(fragment in definition for fragment in fragments), f"Weakened index definition: {name}"
+
 # Lease reclaim fences a stale worker: it cannot create a settlement or finalize the claim.
 DB.execute("""
     INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token)
