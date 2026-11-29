@@ -35,6 +35,8 @@ Cloudflare documents that jurisdictional restrictions guarantee storage within t
 
 ## Required remediation (human approval required for provisioning)
 
+Cloudflare's current API schema explicitly separates the bucket location hint (request body `locationHint`, e.g. `weur`) from the jurisdiction restriction (request header `cf-r2-jurisdiction`, enum includes `eu`). The header is the setting that establishes the jurisdiction guarantee. The create-bucket endpoint requires the `Workers R2 Storage Write` permission. Do not use a location hint as a substitute.
+
 1. Review the existing bucket inventory and retention/ownership policy; do not delete or repurpose buckets automatically.
 2. Authorize a dedicated **new** Preview backup bucket with explicit `eu` jurisdiction (not merely WEUR location hint).
 3. Create it through the reviewed, gated provisioning workflow only; capture API response and verify `jurisdiction: eu` via GET.
