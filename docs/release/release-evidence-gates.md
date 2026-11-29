@@ -143,3 +143,5 @@ For each checkbox, record:
 - PR #508 current head `4e8fcbf1cb5e79540b584371029c88692aec03c8`: V7 **138/138 PASS**, legacy/canonical migration SQL **PASS**, migration validation **PASS**, Worker build **PASS** (no deploy). The duplicate claim-token column introduced in an intermediate candidate was removed; legacy `0007` and canonical `0025` remain the claim-token additions. No remote migration.
 
 - Tenant schema candidate PR #462 head `fb7207b729c019a1a51448fbceb54841e8b25a68`: canonical migration SQL and V7 pass, but PR explicitly remains **schema-only**—no tenant resolver, no business-table ownership/backfill, no API enforcement or cross-tenant E2E. The Preview/Production D1 table checks confirm tenant tables are not currently installed.
+
+- PR #117 `97825640b1879cbf606f63439f0ec4b5b6d1cc82`: GitHub Actions run `46235832002` failed to start (runner identifier `0`); Pages Preview smoke build reports **105/105 PASS**. No Worker/API deployment or E2E.
