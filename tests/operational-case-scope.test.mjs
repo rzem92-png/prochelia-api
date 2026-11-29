@@ -24,6 +24,9 @@ test("rejects malformed IDs, oversize description and action-bearing context",()
   assert.equal(validateOperationalCaseInput({...valid,context:{replacement_intervenant_id:"I-1"}}).error,"CASE_CONTEXT_FIELD_NOT_ALLOWED");
   assert.equal(validateOperationalCaseInput({...valid,context:{actions:[{type:"REFUND"}]}}).error,"CASE_CONTEXT_FIELD_NOT_ALLOWED");
 });
+test("accepts valid ISO incident date",()=>{
+  assert.equal(validateOperationalCaseInput({...valid,context:{incident_date:"2026-11-29"}}).ok,true);
+});
 test("rejects non-object context and nested payloads",()=>{
   assert.equal(validateOperationalCaseInput({...valid,context:[]} ).error,"CASE_CONTEXT_INVALID");
   assert.equal(validateOperationalCaseInput({...valid,context:{reason:{action:"DELETE"}}}).error,"CASE_CONTEXT_VALUE_INVALID");
