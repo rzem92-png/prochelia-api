@@ -916,7 +916,7 @@ export async function assertPaymentSchemaReady(env) {
     trg_payment_wallet_ledger_no_update: ['before update on payment_wallet_ledger','payment_wallet_ledger_immutable'],
     trg_payment_wallet_ledger_no_delete: ['before delete on payment_wallet_ledger','payment_wallet_ledger_immutable']
   };
-  const normalize = value => String(value||'').toLowerCase().replace(/\\s+/g,' ').trim();
+  const normalize = value => String(value||'').toLowerCase().replace(/\s+/g,' ').trim();
   const tableRows = await env.DB.prepare(
     `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredTables.map(()=>'?').join(',')})`
   ).bind(...requiredTables).all();
