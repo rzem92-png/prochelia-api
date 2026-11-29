@@ -145,3 +145,5 @@ For each checkbox, record:
 - Tenant schema candidate PR #462 head `fb7207b729c019a1a51448fbceb54841e8b25a68`: canonical migration SQL and V7 pass, but PR explicitly remains **schema-only**—no tenant resolver, no business-table ownership/backfill, no API enforcement or cross-tenant E2E. The Preview/Production D1 table checks confirm tenant tables are not currently installed.
 
 - PR #117 `97825640b1879cbf606f63439f0ec4b5b6d1cc82`: GitHub Actions run `46235832002` failed to start (runner identifier `0`); Pages Preview smoke build reports **105/105 PASS**. No Worker/API deployment or E2E.
+
+- Main API audit confirms public `GET /api/prestations` currently calls `SELECT * FROM prestations ORDER BY id` and returns every row without an active filter or field projection. Draft PR #514 proposes an active-only allowlisted projection and has exact-head CI PASS, but it is **not merged/deployed**. Treat public catalogue disclosure/eligibility as P0; do not merge without human review and Preview runtime test.
