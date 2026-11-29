@@ -1495,7 +1495,7 @@ async function createOperationalCaseRecord(env, input, scope, source, actorRole,
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   const contentType=request.headers.get('content-type')||'';
-  if(!/^application\\/json(?:\\s*;|$)/i.test(contentType))return json({ok:false,error:'JSON_CONTENT_TYPE_REQUIRED',version:VERSION},415);
+  if(contentType.split(';',1)[0].trim().toLowerCase()!=='application/json')return json({ok:false,error:'JSON_CONTENT_TYPE_REQUIRED',version:VERSION},415);
   const parsed=await readBoundedJson(request,8192);
   if(!parsed.ok)return json({ok:false,error:parsed.error,version:VERSION},parsed.status);
   const validation=validateOperationalCaseInput(parsed.value);
@@ -2493,7 +2493,7 @@ async function operationalExecute(request, env) {
   if(gate.error)return gate.error;
   await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const contentType=request.headers.get('content-type')||'';
-  if(!/^application\\/json(?:\\s*;|$)/i.test(contentType))return json({ok:false,error:'JSON_CONTENT_TYPE_REQUIRED',version:VERSION},415);
+  if(contentType.split(';',1)[0].trim().toLowerCase()!=='application/json')return json({ok:false,error:'JSON_CONTENT_TYPE_REQUIRED',version:VERSION},415);
   const parsed=await readBoundedJson(request,8192);
   if(!parsed.ok)return json({ok:false,error:parsed.error,version:VERSION},parsed.status);
   const b=parsed.value||{};
