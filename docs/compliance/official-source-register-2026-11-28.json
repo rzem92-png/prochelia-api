@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.12",
+  "registerVersion": "2026-11-29.13",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1446,6 +1446,30 @@
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
       "evidenceNote": "Official Senate search result dated 22 June 2026 reports the 2 Dec 2026 transposition deadline, France may not meet it, an interministerial group and mission are preparing transposition. Page open timed out; therefore SEARCH_RESULT_ONLY. This is not enacted law. Recheck JORF/Légifrance after deadline and obtain counsel on actual PROCHÉLIA classification and algorithmic controls.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "FR_PLATFORM_WORK_STATUS_SENATE_PJL192_2026_11_25",
+      "jurisdiction": "FR",
+      "activityCode": "PLATFORM_WORK",
+      "scope": "Track the French omnibus EU-adaptation bill deposited on 25 November 2026 for any platform-work transposition provisions. The reviewed text search found no reference to Directive (EU) 2024/2831 or the phrase 'travail via une plateforme'; this is limited negative status evidence, not proof of no transposition elsewhere or legal interpretation.",
+      "title": "Sénat — Projet de loi n°192 (2026–2027), diverses dispositions d’adaptation au droit de l’Union",
+      "publisher": "Sénat",
+      "officialUrl": "https://www.senat.fr/leg/pjl26-192.html",
+      "publicationDate": "2026-11-25",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_PLATFORM_WORK_TRANSPOSITION_STATUS",
+        "FR_PLATFORM_WORK_LEGISLATIVE_TRACKING"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official Senate project page/text opened 29 Nov 2026; project no.192 was deposited 25 Nov 2026 as an omnibus EU-adaptation bill. Searches in the opened text for Directive (EU) 2024/2831 and 'travail via une plateforme' returned no match. This is a bounded negative search only, not an exhaustive legislative-status determination and not enacted law. Recheck JORF/Légifrance after the 2 Dec deadline; counsel must verify current French transposition and PROCHÉLIA scope.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
