@@ -28,6 +28,8 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_tenant_workspace_foundation.sql",
+    "0024_payment_processor_schema.sql",
+    "0025_payment_webhook_claims_settlements.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -51,8 +53,74 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "tenants", "tenant_memberships", "tenant_invitations", "tenant_session_context",
+    "payment_accounts", "payment_transactions", "payout_requests", "payment_webhook_events",
+    "payment_webhook_claims", "payment_webhook_settlements", "payment_disputes",
+    "payment_reconciliation", "payment_audit", "payment_wallet_ledger",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Canonical payment schema invariants: no PSP is configured and no remote D1 writes occur.
+claim_columns = {row[1] for row in db.execute("PRAGMA table_info(payment_webhook_claims)")}
+assert {"provider", "event_id", "payload_hash", "status", "attempts", "lease_expires_at", "claim_token", "last_error", "processed_at"} <= claim_columns
+settlement_columns = {row[1] for row in db.execute("PRAGMA table_info(payment_webhook_settlements)")}
+assert {"provider", "event_id", "transaction_id", "payout_id", "settlement_type", "user_id", "amount_cents", "applied", "applied_at"} <= settlement_columns
+
+db.execute(
+    "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
+    ("sandbox", "evt-1", "a" * 64, "processing", 1, "2099-01-01", "claim-token-1"),
+)
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
+        ("sandbox", "evt-1", "a" * 64, "processing", 1, "2099-01-01", "claim-token-2"),
+    )
+    raise AssertionError("duplicate provider/event claim unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
+        ("sandbox", "evt-invalid", "not-a-hash", "processing", 0, "2099-01-01", "token"),
+    )
+    raise AssertionError("invalid claim payload hash/attempts unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+    ("settlement-1", "sandbox", "evt-1", "tx-1", "transaction_credit", "u-pay", 1000),
+)
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+        ("settlement-2", "sandbox", "evt-2", "tx-1", "transaction_credit", "u-pay", 1000),
+    )
+    raise AssertionError("duplicate transaction credit settlement unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+        ("settlement-3", "sandbox", "evt-1", "tx-1", "transaction_credit", "u-pay", 1000),
+    )
+    raise AssertionError("duplicate event settlement unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,payout_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?,?)",
+        ("settlement-invalid", "sandbox", "evt-invalid", "tx-2", "payout-2", "transaction_credit", "u-pay", 1000),
+    )
+    raise AssertionError("settlement with both transaction and payout references unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    "INSERT INTO payment_webhook_settlements(id,provider,event_id,payout_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+    ("settlement-payout", "sandbox", "evt-payout", "payout-1", "payout_failed", "u-pay", 500),
+)
+assert db.execute("SELECT COUNT(*) FROM payment_webhook_claims WHERE provider='sandbox' AND event_id='evt-1'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM payment_webhook_settlements WHERE applied=0").fetchone()[0] == 2
 
 # Tenant foundation invariants are tested against SQLite without any remote D1 writes.
 db.execute(
