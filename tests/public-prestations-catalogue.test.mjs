@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 
-function makeD1() {
+function makeD1({ allResult, allError } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE prestations (
@@ -26,7 +26,7 @@ function makeD1() {
     prepare(sql) {
       seen.push(sql);
       return {
-        async all() { return { results: sqlite.prepare(sql).all() }; },
+        async all() { if (allError) throw allError; return allResult ?? { success: true, results: sqlite.prepare(sql).all() }; },
         async first() { return sqlite.prepare(sql).get() ?? null; },
         async run() { return { meta: { changes: 0 } }; }
       };
@@ -60,4 +60,32 @@ test("catalogue fails closed when D1 is unavailable", async () => {
   assert.equal(response.status, 503);
   const payload = await response.json();
   assert.equal(payload.database, false);
+});
+
+
+test("catalogue fails closed for failed or malformed D1 envelopes", async () => {
+  const invalidResults = [
+    { success: false, results: [] },
+    { success: true },
+    { success: true, results: null },
+    { success: true, results: "not-an-array" },
+    { results: [] }
+  ];
+  for (const allResult of invalidResults) {
+    const { db } = makeD1({ allResult });
+    const response = await worker.fetch(new Request("https://api.example.test/api/prestations"), { DB: db });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false, error: "CATALOGUE_UNAVAILABLE" });
+  }
+  const { db: throwingDb } = makeD1({ allError: new Error("private database details") });
+  const thrownResponse = await worker.fetch(new Request("https://api.example.test/api/prestations"), { DB: throwingDb });
+  assert.equal(thrownResponse.status, 503);
+  assert.deepEqual(await thrownResponse.json(), { ok: false, error: "CATALOGUE_UNAVAILABLE" });
+});
+
+test("a genuinely empty successful catalogue remains HTTP 200", async () => {
+  const { db } = makeD1({ allResult: { success: true, results: [] } });
+  const response = await worker.fetch(new Request("https://api.example.test/api/prestations"), { DB: db });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, source: "D1", total: 0, prestations: [] });
 });
