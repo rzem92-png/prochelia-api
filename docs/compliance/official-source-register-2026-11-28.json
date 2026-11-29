@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.13",
+  "registerVersion": "2026-11-29.14",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1401,7 +1401,7 @@
       "sourceId": "FR_EINVOICING_PLATFORM_DECREE_2026_677",
       "jurisdiction": "FR",
       "activityCode": "TAX_EINVOICING",
-      "scope": "French B2B e-invoicing/e-reporting and obligations of accredited platform operators; assess whether PROCHÉLIA is a PA, connects to a PA, or has its own issuer/receiver obligations.",
+      "scope": "French B2B e-invoicing and e-reporting obligations and accredited-platform duties. Decree 2026-677 published 28 July 2026 and effective 29 July; invoice/e-reporting rollout dates differ by transaction and SME category. Assess PROCHÉLIA PA status/partner and actual transaction scope before applying.",
       "title": "Décret n° 2026-677 du 27 juillet 2026 — généralisation de la facturation électronique",
       "publisher": "Légifrance / JORF",
       "officialUrl": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000054499487",
@@ -1412,15 +1412,17 @@
       "legalReviewStatus": "PENDING_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
-        "FR_EINVOICING_RECEIVE",
-        "FR_EINVOICING_ISSUE",
-        "FR_EINVOICING_PLATFORM_QUALIFICATION",
-        "FR_E_REPORTING"
+        "FR_EINVOICE_PA_SCOPE",
+        "FR_EINVOICE_ISSUE_RECEIVE",
+        "FR_EINVOICE_INTEROPERABILITY",
+        "FR_EINVOICE_E_REPORTING",
+        "FR_EINVOICE_PA_SECURITY",
+        "FR_EINVOICE_ROLLOUT"
       ],
       "owner": "LEGAL_COMPLIANCE_ACCOUNTANT",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-15",
-      "evidenceNote": "Official Légifrance decree opened 29 Nov 2026; effective provisions update CGI Annex II obligations for accredited platforms, including e-invoice services and data transmission. Article 242 nonies E and related provisions are distinct from DAC7. PROCHÉLIA's B2B invoice flows, PA status/partner, e-reporting, receipt and issue obligations and rollout dates require accountant/counsel review; implementation is unverified.",
+      "evidenceNote": "Official Légifrance Article 242 nonies E opened 29 Nov 2026: decree 2026-677 published 28 July and effective 29 July 2026. PA services include invoice emission/receipt, interoperability, processing-status transmission and tax-data extraction. For CGI 289 bis invoices, application from 1 Sep 2026, SME deferral to 1 Sep 2027; for 290/290A e-reporting, same dates. PA registration Article 242 nonies B requires ISO/IEC 27001, EU-based operation and no non-EU transfers; SecNumCloud qualification if cloud hosting. These requirements apply only if PA qualification/transaction scope is triggered; PROCHÉLIA's role and implementation are unverified and require accountant/counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     },
     {
