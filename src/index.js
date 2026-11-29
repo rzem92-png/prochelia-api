@@ -2570,7 +2570,6 @@ async function operationalExecute(request, env) {
   }
   const allDone=results.every(x=>x.ok&&x.status==='DONE');
   await env.DB.prepare("UPDATE operational_cases SET status='IN_PROGRESS',resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=NULL WHERE id=?").bind(JSON.stringify({approved_by:gate.auth.user.id,notifications:results}),c.id).run();
-    .bind(JSON.stringify({approved_by:gate.auth.user.id,notifications:results}),c.id).run();
   await journal(env,'gerante',gate.auth.user.id,'CASE_NOTIFICATIONS_EXECUTED','operational_case',c.id,allDone?'OK':'PARTIAL',{results});
   return json({ok:true,version:VERSION,case_id:c.id,status:'IN_PROGRESS',results});
 }
