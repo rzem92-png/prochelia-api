@@ -119,7 +119,7 @@ For each checkbox, record:
 ### Exact-head CI — draft candidates
 - PR #504 previous head `ee63ab0a527cfa558a7aae6b9078a2139d1d7b0f` (superseded): compliance metadata 30/30 PASS; V7 72/72 PASS; Worker build PASS, no deploy. Current result is recorded in the 29 Nov compliance refresh below.
 - PR #514 `44192c2ee68c1fac978ebb7c10d29d73ccfb1763`: public-catalogue regression 2/2 PASS; V7 72/72 PASS; Worker build PASS. Actions pinned to immutable checkout/setup-node v5 SHAs.
-- PR #508 `3be305df5f895f5953cbec4bfc1b0715aa77303c`: migration SQL, migration validation, Worker build and V7 PASS.
+- PR #508 previous head `3be305df5f895f5953cbec4bfc1b0715aa77303c` (superseded): migration SQL, migration validation, Worker build and V7 PASS. Current exact-head result is recorded below.
 - PR #507 `724b895748b9226cd4021d8b614f109f703dfae3`: migration SQL and V7 PASS.
 - PR #118 in `-prochelia` `73dac7e3009dc3d4d1ef3969b34a950ca4dff29e`: Origin-gate syntax corrected at all 3 wrappers; Pages Preview 103/103 PASS. Draft only; API Worker not deployed.
 
