@@ -147,3 +147,16 @@ test("mission payment idempotency rejects changed request parameters",()=>{
   assert.match(handler,/Number\(old\.gross_cents\)!==gross/);
   assert.match(handler,/IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST/);
 });
+
+
+test("outbox processor never falsely completes an unexecuted action",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function processActionOutbox(request, env) {");
+  const end=source.indexOf("\nasync function executeOperationalCase",start);
+  assert.ok(start>=0 && end>start,"outbox processor boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/WAITING_EXECUTOR/);
+  assert.match(handler,/No validated executor is registered/);
+  assert.doesNotMatch(handler,/status='COMPLETED'/);
+  assert.doesNotMatch(handler,/processed\.push\(\{[^}]*payload/);
+});
