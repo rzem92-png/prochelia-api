@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "2026-11-29.5",
+  "matrixVersion": "2026-11-29.6",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2026-12-01",
   "owner": "LEGAL_COMPLIANCE",
@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.5",
+  "sourceRegisterVersion": "2026-11-29.6",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -96,7 +96,8 @@
         "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
         "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
         "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
-        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026",
+        "FR_PLATFORM_WORK_RESOLUTION_3187_2026"
       ],
       "categories": {
         "consumer_platform": {
@@ -349,14 +350,15 @@
             "FR_PLATFORM_WORK_MISSION_REPORT_2026",
             "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
             "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
-            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21"
+            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+            "FR_PLATFORM_WORK_RESOLUTION_3187_2026"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official EUR-Lex PDF opened 29 Nov: Directive 2024/2831 scope includes work organisation with automated monitoring/decision systems; pure directory listings without further involvement are excluded; algorithmic/data protections also apply to non-employees. Deadline 2 Dec 2026. Official Assembly transcript 21 Oct says transposition bill is being drafted and completion by deadline uncertain. Official Légifrance L613-6-1 opened: conditional social/tax precompte, monthly declaration/remittance and provider-identification requirements; mandatory relevant-receipt date 1 Jan 2027 with voluntary phased rollout from 2026 per law. Applicability to PROCHÉLIA is undetermined; counsel review required."
+          "evidenceNote": "Official DGE transposition mission report page opened 29 Nov (published 3 Nov, recommendations only); Assembly bill 3081 (23 Jul) and resolution proposal 3187 (22 Sep) pages opened. Resolution authors assert no transposition action; it is non-binding and not enacted law or verified Government status. Directive deadline 2 Dec 2026. Official status, scope/qualification and PROCHÉLIA controls remain pending counsel."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
