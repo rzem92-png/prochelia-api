@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.5",
+  "registerVersion": "2026-11-29.6",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1132,7 +1132,7 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Official Légifrance article opened 29 Nov 2026; version current at 27 Nov 2026, in force since 31 Dec 2025 and amended by Law 2025-1403 arts 42/45. It provides platform withholding for eligible categories, monthly reporting/remittance and provider identification; updated identification penalties are 3,250 EUR for providers and 15,000 EUR per provider for platform operators, plus a maximum 5% precompte-failure penalty. The 1 Jan 2027 transition and voluntary phased rollout are separately sourced to Law 2023-1250 art.6. Applicability and implementing decrees/orders require counsel.",
+      "evidenceNote": "Official Légifrance L.613-6-1 page opened 29 Nov 2026; version current at 27 Nov 2026, effective since 31 Dec 2025, amended by Law 2025-1403 arts 42/45. It provides withholding for eligible categories, monthly reporting/remittance and provider identification; penalties are 3,250 EUR provider and 15,000 EUR per provider for platform operator, plus max 5% for failure to withhold. The initial delay from start/restart is set by ministerial order. Decree 2026-488 (opened) details the selected-platform voluntary phase and ACOSS convention/data/reporting/retention. Law 2023-1250 art.6 transition: relevant receipts from 1 Jan 2027, voluntary phased rollout from 1 Jan 2026; applicability and any ministerial order/list for PROCHÉLIA require counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     },
     {
@@ -1182,6 +1182,32 @@
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
       "evidenceNote": "Official Légifrance search result provides Article 6 II B transition text: application to receipts from 1 Jan 2027, with progressive voluntary rollout from 1 Jan 2026 under decree; the page itself returned 403 on open, so recorded SEARCH_RESULT_ONLY, not PAGE_OPENED. Counsel must check implementing decree/order and platform scope.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "FR_PLATFORM_PRECOMPTE_DECREE_2026_488",
+      "jurisdiction": "FR",
+      "activityCode": "SERVICE_MARKETPLACE_INTERMEDIATION",
+      "scope": "Selected voluntary platforms from 1 Jan 2026; microenterprise sellers/providers, activity primarily in France excluding Saint-Barthélemy; ACOSS registration/convention and month-after-start/restart rules.",
+      "title": "Decree 2026-488 of 10 June 2026 — voluntary platform precompte phase",
+      "publisher": "Légifrance / Journal officiel",
+      "officialUrl": "https://www.legifrance.gouv.fr/eli/decret/2026/6/10/CPPS2533577D/jo/texte",
+      "publicationDate": "2026-06-12",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_PLATFORM_PRECOMPTE_VOLUNTARY_PHASE",
+        "FR_PLATFORM_ACOSS_CONVENTION",
+        "FR_PLATFORM_PRECOMPTE_DATA",
+        "FR_PLATFORM_PRECOMPTE_RETENTION"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Opened official Légifrance/JORF 29 Nov 2026. Decree 2026-488: selected voluntary-phase platforms register with ACOSS online and sign a convention; ACOSS supplies eligible provider lists and rates by activity; operators declare gross revenue and deductions, monthly remittance and corrections; notice to providers; categories include identity, birth data, postal address, SIRET/SIREN, email/phone, internal platform ID, VAT number, revenue and amounts withheld; max retention 5 years for operator and ACOSS; GDPR notice rights, opposition excluded for the ACOSS treatment under cited provisions. PROCHÉLIA selection/registration, scope, controller roles, minimization, retention, transfer and lawful basis require counsel; no evidence it participates.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
