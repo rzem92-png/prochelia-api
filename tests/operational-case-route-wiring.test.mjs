@@ -7,6 +7,8 @@ function between(start,end){const a=source.indexOf(start);const b=source.indexOf
 const intake=between("async function createOperationalCase(request, env) {","async function getTableColumns(env, table) {");
 const persistence=between("async function createOperationalCaseRecord(env, input, scope, source, actorRole, actorId) {","async function createOperationalCase(request, env) {");
 const complaints=between("async function complaintCreate(request, env) {","async function setPhase(request, env) {");
+const scopeValidation=between("async function validateStoredOperationalCaseScope(env, c) {","async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {");
+const approval=between("async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {","async function approveOperationalCase(request, env) {");
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
 
 test("public operational case intake is manager-only and bounded JSON",()=>{
@@ -28,8 +30,16 @@ test("complaint intake uses validated internal helper, not a spoofable Request",
   assert.match(complaints,/persistComplaintCaseLink/);
   assert.doesNotMatch(complaints,/fakeReq|new Request\(/);
 });
+test("stored scope is revalidated before approval and execution",()=>{
+  assert.match(scopeValidation,/CASE_MISSION_SCOPE_INTEGRITY_FAILED/);
+  assert.match(scopeValidation,/CASE_CLIENT_SCOPE_INVALID/);
+  assert.match(scopeValidation,/CASE_INTERVENANT_SCOPE_INVALID/);
+  assert.match(scopeValidation,/CASE_COMPANY_SCOPE_INVALID/);
+  assert.match(approval,/validateStoredOperationalCaseScope\(env,c\)/);
+  assert.match(approval,/CASE_ALREADY_CLOSED/);
+});
 test("operational execution rejects caller actions and restricts stored actions",()=>{
-  assert.match(execution,/CALLER_ACTIONS_NOT_ALLOWED/);
+  assert.ok(execution.includes("Object.prototype.hasOwnProperty.call(b,'actions')"));
   assert.match(execution,/NO_SERVER_APPROVED_ACTIONS/);
   assert.match(execution,/ACTION_TYPE_NOT_ALLOWED/);
   assert.match(execution,/!==['"]NOTIFY/);
