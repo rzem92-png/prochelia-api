@@ -1,61 +1,120 @@
-# PROCHÉLIA — Cloudflare R2/D1 jurisdiction audit evidence
+# BELYBUZ — Cloudflare R2/D1 and runtime evidence audit
 
 **Audit date:** 2026-11-29  
-**Scope:** Read-only Cloudflare API inventory. No resource modified, created, deleted, deployed, or uploaded.  
-**Account:** `f2a79e9fa41566a8ec80fb24c02c60eb`
+**Scope:** Read-only Cloudflare inventory, D1 metadata and SELECT-only SQL checks. No resource modified, created, deleted, deployed, uploaded, or migrated.  
+**Brand:** BELYBUZ. Historical resource/repository names remain identifiers only.
 
-## Observed facts
+## 1. D1 direct metadata + SQL readback (current-cycle evidence)
 
-### D1 Preview
+### Preview D1
 - Name: `prochelia-preview-eu-2026-11-17`
 - UUID: `e3cf167c-37e1-4d72-9ac6-b3e27c14b97f`
-- Cloudflare API reports `jurisdiction: eu`.
-- This exact name/UUID/jurisdiction match was confirmed by the read-only D1 list.
+- Direct D1 detail API: `jurisdiction=eu`, `num_tables=93`, `file_size=1,183,744`, primary region `EEUR`.
+- SELECT-only count from `sqlite_master` excluding SQLite internals and `_cf_KV`: **93 application tables**.
+- `d1_migrations` present: **23 rows**, latest `0022_supra_persisted_approvals.sql`.
+- `auth_login_rate_limits` exists.
+- Tenant foundation tables `tenants`, `tenant_memberships`, `tenant_invitations`, `tenant_session_context`: **absent**.
+- No personal/business row contents were read.
 
-### R2 buckets
-Cloudflare API bucket detail reports **jurisdiction: default** for all of these, despite EU wording in bucket names and the `WEUR` location hint:
+### Production D1
+- Name: `prochelia-db`
+- UUID: `04f52830-ef5a-4f17-a640-42bbc2381bba`
+- Direct detail API: `jurisdiction=null`, `num_tables=36`, `file_size=413,696`, primary region `WEUR`.
+- SELECT-only application-table count: **36**.
+- `d1_migrations`: **absent**.
+- `auth_login_rate_limits` and tenant foundation tables: **absent**.
+- No personal/business row contents were read.
 
-| Bucket | API location | API jurisdiction | Objects visible in inventory | Lock rules |
-|---|---|---|---|---|
-| `prochelia-preview-backups` | WEUR | default | Not queried | [] |
-| `prochelia-preview-backups-eu` | WEUR | default | Not queried | [] |
-| `prochelia-preview-backups-eu-locked` | WEUR | default | Empty (list returned []) | [] |
-| `prochelia-production-backups-eu` | WEUR | default | Not queried | [] |
+### Legacy Preview D1 (not the EU Preview binding)
+- Name: `prochelia-preview-db`
+- UUID: `6adb95e5-e542-4bec-9008-fbea01042305`
+- Direct detail API: `jurisdiction=null`, `num_tables=107`, `file_size=1,388,544`, primary region `WEUR`.
+- SELECT-only application-table count: **107**.
+- `d1_migrations`: **33 rows**, latest `0020_auth_login_rate_limits.sql`.
+- `auth_login_rate_limits` exists; tenant foundation tables absent.
+- This is a legacy database; do not assume it is a safe or compliant staging environment.
 
-The `prochelia-preview-backups-eu-locked` bucket has no objects at audit time and its R2 Object Lock rules endpoint returned an empty rule list. The suffix “locked” therefore does not constitute evidence of an active lock policy.
+### Fresh isolated restore target
+- Name: `prochelia-r2-restore-validation-2026-11-18`
+- UUID: `6b9a2659-53b7-499a-a53c-eeae64166508`
+- Direct detail API: `jurisdiction=eu`, `num_tables=0`, `file_size=12,288`, region `EEUR`.
+- SELECT-only inventory: only Cloudflare internal `_cf_KV`; **0 application tables**.
+- No restore has been performed into this target in this cycle.
 
-## Restore-evidence check — P0 / NO-GO
+### Endpoint consistency note
+The D1 collection-list response returned `num_tables=0` for databases whose direct detail and SELECT-only inventory report populated schemas. Treat collection metadata as non-authoritative for table counts. Use direct detail + read-only SQL, and retain the discrepancy as an API evidence limitation.
 
-A read-only inventory of named restore-validation D1 databases was performed. The database `prochelia-r2-restore-validation-2026-11-18` contains only Cloudflare's `_cf_KV` table (0 application tables). The older `prochelia-r2-restore-validation-2026-11` contains 94 application tables and a `d1_migrations` registry with 23 entries, but this alone does not prove it was restored from a verified R2 backup: no object was present in the inspected `prochelia-preview-backups-eu-locked` bucket, and the source backup checksum/restore record was not verified. Two similarly named production-restore-test DBs contain 36 and 45 application tables respectively; their names/table counts are not proof of successful backup restoration. Read-only SQL checks returned `changed_db: false`.
+## 2. R2 jurisdiction evidence — P0 / NO-GO
 
-**Conclusion:** keep restore validation NO-GO until a specific encrypted backup object, SHA-256 evidence, restore operation, SQLite integrity, migration parity, and application-level checks are linked together in one recorded test.
+An earlier direct R2 bucket-detail audit on 29 Nov (with the jurisdiction request header) reported `jurisdiction=default` for:
+- `prochelia-preview-backups`
+- `prochelia-preview-backups-eu`
+- `prochelia-preview-backups-eu-locked`
+- `prochelia-production-backups-eu`
 
-## Critical finding — P0 / NO-GO
+The `WEUR` location hint and EU-style names are not equivalent to an EU jurisdiction guarantee. The `-locked` bucket previously returned no objects and no lock rules.
 
-**EU bucket names and the `WEUR` location are not equivalent to the R2 EU jurisdiction restriction.** The API inventory returned `jurisdiction: default` for the four listed buckets. Do not upload sensitive or regulated Preview backup data to these buckets as an EU-jurisdictional guarantee until the destination is explicitly created and verified with `jurisdiction: eu`.
+**This cycle's Cloudflare connector does not expose request headers on its API request wrapper.** The bucket list therefore returned names only; the prior header-based jurisdiction evidence was not independently repeated in this cycle.
 
-Cloudflare documents that jurisdictional restrictions guarantee storage within the specified jurisdiction, that the EU is supported, and that jurisdiction cannot be changed after bucket creation:
-- API bucket model: https://developers.cloudflare.com/api/resources/r2/
-- Create bucket jurisdiction parameter: https://developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/create/
-- Data location and jurisdiction restrictions: https://developers.cloudflare.com/r2/reference/data-location/
+The dedicated target `belybuz-preview-backups-eu-v2` is not present in the current bucket list. No bucket was created.
 
-## Required remediation (human approval required for provisioning)
+## 3. Preview provisioning candidate
 
-Cloudflare's current API schema explicitly separates the bucket location hint (request body `locationHint`, e.g. `weur`) from the jurisdiction restriction (request header `cf-r2-jurisdiction`, enum includes `eu`). The header is the setting that establishes the jurisdiction guarantee. The create-bucket endpoint requires the `Workers R2 Storage Write` permission. Do not use a location hint as a substitute.
+PR [#516](https://github.com/rzem92-png/prochelia-api/pull/516) aligns the provisioning workflow to `belybuz-preview-backups-eu-v2` and:
+- requires manual dispatch on one exact branch and confirmation `CREATE_PREVIEW_R2_EU_ONLY`;
+- permits creation only after explicit 404, otherwise fails closed;
+- sends the jurisdiction header `eu` on create/readback;
+- asserts exact bucket name and `jurisdiction=eu`;
+- does not deploy, migrate, or change Production.
 
-1. Review the existing bucket inventory and retention/ownership policy; do not delete or repurpose buckets automatically.
-2. Authorize a dedicated **new** Preview backup bucket with explicit `eu` jurisdiction (not merely WEUR location hint).
-3. Create it through the reviewed, gated provisioning workflow only; capture API response and verify `jurisdiction: eu` via GET.
-4. Confirm the jurisdiction-specific R2 endpoint, Worker binding/configuration, and access token resource scope are correct.
-5. Configure/verify retention and immutability controls according to approved backup policy; empty lock rules are not evidence of protection.
-6. Perform a harmless test object round-trip only after approval, then run encrypted D1 backup and checksum validation.
-7. Restore the backup into a disposable, isolated EU D1; verify SQLite integrity, schema/migration registry, and application-level checks. Keep the test DB isolated and document its disposal separately with authorization.
-8. Record evidence, operator, UTC time, source/destination IDs, checksums, and final acceptance.
+Exact-head V7 security regression run **46262971781: PASS**. Previous attempt run **46262878237: FAIL**; the corrected assertion commit passed. No provisioning was run.
+
+## 4. Backup/restore status
+
+- Preview source D1 above is EU-jurisdiction and populated.
+- Fresh isolated restore target above is EU-jurisdiction and empty.
+- No R2 object in the target bucket was verified in this cycle.
+- A complete chain is still missing: identified encrypted object -> SHA-256 evidence -> authorized decrypt -> isolated restore -> SQLite integrity/foreign-key checks -> migration/schema parity -> application-level acceptance.
+- The scheduled artifact backup workflow failure root cause was repository checkout missing before Wrangler reads `wrangler.preview-migrations.jsonc` (`ENOENT`). PR [#517](https://github.com/rzem92-png/prochelia-api/pull/517) adds checkout with `persist-credentials=false` and regression tests. V7 run **46262279750: PASS**. The scheduled backup has not been rerun from a merged workflow; no backup was produced by this cycle.
+
+## 5. Cloudflare runtime/Pages evidence
+
+### Workers
+Read-only Worker inventory shows:
+- `prochelia-api`: latest deployment record **12 Nov 2026 20:50 UTC**.
+- `prochelia-api-preview`: latest deployment record **18 Nov 2026 12:24 UTC**.
+- `prochelia-api-r2-preprod`: present, last modified 7 Nov.
+- `prochelia-api-staging`: **not present**.
+- A Worker named `busy-n-api-staging` exists but is unrelated; it is not BELYBUZ API staging.
+- The Worker inventory does not contain the `feat-supra-intelligence-governance-v1-prochelia-api` origin referenced by the Pages Production environment.
+
+### Pages
+Project `prochelia` remains the historical technical project name:
+- Source repository `rzem92-png/-prochelia`, production branch `main`.
+- `production_deployments_enabled=false`.
+- Preview deployments are enabled for all branches.
+- Latest inspected deployment is Preview, branch `rename-brand-belybuz-20261129`, commit `2839213ba57530b6d5acfc6151e458095f531f1c`, URL `https://06bd9977.prochelia.pages.dev`.
+- Safe-build PR #122 Preview deployment: commit `a64b7e8a0fafd1df6461e4c294b59af065483698`, URL `https://dd15c8ce.prochelia.pages.dev`.
+- Production environment still has a stale `SUPRA_API_ORIGIN` pointing to the Worker absent from the current inventory. Production deployment is disabled, so this is a configuration blocker to resolve before any authorized release.
+
+## 6. Required remediation / gates
+
+1. Human review of PR #516; explicitly authorize Preview-only provisioning.
+2. Create/verify a **new** R2 bucket with `jurisdiction=eu`; capture API response and readback.
+3. Verify endpoint, binding, and scoped token permissions.
+4. Approve a harmless object round-trip, then run encrypted Preview D1 backup and checksum validation.
+5. Restore into the empty isolated EU D1; run SQLite integrity, foreign-key, migration, schema, and app checks.
+6. Implement/test tenant foundation migration and cross-tenant denial on isolated Preview; do not apply to Production.
+7. Provision a separate API staging environment and validate Worker bindings, auth, logs, and E2E.
+8. Resolve the stale Supra origin and confirm Pages/Worker routes before any release.
+9. Record operator, UTC timestamps, exact IDs, artifact hashes, test reports, reviewers, and residual risks.
 
 ## Gates
 
-- **R2 EU provisioning:** BLOCKED — requires explicit human authorization.
-- **Backup upload:** NO-GO — bucket jurisdiction is not verified EU.
-- **Restore proof:** NO-GO — no backup object currently observed in the inspected bucket.
-- **Production:** NO-GO — no Production changes or financial activation.
-
+- R2 EU provisioning: **BLOCKED — explicit human authorization required**.
+- Backup upload: **NO-GO — EU-jurisdiction target not provisioned/readback verified**.
+- Restore proof: **NO-GO — fresh target remains empty**.
+- Tenant isolation: **NO-GO — tenant schema absent in current Preview**.
+- Staging/API/auth E2E: **NO-GO — dedicated staging Worker absent**.
+- Production privacy/runtime parity: **NO-GO — deployed API is older than candidates**.
+- Production: **NO-GO — no release approval, no Production changes, and no financial activation**.
