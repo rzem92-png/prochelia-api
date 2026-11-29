@@ -33,3 +33,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once
 CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_payout_once
   ON payment_webhook_settlements(payout_id,settlement_type)
   WHERE payout_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_claims_status_lease
+  ON payment_webhook_claims(status,lease_expires_at);
+CREATE INDEX IF NOT EXISTS idx_webhook_settlements_unapplied
+  ON payment_webhook_settlements(applied,created_at);
