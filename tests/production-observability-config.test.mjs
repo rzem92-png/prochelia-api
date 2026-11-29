@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const config = JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
 const observability = config.observability;
@@ -17,12 +19,88 @@ test("Production Worker redacts query strings and disables automatic request inv
   assert.equal(observability.traces.persist, false);
 });
 
-test("Custom Worker logs do not contain request URLs, identity or credentials", async () => {
-  const sources = await Promise.all(["index.js", "v7.js", "v7-routes.js"].map(
-    name => readFile(new URL("../src/" + name, import.meta.url), "utf8")
-  ));
-  const logLines = sources.flatMap(source => source.split("\n").filter(line => /console\.(log|info|warn|debug|error)\s*\(/.test(line)));
-  for (const line of logLines) {
-    assert.doesNotMatch(line, /request\.url|authorization|token|secret|email|user_id|client_id|payload|body/i, line);
+async function collectSourceFiles(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const fullPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await collectSourceFiles(fullPath));
+    } else if (/\.(?:js|mjs|cjs|ts|jsx|tsx)$/.test(entry.name)) {
+      files.push(fullPath);
+    }
   }
+  return files;
+}
+
+function extractConsoleCalls(source) {
+  const pattern = /\bconsole\.(?:log|info|warn|debug|error)\s*\(/g;
+  const calls = [];
+  for (let match; (match = pattern.exec(source));) {
+    const open = pattern.lastIndex - 1;
+    let depth = 1;
+    let quote = null;
+    let escaped = false;
+    let lineComment = false;
+    let blockComment = false;
+    let end = open + 1;
+    for (; end < source.length && depth > 0; end++) {
+      const char = source[end];
+      const next = source[end + 1];
+      if (lineComment) {
+        if (char === "\n") lineComment = false;
+        continue;
+      }
+      if (blockComment) {
+        if (char === "*" && next === "/") {
+          blockComment = false;
+          end++;
+        }
+        continue;
+      }
+      if (quote) {
+        if (escaped) {
+          escaped = false;
+        } else if (char === "\\") {
+          escaped = true;
+        } else if (char === quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (char === "/" && next === "/") {
+        lineComment = true;
+        end++;
+        continue;
+      }
+      if (char === "/" && next === "*") {
+        blockComment = true;
+        end++;
+        continue;
+      }
+      if (char === "'" || char === "\"" || char === "`") {
+        quote = char;
+        continue;
+      }
+      if (char === "(") depth++;
+      if (char === ")") depth--;
+    }
+    calls.push(source.slice(open + 1, Math.max(open + 1, end - 1)));
+  }
+  return calls;
+}
+
+test("Custom Worker logs across the entire src tree do not include request URLs, identity or credentials", async () => {
+  const srcDirectory = fileURLToPath(new URL("../src/", import.meta.url));
+  const files = await collectSourceFiles(srcDirectory);
+  assert.ok(files.length > 0, "source tree must be scanned");
+  const sensitive = /request\.url|authorization|token|secret|email|user_id|client_id|payload|body|cookie|session/i;
+  const findings = [];
+  for (const file of files) {
+    const source = await readFile(file, "utf8");
+    for (const call of extractConsoleCalls(source)) {
+      if (sensitive.test(call)) findings.push({ file, call });
+    }
+  }
+  assert.deepEqual(findings, [], "sensitive values must not be passed to console log calls");
 });
