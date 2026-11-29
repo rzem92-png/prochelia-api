@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "2026-11-29.5",
+  "matrixVersion": "2026-11-29.6",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2026-12-01",
   "owner": "LEGAL_COMPLIANCE",
@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.10",
+  "sourceRegisterVersion": "2026-11-29.11",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -364,7 +364,7 @@
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official Code du travail section L.7341-1/L.7342-1 opened 29 Nov 2026 (version 26 July): scope covers independent workers using electronic matching platforms defined by CGI 242 bis; platform social responsibility applies when it determines service characteristics and price. Direct article deep-link returned 403 but the section page was opened. Directive 2024/2831 transposition status remains NOT_VERIFIED; PROCHÉLIA's qualification and algorithmic controls require counsel. Precompte details and transition remain separately linked; market blocked. Senate 22 June 2026 official search result also reports the deadline and transposition risk; page timeout, SEARCH_RESULT_ONLY. Status rechecked 29 Nov; counsel required before deadline."
+          "evidenceNote": "Official Ministry report PDF opened 29 Nov 2026; cover dated November 2026. It states the 2 Dec 2026 transposition deadline and recommends presenting the bill promptly; the mission assesses likely delay beyond the deadline and possibly until after end-2027. This is an advisory report, not enacted law. Status remains NOT_VERIFIED; recheck official JORF/Légifrance after 2 Dec. Code du travail L.7341-1/L.7342-1 section also opened (version 26 July 2026), but applicability depends on PROCHÉLIA's actual organization, pricing, control and activity. Counsel required; market blocked."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -389,7 +389,17 @@
           "marketActivationAllowed": false,
           "owner": "LEGAL_COMPLIANCE",
           "reviewDueAt": "2026-12-01",
-          "evidenceReferences": []
+          "evidenceReferences": [
+            "EU_PLATFORM_WORK_2024_2831",
+            "FR_PLATFORM_WORK_L7341_1_SCOPE",
+            "FR_PLATFORM_WORK_L7342_1",
+            "FR_PLATFORM_WORK_MISSION_REPORT_2026",
+            "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
+            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+            "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+            "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023",
+            "FR_PLATFORM_PRECOMPTE_DECREE_2026_488"
+          ]
         },
         "DIRECT_SERVICE_PROVIDER": {
           "status": "UNVERIFIED",
@@ -425,7 +435,17 @@
           "marketActivationAllowed": false,
           "owner": "LEGAL_COMPLIANCE",
           "reviewDueAt": "2026-12-01",
-          "evidenceReferences": []
+          "evidenceReferences": [
+            "EU_PLATFORM_WORK_2024_2831",
+            "FR_PLATFORM_WORK_L7341_1_SCOPE",
+            "FR_PLATFORM_WORK_L7342_1",
+            "FR_PLATFORM_WORK_MISSION_REPORT_2026",
+            "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
+            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+            "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+            "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023",
+            "FR_PLATFORM_PRECOMPTE_DECREE_2026_488"
+          ]
         }
       },
       "reviewDueAt": "2026-12-01",

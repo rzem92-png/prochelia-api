@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.10",
+  "registerVersion": "2026-11-29.11",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1100,11 +1100,11 @@
       "scope": "French government mission recommendations for transposing Directive (EU) 2024/2831, including platform-work scope, algorithmic transparency, employment-status procedure, mobility social protections and regulator reform; recommendations are not enacted law.",
       "title": "Rapport de la mission sur la transposition de la directive Plateformes",
       "publisher": "Ministère du Travail et des Solidarités",
-      "officialUrl": "https://travail-emploi.gouv.fr/rapport-de-la-mission-sur-la-transposition-de-la-directive-plateformes",
+      "officialUrl": "https://travail-emploi.gouv.fr/sites/travail-emploi/files/2026-11/rapport-transposition-directive-travail-plateformes.pdf",
       "publicationDate": "2026-11-03",
       "checkedAt": "2026-11-29",
-      "accessLevel": "SEARCH_RESULT_ONLY",
-      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
       "legalReviewStatus": "PENDING_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
@@ -1116,7 +1116,7 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Official Ministry search result states the mission delivered its report on 2 November 2026 and lists recommendations. Page could not be opened due to a human-verification challenge. Report is advisory, not enacted transposition; exact French legal status must be checked by counsel.",
+      "evidenceNote": "Official Ministry PDF opened 29 Nov 2026; cover dated November 2026. The report states the 2 Dec 2026 transposition deadline and recommends that Government present the bill as soon as possible (PDF lines 117, 2782–2807); it assesses that transposition is likely to miss the deadline and may not occur before end-2027. This is a mission report/recommendation, not enacted law. French transposition status remains NOT_VERIFIED; recheck JORF/Légifrance after 2 Dec. PROCHÉLIA's qualification and controls require counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     },
     {
