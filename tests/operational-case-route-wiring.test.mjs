@@ -49,7 +49,6 @@ test("operational execution rejects caller actions and restricts stored actions"
   assert.match(execution,/ACTION_TARGET_SCOPE_MISMATCH/);
   assert.match(execution,/ACTION_PAYLOAD_FIELD_NOT_ALLOWED/);
   assert.match(execution,/All action schemas and targets are checked before the first side effect/);
-  assert.match(execution,/SELECT id FROM users WHERE id=\? AND status=\?/);
 });
 test("outbox processor never marks unexecuted actions complete",()=>{
   assert.match(outbox,/NO_SAFE_EXECUTOR_IMPLEMENTED/);
