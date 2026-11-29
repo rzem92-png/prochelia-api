@@ -197,3 +197,15 @@ test("non-manager case requests cannot attach unbound entity or mission IDs",()=
   assert.match(handler,/client_id','company_id','intervenant_id','mission_id/);
   assert.match(handler,/CASE_OWNERSHIP_BINDING_REQUIRED/);
 });
+
+
+test("backup status does not claim retention without enforcement evidence",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function backupStatus(env){");
+  const end=source.indexOf("\nconst __procheliaNationalHandle",start);
+  assert.ok(start>=0 && end>start,"backup status boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/retentionDays:null/);
+  assert.match(handler,/retentionPolicy:'NOT_VERIFIED'/);
+  assert.doesNotMatch(handler,/retentionDays:90/);
+});
