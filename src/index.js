@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { productionRateLimit as enforceProductionRateLimit } from "./production-rate-limit.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3567,54 +3568,11 @@ handle = async function(request,env){
    - gate production plus strict pour les flux réellement utilisés
    - aucune résolution Copilote "automatique" annoncée comme terminée si
      aucune action vérifiable n'a réellement été exécutée
-   - traçabilité des blocages de sécurité
-   ============================================================================ */
-
-async function productionSafetySchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS production_security_events (
-    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, route TEXT, subject_hash TEXT,
-    decision TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
-  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_prod_sec_events_date ON production_security_events(event_type,created_at)`).run();
+   - traçabilité des blocages async function productionRateLimit(request,env){
+  return enforceProductionRateLimit(request,env,json,VERSION);
 }
 
-async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
-}
-
-async function productionRateLimit(request,env){
-  if(!isMutatingMethod(request.method)) return {ok:true};
-  const path=new URL(request.url).pathname;
-  const sensitive =
-    path.startsWith('/api/auth/') ||
-    path.startsWith('/api/security/') ||
-    path.startsWith('/api/payments/') ||
-    path.startsWith('/api/support/') ||
-    path==='/api/complaints' ||
-    path==='/api/jobs/process' ||
-    path==='/api/system/backup/run';
-  const limit=sensitive ? 20 : 120;
-  const windowSeconds=60;
-  const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
-  const subject=await productionSubjectHash(request,path);
-  const now=Math.floor(Date.now()/1000);
-  const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
-  await ensureFinalHardeningSchema(env);
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
-  }
-  if(count>limit){
-    await productionSafetySchema(env);
-    await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
-    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:Math.max(1,windowSeconds-(now%windowSeconds))},429,{'retry-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
+try-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
   }
   return {ok:true};
 }
