@@ -1327,7 +1327,9 @@ async function handleBase(request, env) {
         '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
-      status: 'PREPRODUCTION_FAIL_CLOSED',\n      release_gate: 'NO_GO',\n      payments: { available: false, routes_registered: false, handlers_present_but_unrouted: true, sandbox_e2e: 'NOT_VERIFIED', live_enabled: false, reason: 'PAYMENT_HANDLERS_NOT_CONNECTED_TO_ROUTER' }
+      status: 'PREPRODUCTION_FAIL_CLOSED',
+      release_gate: 'NO_GO',
+      payments: { available: false, routes_registered: false, handlers_present_but_unrouted: true, sandbox_e2e: 'NOT_VERIFIED', live_enabled: false, reason: 'PAYMENT_HANDLERS_NOT_CONNECTED_TO_ROUTER' }
     });
   }
 
