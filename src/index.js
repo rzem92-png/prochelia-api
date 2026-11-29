@@ -883,9 +883,10 @@ export async function assertPaymentSchemaReady(env) {
   const requiredTables = [
     'payment_accounts','wallets','payment_transactions','payout_requests',
     'payment_webhook_events','payment_webhook_claims','payment_webhook_settlements',
-    'payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger'
+    'missions','payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger'
   ];
   const requiredColumns = {
+    missions: ['id','client_id','intervenant_id'],
     payment_accounts: ['id','user_id','provider','provider_account_id','status','onboarding_status','payouts_enabled','charges_enabled','currency','created_at','updated_at'],
     wallets: ['id','user_id','currency','available_cents','pending_cents','paid_cents','reserved_cents','created_at','updated_at'],
     payment_transactions: ['id','idempotency_key','mission_id','client_id','intervenant_id','type','status','gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents','currency','provider','provider_payment_id','provider_payout_id','reason','metadata_json','created_at','updated_at'],
