@@ -2502,36 +2502,59 @@ async function operationalExecute(request, env) {
   const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
   if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   if(['RESOLVED','CLOSED'].includes(String(c.status||'').toUpperCase()))return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
+
+  // Re-validate persisted scope before any notification side effect.
+  if(c.mission_id){
+    const missionColumns=await getTableColumns(env,'missions');
+    if(!missionColumns.includes('client_id')||!missionColumns.includes('intervenant_id'))return json({ok:false,error:'MISSION_SCOPE_SCHEMA_UNAVAILABLE',version:VERSION},503);
+    const select=['id','client_id','intervenant_id'];
+    if(missionColumns.includes('company_id'))select.push('company_id');
+    const mission=await env.DB.prepare(`SELECT ${select.join(',')} FROM missions WHERE id=? LIMIT 1`).bind(c.mission_id).first();
+    if(!mission||mission.client_id!==c.client_id||mission.intervenant_id!==(c.intervenant_id||null))return json({ok:false,error:'CASE_MISSION_SCOPE_INTEGRITY_FAILED',version:VERSION},403);
+    if(c.company_id&&(!missionColumns.includes('company_id')||mission.company_id!==c.company_id))return json({ok:false,error:'CASE_COMPANY_SCOPE_INTEGRITY_FAILED',version:VERSION},403);
+    if(!c.company_id&&missionColumns.includes('company_id')&&mission.company_id)return json({ok:false,error:'CASE_COMPANY_SCOPE_MISSING',version:VERSION},403);
+  }else if(c.client_id&&c.company_id){
+    return json({ok:false,error:'CASE_SCOPE_CONFLICT',version:VERSION},403);
+  }
+  const recipients=[];
+  if(c.client_id){const p=await env.DB.prepare('SELECT user_id FROM clients WHERE id=? LIMIT 1').bind(c.client_id).first();if(!p?.user_id)return json({ok:false,error:'CASE_CLIENT_SCOPE_INVALID',version:VERSION},403);recipients.push(p.user_id);}
+  if(c.intervenant_id){const p=await env.DB.prepare('SELECT user_id FROM intervenants WHERE id=? LIMIT 1').bind(c.intervenant_id).first();if(!p?.user_id)return json({ok:false,error:'CASE_INTERVENANT_SCOPE_INVALID',version:VERSION},403);recipients.push(p.user_id);}
+  if(c.company_id){const p=await env.DB.prepare('SELECT owner_user_id FROM business_profiles WHERE id=? AND status=? LIMIT 1').bind(c.company_id,'active').first();if(!p?.owner_user_id)return json({ok:false,error:'CASE_COMPANY_SCOPE_INVALID',version:VERSION},403);recipients.push(p.owner_user_id);}
+  const activeRecipients=[];
+  for(const recipient of [...new Set(recipients)]){const u=await env.DB.prepare('SELECT id FROM users WHERE id=? AND status=? LIMIT 1').bind(recipient,'active').first();if(u?.id)activeRecipients.push(u.id);}
+  if(!activeRecipients.length)return json({ok:false,error:'NOTIFICATION_RECIPIENT_SCOPE_UNAVAILABLE',version:VERSION},403);
+
   const solution=JSON.parse(c.proposed_solution_json||'{}');
   const actions=Array.isArray(solution.actions)?solution.actions:[];
   if(!actions.length)return json({ok:false,error:'NO_SERVER_APPROVED_ACTIONS',version:VERSION},400);
-  const results=[];
+  const validated=[];
+  const allowedPayload=new Set(['type','title','message']);
   for(const a of actions){
     if(!a||typeof a!=='object'||Array.isArray(a)||String(a.action_type||a.type||'').toUpperCase()!=='NOTIFY')return json({ok:false,error:'ACTION_TYPE_NOT_ALLOWED',version:VERSION},403);
     if(a.entity_id&&a.entity_id!==c.id)return json({ok:false,error:'ACTION_TARGET_SCOPE_MISMATCH',version:VERSION},403);
     if(a.entity_type&&String(a.entity_type).toUpperCase()!=='CASE')return json({ok:false,error:'ACTION_TARGET_TYPE_NOT_ALLOWED',version:VERSION},403);
     const payload=a.payload&&typeof a.payload==='object'&&!Array.isArray(a.payload)?a.payload:{};
-    const allowedPayload=new Set(['type','title','message']);
     if(Object.keys(payload).some(key=>!allowedPayload.has(key)))return json({ok:false,error:'ACTION_PAYLOAD_FIELD_NOT_ALLOWED',version:VERSION},400);
     const title=typeof payload.title==='string'?payload.title.trim():'';
     const message=typeof payload.message==='string'?payload.message.trim():'';
     const type=typeof payload.type==='string'?payload.type.trim():'OPERATIONAL';
     if(!title||title.length>100||!message||message.length>1000||!/^[A-Z0-9_]{1,32}$/.test(type))return json({ok:false,error:'ACTION_PAYLOAD_INVALID',version:VERSION},400);
-    const recipients=[];
-    if(c.client_id){const p=await env.DB.prepare('SELECT user_id FROM clients WHERE id=? LIMIT 1').bind(c.client_id).first();if(p?.user_id)recipients.push(p.user_id);}
-    if(c.intervenant_id){const p=await env.DB.prepare('SELECT user_id FROM intervenants WHERE id=? LIMIT 1').bind(c.intervenant_id).first();if(p?.user_id)recipients.push(p.user_id);}
-    if(c.company_id){const p=await env.DB.prepare('SELECT owner_user_id FROM business_profiles WHERE id=? AND status=? LIMIT 1').bind(c.company_id,'active').first();if(p?.owner_user_id)recipients.push(p.owner_user_id);}
-    const activeRecipients=[];
-    for(const recipient of [...new Set(recipients)]){const u=await env.DB.prepare('SELECT id FROM users WHERE id=? AND status=? LIMIT 1').bind(recipient,'active').first();if(u?.id)activeRecipients.push(u.id);}
-    if(!activeRecipients.length)return json({ok:false,error:'NOTIFICATION_RECIPIENT_SCOPE_UNAVAILABLE',version:VERSION},403);
-    for(const recipientId of activeRecipients){
-      const q=await queueAction(env,'NOTIFY','CASE',c.id,{channel:'IN_APP',recipient_id:recipientId,type,title,message},`${c.id}:notify:${recipientId}:${type}`);
+    validated.push({title,message,type,recipients:activeRecipients});
+  }
+  // All action schemas and targets are checked before the first side effect.
+  const results=[];
+  for(const action of validated){
+    for(const recipientId of action.recipients){
+      const q=await queueAction(env,'NOTIFY','CASE',c.id,{channel:'IN_APP',recipient_id:recipientId,type:action.type,title:action.title,message:action.message},`${c.id}:notify:${recipientId}:${action.type}`);
+      if(String(q.status||'').toUpperCase()==='DONE'){results.push({ok:true,status:'DONE',already:true,action_id:q.id});continue;}
+      if(String(q.status||'').toUpperCase()!=='PENDING'){results.push({ok:false,error:'ACTION_STATUS_NOT_RETRYABLE',status:q.status,action_id:q.id});continue;}
       results.push(await executeQueuedAction(env,q));
     }
   }
+  const allDone=results.every(x=>x.ok&&x.status==='DONE');
   await env.DB.prepare(`UPDATE operational_cases SET status='IN_PROGRESS',resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=NULL WHERE id=?`)
     .bind(JSON.stringify({approved_by:gate.auth.user.id,notifications:results}),c.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'CASE_NOTIFICATIONS_EXECUTED','operational_case',c.id,'OK',{results});
+  await journal(env,'gerante',gate.auth.user.id,'CASE_NOTIFICATIONS_EXECUTED','operational_case',c.id,allDone?'OK':'PARTIAL',{results});
   return json({ok:true,version:VERSION,case_id:c.id,status:'IN_PROGRESS',results});
 }
 
