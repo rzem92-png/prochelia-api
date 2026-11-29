@@ -3562,19 +3562,13 @@ handle = async function(request,env){
 };
 
 /* ============================================================================
-   PROCHÉLIA — PRODUCTION SAFETY HARDENING 2026-10-06
-   Renforcement sans duplication :
-   - rate limiting effectif sur routes sensibles
-   - gate production plus strict pour les flux réellement utilisés
-   - aucune résolution Copilote "automatique" annoncée comme terminée si
-     aucune action vérifiable n'a réellement été exécutée
-   - traçabilité des blocages async function productionRateLimit(request,env){
+   BELYBUZ — PRODUCTION SAFETY HARDENING 2026-10-06
+   - rate limiting on sensitive routes
+   - strict release gates; no unverified autonomous decisions
+   - security blockers remain reviewable
+   ============================================================================ */
+async function productionRateLimit(request,env){
   return enforceProductionRateLimit(request,env,json,VERSION);
-}
-
-try-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
-  }
-  return {ok:true};
 }
 
 async function strictProductionAudit(request,env){
