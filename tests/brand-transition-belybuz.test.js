@@ -8,7 +8,7 @@ test("API exposes BELYBUZ as the product brand", () => {
   assert.match(source, /service: 'BELYBUZ API'/);
   assert.match(source, /name:'BELYBUZ'/);
   assert.match(source, /legal_name:'BELYBUZ'/);
-  assert.match(source, /identity:r\?\{\.\.\.r,name:PROCHELIA_BRAND\.name\}:null/);
+  assert.match(source, /identity:r\?\{\.\.\.r,name:PROCHELIA_BRAND\.name\}:null/);\n  assert.match(source, /filename="belybuz-finance-\$\{id\}\.html"/);\n  assert.match(source, /filename="belybuz-finance-\$\{id\}\.csv"/);\n  assert.doesNotMatch(source, /filename="prochelia-finance/);
 });
 
 test("legacy brand key remains for database compatibility", () => {
