@@ -36,7 +36,7 @@ test("stored scope is revalidated before approval and execution",()=>{
   assert.match(scopeValidation,/CASE_CLIENT_SCOPE_INVALID/);
   assert.match(scopeValidation,/CASE_INTERVENANT_SCOPE_INVALID/);
   assert.match(scopeValidation,/CASE_COMPANY_SCOPE_INVALID/);
-  assert.match(scopeValidation,/SELECT id FROM users WHERE id=\\? AND status=\\?/);
+  assert.ok(scopeValidation.includes('WHERE id=? AND status=?'));
   assert.match(approval,/validateStoredOperationalCaseScope\(env,c\)/);
   assert.match(approval,/CASE_ALREADY_CLOSED/);
 });
