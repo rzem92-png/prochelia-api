@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.9",
+  "registerVersion": "2026-11-29.10",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1421,6 +1421,31 @@
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-15",
       "evidenceNote": "Official Légifrance decree opened 29 Nov 2026; effective provisions update CGI Annex II obligations for accredited platforms, including e-invoice services and data transmission. Article 242 nonies E and related provisions are distinct from DAC7. PROCHÉLIA's B2B invoice flows, PA status/partner, e-reporting, receipt and issue obligations and rollout dates require accountant/counsel review; implementation is unverified.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "FR_PLATFORM_WORK_TRANSPOSE_STATUS_SENATE_2026_06_22",
+      "jurisdiction": "FR",
+      "activityCode": "SERVICE_MARKETPLACE_INTERMEDIATION",
+      "scope": "Official parliamentary status evidence for the 2 December 2026 transposition deadline and French Government preparation of Directive (EU) 2024/2831. Status-only source; not enacted law and not a qualification of PROCHÉLIA.",
+      "title": "Sénat — Commission des affaires européennes, compte rendu du 22 juin 2026",
+      "publisher": "Sénat",
+      "officialUrl": "https://www.senat.fr/compte-rendu-commissions/20260622/euro.html",
+      "publicationDate": "2026-06-22",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "SEARCH_RESULT_ONLY",
+      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_PLATFORM_WORK_TRANSPOSITION_STATUS",
+        "FR_PLATFORM_WORK_ALGORITHMIC_MANAGEMENT",
+        "FR_PLATFORM_WORK_CLASSIFICATION"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official Senate search result dated 22 June 2026 reports the 2 Dec 2026 transposition deadline, France may not meet it, an interministerial group and mission are preparing transposition. Page open timed out; therefore SEARCH_RESULT_ONLY. This is not enacted law. Recheck JORF/Légifrance after deadline and obtain counsel on actual PROCHÉLIA classification and algorithmic controls.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
