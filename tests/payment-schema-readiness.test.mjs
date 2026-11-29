@@ -233,3 +233,17 @@ test("mission payment idempotency key is bounded and character-restricted",()=>{
   assert.match(handler,/INVALID_IDEMPOTENCY_KEY/);
   assert.match(handler,/A-Za-z0-9\._:-/);
 });
+
+
+test("mission payment binds supplied participants to the mission record",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function createMissionPayment(request, env) {");
+  const end=source.indexOf("\nasync function finalizeMissionPayment",start);
+  assert.ok(start>=0 && end>start,"payment creation boundaries must be found");
+  const handler=source.slice(start,end);
+  assert.match(handler,/SELECT id,client_id,intervenant_id FROM missions WHERE id=\?/);
+  assert.match(handler,/MISSION_NOT_FOUND/);
+  assert.match(handler,/mission\.client_id!==clientId/);
+  assert.match(handler,/mission\.intervenant_id!==intervenantId/);
+  assert.match(handler,/MISSION_PARTICIPANTS_MISMATCH/);
+});
