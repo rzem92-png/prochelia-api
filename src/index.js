@@ -878,88 +878,66 @@ async function securityStatus(request, env) {
    IMPORTANT : les fonds réels passent par un PSP agréé ; PROCHÉLIA
    conserve le ledger métier, les états, l'idempotence et l'audit.
 =============================================================== */
-async function ensurePaymentSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS payment_accounts (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
-      provider_account_id TEXT, status TEXT NOT NULL DEFAULT 'pending',
-      onboarding_status TEXT NOT NULL DEFAULT 'required',
-      payouts_enabled INTEGER NOT NULL DEFAULT 0,
-      charges_enabled INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS wallets (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, currency TEXT NOT NULL DEFAULT 'EUR',
-      available_cents INTEGER NOT NULL DEFAULT 0, pending_cents INTEGER NOT NULL DEFAULT 0,
-      paid_cents INTEGER NOT NULL DEFAULT 0, reserved_cents INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_transactions (
-      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, mission_id TEXT,
-      client_id TEXT, intervenant_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL,
-      gross_cents INTEGER NOT NULL DEFAULT 0, commission_cents INTEGER NOT NULL DEFAULT 0,
-      provider_fee_cents INTEGER NOT NULL DEFAULT 0, refund_cents INTEGER NOT NULL DEFAULT 0,
-      net_intervenant_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'EUR',
-      provider TEXT, provider_payment_id TEXT, provider_payout_id TEXT,
-      reason TEXT, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_payment_tx_mission ON payment_transactions(mission_id, created_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_payment_tx_intervenant ON payment_transactions(intervenant_id, status, created_at)`,
-    `CREATE TABLE IF NOT EXISTS payout_requests (
-      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, wallet_id TEXT NOT NULL,
-      user_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR',
-      mode TEXT NOT NULL DEFAULT 'standard', status TEXT NOT NULL DEFAULT 'requested',
-      provider TEXT, provider_payout_id TEXT, failure_code TEXT, failure_message TEXT,
-      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_payout_user ON payout_requests(user_id, status, requested_at)`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_events (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL,
-      event_type TEXT NOT NULL, signature_valid INTEGER NOT NULL DEFAULT 0,
-      processed INTEGER NOT NULL DEFAULT 0, payload_hash TEXT, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      processed_at TEXT, UNIQUE(provider, event_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_claims (
-      provider TEXT NOT NULL, event_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'processing', attempts INTEGER NOT NULL DEFAULT 1,
-      lease_expires_at TEXT NOT NULL, claim_token TEXT, last_error TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      processed_at TEXT, PRIMARY KEY(provider,event_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_settlements (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL, transaction_id TEXT,
-      payout_id TEXT, settlement_type TEXT NOT NULL, user_id TEXT, amount_cents INTEGER NOT NULL,
-      applied INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      applied_at TEXT, UNIQUE(provider,event_id,settlement_type)
-    )`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once
-      ON payment_webhook_settlements(transaction_id,settlement_type) WHERE transaction_id IS NOT NULL`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_payout_once
-      ON payment_webhook_settlements(payout_id,settlement_type) WHERE payout_id IS NOT NULL`,
-    `CREATE TABLE IF NOT EXISTS payment_disputes (
-      id TEXT PRIMARY KEY, mission_id TEXT, transaction_id TEXT, client_id TEXT, intervenant_id TEXT,
-      status TEXT NOT NULL DEFAULT 'open', reason TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
-      resolution TEXT, resolved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_reconciliation (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, external_id TEXT NOT NULL,
-      internal_transaction_id TEXT, internal_payout_id TEXT, amount_cents INTEGER,
-      currency TEXT, status TEXT NOT NULL DEFAULT 'unmatched', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(provider, external_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_audit (
-      id TEXT PRIMARY KEY, event_type TEXT NOT NULL, transaction_id TEXT, payout_id TEXT,
-      mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
+export async function assertPaymentSchemaReady(env) {
+  if (!env?.DB) throw new Error('DATABASE_REQUIRED');
+  const requiredTables = [
+    'payment_accounts','wallets','payment_transactions','payout_requests',
+    'payment_webhook_events','payment_webhook_claims','payment_webhook_settlements',
+    'payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger'
   ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
+  const requiredColumns = {
+    payment_accounts: ['id','user_id','provider','provider_account_id','status','onboarding_status','payouts_enabled','charges_enabled','currency'],
+    wallets: ['id','user_id','currency','available_cents','pending_cents','paid_cents','reserved_cents'],
+    payment_transactions: ['id','idempotency_key','mission_id','client_id','intervenant_id','type','status','gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents','currency','provider','provider_payment_id','provider_payout_id'],
+    payout_requests: ['id','idempotency_key','wallet_id','user_id','amount_cents','currency','mode','status','provider','provider_payout_id','failure_code','failure_message','requested_at','completed_at'],
+    payment_webhook_events: ['id','provider','event_id','event_type','signature_valid','processed','payload_hash','received_at','processed_at'],
+    payment_webhook_claims: ['provider','event_id','payload_hash','status','attempts','lease_expires_at','claim_token','last_error','created_at','updated_at','processed_at'],
+    payment_webhook_settlements: ['id','provider','event_id','transaction_id','payout_id','settlement_type','user_id','amount_cents','applied','created_at','applied_at'],
+    payment_disputes: ['id','mission_id','transaction_id','client_id','intervenant_id','status','reason','amount_cents','resolution','resolved_at','created_at','updated_at'],
+    payment_reconciliation: ['id','provider','external_id','internal_transaction_id','internal_payout_id','amount_cents','currency','status','checked_at'],
+    payment_audit: ['id','event_type','transaction_id','payout_id','mission_id','user_id','result','metadata_json','created_at'],
+    payment_wallet_ledger: ['id','idempotency_key','transaction_id','payout_id','user_id','entry_type','available_delta_cents','pending_delta_cents','reserved_delta_cents','paid_delta_cents','currency','metadata_json','created_at']
+  };
+  const requiredIndexes = [
+    'idx_payment_tx_mission','idx_payment_tx_intervenant','idx_payout_user',
+    'idx_wallet_ledger_user_date','idx_wallet_ledger_tx',
+    'idx_payment_webhook_claims_status_lease',
+    'idx_webhook_settlement_transaction_once','idx_webhook_settlement_payout_once',
+    'idx_webhook_settlements_unapplied'
+  ];
+  const requiredTriggers = [
+    'trg_payment_wallet_ledger_require_wallet','trg_payment_wallet_ledger_guard_balances',
+    'trg_payment_wallet_ledger_apply','trg_payment_wallet_ledger_no_update',
+    'trg_payment_wallet_ledger_no_delete'
+  ];
+  const tableRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredTables.map(()=>'?').join(',')})`
+  ).bind(...requiredTables).all();
+  const tables = new Set((tableRows?.results||[]).map(row=>row.name));
+  const missing = requiredTables.filter(name=>!tables.has(name));
+  for (const [table,columns] of Object.entries(requiredColumns)) {
+    if (!tables.has(table)) continue;
+    const rows = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    const present = new Set((rows?.results||[]).map(row=>row.name));
+    for (const column of columns) if (!present.has(column)) missing.push(`${table}.${column}`);
+  }
+  const indexRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='index' AND name IN (${requiredIndexes.map(()=>'?').join(',')})`
+  ).bind(...requiredIndexes).all();
+  const indexes = new Set((indexRows?.results||[]).map(row=>row.name));
+  missing.push(...requiredIndexes.filter(name=>!indexes.has(name)));
+  const triggerRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (${requiredTriggers.map(()=>'?').join(',')})`
+  ).bind(...requiredTriggers).all();
+  const triggers = new Set((triggerRows?.results||[]).map(row=>row.name));
+  missing.push(...requiredTriggers.filter(name=>!triggers.has(name)));
+  if (missing.length) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED');
+  return {ok:true};
+}
+
+async function paymentSchemaGate(env) {
+  try { await assertPaymentSchemaReady(env); return null; }
+  catch { return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',version:VERSION},503); }
 }
 
 function moneyCents(value) {
@@ -994,7 +972,7 @@ async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body = await readJson(request);
   const provider = paymentProvider(env);
   const accountId = clean(body?.provider_account_id) || null;
@@ -1013,7 +991,7 @@ async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if(!paymentsConfigured(env)) return json({ok:true,version:VERSION,payments_enabled:false,next:'PAYMENT_PROVIDER_NOT_CONFIGURED'},200);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
   const account=await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
@@ -1025,7 +1003,7 @@ async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
@@ -1100,7 +1078,7 @@ async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
   const mode = clean(body?.mode) || 'standard';
@@ -1351,7 +1329,7 @@ async function openPaymentDispute(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body = await readJson(request);
   const missionId = clean(body?.mission_id);
   const reason = clean(body?.reason);
@@ -2853,10 +2831,10 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   if (!env?.DB) throw new Error('DATABASE_REQUIRED');
   // Readiness GETs must inspect current state, not auto-create or mutate schema.
   if (persist) {
-    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
+    await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
   }
   const checks=[];
-  const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
+  const requiredTables=['users','sessions','missions','payment_accounts','wallets','payment_transactions','payout_requests','payment_webhook_events','payment_webhook_claims','payment_webhook_settlements','payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
   for(const k of pspRequired) checks.push({code:`SECRET:${k}`,status:finalSecretConfigured(env,k)?'OK':'NOT_CONFIGURED'});
