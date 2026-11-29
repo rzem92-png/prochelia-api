@@ -6,6 +6,7 @@ on:
     paths:
       - "src/operational-case-scope.js"
       - "tests/operational-case-scope.test.mjs"
+      - "tests/operational-case-route-wiring.test.mjs"
       - "src/index.js"
       - ".github/workflows/operational-case-scope.yml"
   push:
@@ -36,4 +37,4 @@ jobs:
       - name: Validate case scope syntax
         run: node --check src/operational-case-scope.js
       - name: Run case scope regression
-        run: node --test tests/operational-case-scope.test.mjs
+        run: node --test tests/operational-case-scope.test.mjs tests/operational-case-route-wiring.test.mjs
