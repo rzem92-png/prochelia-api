@@ -24,6 +24,12 @@ Cloudflare API bucket detail reports **jurisdiction: default** for all of these,
 
 The `prochelia-preview-backups-eu-locked` bucket has no objects at audit time and its R2 Object Lock rules endpoint returned an empty rule list. The suffix “locked” therefore does not constitute evidence of an active lock policy.
 
+## Restore-evidence check — P0 / NO-GO
+
+A read-only inventory of named restore-validation D1 databases was performed. The database `prochelia-r2-restore-validation-2026-11-18` contains only Cloudflare's `_cf_KV` table (0 application tables). The older `prochelia-r2-restore-validation-2026-11` contains 94 application tables and a `d1_migrations` registry with 23 entries, but this alone does not prove it was restored from a verified R2 backup: no object was present in the inspected `prochelia-preview-backups-eu-locked` bucket, and the source backup checksum/restore record was not verified. Two similarly named production-restore-test DBs contain 36 and 45 application tables respectively; their names/table counts are not proof of successful backup restoration. Read-only SQL checks returned `changed_db: false`.
+
+**Conclusion:** keep restore validation NO-GO until a specific encrypted backup object, SHA-256 evidence, restore operation, SQLite integrity, migration parity, and application-level checks are linked together in one recorded test.
+
 ## Critical finding — P0 / NO-GO
 
 **EU bucket names and the `WEUR` location are not equivalent to the R2 EU jurisdiction restriction.** The API inventory returned `jurisdiction: default` for the four listed buckets. Do not upload sensitive or regulated Preview backup data to these buckets as an EU-jurisdictional guarantee until the destination is explicitly created and verified with `jurisdiction: eu`.
