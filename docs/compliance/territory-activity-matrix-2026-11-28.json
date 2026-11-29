@@ -1,13 +1,13 @@
 {
-  "matrixVersion": "2026-11-28.2",
-  "checkedAt": "2026-11-28",
+  "matrixVersion": "2026-11-29.3",
+  "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "owner": "LEGAL_COMPLIANCE",
   "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-28.2",
+  "sourceRegisterVersion": "2026-11-29.3",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -90,7 +90,10 @@
         "FR_DGCCRF_REVIEW_GUIDANCE",
         "FR_L22121_WITHDRAWAL_FUNCTIONALITY",
         "FR_PLATFORM_WORK_L7342_1",
-        "FR_SAP_DGCCRF"
+        "FR_SAP_DGCCRF",
+        "EU_AI_OMNIBUS_2026_1744",
+        "FR_PLATFORM_WORK_MISSION_REPORT_2026",
+        "FR_PLATFORM_WORK_PROPOSITION_3081_2026"
       ],
       "categories": {
         "consumer_platform": {
@@ -312,14 +315,15 @@
         "AI_governance": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "EU_AI_ACT_2024_1689"
+            "EU_AI_ACT_2024_1689",
+            "EU_AI_OMNIBUS_2026_1744"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "AI Act reference plus Regulation 2026/1744 registered from official EUR-Lex search result; updated high-risk application dates and imminent Article 5/50 deadlines noted. Full consolidated text, use-case qualification and controls remain unverified; legal review pending."
         },
         "local_licensing": {
           "status": "SOURCE_REGISTERED",
@@ -337,14 +341,16 @@
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
             "FR_PLATFORM_WORK_L7342_1",
-            "EU_PLATFORM_WORK_2024_2831"
+            "EU_PLATFORM_WORK_2024_2831",
+            "FR_PLATFORM_WORK_MISSION_REPORT_2026",
+            "FR_PLATFORM_WORK_PROPOSITION_3081_2026"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "P0: Directive (EU) 2024/2831 transposition deadline 2 December 2026. French national transposition status not verified in this cycle; existing French Code provisions are not a complete transposition analysis. Counsel must qualify PROCHÉLIA and track national implementation before deadline."
+          "evidenceNote": "Directive deadline 2 Dec 2026. Official Ministry search result says mission report handed 2 Nov 2026; official Assembly dossier identifies proposition n°3081 filed 23 Jul and referred to Commission des affaires sociales. No enacted French transposition identified in these sources; status must be checked by counsel, and the opened-page evidence is incomplete."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -408,7 +414,7 @@
           "evidenceReferences": []
         }
       },
-      "reviewDueAt": "2027-02-25",
+      "reviewDueAt": "2026-12-01",
       "checkedAt": "2026-11-28"
     },
     {
@@ -433,7 +439,8 @@
         "EU_OMNIBUS_2019_2161",
         "EU_PLATFORM_WORK_2024_2831",
         "EU_PSD2_2015_2366",
-        "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29"
+        "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
+        "EU_AI_OMNIBUS_2026_1744"
       ],
       "categories": {
         "consumer_platform": {
@@ -638,14 +645,15 @@
         "AI_governance": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "EU_AI_ACT_2024_1689"
+            "EU_AI_ACT_2024_1689",
+            "EU_AI_OMNIBUS_2026_1744"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "AI Act reference plus Regulation 2026/1744 registered from official EUR-Lex search result; updated high-risk application dates and imminent Article 5/50 deadlines noted. Full consolidated text, use-case qualification and controls remain unverified; legal review pending."
         },
         "local_licensing": {
           "status": "NOT_RESEARCHED",
@@ -662,8 +670,8 @@
           "sourceIds": [
             "EU_PLATFORM_WORK_2024_2831"
           ],
-          "checkedAt": "2026-11-28",
-          "reviewDueAt": "2026-12-01",
+          "checkedAt": "2026-11-29",
+          "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
