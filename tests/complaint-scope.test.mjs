@@ -139,6 +139,7 @@ test("route integration validates bounded input and uses derived scope before co
   assert.doesNotMatch(route, /\.bind\(id,String\(b\.client_type/);
   assert.match(route, /caseDraft=\{case_type:'reclamation_client'/);
   assert.match(route, /validateOperationalCaseInput\(caseDraft\)/);
+  assert.match(source, /async function createOperationalCaseRecord\(/);
   assert.match(route, /createOperationalCaseRecord\(env,caseValidation\.normalized,complaintScope,'COMPLAINT'/);
   assert.doesNotMatch(route, /fakeReq|new Request\(/);
   assert.match(route, /case_link_status/);
