@@ -1021,6 +1021,9 @@ async function createMissionPayment(request, env) {
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
   if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
+  const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+  if(!mission) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  if(mission.client_id!==clientId||mission.intervenant_id!==intervenantId) return json({ok:false,error:'MISSION_PARTICIPANTS_MISMATCH',version:VERSION},409);
   const idem=clean(request.headers.get('idempotency-key'))||clean(body?.idempotency_key);
   if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
   if(idem.length>128 || !/^[A-Za-z0-9._:-]+$/.test(idem)) return json({ok:false,error:'INVALID_IDEMPOTENCY_KEY',version:VERSION},400);
