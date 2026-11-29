@@ -49,7 +49,7 @@ function makeD1() {
           first() { return sqlite.prepare(sql).get(...params) ?? null; },
           run() {
             const result = sqlite.prepare(sql).run(...params);
-            return { meta: { changes: Number(result.changes) } };
+            return { success: true, meta: { changes: Number(result.changes) } };
           }
         };
       }
@@ -180,6 +180,21 @@ test("tenant context listing fails closed when D1 reports unsuccessful query", a
   };
   await assert.rejects(listTenantContexts(db, "s1", "u1"), /TENANT_CONTEXT_QUERY_INVALID/);
   const response = await worker.fetch(request("/api/tenant/context"), { DB: db });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_CONTEXT_UNAVAILABLE");
+});
+
+test("tenant selection fails closed when D1 reports unsuccessful write", async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        run() { return { success: false, meta: { changes: 1 } }; }
+      };
+    }
+  };
+  await assert.rejects(selectTenantContext(db, "s1", "u1", "t1"), /TENANT_CONTEXT_SELECT_QUERY_INVALID/);
+  const response = await worker.fetch(request("/api/tenant/context/select", "POST", { tenantId: "t1" }), { DB: db });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "TENANT_CONTEXT_UNAVAILABLE");
 });
