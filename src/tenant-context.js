@@ -70,3 +70,42 @@ export async function selectTenantContext(db, sessionId, userId, tenantId) {
     .run();
   return Number(result?.meta?.changes) === 1;
 }
+
+
+const RESOLVE_SQL = `
+  SELECT t.id, t.kind, t.display_name, t.country_code, m.role, c.selected_at
+    FROM sessions s
+    JOIN users u ON u.id = s.user_id AND u.status = 'active'
+    JOIN tenant_session_context c ON c.session_id = s.id
+    JOIN tenants t ON t.id = c.tenant_id AND t.status = 'ACTIVE'
+    JOIN tenant_memberships m
+      ON m.tenant_id = t.id AND m.user_id = s.user_id AND m.status = 'ACTIVE'
+   WHERE s.id = ?
+     AND s.user_id = ?
+     AND s.expires_at > CURRENT_TIMESTAMP
+   LIMIT 1
+`;
+
+/**
+ * Resolve the selected workspace from server-side session state only.
+ * A selected tenant is request context, not a substitute for route/resource authorization.
+ * No caller-supplied tenant ID is accepted. Missing, expired, inactive or revoked
+ * context fails closed with null; database errors are propagated to the caller.
+ */
+export async function resolveTenantContext(db, sessionId, userId) {
+  requireDb(db);
+  if (typeof sessionId !== "string" || !sessionId.trim() ||
+      typeof userId !== "string" || !userId.trim()) {
+    throw new Error("TENANT_CONTEXT_IDENTITY_REQUIRED");
+  }
+  const row = await db.prepare(RESOLVE_SQL).bind(sessionId, userId).first();
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    kind: String(row.kind),
+    name: String(row.display_name),
+    countryCode: row.country_code ?? null,
+    role: String(row.role),
+    selectedAt: String(row.selected_at)
+  };
+}
