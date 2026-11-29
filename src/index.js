@@ -878,88 +878,80 @@ async function securityStatus(request, env) {
    IMPORTANT : les fonds réels passent par un PSP agréé ; PROCHÉLIA
    conserve le ledger métier, les états, l'idempotence et l'audit.
 =============================================================== */
-async function ensurePaymentSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS payment_accounts (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
-      provider_account_id TEXT, status TEXT NOT NULL DEFAULT 'pending',
-      onboarding_status TEXT NOT NULL DEFAULT 'required',
-      payouts_enabled INTEGER NOT NULL DEFAULT 0,
-      charges_enabled INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS wallets (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, currency TEXT NOT NULL DEFAULT 'EUR',
-      available_cents INTEGER NOT NULL DEFAULT 0, pending_cents INTEGER NOT NULL DEFAULT 0,
-      paid_cents INTEGER NOT NULL DEFAULT 0, reserved_cents INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_transactions (
-      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, mission_id TEXT,
-      client_id TEXT, intervenant_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL,
-      gross_cents INTEGER NOT NULL DEFAULT 0, commission_cents INTEGER NOT NULL DEFAULT 0,
-      provider_fee_cents INTEGER NOT NULL DEFAULT 0, refund_cents INTEGER NOT NULL DEFAULT 0,
-      net_intervenant_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'EUR',
-      provider TEXT, provider_payment_id TEXT, provider_payout_id TEXT,
-      reason TEXT, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_payment_tx_mission ON payment_transactions(mission_id, created_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_payment_tx_intervenant ON payment_transactions(intervenant_id, status, created_at)`,
-    `CREATE TABLE IF NOT EXISTS payout_requests (
-      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, wallet_id TEXT NOT NULL,
-      user_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR',
-      mode TEXT NOT NULL DEFAULT 'standard', status TEXT NOT NULL DEFAULT 'requested',
-      provider TEXT, provider_payout_id TEXT, failure_code TEXT, failure_message TEXT,
-      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_payout_user ON payout_requests(user_id, status, requested_at)`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_events (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL,
-      event_type TEXT NOT NULL, signature_valid INTEGER NOT NULL DEFAULT 0,
-      processed INTEGER NOT NULL DEFAULT 0, payload_hash TEXT, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      processed_at TEXT, UNIQUE(provider, event_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_claims (
-      provider TEXT NOT NULL, event_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'processing', attempts INTEGER NOT NULL DEFAULT 1,
-      lease_expires_at TEXT NOT NULL, claim_token TEXT, last_error TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      processed_at TEXT, PRIMARY KEY(provider,event_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_settlements (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL, transaction_id TEXT,
-      payout_id TEXT, settlement_type TEXT NOT NULL, user_id TEXT, amount_cents INTEGER NOT NULL,
-      applied INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      applied_at TEXT, UNIQUE(provider,event_id,settlement_type)
-    )`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once
-      ON payment_webhook_settlements(transaction_id,settlement_type) WHERE transaction_id IS NOT NULL`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_payout_once
-      ON payment_webhook_settlements(payout_id,settlement_type) WHERE payout_id IS NOT NULL`,
-    `CREATE TABLE IF NOT EXISTS payment_disputes (
-      id TEXT PRIMARY KEY, mission_id TEXT, transaction_id TEXT, client_id TEXT, intervenant_id TEXT,
-      status TEXT NOT NULL DEFAULT 'open', reason TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
-      resolution TEXT, resolved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_reconciliation (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, external_id TEXT NOT NULL,
-      internal_transaction_id TEXT, internal_payout_id TEXT, amount_cents INTEGER,
-      currency TEXT, status TEXT NOT NULL DEFAULT 'unmatched', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(provider, external_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_audit (
-      id TEXT PRIMARY KEY, event_type TEXT NOT NULL, transaction_id TEXT, payout_id TEXT,
-      mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
+export async function assertPaymentSchemaReady(env) {
+  if (!env?.DB) throw new Error('DATABASE_REQUIRED');
+  const requiredTables = [
+    'payment_accounts','wallets','payment_transactions','payout_requests',
+    'payment_webhook_events','payment_webhook_claims','payment_webhook_settlements',
+    'missions','payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger'
   ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
+  const requiredColumns = {
+    missions: ['id','client_id','intervenant_id'],
+    payment_accounts: ['id','user_id','provider','provider_account_id','status','onboarding_status','payouts_enabled','charges_enabled','currency','created_at','updated_at'],
+    wallets: ['id','user_id','currency','available_cents','pending_cents','paid_cents','reserved_cents','created_at','updated_at'],
+    payment_transactions: ['id','idempotency_key','mission_id','client_id','intervenant_id','type','status','gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents','currency','provider','provider_payment_id','provider_payout_id','reason','metadata_json','created_at','updated_at'],
+    payout_requests: ['id','idempotency_key','wallet_id','user_id','amount_cents','currency','mode','status','provider','provider_payout_id','failure_code','failure_message','requested_at','completed_at','updated_at'],
+    payment_webhook_events: ['id','provider','event_id','event_type','signature_valid','processed','payload_hash','received_at','processed_at'],
+    payment_webhook_claims: ['provider','event_id','payload_hash','status','attempts','lease_expires_at','claim_token','last_error','created_at','updated_at','processed_at'],
+    payment_webhook_settlements: ['id','provider','event_id','transaction_id','payout_id','settlement_type','user_id','amount_cents','applied','created_at','applied_at'],
+    payment_disputes: ['id','mission_id','transaction_id','client_id','intervenant_id','status','reason','amount_cents','resolution','resolved_at','created_at','updated_at'],
+    payment_reconciliation: ['id','provider','external_id','internal_transaction_id','internal_payout_id','amount_cents','currency','status','checked_at'],
+    payment_audit: ['id','event_type','transaction_id','payout_id','mission_id','user_id','result','metadata_json','created_at'],
+    payment_wallet_ledger: ['id','idempotency_key','transaction_id','payout_id','user_id','entry_type','available_delta_cents','pending_delta_cents','reserved_delta_cents','paid_delta_cents','currency','metadata_json','created_at']
+  };
+  const indexContracts = {
+    idx_payment_tx_mission: ['on payment_transactions(mission_id,created_at)'],
+    idx_payment_tx_intervenant: ['on payment_transactions(intervenant_id,status,created_at)'],
+    idx_payout_user: ['on payout_requests(user_id,status,requested_at)'],
+    idx_wallet_ledger_user_date: ['on payment_wallet_ledger(user_id,created_at)'],
+    idx_wallet_ledger_tx: ['on payment_wallet_ledger(transaction_id)'],
+    idx_payment_webhook_claims_status_lease: ['on payment_webhook_claims(status,lease_expires_at)'],
+    idx_webhook_settlement_transaction_once: ['create unique index','on payment_webhook_settlements(transaction_id,settlement_type)','where transaction_id is not null'],
+    idx_webhook_settlement_payout_once: ['create unique index','on payment_webhook_settlements(payout_id,settlement_type)','where payout_id is not null'],
+    idx_webhook_settlements_unapplied: ['on payment_webhook_settlements(applied,created_at)']
+  };
+  const triggerContracts = {
+    trg_payment_wallet_ledger_require_wallet: ['before insert on payment_wallet_ledger','not exists','where user_id=new.user_id and currency=new.currency','payment_wallet_not_found_or_currency_mismatch'],
+    trg_payment_wallet_ledger_guard_balances: ['before insert on payment_wallet_ledger','payment_wallet_integer_overflow',"typeof((select available_cents from wallets where user_id=new.user_id)+new.available_delta_cents) <> 'integer'","typeof((select pending_cents from wallets where user_id=new.user_id)+new.pending_delta_cents) <> 'integer'","typeof((select reserved_cents from wallets where user_id=new.user_id)+new.reserved_delta_cents) <> 'integer'","typeof((select paid_cents from wallets where user_id=new.user_id)+new.paid_delta_cents) <> 'integer'",'payment_wallet_negative_balance','available_delta_cents','pending_delta_cents','reserved_delta_cents','paid_delta_cents'],
+    trg_payment_wallet_ledger_apply: ['after insert on payment_wallet_ledger','update wallets set','available_cents=available_cents+new.available_delta_cents','pending_cents=pending_cents+new.pending_delta_cents','reserved_cents=reserved_cents+new.reserved_delta_cents','paid_cents=paid_cents+new.paid_delta_cents','where user_id=new.user_id'],
+    trg_payment_wallet_ledger_no_update: ['before update on payment_wallet_ledger','payment_wallet_ledger_immutable'],
+    trg_payment_wallet_ledger_no_delete: ['before delete on payment_wallet_ledger','payment_wallet_ledger_immutable']
+  };
+  const normalize = value => String(value||'').toLowerCase().replace(/\s+/g,' ').trim();
+  const tableRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredTables.map(()=>'?').join(',')})`
+  ).bind(...requiredTables).all();
+  const tables = new Set((tableRows?.results||[]).map(row=>row.name));
+  const missing = requiredTables.filter(name=>!tables.has(name));
+  for (const [table,columns] of Object.entries(requiredColumns)) {
+    if (!tables.has(table)) continue;
+    const rows = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    const present = new Set((rows?.results||[]).map(row=>row.name));
+    for (const column of columns) if (!present.has(column)) missing.push(`${table}.${column}`);
+  }
+  const indexRows = await env.DB.prepare(
+    `SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN (${Object.keys(indexContracts).map(()=>'?').join(',')})`
+  ).bind(...Object.keys(indexContracts)).all();
+  const indexDefs = new Map((indexRows?.results||[]).map(row=>[row.name,normalize(row.sql)]));
+  for (const [name,fragments] of Object.entries(indexContracts)) {
+    const definition=indexDefs.get(name)||'';
+    if (!definition || fragments.some(fragment=>!definition.includes(normalize(fragment)))) missing.push(`index:${name}`);
+  }
+  const triggerRows = await env.DB.prepare(
+    `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${Object.keys(triggerContracts).map(()=>'?').join(',')})`
+  ).bind(...Object.keys(triggerContracts)).all();
+  const triggerDefs = new Map((triggerRows?.results||[]).map(row=>[row.name,normalize(row.sql)]));
+  for (const [name,fragments] of Object.entries(triggerContracts)) {
+    const definition=triggerDefs.get(name)||'';
+    if (!definition || fragments.some(fragment=>!definition.includes(normalize(fragment)))) missing.push(`trigger:${name}`);
+  }
+  if (missing.length) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED');
+  return {ok:true};
+}
+
+async function paymentSchemaGate(env) {
+  try { await assertPaymentSchemaReady(env); return null; }
+  catch { return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',version:VERSION},503); }
 }
 
 function moneyCents(value) {
@@ -994,7 +986,7 @@ async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body = await readJson(request);
   const provider = paymentProvider(env);
   const accountId = clean(body?.provider_account_id) || null;
@@ -1013,27 +1005,37 @@ async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if(!paymentsConfigured(env)) return json({ok:true,version:VERSION,payments_enabled:false,next:'PAYMENT_PROVIDER_NOT_CONFIGURED'},200);
-  await ensurePaymentSchema(env);
-  let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
-  if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
+  // Status endpoint is read-only: wallet creation belongs to onboarding/explicit setup.
+  const wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   const account=await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   const pending=await env.DB.prepare(`SELECT COUNT(*) total FROM payout_requests WHERE user_id=? AND status IN ('requested','processing')`).bind(auth.user.id).first();
-  return json({ok:true,version:VERSION,provider:paymentProvider(env),payments_configured:paymentsConfigured(env),wallet:{currency:wallet.currency,available_cents:wallet.available_cents,pending_cents:wallet.pending_cents,paid_cents:wallet.paid_cents,reserved_cents:wallet.reserved_cents},payout_account:account?{status:account.status,onboarding_status:account.onboarding_status,payouts_enabled:!!account.payouts_enabled}:null,pending_payouts:Number(pending?.total||0)},200);
+  return json({ok:true,version:VERSION,provider:paymentProvider(env),payments_configured:paymentsConfigured(env),wallet:{currency:wallet?.currency||'EUR',available_cents:Number(wallet?.available_cents||0),pending_cents:Number(wallet?.pending_cents||0),paid_cents:Number(wallet?.paid_cents||0),reserved_cents:Number(wallet?.reserved_cents||0)},payout_account:account?{status:account.status,onboarding_status:account.onboarding_status,payouts_enabled:!!account.payouts_enabled}:null,pending_payouts:Number(pending?.total||0)},200);
 }
 
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
-  if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
+  if(!missionId||!clientId||!intervenantId||gross===null||gross<=0||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
+  const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+  if(!mission) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  if(mission.client_id!==clientId||mission.intervenant_id!==intervenantId) return json({ok:false,error:'MISSION_PARTICIPANTS_MISMATCH',version:VERSION},409);
   const idem=clean(request.headers.get('idempotency-key'))||clean(body?.idempotency_key);
   if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
+  if(idem.length>128 || !/^[A-Za-z0-9._:-]+$/.test(idem)) return json({ok:false,error:'INVALID_IDEMPOTENCY_KEY',version:VERSION},400);
   const old=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first();
-  if(old) return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
+  if(old) {
+    if(old.mission_id!==missionId||old.client_id!==clientId||old.intervenant_id!==intervenantId||
+       Number(old.gross_cents)!==gross||Number(old.commission_cents)!==commission) {
+      return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
+    }
+    return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
+  }
   const net=gross-commission;
   const txId=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO payment_transactions
@@ -1100,12 +1102,12 @@ async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
   const mode = clean(body?.mode) || 'standard';
   const idem = clean(request.headers.get('idempotency-key')) || clean(body?.idempotency_key);
-  if (amount === null || amount <= 0 || !['standard','express'].includes(mode) || !idem || idem.length > 200) {
+  if (amount === null || amount <= 0 || !['standard','express'].includes(mode) || !idem || idem.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(idem)) {
     return json({ok:false,error:'INVALID_PAYOUT_REQUEST',version:VERSION},400);
   }
 
@@ -1177,17 +1179,7 @@ export function requiresAtomicFinancialSettlement(eventType) {
 }
 
 async function assertPaymentWebhookSchema(env) {
-  const required=['wallets','payment_transactions','payout_requests','payment_webhook_events','payment_webhook_claims','payment_webhook_settlements','payment_wallet_ledger','payment_audit'];
-  const rows=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${required.map(()=>'?').join(',')})`).bind(...required).all();
-  const present=new Set((rows?.results||[]).map(row=>row.name));
-  const missing=required.filter(name=>!present.has(name));
-  if(missing.length) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:'+missing.join(','));
-  const claimColumns=await env.DB.prepare('PRAGMA table_info(payment_webhook_claims)').all();
-  if(!(claimColumns?.results||[]).some(column=>column.name==='claim_token')) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:payment_webhook_claims.claim_token');
-  const ledgerTriggers=['trg_payment_wallet_ledger_require_wallet','trg_payment_wallet_ledger_guard_balances','trg_payment_wallet_ledger_apply','trg_payment_wallet_ledger_no_update','trg_payment_wallet_ledger_no_delete'];
-  const triggerRows=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (${ledgerTriggers.map(()=>'?').join(',')})`).bind(...ledgerTriggers).all();
-  const presentTriggers=new Set((triggerRows?.results||[]).map(row=>row.name));
-  if(ledgerTriggers.some(name=>!presentTriggers.has(name))) throw new Error('PAYMENT_SCHEMA_NOT_MIGRATED:payment_wallet_ledger_triggers');
+  await assertPaymentSchemaReady(env);
 }
 
 async function reserveWebhookClaim(env, provider, eventId, payloadHash) {
@@ -1351,7 +1343,7 @@ async function openPaymentDispute(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
   if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
-  await ensurePaymentSchema(env);
+  const schemaGate=await paymentSchemaGate(env); if(schemaGate) return schemaGate;
   const body = await readJson(request);
   const missionId = clean(body?.mission_id);
   const reason = clean(body?.reason);
@@ -1712,14 +1704,25 @@ async function copilotRecommend(env, input) {
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
   const body=await readJson(request)||{};
+  // Non-manager callers cannot attach arbitrary entity/mission identifiers.
+  // Ownership binding is not yet implemented for this API, so fail closed.
+  if(gate.auth.user.role!=='gerante' && ['client_id','company_id','intervenant_id','mission_id'].some(k=>clean(body[k]))) {
+    return json({ok:false,error:'CASE_OWNERSHIP_BINDING_REQUIRED',version:VERSION},403);
+  }
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
   const impact=String(body.impact_level||'LOW').toUpperCase();
   const priority=CASE_PRIORITIES[impact]||10;
-  const rec=await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  const baseRec=await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  // Only a manager may trigger the narrow automatic closure path. Cases submitted
+  // by clients/providers/companies are always held for explicit manager review.
+  const rec=gate.auth.user.role==='gerante' ? baseRec : {
+    ...baseRec,mode:'MANAGER_APPROVAL',
+    solution:{...(baseRec.solution||{}),automatic:false}
+  };
   const id=crypto.randomUUID();
   const requiresManager=rec.mode==='MANAGER_APPROVAL' ? 1 : 0;
-  const status=rec.action==='AUTO_RESOLVE' ? 'AUTO_PENDING' : 'OPEN';
+  const status=rec.action==='AUTO_RESOLVE' && rec.mode==='AUTO' ? 'AUTO_PENDING' : 'OPEN';
   await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id,caseType,'API',phase,priority,status,rec.mode,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
@@ -1752,6 +1755,16 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
   const context = c.context_json ? JSON.parse(c.context_json) : {};
   const solution = rec?.solution || {};
   const results = [];
+
+  // Automatic case resolution is limited to closure/audit only. Caller-supplied
+  // mission IDs, replacement IDs, scheduling, notification and refund fields
+  // must never produce business side effects without explicit manager approval.
+  if (automatic) {
+    await journal(env,'copilot',actorId,'AUTO_CASE_NO_EXTERNAL_EFFECTS','operational_case',c.id,'OK',{
+      case_type:c.case_type,skipped:['mission mutation','replacement assignment','reschedule','notification','refund']
+    });
+    return [{action:'AUTO_RESOLVE_NO_EXTERNAL_EFFECTS',status:'CLOSED_WITHOUT_BUSINESS_MUTATION'}];
+  }
 
   // Safe, idempotent operational effects that do not require an external PSP/provider.
   if (c.mission_id && (action === 'AUTO_RESOLVE' || action === 'CONTINUITY' || action === 'RESOLVE_CASE')) {
@@ -1817,8 +1830,11 @@ async function processActionOutbox(request, env) {
       processed.push({id:row.id,status:'WAITING_PROVIDER',action_type:row.action_type});
       continue;
     }
-    await env.DB.prepare(`UPDATE action_outbox SET status='COMPLETED',processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(row.id).run();
-    processed.push({id:row.id,status:'COMPLETED',action_type:row.action_type,payload});
+    // Fail closed: this processor does not execute generic business actions.
+    // Never mark an action complete merely because it is not in the provider list.
+    await env.DB.prepare(`UPDATE action_outbox SET status='WAITING_EXECUTOR',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+      .bind('No validated executor is registered for this action type.',row.id).run();
+    processed.push({id:row.id,status:'WAITING_EXECUTOR',action_type:row.action_type});
   }
   await journal(env,'gerante',gate.auth.user.id,'ACTION_OUTBOX_PROCESSED','system',null,'OK',{count:processed.length});
   return json({ok:true,version:VERSION,processed},200);
@@ -2851,12 +2867,10 @@ async function registerIntegration(env, code, category, required, capabilities, 
 
 async function productionConfigCheck(env, { persist = false } = {}) {
   if (!env?.DB) throw new Error('DATABASE_REQUIRED');
-  // Readiness GETs must inspect current state, not auto-create or mutate schema.
-  if (persist) {
-    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
-  }
+  // Schema readiness is read-only. A persist request may record evidence only
+  // when the evidence tables already exist; it never bootstraps schema.
   const checks=[];
-  const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
+  const requiredTables=['users','sessions','missions','payment_accounts','wallets','payment_transactions','payout_requests','payment_webhook_events','payment_webhook_claims','payment_webhook_settlements','payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events','integration_registry','system_config_checks'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
   for(const k of pspRequired) checks.push({code:`SECRET:${k}`,status:finalSecretConfigured(env,k)?'OK':'NOT_CONFIGURED'});
@@ -2867,7 +2881,7 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   const missionCols=await tableColumns(env,'missions');
   const usefulMissionCols=['id','client_id','intervenant_id'];
   checks.push({code:'MISSION_CORE_COLUMNS',status:usefulMissionCols.every(x=>missionCols.includes(x))?'OK':'INCOMPLETE',missing:usefulMissionCols.filter(x=>!missionCols.includes(x))});
-  if (persist) {
+  if (persist && await tableExists(env,'integration_registry')) {
     await registerIntegration(env,'PSP','PAYMENT',['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'],['charge','refund','payout','webhook','reconciliation'],finalSecretConfigured(env,'PAYMENT_PROVIDER')&&finalSecretConfigured(env,'PAYMENT_WEBHOOK_SECRET')?'CONFIGURED':'NOT_CONFIGURED');
     await registerIntegration(env,'NOTIFICATIONS','MESSAGING',['NOTIFICATION_PROVIDER'],['email','sms','push'],finalSecretConfigured(env,'NOTIFICATION_PROVIDER')?'CONFIGURED':'NOT_CONFIGURED');
     await registerIntegration(env,'MAPS','LOCATION',['MAPS_PROVIDER','MAPS_API_KEY'],['distance','geocoding','routing'],finalSecretConfigured(env,'MAPS_API_KEY')?'CONFIGURED':'NOT_CONFIGURED');
@@ -2876,7 +2890,7 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   const blocking=checks.filter(x=>['MISSING','INCOMPLETE'].includes(x.status));
   const externalNotConfigured=checks.filter(x=>x.status==='NOT_CONFIGURED' && ['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET'].includes(x.code));
   const overall=blocking.length===0 && externalNotConfigured.length===0;
-  if (persist) for(const c of checks) await env.DB.prepare(`INSERT INTO system_config_checks(id,check_code,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),c.code,c.status,JSON.stringify(c)).run();
+  if (persist && await tableExists(env,'system_config_checks')) for(const c of checks) await env.DB.prepare(`INSERT INTO system_config_checks(id,check_code,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),c.code,c.status,JSON.stringify(c)).run();
   return {overall,checks,blocking:blocking.length,externalNotConfigured:externalNotConfigured.length};
 }
 
@@ -3469,7 +3483,7 @@ export default {
 const NATIONAL_SCALE_DEFAULTS = Object.freeze({
   maxPageSize:100, defaultPageSize:50, importBatchSize:500,
   noArtificialUserCap:true, cursorPaginationRecommended:true,
-  documentsStorage:'R2', backupFrequency:'DAILY', backupRetentionDays:90
+  documentsStorage:'R2', backupFrequency:'DAILY', backupRetentionDays:null
 });
 
 async function ensureNationalContinuitySchema(env){
@@ -3550,7 +3564,7 @@ async function nationalScaleStatus(env){
 async function backupStatus(env){
   await ensureNationalContinuitySchema(env);
   const r=await env.DB.prepare(`SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20`).all();
-  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:90,runs:r.results||[]};
+  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:null,retentionPolicy:'NOT_VERIFIED',runs:r.results||[]};
 }
 
 const __procheliaNationalHandle = handle;
@@ -3849,7 +3863,9 @@ async function productionSafetySchema(env){
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
+  // Trust only Cloudflare's edge-provided client IP. X-Forwarded-For can be
+  // caller-controlled when the request is not behind a trusted proxy.
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
   return sha256Hex(`${ip}|${route}`);
 }
 

@@ -4,10 +4,10 @@ CREATE TABLE IF NOT EXISTS payment_webhook_claims (
   provider TEXT NOT NULL,
   event_id TEXT NOT NULL,
   payload_hash TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'processing',
-  attempts INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing','failed','processed')),
+  attempts INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
   lease_expires_at TEXT NOT NULL,
-  last_error TEXT,
+  last_error TEXT CHECK (last_error IS NULL OR length(last_error) <= 80),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   processed_at TEXT,
@@ -33,3 +33,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_transaction_once
 CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_settlement_payout_once
   ON payment_webhook_settlements(payout_id,settlement_type)
   WHERE payout_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_claims_status_lease
+  ON payment_webhook_claims(status,lease_expires_at);
+CREATE INDEX IF NOT EXISTS idx_webhook_settlements_unapplied
+  ON payment_webhook_settlements(applied,created_at);

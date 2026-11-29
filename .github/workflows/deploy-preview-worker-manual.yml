@@ -43,6 +43,7 @@ jobs:
             tests/deploy-preview-workflow.test.mjs \
             tests/payment-webhook-security.test.js \
             tests/payment-webhook-body-limit.test.js \
+            tests/payment-schema-readiness.test.mjs \
             tests/mission-security-atomic.test.js \
             tests/payout-atomicity.test.js \
             tests/payment-settlement-guard.test.js \
