@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 const infoStart = source.indexOf("if (url.pathname === '/api/info'");
 assert.notEqual(infoStart, -1, "GET /api/info handler must remain present");
-const infoEnd = source.indexOf("\n  }\n\n  return json({ ok: false, error: 'NOT_FOUND'", infoStart);
+const infoEnd = source.indexOf("return json({ ok: false, error: 'NOT_FOUND'", infoStart);
 assert.notEqual(infoEnd, -1, "API info handler boundary must be found");
 const infoBlock = source.slice(infoStart, infoEnd);
 const routesMatch = infoBlock.match(/routes:\s*\[([\s\S]*?)\]/);
