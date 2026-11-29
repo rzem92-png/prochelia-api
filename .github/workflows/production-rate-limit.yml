@@ -1,0 +1,29 @@
+name: Production rate-limit regression
+on:
+  pull_request:
+    paths:
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "tests/production-rate-limit.test.mjs"
+      - ".github/workflows/production-rate-limit.yml"
+permissions:
+  contents: read
+jobs:
+  rate-limit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Syntax checks
+        run: |
+          node --experimental-default-type=module --check src/index.js
+          node --experimental-default-type=module --check src/production-rate-limit.js
+          node --experimental-default-type=module --check tests/production-rate-limit.test.mjs
+      - name: SQLite rate-limit regression
+        run: node --experimental-default-type=module --test tests/production-rate-limit.test.mjs
