@@ -1,0 +1,15 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+
+test("API surface and source comments use current BELYBUZ brand", () => {
+  assert.doesNotMatch(source, /PROCHÉLIA/);
+  assert.match(source, /BELYBUZ API/);
+  assert.match(source, /BELYBUZ/);
+});
+
+test("historical technical event identifiers remain unchanged", () => {
+  assert.match(source, /PROCHELIA_SECURITY_CODES/);
+});
