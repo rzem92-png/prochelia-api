@@ -26,7 +26,7 @@ test("rejects malformed IDs, oversize description and action-bearing context",()
 });
 test("rejects non-object context and nested payloads",()=>{
   assert.equal(validateOperationalCaseInput({...valid,context:[]} ).error,"CASE_CONTEXT_INVALID");
-  assert.equal(validateOperationalCaseInput({...valid,context:{nested:{action:"DELETE"}}}).error,"CASE_CONTEXT_VALUE_INVALID");
+  assert.equal(validateOperationalCaseInput({...valid,context:{reason:{action:"DELETE"}}}).error,"CASE_CONTEXT_VALUE_INVALID");
   assert.equal(validateOperationalCaseInput({...valid,context:{incident_date:"2026-02-30"}}).error,"CASE_CONTEXT_DATE_INVALID");
 });
 test("mission scope derives client/intervenant and rejects client mismatch",()=>{
