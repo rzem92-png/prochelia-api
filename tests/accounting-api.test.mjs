@@ -156,3 +156,31 @@ test("trial balance sums only lines belonging to posted journals on or before th
   assert.match(trialBalanceSql, /CASE WHEN j[.]id IS NOT NULL AND l[.]side='CREDIT'/);
   assert.match(trialBalanceSql, /j[.]status='POSTED' AND j[.]journal_date<=[?]/);
 });
+
+test("accounting entity read fails closed on unsuccessful partial D1 rows", async () => {
+  const required = [
+    { name: "accounting_entities" }, { name: "accounting_accounts" },
+    { name: "accounting_journals" }, { name: "accounting_journal_lines" }
+  ];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async all() {
+          if (sql.includes("sqlite_master")) return { success: true, results: required };
+          return { success: false, results: [{ id: "leaked-entity", legal_name: "Partial row" }] };
+        }
+      };
+    },
+    batch: async () => []
+  };
+  const response = await handleAccountingRoute(
+    new Request("https://api.example.test/api/accounting/entities"),
+    { DB },
+    { user: { id: "user-a" }, tenant: { id: "tenant-a", role: "OWNER" } }
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.error, "ACCOUNTING_QUERY_UNAVAILABLE");
+  assert.equal(body.entities, undefined);
+});
