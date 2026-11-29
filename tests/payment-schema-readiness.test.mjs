@@ -253,7 +253,7 @@ test("mission payment binds supplied participants to the mission record",()=>{
 test("payout idempotency keys are bounded and safe",()=>{
   const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   const start=source.indexOf("async function payoutRequest(request, env) {");
-  const end=source.indexOf("\nasync function payoutStatus",start);
+  const end=source.indexOf("\nfunction constantTimeStringEqual",start);
   assert.ok(start>=0 && end>start,"payout request boundaries must be found");
   const handler=source.slice(start,end);
   assert.match(handler,/idem\.length > 128/);
