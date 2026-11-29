@@ -30,7 +30,7 @@ test("Preview backup is hard-bound to exact Preview database and refuses Product
 test("Backup uses BELYBUZ artifact naming, AES-256 and decrypt/hash verification", () => {
   assert.match(workflow, /name: BELYBUZ/);
   assert.match(workflow, /belybuz-preview-d1-encrypted-/);
-  assert.match(workflow, /belybuz-preview\.sql\.gpg/);
+  assert.match(workflow, /belybuz-preview\.sql\.gpg/);\n  assert.match(workflow, /belybuz-backup\\/belybuz-preview\\.sql/);\n  assert.match(workflow, /belybuz-backup\\/README\\.txt/);\n  assert.doesNotMatch(workflow, /RUNNER_TEMP\\/prochelia-backup/);
   assert.match(workflow, /--symmetric --cipher-algo AES256/);
   assert.match(workflow, /expected=.*sha256sum/);
   assert.match(workflow, /actual=.*sha256sum/);
