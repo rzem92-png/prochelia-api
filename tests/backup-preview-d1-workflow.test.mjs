@@ -16,7 +16,7 @@ test("Preview D1 backup workflow checks out repository before Wrangler config us
 test("Preview backup is hard-bound to exact Preview database and refuses Production", () => {
   assert.match(workflow, /DB_NAME:\s*prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /DB_ID:\s*e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /La cible n'est pas la D1 de préproduction attendue/);
+  assert.match(workflow, /Garde-fou : la cible n'est pas la D1 de préproduction attendue/);
   assert.match(workflow, /eu_jurisdiction/);
   assert.doesNotMatch(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
