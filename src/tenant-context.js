@@ -42,7 +42,7 @@ export async function listTenantContexts(db, sessionId, userId) {
     throw new Error('TENANT_CONTEXT_IDENTITY_REQUIRED');
   }
   const result = await db.prepare(LIST_SQL).bind(sessionId, userId).all();
-  if (!Array.isArray(result?.results)) throw new Error('TENANT_CONTEXT_QUERY_INVALID');
+  if (result?.success !== true || !Array.isArray(result?.results)) throw new Error('TENANT_CONTEXT_QUERY_INVALID');
   const tenants = result.results.map(row => ({
     id: String(row.id),
     kind: String(row.kind),
@@ -65,5 +65,6 @@ export async function selectTenantContext(db, sessionId, userId, tenantId) {
   const result = await db.prepare(SELECT_SQL)
     .bind(sessionId, tenantId, tenantId, sessionId, userId)
     .run();
+  if (result?.success !== true) throw new Error('TENANT_CONTEXT_SELECT_QUERY_INVALID');
   return Number(result?.meta?.changes) === 1;
 }
