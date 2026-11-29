@@ -5,6 +5,7 @@ on:
       - "src/index.js"
       - "tests/belybuz-brand-surface.test.mjs"
       - ".github/workflows/belybuz-api-brand-regression.yml"
+      - ".github/workflows/worker-build-validation.yml"
 permissions:
   contents: read
 jobs:
