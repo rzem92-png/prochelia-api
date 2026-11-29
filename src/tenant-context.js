@@ -65,5 +65,6 @@ export async function selectTenantContext(db, sessionId, userId, tenantId) {
   const result = await db.prepare(SELECT_SQL)
     .bind(sessionId, tenantId, tenantId, sessionId, userId)
     .run();
+  if (result?.success !== true) throw new Error('TENANT_CONTEXT_SELECT_QUERY_INVALID');
   return Number(result?.meta?.changes) === 1;
 }
