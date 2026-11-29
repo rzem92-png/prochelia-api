@@ -24,6 +24,7 @@ test("territory/activity matrix validates as metadata only and keeps every marke
 });
 
 test("matrix covers all required territories, categories and business models",()=>{
+ const sourceIds=new Set(register.sources.map(s=>s.sourceId));
  assert.deepEqual(matrix.territories.map(t=>t.code),expected);
  for(const territory of matrix.territories){
   assert.deepEqual(Object.keys(territory.categories).sort(),categories.slice().sort());
