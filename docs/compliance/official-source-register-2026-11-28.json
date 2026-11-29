@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.3",
+  "registerVersion": "2026-11-29.4",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -637,10 +637,10 @@
       "scope": "Digital labour platform definition, employment-status determination, algorithmic management and data-protection measures; transposition deadline 2 December 2026 and scope facts require review.",
       "title": "Directive (EU) 2024/2831 — platform work",
       "publisher": "EUR-Lex",
-      "officialUrl": "https://eur-lex.europa.eu/eli/dir/2024/2831/oj",
-      "checkedAt": "2026-11-28",
-      "accessLevel": "SEARCH_RESULT_ONLY",
-      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "officialUrl": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32024L2831",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
       "legalReviewStatus": "PENDING_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
@@ -652,7 +652,7 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Official reference checked 28 November 2026. Directive transposition deadline is 2 December 2026; French transposition status was not verified this cycle. Counsel must assess PROCHÉLIA model and national implementation before deadline.",
+      "evidenceNote": "Official EUR-Lex OJ PDF opened 29 Nov 2026. Directive applies to platform work in the EU irrespective of platform establishment; its definition includes electronic provision, recipient request, essential organisation of paid individual work, and automated monitoring/decision systems. It excludes mere listings/advertising without further work organisation (Recitals 19–20). Algorithmic-management/data protections apply also to persons not employees; employment-status measures depend on facts. Article 29 transposition deadline 2 Dec 2026. PROCHÉLIA qualification and French transposition still require counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW",
       "publicationDate": "2024-10-23"
     },
@@ -1037,11 +1037,11 @@
       "scope": "Amendment of the AI Act timeline and implementation rules; verify Article 113 dates, Article 50 transparency, new prohibited practices, and any applicable transitional provisions for PROCHÉLIA's actual AI use cases.",
       "title": "Regulation (EU) 2026/1744 — Digital Omnibus on AI",
       "publisher": "European Parliament and Council / EUR-Lex",
-      "officialUrl": "https://eur-lex.europa.eu/eli/reg/2026/1744/oj",
+      "officialUrl": "https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=OJ%3AL_202601744",
       "publicationDate": "2026-07-08",
       "checkedAt": "2026-11-29",
-      "accessLevel": "SEARCH_RESULT_ONLY",
-      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
       "legalReviewStatus": "PENDING_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
@@ -1053,7 +1053,7 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2027-02-25",
-      "evidenceNote": "Official EUR-Lex search result identifies Regulation 2026/1744 as in force and reproduces Article 113 dates: Annex III high-risk Chapter III Sections 1–3 apply 2 December 2027; Annex I product high-risk apply 2 August 2028; certain Article 5 provisions apply 2 December 2026; pre-2 August 2026 generative-content providers must address Article 50(2) by 2 December 2026. Full consolidated text and PROCHÉLIA-specific scope not independently reviewed in this cycle.",
+      "evidenceNote": "Official EUR-Lex OJ PDF opened 29 Nov 2026. Article 113 as amended: certain Article 5 provisions apply 2 Dec 2026; Annex III high-risk Chapter III Sections 1–3 apply 2 Dec 2027; Annex I product high-risk apply 2 Aug 2028. Article 111(4): providers of AI systems generating synthetic audio/image/video/text placed on market before 2 Aug 2026 must take steps for Article 50(2) by 2 Dec 2026. Scope of Nexus Supra use cases and provider/deployer role must be assessed; no legal classification or implementation proof claimed.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     },
     {
@@ -1092,8 +1092,8 @@
       "officialUrl": "https://questions.assemblee-nationale.fr/dyn/17/dossiers/_transposer_la_directive_europeenne_relative_a_l_amelioration_des_conditions_de_travail_dans_le_cadre_du_travail_via_une_plateforme_17e",
       "publicationDate": "2026-07-23",
       "checkedAt": "2026-11-29",
-      "accessLevel": "SEARCH_RESULT_ONLY",
-      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
       "legalReviewStatus": "PENDING_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
@@ -1103,7 +1103,60 @@
       "owner": "LEGAL_COMPLIANCE",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
-      "evidenceNote": "Official Assembly dossier search result identifies proposition n°3081 deposited 23 July 2026 and referred to the Commission des affaires sociales. This is a bill dossier, not proof of promulgation or current consolidated law; status requires counsel review.",
+      "evidenceNote": "Official Assembly page opened 29 Nov 2026, lines 93–94: proposal n°3081 deposited 23 July 2026 to transpose Directive (EU) 2024/2831. This is a bill, not promulgated law; current legislative status must be checked before launch.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
+      "jurisdiction": "FR",
+      "activityCode": "SERVICE_MARKETPLACE_INTERMEDIATION",
+      "scope": "Conditional on platform qualification under Social Security Code L.613-6 and provider categories under L.613-6-1: platform pre-withholding of social contributions/taxes from amounts paid to eligible providers, identification-data transmission, monthly gross-revenue reporting and remittance. Mandatory application date/transition, voluntary phased rollout, decree and provider category must be checked. This can affect payout gross-to-net, statements, reconciliation, accounting and platform operating costs.",
+      "title": "Code de la sécurité sociale L.613-6-1 — précompte social/fiscal par plateformes",
+      "publisher": "Légifrance / République française",
+      "officialUrl": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053282877/2026-06-13",
+      "publicationDate": "2025-12-30",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_PLATFORM_PRECOMPTE_SCOPE",
+        "FR_PROVIDER_IDENTIFICATION_DATA",
+        "FR_MONTHLY_GROSS_REPORT",
+        "FR_WITHHOLDING_CALCULATION",
+        "FR_URSSAF_DECLARATION_REMITTANCE",
+        "FR_PRECOMPTE_RECONCILIATION",
+        "FR_PRECOMPTE_PENALTY"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official Légifrance Article L.613-6-1 opened 29 Nov 2026 (version effective 13 June 2026; amended by Laws 2025-1403 arts 42/45): withholding, provider identification data, monthly gross-revenue reporting and remittance, platform costs and max 5% penalty for precompte failure. Law 2023-1250 art. 6 sets application to relevant receipts from 1 Jan 2027, with phased voluntary rollout from 1 Jan 2026. Scope, applicable decree/ministerial start-delay and PROCHÉLIA status require counsel.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+      "jurisdiction": "FR",
+      "activityCode": "SERVICE_MARKETPLACE_INTERMEDIATION",
+      "scope": "Official parliamentary transcript recording the Government's stated position on French transposition of Directive (EU) 2024/2831. Track as status evidence only, not enacted law.",
+      "title": "Assemblée nationale — déclaration du ministre sur la transposition du travail via plateforme (21 octobre 2026)",
+      "publisher": "Assemblée nationale",
+      "officialUrl": "https://www.assemblee-nationale.fr/dyn/17/comptes-rendus/seance/session-ordinaire-de-2026-2027/deuxieme-seance-du-mercredi-21-octobre-2026",
+      "publicationDate": "2026-10-21",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "FR_PLATFORM_WORK_TRANSPOSITION_STATUS",
+        "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "Official Assembly transcript opened; at lines 2025–2040 the Minister states that the platform social precompte is to be generalised 1 Jan 2027 and the Directive transposition bill is being drafted, with completion of the legislative process before deadline uncertain. Statement is not itself law. Recheck official legislation and national transposition records after 2 Dec 2026.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
