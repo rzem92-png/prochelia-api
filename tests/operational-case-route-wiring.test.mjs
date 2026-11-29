@@ -10,23 +10,23 @@ const complaints=between("async function complaintCreate(request, env) {","async
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
 
 test("public operational case intake is manager-only and bounded JSON",()=>{
-  assert.match(intake,/requireAuthRole\\(request,env,\\['gerante'\\]\\)/);
-  assert.match(intake,/readBoundedJson\\(request,8192\\)/);
+  assert.match(intake,/requireAuthRole\(request,env,\['gerante'\]\)/);
+  assert.match(intake,/readBoundedJson\(request,8192\)/);
   assert.match(intake,/validateOperationalCaseInput/);
   assert.match(intake,/resolveOperationalCaseScope/);
   assert.match(intake,/MISSION_SCOPE_SCHEMA_UNAVAILABLE/);
-  assert.doesNotMatch(intake,/executeOperationalCase\\(/);
+  assert.doesNotMatch(intake,/executeOperationalCase\(/);
 });
 test("case persistence is always OPEN and requires manager approval",()=>{
-  assert.match(persistence,/rec\\.mode='MANAGER_APPROVAL'/);
-  assert.match(persistence,/\\.bind\\(id,input\\.caseType,source,phase,priority,'OPEN',rec\\.mode/);
-  assert.match(persistence,/1\\)\\.run\\(\\)/);
-  assert.doesNotMatch(persistence,/executeOperationalCase\\(/);
+  assert.match(persistence,/rec\.mode='MANAGER_APPROVAL'/);
+  assert.match(persistence,/\.bind\(id,input\.caseType,source,phase,priority,'OPEN',rec\.mode/);
+  assert.match(persistence,/1\)\.run\(\)/);
+  assert.doesNotMatch(persistence,/executeOperationalCase\(/);
 });
 test("complaint intake uses validated internal helper, not a spoofable Request",()=>{
-  assert.match(complaints,/createOperationalCaseRecord\\(env,caseValidation\\.normalized,complaintScope,'COMPLAINT'/);
+  assert.match(complaints,/createOperationalCaseRecord\(env,caseValidation\.normalized,complaintScope,'COMPLAINT'/);
   assert.match(complaints,/persistComplaintCaseLink/);
-  assert.doesNotMatch(complaints,/fakeReq|new Request\\(/);
+  assert.doesNotMatch(complaints,/fakeReq|new Request\(/);
 });
 test("operational execution rejects caller actions and restricts stored actions",()=>{
   assert.match(execution,/CALLER_ACTIONS_NOT_ALLOWED/);
@@ -37,5 +37,5 @@ test("operational execution rejects caller actions and restricts stored actions"
   assert.match(execution,/ACTION_PAYLOAD_FIELD_NOT_ALLOWED/);
   assert.match(execution,/CASE_MISSION_SCOPE_INTEGRITY_FAILED/);
   assert.match(execution,/All action schemas and targets are checked before the first side effect/);
-  assert.match(execution,/SELECT id FROM users WHERE id=\\? AND status=\\?/);
+  assert.match(execution,/SELECT id FROM users WHERE id=\? AND status=\?/);
 });
