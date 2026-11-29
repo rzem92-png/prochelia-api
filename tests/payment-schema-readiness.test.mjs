@@ -130,4 +130,6 @@ test("payment status handler is read-only",()=>{
   assert.ok(start>=0 && end>start,"paymentStatus function boundaries must be found");
   const handler=source.slice(start,end);
   assert.doesNotMatch(handler,/\.run\(\)|INSERT INTO|UPDATE |DELETE FROM/i);
+  assert.match(handler,/wallet\?\.currency\s*\|\|\s*[\x27\x22]EUR/);
+  assert.match(handler,/Number\(wallet\?\.available_cents\s*\|\|\s*0\)/);
 });
