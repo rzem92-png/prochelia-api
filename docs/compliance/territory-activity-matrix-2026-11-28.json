@@ -451,8 +451,7 @@
         "EU_PSD2_2015_2366",
         "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
         "EU_AI_OMNIBUS_2026_1744",
-        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026",
-        "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
       ],
       "categories": {
         "consumer_platform": {
@@ -681,15 +680,14 @@
         "labor_platform_work": {
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
-            "EU_PLATFORM_WORK_2024_2831",
-            "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_REGISTER"
+            "EU_PLATFORM_WORK_2024_2831"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official EUR-Lex directive checked 29 Nov; national transposition deadline 2 Dec 2026. The EUR-Lex national-transposition register search result currently reports France 0 measures (search-result-only, weekly updated, not definitive proof). Member-state status must be verified and platform model qualified with counsel."
+          "evidenceNote": "Official EUR-Lex Directive 2024/2831 PDF opened 29 Nov 2026. Definition and scope require model-specific qualification; protections on algorithmic management/data may apply to non-employees. Member-state transposition deadline 2 Dec 2026; France's national-register status is recorded separately in the France row. Counsel review and implementation remain pending."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
