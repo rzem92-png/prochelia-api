@@ -70,7 +70,7 @@ function fakeD1({missingTables=[],missingColumns=[],missingIndexes=[],missingTri
             return {results:indexes.filter(x=>params.includes(x)).map(name=>({name,sql:weakenedIndexes.includes(name)?indexSql[name].replace("CREATE UNIQUE INDEX","CREATE INDEX").replace(/ WHERE .+$/,""):indexSql[name]}))};
           }
           if(sql.includes("sqlite_master")&&sql.includes("type='trigger'")){
-            return {results:triggers.filter(x=>params.includes(x)).map(name=>({name,sql:weakenedTriggers.includes(name)?triggerSql[name].replace(/BEGIN[\\s\\S]*END$/,"BEGIN SELECT 1; END"):triggerSql[name]}))};
+            return {results:triggers.filter(x=>params.includes(x)).map(name=>({name,sql:weakenedTriggers.includes(name)?triggerSql[name].replace("payment_wallet_ledger_immutable","weakened_trigger"):triggerSql[name]}))};
           }
           const m=sql.match(/^PRAGMA table_info\(([^)]+)\)$/);
           if(m){
