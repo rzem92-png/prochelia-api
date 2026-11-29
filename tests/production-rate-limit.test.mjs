@@ -106,3 +106,34 @@ test("limiter executes only a single atomic INSERT/UPSERT statement; no runtime 
   assert.doesNotMatch(db.statements[0],/CREATE|ALTER|DROP|INSERT OR IGNORE/i);
   db.close();
 });
+
+test("rejects malformed or non-IP CF-Connecting-IP values fail-closed",async()=>{
+  const db=new SqliteD1();
+  for (const ip of ["garbage","999.1.1.1","192.168.001.1","203.0.113.1,198.51.100.2","2001:::1","2001:db8::gg","[2001:db8::1]","fe80::1%eth0","1.2.3"]) {
+    const result=await run(request("POST","/api/mission",{"CF-Connecting-IP":ip}),db);
+    assert.equal(result.ok,false,ip);
+    assert.equal(result.response.status,503,ip);
+    assert.equal((await result.response.json()).error,"RATE_LIMIT_TRUSTED_IP_UNAVAILABLE",ip);
+  }
+  assert.equal(db.statements.length,0);
+  db.close();
+});
+
+test("normalizes equivalent IPv6 spellings to the same rate-limit subject",async()=>{
+  const db=new SqliteD1();
+  const first=request("POST","/api/mission",{"CF-Connecting-IP":"2001:0db8:0000:0000:0000:0000:0000:0001"});
+  const second=request("POST","/api/mission",{"CF-Connecting-IP":"2001:db8::1"});
+  assert.equal((await run(first,db)).ok,true);
+  assert.equal((await run(second,db)).ok,true);
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,1);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,2);
+  db.close();
+});
+
+test("accepts IPv4-embedded IPv6 and canonicalizes it",async()=>{
+  const db=new SqliteD1();
+  const req=request("POST","/api/mission",{"CF-Connecting-IP":"::ffff:192.0.2.10"});
+  assert.equal((await run(req,db)).ok,true);
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,1);
+  db.close();
+});
