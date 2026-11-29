@@ -122,6 +122,72 @@ db.execute(
 assert db.execute("SELECT COUNT(*) FROM payment_webhook_claims WHERE provider='sandbox' AND event_id='evt-1'").fetchone()[0] == 1
 assert db.execute("SELECT COUNT(*) FROM payment_webhook_settlements WHERE applied=0").fetchone()[0] == 2
 
+# Financial amount/currency and provider-state constraints reject malformed records.
+def expect_integrity_error(label, sql, params):
+    try:
+        db.execute(sql, params)
+        raise AssertionError(f"{label}: invalid row unexpectedly accepted")
+    except sqlite3.IntegrityError:
+        pass
+
+db.execute(
+    "INSERT INTO payment_transactions(id,idempotency_key,type,status,gross_cents,commission_cents,provider_fee_cents,refund_cents,net_intervenant_cents,currency) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    ("tx-valid", "idem-valid", "charge", "pending", 1000, 100, 25, 0, 875, "EUR"),
+)
+for label, column, value in [
+    ("negative gross", "gross_cents", -1),
+    ("negative commission", "commission_cents", -1),
+    ("negative PSP fee", "provider_fee_cents", -1),
+    ("negative refund", "refund_cents", -1),
+]:
+    expect_integrity_error(
+        label,
+        f"INSERT INTO payment_transactions(id,idempotency_key,type,status,{column}) VALUES(?,?,?,?,?)",
+        (f"tx-invalid-{label}", f"idem-invalid-{label}", "charge", "pending", value),
+    )
+expect_integrity_error(
+    "non-ISO currency",
+    "INSERT INTO payment_transactions(id,idempotency_key,type,status,currency) VALUES(?,?,?,?,?)",
+    ("tx-invalid-currency", "idem-invalid-currency", "charge", "pending", "eu"),
+)
+
+db.execute(
+    "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency) VALUES(?,?,?,?,?,?)",
+    ("payout-valid", "payout-idem-valid", "wallet-1", "u-pay", 1, "EUR"),
+)
+for label, amount in [("zero payout", 0), ("negative payout", -1)]:
+    expect_integrity_error(
+        label,
+        "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents) VALUES(?,?,?,?,?)",
+        (f"payout-invalid-{label}", f"payout-idem-{label}", "wallet-1", "u-pay", amount),
+    )
+expect_integrity_error(
+    "lowercase payout currency",
+    "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency) VALUES(?,?,?,?,?,?)",
+    ("payout-invalid-currency", "payout-idem-invalid-currency", "wallet-1", "u-pay", 1, "eur"),
+)
+
+expect_integrity_error(
+    "invalid payout-enabled flag",
+    "INSERT INTO payment_accounts(id,user_id,provider,payouts_enabled) VALUES(?,?,?,?)",
+    ("account-invalid-flag", "u-pay-flag", "sandbox", 2),
+)
+expect_integrity_error(
+    "invalid webhook signature flag",
+    "INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid) VALUES(?,?,?,?,?)",
+    ("event-invalid-signature", "sandbox", "evt-flag-1", "test", 2),
+)
+expect_integrity_error(
+    "negative dispute amount",
+    "INSERT INTO payment_disputes(id,amount_cents) VALUES(?,?)",
+    ("dispute-invalid-amount", -1),
+)
+expect_integrity_error(
+    "invalid reconciliation currency",
+    "INSERT INTO payment_reconciliation(id,provider,external_id,currency) VALUES(?,?,?,?)",
+    ("recon-invalid-currency", "sandbox", "external-1", "eur"),
+)
+
 # Tenant foundation invariants are tested against SQLite without any remote D1 writes.
 db.execute(
     "INSERT INTO users(id,role,email,first_name,last_name,password_hash) VALUES(?,?,?,?,?,?)",
