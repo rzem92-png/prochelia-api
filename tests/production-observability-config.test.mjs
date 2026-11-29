@@ -33,10 +33,29 @@ async function collectSourceFiles(directory) {
   return files;
 }
 
+function isCodePosition(source, target) {
+  let quote = null;
+  let escaped = false;
+  let lineComment = false;
+  let blockComment = false;
+  for (let i = 0; i < target; i++) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (lineComment) { if (char === "\n") lineComment = false; continue; }
+    if (blockComment) { if (char === "*" && next === "/") { blockComment = false; i++; } continue; }
+    if (quote) { if (escaped) escaped = false; else if (char === "\\") escaped = true; else if (char === quote) quote = null; continue; }
+    if (char === "/" && next === "/") { lineComment = true; i++; continue; }
+    if (char === "/" && next === "*") { blockComment = true; i++; continue; }
+    if (char === "'" || char === "\"" || char === String.fromCharCode(96)) { quote = char; continue; }
+  }
+  return !quote && !lineComment && !blockComment;
+}
+
 function extractConsoleCalls(source) {
   const pattern = /\bconsole\.(?:log|info|warn|debug|error)\s*\(/g;
   const calls = [];
   for (let match; (match = pattern.exec(source));) {
+    if (!isCodePosition(source, match.index)) continue;
     const open = pattern.lastIndex - 1;
     let depth = 1;
     let quote = null;
@@ -78,7 +97,7 @@ function extractConsoleCalls(source) {
         end++;
         continue;
       }
-      if (char === "'" || char === "\"" || char === "`") {
+      if (char === "'" || char === "\"" || char === String.fromCharCode(96)) {
         quote = char;
         continue;
       }
