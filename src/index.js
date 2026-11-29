@@ -1657,7 +1657,8 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
   if(!c)return {ok:false,error:'CASE_NOT_FOUND'};
   const scopeCheck=await validateStoredOperationalCaseScope(env,c);
   if(!scopeCheck.ok)return {ok:false,error:scopeCheck.error};
-  if(c.status==='RESOLVED')return {ok:true,already:true};
+  if(String(c.status||'').toUpperCase()==='RESOLVED')return {ok:true,already:true};
+  if(String(c.status||'').toUpperCase()==='CLOSED')return {ok:false,error:'CASE_ALREADY_CLOSED'};
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
   const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
@@ -2535,7 +2536,7 @@ async function operationalExecute(request, env) {
   const parsed=await readBoundedJson(request,8192);
   if(!parsed.ok)return json({ok:false,error:parsed.error,version:VERSION},parsed.status);
   const b=parsed.value||{};
-  if(Array.isArray(b.actions))return json({ok:false,error:'CALLER_ACTIONS_NOT_ALLOWED',version:VERSION},400);
+  if(Object.prototype.hasOwnProperty.call(b,'actions'))return json({ok:false,error:'CALLER_ACTIONS_NOT_ALLOWED',version:VERSION},400);
   if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
   if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
