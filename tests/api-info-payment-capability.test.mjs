@@ -32,3 +32,14 @@ test("payment handlers have no route registration anywhere in the source", () =>
   ].some((needle) => source.includes(needle));
   assert.equal(registered, false);
 });
+
+const baseStart = source.indexOf("async function handleBase(request, env) {");
+assert.notEqual(baseStart, -1, "main dispatcher must remain present");
+const baseEnd = source.indexOf("\\n}\\n\\n\\n/*", baseStart);
+assert.notEqual(baseEnd, -1, "main dispatcher boundary must be found");
+const dispatcher = source.slice(baseStart, baseEnd);
+const dispatched = [...dispatcher.matchAll(/if\\s*\\(\\s*url\\.pathname\\s*===\\s*'([^']+)'\\s*\\)/g)].map((m) => m[1]);
+
+test("API info advertises every explicit path registered in the main dispatcher", () => {
+  assert.deepEqual([...advertised].sort(), [...dispatched].sort());
+});
