@@ -28,6 +28,8 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_tenant_workspace_foundation.sql",
+    "0024_payment_processor_schema.sql",
+    "0025_payment_webhook_claims_settlements.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -51,8 +53,140 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "tenants", "tenant_memberships", "tenant_invitations", "tenant_session_context",
+    "payment_accounts", "payment_transactions", "payout_requests", "payment_webhook_events",
+    "payment_webhook_claims", "payment_webhook_settlements", "payment_disputes",
+    "payment_reconciliation", "payment_audit", "payment_wallet_ledger",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Canonical payment schema invariants: no PSP is configured and no remote D1 writes occur.
+claim_columns = {row[1] for row in db.execute("PRAGMA table_info(payment_webhook_claims)")}
+assert {"provider", "event_id", "payload_hash", "status", "attempts", "lease_expires_at", "claim_token", "last_error", "processed_at"} <= claim_columns
+settlement_columns = {row[1] for row in db.execute("PRAGMA table_info(payment_webhook_settlements)")}
+assert {"provider", "event_id", "transaction_id", "payout_id", "settlement_type", "user_id", "amount_cents", "applied", "applied_at"} <= settlement_columns
+
+db.execute(
+    "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
+    ("sandbox", "evt-1", "A" * 43, "processing", 1, "2099-01-01", "claim-token-1"),
+)
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
+        ("sandbox", "evt-1", "a" * 64, "processing", 1, "2099-01-01", "claim-token-2"),
+    )
+    raise AssertionError("duplicate provider/event claim unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_claims(provider,event_id,payload_hash,status,attempts,lease_expires_at,claim_token) VALUES(?,?,?,?,?,?,?)",
+        ("sandbox", "evt-invalid", "not-a-hash", "processing", 0, "2099-01-01", "token"),
+    )
+    raise AssertionError("invalid claim payload hash/attempts unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+    ("settlement-1", "sandbox", "evt-1", "tx-1", "transaction_credit", "u-pay", 1000),
+)
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+        ("settlement-2", "sandbox", "evt-2", "tx-1", "transaction_credit", "u-pay", 1000),
+    )
+    raise AssertionError("duplicate transaction credit settlement unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+        ("settlement-3", "sandbox", "evt-1", "tx-1", "transaction_credit", "u-pay", 1000),
+    )
+    raise AssertionError("duplicate event settlement unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        "INSERT INTO payment_webhook_settlements(id,provider,event_id,transaction_id,payout_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?,?)",
+        ("settlement-invalid", "sandbox", "evt-invalid", "tx-2", "payout-2", "transaction_credit", "u-pay", 1000),
+    )
+    raise AssertionError("settlement with both transaction and payout references unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    "INSERT INTO payment_webhook_settlements(id,provider,event_id,payout_id,settlement_type,user_id,amount_cents) VALUES(?,?,?,?,?,?,?)",
+    ("settlement-payout", "sandbox", "evt-payout", "payout-1", "payout_failed", "u-pay", 500),
+)
+assert db.execute("SELECT COUNT(*) FROM payment_webhook_claims WHERE provider='sandbox' AND event_id='evt-1'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM payment_webhook_settlements WHERE applied=0").fetchone()[0] == 2
+
+# Financial amount/currency and provider-state constraints reject malformed records.
+def expect_integrity_error(label, sql, params):
+    try:
+        db.execute(sql, params)
+        raise AssertionError(f"{label}: invalid row unexpectedly accepted")
+    except sqlite3.IntegrityError:
+        pass
+
+db.execute(
+    "INSERT INTO payment_transactions(id,idempotency_key,type,status,gross_cents,commission_cents,provider_fee_cents,refund_cents,net_intervenant_cents,currency) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    ("tx-valid", "idem-valid", "charge", "pending", 1000, 100, 25, 0, 875, "EUR"),
+)
+for label, column, value in [
+    ("negative gross", "gross_cents", -1),
+    ("negative commission", "commission_cents", -1),
+    ("negative PSP fee", "provider_fee_cents", -1),
+    ("negative refund", "refund_cents", -1),
+]:
+    expect_integrity_error(
+        label,
+        f"INSERT INTO payment_transactions(id,idempotency_key,type,status,{column}) VALUES(?,?,?,?,?)",
+        (f"tx-invalid-{label}", f"idem-invalid-{label}", "charge", "pending", value),
+    )
+expect_integrity_error(
+    "non-ISO currency",
+    "INSERT INTO payment_transactions(id,idempotency_key,type,status,currency) VALUES(?,?,?,?,?)",
+    ("tx-invalid-currency", "idem-invalid-currency", "charge", "pending", "eu"),
+)
+
+db.execute(
+    "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency) VALUES(?,?,?,?,?,?)",
+    ("payout-valid", "payout-idem-valid", "wallet-1", "u-pay", 1, "EUR"),
+)
+for label, amount in [("zero payout", 0), ("negative payout", -1)]:
+    expect_integrity_error(
+        label,
+        "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents) VALUES(?,?,?,?,?)",
+        (f"payout-invalid-{label}", f"payout-idem-{label}", "wallet-1", "u-pay", amount),
+    )
+expect_integrity_error(
+    "lowercase payout currency",
+    "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency) VALUES(?,?,?,?,?,?)",
+    ("payout-invalid-currency", "payout-idem-invalid-currency", "wallet-1", "u-pay", 1, "eur"),
+)
+
+expect_integrity_error(
+    "invalid payout-enabled flag",
+    "INSERT INTO payment_accounts(id,user_id,provider,payouts_enabled) VALUES(?,?,?,?)",
+    ("account-invalid-flag", "u-pay-flag", "sandbox", 2),
+)
+expect_integrity_error(
+    "invalid webhook signature flag",
+    "INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid) VALUES(?,?,?,?,?)",
+    ("event-invalid-signature", "sandbox", "evt-flag-1", "test", 2),
+)
+expect_integrity_error(
+    "negative dispute amount",
+    "INSERT INTO payment_disputes(id,amount_cents) VALUES(?,?)",
+    ("dispute-invalid-amount", -1),
+)
+expect_integrity_error(
+    "invalid reconciliation currency",
+    "INSERT INTO payment_reconciliation(id,provider,external_id,currency) VALUES(?,?,?,?)",
+    ("recon-invalid-currency", "sandbox", "external-1", "eur"),
+)
 
 # Tenant foundation invariants are tested against SQLite without any remote D1 writes.
 db.execute(
