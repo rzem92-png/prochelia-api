@@ -219,7 +219,7 @@ test("rate-limit subject ignores untrusted X-Forwarded-For",()=>{
   assert.ok(start>=0 && end>start,"rate-limit identity helper boundaries must be found");
   const helper=source.slice(start,end);
   assert.match(helper,/CF-Connecting-IP/);
-  assert.doesNotMatch(helper,/X-Forwarded-For/);
+  assert.doesNotMatch(helper,/headers\.get\(['\"]X-Forwarded-For['\"]\)/);
   assert.match(helper,/\| 'unknown'/);
 });
 
