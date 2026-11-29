@@ -26,7 +26,7 @@ Aucune ligne ci-dessous ne constitue une déclaration de conformité. Le statut 
 | Annulation, rétractation, remboursement | Droit de rétractation selon nature du contrat et exceptions; prestations commencées avec consentement et règles de frais; règles contractuelles de réservation | Règles par type de prestation, calendrier, consentement, preuve, prorata, remboursement, no-show, litige et charge de preuve; ne pas généraliser l'exception | PENDING_COUNSEL; Juriste/Finance; arbre de règles + tests |
 | Réclamations / médiation | L.612-1 : accès gratuit à un médiateur pour les litiges consommateur-professionnel | Médiateur compétent/adhésion; coordonnées et procédure dans CGV et réponse aux réclamations; SLA, dossier, escalade, preuve | OPEN; Opérations/Juriste; contrat médiateur + parcours |
 | Pratiques loyales / DGCCRF | Pratiques commerciales trompeuses, omissions, prix, urgence artificielle, faux avis, frais cachés, identité ambiguë | Audit des messages marketing, promotions, prix de référence, frais, badges, avis et promesses; procédure correction/rappel | OPEN; Marketing/Compliance; audit claims |
-| DSA — qualification et seuils | BELYBUZ peut être service intermédiaire, hébergement et/ou plateforme en ligne selon fonctionnalités; obligations varient; exemptions micro/petites entreprises ne sont pas générales | Qualification documentée; conditions de service, contact, notice/action, traitement des contenus illicites, motifs de décisions, transparence, reporting; évaluer marketplace/traceability si contrats à distance entre consommateurs et professionnels | PENDING_COUNSEL; Juriste; mémo DSA + seuils |
+| DSA — qualification et seuils | BELYBUZ peut être service intermédiaire, hébergement et/ou plateforme en ligne selon fonctionnalités; obligations varient; exemptions micro/petites entreprises ne sont pas générales | Qualification documentée; conditions de service, contact, notice/action, traitement des contenus illicites, motifs de décisions, transparence, reporting; Art. 19 exemption Section 3 (hors Art. 24(3)) à qualifier; évaluer marketplace/traceability si contrats à distance entre consommateurs et professionnels | PENDING_COUNSEL; Juriste; mémo DSA + seuils |
 | DSA — marketplace / traçabilité professionnelle | Art. 30/31/32 pour plateformes permettant aux consommateurs de conclure à distance avec des professionnels; exemption Art. 29 pour micro/petites entreprises sous conditions, sauf VLOP | Vérification et collecte des données nécessaires du professionnel, auto-certification, contrôle raisonnable, conformité-by-design, informations consommateur; minimiser et sécuriser les pièces d'identité | PENDING_COUNSEL; Compliance; matrice DSA + workflow KYC |
 | DAC7 / DPI | Potentiellement applicable aux ventes, locations ou services personnels facilités par plateforme; champ dépend du modèle et de l'opérateur | Déterminer vendeur/prestataire déclarable, due diligence, identité, résidence, TIN, compte, transactions, exclusions/seuils, déclarations, communication aux utilisateurs et calendrier | PENDING_COUNSEL; Fiscaliste; avis DAC7 + plan déclaratif |
 | Travail via plateforme | Directive (UE) 2024/2831, transposition avant 2 décembre 2026; qualification du contrôle/direction, statut et gestion algorithmique | Cartographier prix, affectation, disponibilité, notation, surveillance, pénalités, suspension/désactivation, recours; transparence et décisions humaines; éviter le faux statut indépendant | P0 PENDING_COUNSEL; Juriste social; mémo + mapping Nexus Supra |
@@ -50,7 +50,7 @@ Aucune ligne ci-dessous ne constitue une déclaration de conformité. Le statut 
 | E-commerce et marketplace | Loi 18-05 (commerce électronique) | Inscription registre commerce/artisanat selon activité; exigences de site/hébergement et nom de domaine .com.dz; authentification; e-offre visible/lisible; contrat électronique, commande/confirmation, prix, livraison/prestation, facture, preuve et responsabilité du fournisseur | P0 PENDING_COUNSEL; Juriste local; mémo + inscription/domain/contrat |
 | Consumer / pratiques loyales | Loi 09-03 modifiée notamment par loi 18-09; règles commerciales et sectorielles | Prix/frais, informations, sécurité, réclamations, publicité, garantie et responsabilité; confirmer textes d'application et règles spécifiques aux services | PENDING_COUNSEL; Juriste local; matrice consumer |
 | Données personnelles | Loi 18-07 modifiée par loi 25-11 du 24 juillet 2025 | Vérifier formalités/autorisation préalables, bases, notices et droits, minimisation, conservation, sécurité, violations, DPO, registres et carnets automatisés des opérations; obligations nouvelles à mapper précisément | P0 OPEN; DPO/Juriste local; registre + formalités + DPO nommé |
-| Transferts vers l'étranger | Loi 18-07 et modification 25-11; règles d'autorisation/garanties et dispositions de transfert à revalider dans le texte consolidé | Cartographier données Algérie→EU/Cloudflare/PSP et accès support; obtenir analyse locale et formalités/autorisation si requise; ne pas supposer que stockage UE suffit | P0 BLOCKED; DPO/Juriste local; avis transfer + preuve |
+| Transferts vers l'étranger | Loi 18-07, art. 44–45; modification 25-11 à vérifier dans le texte consolidé | Art. 44 : transfert vers un État étranger sous autorisation de l'autorité nationale et niveau de protection suffisant; art. 45 prévoit des exceptions à qualifier. Cartographier Algérie→EU/Cloudflare/PSP/support. Le stockage UE n'autorise pas seul le transfert. | P0 BLOCKED; DPO/Juriste local; autorisation/avis + preuve |
 | PSP, banque, monnaie et règlements | Règles algériennes de commerce électronique, paiement, change et établissements autorisés | PSP/banque locale et autorisations; devises, conversion, payout, commission, remboursement, chargeback; aucune collecte/custody de fonds sans qualification | P0 BLOCKED; Finance/Juriste local; avis banque/PSP |
 | Prestataires et professions | Registre, statut, agréments, activité artisanale/professionnelle, assurance | Vérifier identité/statut, inscriptions, licences, assurance et catégories interdites/regulated; conditions et responsabilités | OPEN; Ops/Juriste; workflow |
 | Marketing et avis | Loi e-commerce et consumer; prospection électronique | Consentement préalable requis pour prospection directe selon art. 31 de la loi 18-05; politique avis, publicité identifiable, signalement et modération | OPEN; Marketing/Compliance; consent logs + policy |
@@ -60,11 +60,12 @@ Aucune ligne ci-dessous ne constitue une déclaration de conformité. Le statut 
 
 La loi **25-11 du 24 juillet 2025** modifie la loi 18-07. Le texte officiel consulté ajoute notamment:
 - désignation d'un délégué à la protection des données pour le responsable du traitement (art. 41 bis);
-- registre des activités de traitement (art. 41 bis 2);
-- carnet automatisé des opérations (art. 41 bis 3);
-- AIPD/consultation de l'autorité dans les cas de risque élevé (art. 45 bis 6 et suivants).
+- registre des activités (responsable, art. 41 bis 2; sous-traitant pour ses opérations, même article);
+- carnet automatisé des opérations (responsable et sous-traitant, art. 41 bis 3).
 
-Ces obligations doivent être vérifiées dans le texte consolidé et les textes d'application; aucune formalité n'est déclarée satisfaite.
+Le nouveau Titre V bis (art. 45 bis et suivants) porte expressément sur les traitements à des fins de prévention/détection d'infractions et procédures pénales. Ses dispositions AIPD/consultation (art. 45 bis 6/11) ne doivent pas être transposées automatiquement à BELYBUZ; le juriste local doit qualifier le champ et les formalités générales.
+
+Aucune formalité n'est déclarée satisfaite.
 
 ## 3. Modèles d'activité — décisions de qualification à prendre
 
@@ -93,7 +94,7 @@ Pour chaque nouveau pays, créer une fiche dédiée: (1) société/établissemen
 - Code de la consommation L111-7-2 (avis en ligne): https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049571119
 - Code de la consommation L221-5 (version en vigueur depuis 19 juin 2026): https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221331/2026-06-19/
 - Code de la consommation L612-1 (médiation): https://www.legifrance.gouv.fr/codes/id/LEGISCTA000032224807
-- DSA Regulation (EU) 2022/2065, Arts. 19, 29–32: https://eur-lex.europa.eu/eli/reg/2022/2065
+- DSA Regulation (EU) 2022/2065, Arts. 19, 29–32: https://eur-lex.europa.eu/eli/reg/2022/2065 (Art. 19 exemption Section 3; Art. 29 exemption Section 4; Art. 30 trader traceability; Art. 31 compliance by design; Art. 32 consumer information)
 - DPI-DAC7 (impots.gouv.fr): https://www.impots.gouv.fr/transfert-dinformations-en-application-des-dispositifs-dpi-dac7-plateformes-deconomie-collaborative
 - Directive (EU) 2024/2831, Art. 29 deadline: https://eur-lex.europa.eu/eli/dir/2024/2831
 - Rapport gouvernemental platform-work, 3 Nov 2026 (recommendations, not enacted law): https://www.entreprises.gouv.fr/la-dge/publications/rapport-de-la-mission-sur-la-transposition-de-la-directive-europeenne-dite
@@ -102,12 +103,13 @@ Pour chaque nouveau pays, créer une fiche dédiée: (1) société/établissemen
 - AI Act consolidated text as of 27 July 2026 (amended by Regulation (EU) 2026/1744): https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02024R1689-20260727
 - AI Act employment examples / official guidance (interpretive, not binding legislation): https://ai-act-service-desk.ec.europa.eu/fr/node/464
 - CNIL AIPD: https://www.cnil.fr/fr/RGPD-analyse-impact-protection-des-donnees-aipd
+- CNIL international transfers: https://www.cnil.fr/fr/transferts-de-donnees-hors-ue-le-cadre-general-prevu-par-le-rgpd
 - CNIL transfers outside EU: https://www.cnil.fr/fr/les-outils-de-la-conformite/transferer-des-donnees-hors-de-lue
 - EU Commission adequacy list: https://commission.europa.eu/law/law-topic/data-protection/international-dimension-data-protection/adequacy-decisions_en
 
 ### Algérie
-- Journal officiel, loi 18-05 e-commerce (JO 28, 16 May 2018): https://www.joradp.dz/FTP/JO-FRANCAIS/2018/F2018028.pdf
-- Journal officiel, loi 18-07 données personnelles (JO 34, 10 Jun 2018): https://www.joradp.dz/FTP/jo-francais/2018/F2018034.pdf
+- Journal officiel, loi 18-05 e-commerce (JO 28, 16 May 2018), art. 8–9 registration/domain/hosting, art. 10–14 offer/contract/order: https://www.joradp.dz/FTP/JO-FRANCAIS/2018/F2018028.pdf
+- Journal officiel, loi 18-07 données personnelles (JO 34, 10 Jun 2018), art. 44–45 transfer: https://www.joradp.dz/FTP/jo-francais/2018/F2018034.pdf
 - Journal officiel, loi 25-11 modifiant 18-07 (JO 48, 24 Jul 2025): https://www.joradp.dz/FTP/JO-FRANCAIS/2025/F2025048.pdf
 - Journal officiel, loi 09-03 consumer (JO 15, 8 Mar 2009): https://www.joradp.dz/FTP/jo-francais/2009/F2009015.pdf
 - Journal officiel, loi 18-09 modifiant 09-03 (JO 35, 13 Jun 2018): https://www.joradp.dz/FTP/jo-francais/2018/F2018035.pdf
