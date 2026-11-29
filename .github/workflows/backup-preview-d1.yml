@@ -1,4 +1,4 @@
-name: PROCHÉLIA — sauvegarde D1 préproduction chiffrée
+name: BELYBUZ — sauvegarde D1 préproduction chiffrée
 
 on:
   workflow_dispatch:
@@ -92,7 +92,7 @@ jobs:
           fi
 
       - name: Installer Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           package-manager-cache: false
@@ -102,8 +102,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          mkdir -p "$RUNNER_TEMP/prochelia-backup"
-          npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
+          mkdir -p "$RUNNER_TEMP/belybuz-backup"
+          npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/belybuz-backup/belybuz-preview.sql"
           test -s "$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
 
       - name: Chiffrer et vérifier l'export
@@ -114,20 +114,20 @@ jobs:
           set -euo pipefail
           umask 077
           plaintext="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
-          encrypted="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql.gpg"
+          encrypted="$RUNNER_TEMP/belybuz-backup/belybuz-preview.sql.gpg"
           printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$encrypted" "$plaintext"
           test -s "$encrypted"
           expected="$(sha256sum "$plaintext" | cut -d ' ' -f 1)"
-          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$encrypted" > "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$encrypted" > "$RUNNER_TEMP/belybuz-backup/decrypted-check.sql"
           actual="$(sha256sum "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql" | cut -d ' ' -f 1)"
           test "$expected" = "$actual"
           rm -f "$plaintext" "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql"
-          printf 'database=%s\ncreated_utc=%s\nencrypted_file=prochelia-preview.sql.gpg\n' "$DB_NAME" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/prochelia-backup/README.txt"
+          printf 'database=%s\ncreated_utc=%s\nencrypted_file=belybuz-preview.sql.gpg\n' "$DB_NAME" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/belybuz-backup/README.txt"
 
       - name: Publier uniquement l'archive chiffrée
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: prochelia-preview-d1-encrypted-${{ github.run_id }}
+          name: belybuz-preview-d1-encrypted-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/prochelia-backup/prochelia-preview.sql.gpg
             ${{ runner.temp }}/prochelia-backup/README.txt
