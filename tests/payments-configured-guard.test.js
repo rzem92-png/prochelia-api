@@ -28,10 +28,10 @@ test("disabled payment routes fail before runtime schema creation or request-bod
     assert.ok(guard<body.indexOf("ensurePaymentSchema(env)"),name+" guard must precede DDL");
     assert.ok(guard<body.indexOf("readJson(request)"),name+" guard must precede body reads");
   }
-  const status=source.slice(source.indexOf("async function paymentStatus"),source.indexOf("\\nasync function ",source.indexOf("async function paymentStatus")+10));
+  const status=source.slice(source.indexOf("async function paymentStatus"),source.indexOf("\nasync function ",source.indexOf("async function paymentStatus")+10));
   assert.ok(status.indexOf("paymentsConfigured(env)")<status.indexOf("ensurePaymentSchema(env)"));
   assert.ok(status.includes("payments_enabled:false"));
-  const webhook=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("\\nasync function openPaymentDispute"));
+  const webhook=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("\nasync function openPaymentDispute"));
   assert.ok(webhook.indexOf("paymentsConfigured(env)")<webhook.indexOf("readBoundedWebhookBody(request)"));
   assert.ok(webhook.indexOf("paymentsConfigured(env)")<webhook.indexOf("assertPaymentWebhookSchema(env)"));
 });
