@@ -4,6 +4,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0005_payment_runtime_schema.sql"
+LEDGER_MIGRATION = ROOT / "migrations" / "0004_atomic_wallet_ledger.sql"
 
 class PaymentMigrationTests(unittest.TestCase):
     def setUp(self):
@@ -44,6 +45,45 @@ class PaymentMigrationTests(unittest.TestCase):
         self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('w1','provider','evt1','payment')")
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('w2','provider','evt1','payment')")
+
+    def test_wallet_ledger_applies_reservation_atomically(self):
+        self.db.executescript(LEDGER_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('w1','u1','EUR',1000)")
+        self.db.execute("""INSERT INTO payment_wallet_ledger
+            (id,idempotency_key,user_id,entry_type,available_delta_cents,reserved_delta_cents,currency)
+            VALUES('l1','reserve-1','u1','PAYOUT_RESERVE',-400,400,'EUR')""")
+        row=self.db.execute("SELECT available_cents,reserved_cents,pending_cents,paid_cents FROM wallets WHERE id='w1'").fetchone()
+        self.assertEqual(row,(600,400,0,0))
+
+    def test_wallet_ledger_rejects_negative_protected_balances(self):
+        self.db.executescript(LEDGER_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents,reserved_cents) VALUES('w1','u1','EUR',100,0)")
+        for entry_type, pending, reserved, paid in [
+            ("PENDING_RELEASE",-1,0,0),("PAYOUT_RELEASE",0,-1,0),("PAID_REVERSAL",0,0,-1)
+        ]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("""INSERT INTO payment_wallet_ledger
+                    (id,idempotency_key,user_id,entry_type,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency)
+                    VALUES(?,?,?,?,?,?,?,'EUR')""",(f"l-{entry_type}",f"key-{entry_type}",'u1',entry_type,pending,reserved,paid))
+
+    def test_wallet_ledger_rejects_integer_overflow(self):
+        self.db.executescript(LEDGER_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('w1','u1','EUR',9223372036854775807)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO payment_wallet_ledger
+                (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+                VALUES('l1','overflow-1','u1','CREDIT',1,'EUR')""")
+
+    def test_wallet_ledger_is_append_only(self):
+        self.db.executescript(LEDGER_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('w1','u1','EUR',100)")
+        self.db.execute("""INSERT INTO payment_wallet_ledger
+            (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+            VALUES('l1','append-1','u1','CREDIT',10,'EUR')""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE payment_wallet_ledger SET available_delta_cents=20 WHERE id='l1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='l1'")
 
 if __name__ == "__main__":
     unittest.main()
