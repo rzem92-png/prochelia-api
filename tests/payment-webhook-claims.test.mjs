@@ -181,7 +181,7 @@ test("transaction and payout ledger writes are fenced by current claim token",()
 test("migration adds the fencing column without request-time DDL",()=>{
   assert.match(fencingMigration,/ALTER TABLE payment_webhook_claims ADD COLUMN claim_token TEXT/);
   const helper=source.slice(source.indexOf("export async function assertPaymentSchemaReady"),source.indexOf("async function reserveWebhookClaim"));
-  assert.match(helper,/PRAGMA table_info\(payment_webhook_claims\)/);
+  assert.match(helper,/PRAGMA table_info\(\$\{table\}\)/);
   assert.match(helper,/claim_token/);
 });
 
@@ -300,7 +300,7 @@ test("SQLite integration: webhook credits use immutable wallet ledger and wallet
   db.close();
 });
 test("webhook schema gate requires immutable wallet-ledger table and triggers",()=>{
-  const helper=source.slice(source.indexOf("async function assertPaymentWebhookSchema"),source.indexOf("async function reserveWebhookClaim"));
+  const helper=source.slice(source.indexOf("export async function assertPaymentSchemaReady"),source.indexOf("async function reserveWebhookClaim"));
   assert.match(helper,/payment_wallet_ledger/);
   for(const trigger of ["trg_payment_wallet_ledger_require_wallet","trg_payment_wallet_ledger_guard_balances","trg_payment_wallet_ledger_apply","trg_payment_wallet_ledger_no_update","trg_payment_wallet_ledger_no_delete"]) assert.ok(helper.includes(trigger),trigger);
 });
