@@ -8,7 +8,7 @@ function normalizeIPv4(value) {
   if (parts.length !== 4) return null;
   const nums = [];
   for (const part of parts) {
-    if (!/^(0|[1-9]\\d{0,2})$/.test(part)) return null;
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
     const n = Number(part);
     if (n > 255) return null;
     nums.push(n);
