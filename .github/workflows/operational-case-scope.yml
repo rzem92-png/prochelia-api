@@ -1,0 +1,39 @@
+name: BELYBUZ operational case scope regression
+
+on:
+  pull_request:
+    branches: [fix-complaint-scope-server-preview-20261128]
+    paths:
+      - "src/operational-case-scope.js"
+      - "tests/operational-case-scope.test.mjs"
+      - "src/index.js"
+      - ".github/workflows/operational-case-scope.yml"
+  push:
+    branches: [security/cases-tenant-scope-20261129]
+    paths:
+      - "src/operational-case-scope.js"
+      - "tests/operational-case-scope.test.mjs"
+      - "src/index.js"
+      - ".github/workflows/operational-case-scope.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-operational-case-scope-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  case-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+      - name: Validate case scope syntax
+        run: node --check src/operational-case-scope.js
+      - name: Run case scope regression
+        run: node --test tests/operational-case-scope.test.mjs
