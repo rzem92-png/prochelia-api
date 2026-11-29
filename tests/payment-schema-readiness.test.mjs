@@ -209,3 +209,15 @@ test("backup status does not claim retention without enforcement evidence",()=>{
   assert.match(handler,/retentionPolicy:'NOT_VERIFIED'/);
   assert.doesNotMatch(handler,/retentionDays:90/);
 });
+
+
+test("rate-limit subject ignores untrusted X-Forwarded-For",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const start=source.indexOf("async function productionSubjectHash(request, route){");
+  const end=source.indexOf("\nasync function productionRateLimit",start);
+  assert.ok(start>=0 && end>start,"rate-limit identity helper boundaries must be found");
+  const helper=source.slice(start,end);
+  assert.match(helper,/CF-Connecting-IP/);
+  assert.doesNotMatch(helper,/X-Forwarded-For/);
+  assert.match(helper,/\| 'unknown'/);
+});
