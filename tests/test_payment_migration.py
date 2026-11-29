@@ -85,5 +85,15 @@ class PaymentMigrationTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='l1'")
 
+    def test_wallet_ledger_rejects_negative_available_without_receivable_ledger(self):
+        self.db.executescript(LEDGER_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('w1','u1','EUR',100)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO payment_wallet_ledger
+                (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+                VALUES('l1','negative-available-1','u1','REFUND_REVERSAL',-101,'EUR')""")
+        # Reversal remains disabled until a separate receivable/debt ledger exists.
+        self.assertEqual(self.db.execute("SELECT available_cents FROM wallets WHERE id='w1'").fetchone()[0],100)
+
 if __name__ == "__main__":
     unittest.main()
