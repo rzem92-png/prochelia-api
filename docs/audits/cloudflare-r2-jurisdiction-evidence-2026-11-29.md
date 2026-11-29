@@ -118,3 +118,48 @@ Project `prochelia` remains the historical technical project name:
 - Staging/API/auth E2E: **NO-GO — dedicated staging Worker absent**.
 - Production privacy/runtime parity: **NO-GO — deployed API is older than candidates**.
 - Production: **NO-GO — no release approval, no Production changes, and no financial activation**.
+
+
+## Refresh — direct D1 and deployment readback (29 Nov 2026, 13:50 CET)
+
+All SQL below was SELECT-only; no personal or business row contents were read.
+
+### Current direct D1 details
+
+| Database | Jurisdiction | Primary region | App tables (excluding SQLite internals and `_cf_KV`) | Migration registry | Auth / tenant foundation |
+|---|---|---|---:|---|---|
+| `prochelia-preview-eu-2026-11-17` | `eu` | EEUR | 93 | 23 rows; latest `0022_supra_persisted_approvals.sql` | `auth_login_rate_limits` present; tenant tables absent |
+| `prochelia-db` (Production) | null | WEUR | 36 | `d1_migrations` absent | login rate table and tenant tables absent |
+| `prochelia-preview-db` (legacy Preview) | null | WEUR | 107 | 33 rows; latest `0020_auth_login_rate_limits.sql` | login rate table present; tenant tables absent |
+| `prochelia-r2-restore-validation-2026-11-18` | `eu` | EEUR | 0 | none | Empty application schema; only internal `_cf_KV` |
+
+The D1 collection endpoint's `num_tables` field returned zero for populated databases in the same inventory. Direct detail + SELECT-only `sqlite_master` results were consistent with the table counts above. Treat collection table-count metadata as unreliable; use direct detail and read-only SQL for acceptance evidence.
+
+### Cloudflare Workers and Pages
+
+- Worker `prochelia-api`: latest deployment record read back **12 Nov 2026 20:50 UTC**.
+- `prochelia-api-preview`: latest deployment record **18 Nov 2026 12:24 UTC**.
+- `prochelia-api-r2-preprod`: exists; last modified 7 Nov.
+- `prochelia-api-staging`: absent. `busy-n-api-staging` is unrelated and not a BELYBUZ API staging environment.
+- Pages project `prochelia` remains technical legacy name, production branch `main`, source repo `rzem92-png/-prochelia`; `production_deployments_enabled=false`, preview branches `all`.
+- Latest inspected Pages deployment is Preview: branch `rename-brand-belybuz-20261129`, commit `2839213ba57530b6d5acfc6151e458095f531f1c`, URL `https://06bd9977.prochelia.pages.dev`.
+- Safe Pages build PR #122 Preview: commit `a64b7e8a0fafd1df6461e4c294b59af065483698`, URL `https://dd15c8ce.prochelia.pages.dev`.
+- Production config contains `SUPRA_API_ORIGIN` pointing to a Worker not found in current inventory. Production deploys are disabled; resolve this stale origin before a release.
+
+### R2 connector limitation
+
+This cycle's Cloudflare connector request wrapper does not expose custom request headers. The R2 bucket list returned names but not jurisdiction, so the earlier 29 Nov header-based direct detail evidence (`jurisdiction=default` for the four named legacy buckets) was not independently repeated here. Dedicated target `belybuz-preview-backups-eu-v2` remains absent in the visible bucket list; no bucket was created.
+
+### Backup workflow correction
+
+PR #517 fixes the confirmed scheduled Preview D1 backup failure: missing checkout caused Wrangler to fail reading `wrangler.preview-migrations.jsonc` (`ENOENT`). Exact V7 run **46262279750: PASS**. The workflow fix has not been merged, and the scheduled backup has not been rerun from a merged workflow. No backup was produced this cycle.
+
+### Current GO/NO-GO
+
+- EU R2 bucket provision: BLOCKED, human authorization required.
+- Encrypted backup/object integrity: NOT VERIFIED.
+- Fresh isolated restore: NO-GO, target remains empty.
+- Tenant isolation: NO-GO, Preview tenant foundation tables absent.
+- API staging and API/auth E2E: NO-GO, dedicated staging Worker absent.
+- Production runtime parity: NO-GO, deployed API is older than the candidate corrections.
+- Production and live payments: NO-GO.
