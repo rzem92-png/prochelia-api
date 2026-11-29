@@ -1602,15 +1602,12 @@ async function processActionOutbox(request, env) {
   const processed=[];
   for(const row of (rows.results||[])) {
     const payload=row.payload_json?JSON.parse(row.payload_json):{};
-    // Provider-dependent actions stay queued until the corresponding adapter/secret is configured.
-    const external = ['PSP_REFUND_REVIEW','NOTIFY_CLIENT','SEARCH_REPLACEMENT','RESCHEDULE_MISSION','ASSIGN_REPLACEMENT'].includes(String(row.action_type));
-    if(external) {
-      await env.DB.prepare(`UPDATE action_outbox SET status='WAITING_PROVIDER',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind('External adapter/provider required for final execution.',row.id).run();
-      processed.push({id:row.id,status:'WAITING_PROVIDER',action_type:row.action_type});
-      continue;
-    }
-    await env.DB.prepare(`UPDATE action_outbox SET status='COMPLETED',processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(row.id).run();
-    processed.push({id:row.id,status:'COMPLETED',action_type:row.action_type,payload});
+    // This processor has no action executor. Never label an unexecuted action as completed.
+    const providerRequired = ['PSP_REFUND_REVIEW','REFUND','PAYOUT','ACCOUNTING_ENTRY','NOTIFY_CLIENT','NOTIFY','MISSION_VERIFY_AND_NOTIFY','SEARCH_REPLACEMENT','RESCHEDULE_MISSION','ASSIGN_REPLACEMENT'].includes(String(row.action_type));
+    const status=providerRequired?'WAITING_PROVIDER':'FAILED';
+    const reason=providerRequired?'Provider or reviewed executor required; no action performed.':'NO_SAFE_EXECUTOR_IMPLEMENTED';
+    await env.DB.prepare(`UPDATE action_outbox SET status=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,reason,row.id).run();
+    processed.push({id:row.id,status,action_type:row.action_type,error:reason});
   }
   await journal(env,'gerante',gate.auth.user.id,'ACTION_OUTBOX_PROCESSED','system',null,'OK',{count:processed.length});
   return json({ok:true,version:VERSION,processed},200);
