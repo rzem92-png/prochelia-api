@@ -126,8 +126,8 @@ test("same-named weakened SQL trigger/index definitions fail closed",async()=>{
 test("payment status handler is read-only",()=>{
   const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   const start=source.indexOf("async function paymentStatus(request, env) {");
-  const end=source.indexOf("\\nasync function createMissionPayment",start);
+  const end=source.indexOf("\nasync function createMissionPayment",start);
   assert.ok(start>=0 && end>start,"paymentStatus function boundaries must be found");
   const handler=source.slice(start,end);
-  assert.doesNotMatch(handler,/\\.run\\(\\)|INSERT INTO|UPDATE |DELETE FROM/i);
+  assert.doesNotMatch(handler,/\.run\(\)|INSERT INTO|UPDATE |DELETE FROM/i);
 });
