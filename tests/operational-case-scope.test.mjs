@@ -27,6 +27,7 @@ test("rejects malformed IDs, oversize description and action-bearing context",()
 test("rejects non-object context and nested payloads",()=>{
   assert.equal(validateOperationalCaseInput({...valid,context:[]} ).error,"CASE_CONTEXT_INVALID");
   assert.equal(validateOperationalCaseInput({...valid,context:{nested:{action:"DELETE"}}}).error,"CASE_CONTEXT_VALUE_INVALID");
+  assert.equal(validateOperationalCaseInput({...valid,context:{incident_date:"2026-02-30"}}).error,"CASE_CONTEXT_DATE_INVALID");
 });
 test("mission scope derives client/intervenant and rejects client mismatch",()=>{
   const input={...validateOperationalCaseInput({...valid,mission_id:"M-1"}).normalized};
@@ -57,5 +58,7 @@ test("rejects ambiguous client/company scope without mission",()=>{
 test("mission company scope must match its persisted relationship",()=>{
   const input=validateOperationalCaseInput({...valid,mission_id:"M-1",company_id:"B-1"}).normalized;
   const mission={id:"M-1",client_id:"C-1",intervenant_id:null,company_id:"B-2"};
-  assert.equal(resolveOperationalCaseScope(input,{mission,clientProfile:{id:"C-1"},companyProfile:{id:"B-1",status:"active"}}).error,"MISSION_COMPANY_SCOPE_UNVERIFIABLE");
+  assert.equal(resolveOperationalCaseScope(input,{mission,clientProfile:{id:"C-1"},companyProfile:{id:"B-1",status:"active"}}).error,"MISSION_COMPANY_SCOPE_MISMATCH");
+  const withoutCompanyColumn={id:"M-1",client_id:"C-1",intervenant_id:null};
+  assert.equal(resolveOperationalCaseScope(input,{mission:withoutCompanyColumn,clientProfile:{id:"C-1"},companyProfile:{id:"B-1",status:"active"}}).error,"MISSION_COMPANY_SCOPE_UNVERIFIABLE");
 });
