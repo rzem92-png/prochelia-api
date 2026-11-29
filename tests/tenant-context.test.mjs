@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import worker from "../src/index.js";
-import { listTenantContexts, selectTenantContext } from "../src/tenant-context.js";
+import { listTenantContexts, selectTenantContext, resolveTenantContext } from "../src/tenant-context.js";
 import { bootstrapPersonalTenant } from "../src/tenant-bootstrap.js";
 
 const migration = readFileSync(new URL("../migrations-preview-canonical/0023_tenant_workspace_foundation.sql", import.meta.url), "utf8");
@@ -240,4 +240,41 @@ test("personal tenant bootstrap batch is atomic when the user does not exist", a
   const { sqlite, d1 } = makeD1();
   await assert.rejects(() => bootstrapPersonalTenant(d1, "missing-user", "Workspace"));
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM tenants WHERE kind='PERSONAL' AND created_by_user_id='missing-user'").get().n, 0);
+});
+
+
+test("server tenant resolver derives only an active selected workspace from session and user", async () => {
+  const { sqlite, d1 } = makeD1();
+  assert.equal(await resolveTenantContext(d1, "s1", "u1"), null, "no selected workspace must not fall back");
+  assert.equal(await selectTenantContext(d1, "s1", "u1", "t2"), true);
+  const resolved = await resolveTenantContext(d1, "s1", "u1");
+  assert.deepEqual(resolved, {
+    id: "t2", kind: "ORGANIZATION", name: "Company Two", countryCode: "BE",
+    role: "ADMIN", selectedAt: resolved.selectedAt
+  });
+  assert.ok(resolved.selectedAt);
+  assert.equal(await resolveTenantContext(d1, "s1", "u2"), null, "mismatched user must fail closed");
+  assert.equal(await resolveTenantContext(d1, "missing-session", "u1"), null, "unknown session must fail closed");
+  sqlite.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").run("s-expired","u1","expired-hash","2000-01-01");
+  sqlite.prepare("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)").run("s-expired","t1");
+  assert.equal(await resolveTenantContext(d1, "s-expired", "u1"), null, "expired session must fail closed");
+  sqlite.prepare("UPDATE users SET status='inactive' WHERE id='u1'").run();
+  assert.equal(await resolveTenantContext(d1, "s1", "u1"), null, "inactive account must fail closed");
+});
+
+test("tenant resolver rejects suspended tenant and revoked membership", async () => {
+  const { sqlite, d1 } = makeD1();
+  assert.equal(await selectTenantContext(d1, "s1", "u1", "t2"), true);
+  sqlite.prepare("UPDATE tenants SET status='SUSPENDED' WHERE id='t2'").run();
+  assert.equal(await resolveTenantContext(d1, "s1", "u1"), null);
+  assert.equal(await selectTenantContext(d1, "s1", "u1", "t1"), true);
+  sqlite.prepare("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'").run();
+  assert.equal(await resolveTenantContext(d1, "s1", "u1"), null);
+});
+
+test("tenant resolver rejects missing DB and malformed identity", async () => {
+  await assert.rejects(() => resolveTenantContext(null, "s1", "u1"), /TENANT_CONTEXT_DB_REQUIRED/);
+  const { d1 } = makeD1();
+  await assert.rejects(() => resolveTenantContext(d1, "", "u1"), /TENANT_CONTEXT_IDENTITY_REQUIRED/);
+  await assert.rejects(() => resolveTenantContext(d1, "s1", " "), /TENANT_CONTEXT_IDENTITY_REQUIRED/);
 });
