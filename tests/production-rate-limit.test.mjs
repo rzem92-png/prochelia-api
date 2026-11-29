@@ -22,7 +22,7 @@ class SqliteD1 {
   prepare(sql) {
     this.statements.push(sql);
     const db=this.db;
-    return { bind(...params) { return { first() { return db.prepare(sql).get(...params) || null; } }; };
+    return { bind(...params) { return { first() { return db.prepare(sql).get(...params) || null; } }; } };
   }
   close(){this.db.close();}
 }
