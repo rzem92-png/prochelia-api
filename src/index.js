@@ -966,7 +966,8 @@ export function paymentsConfigured(env) {
 
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
-  if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);\n  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
+  if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const provider = paymentProvider(env);
@@ -984,7 +985,8 @@ async function paymentOnboard(request, env) {
 
 async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
-  if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);\n  if(!paymentsConfigured(env)) return json({ok:true,version:VERSION,payments_enabled:false,next:'PAYMENT_PROVIDER_NOT_CONFIGURED'},200);
+  if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if(!paymentsConfigured(env)) return json({ok:true,version:VERSION,payments_enabled:false,next:'PAYMENT_PROVIDER_NOT_CONFIGURED'},200);
   await ensurePaymentSchema(env);
   let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
@@ -995,7 +997,8 @@ async function paymentStatus(request, env) {
 
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
-  if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);\n  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
+  if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
   await ensurePaymentSchema(env);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
@@ -1069,7 +1072,8 @@ export async function reservePayoutAtomically(env, input) {
 
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
-  if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);\n  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
+  if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -1195,7 +1199,8 @@ async function finalizeWebhookClaim(env,provider,eventId,token) {
   return !!result.meta?.changes;
 }
 
-async function paymentWebhook(request, env) {\n  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
+async function paymentWebhook(request, env) {
+  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
   if(!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
   const boundedBody=await readBoundedWebhookBody(request);
   if(!boundedBody.ok) return json({ok:false,error:boundedBody.error,version:VERSION},boundedBody.status);
@@ -1318,7 +1323,8 @@ async function paymentWebhook(request, env) {\n  if(!paymentsConfigured(env)) re
 
 async function openPaymentDispute(request, env) {
   const auth = await getSessionUser(request, env);
-  if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);\n  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
+  if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if(!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const missionId = clean(body?.mission_id);
