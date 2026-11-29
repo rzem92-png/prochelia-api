@@ -9,7 +9,7 @@ test("Preview D1 backup workflow checks out repository before Wrangler config us
   const exportStep = workflow.indexOf("wrangler@4 d1 export");
   assert.ok(checkout >= 0, "repository checkout must be present");
   assert.ok(exportStep > checkout, "checkout must precede Wrangler export");
-  assert.match(workflow, /uses:\s*actions\/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\s+# v4\.2\.2/);\n  assert.match(workflow, /persist-credentials:\s*false/);
+  assert.match(workflow, /uses:\s*actions\/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\s+# v4\.2\.2/);\n  assert.match(workflow, /uses:\\s*actions\\/setup-node@a0853c24544627f65ddf259abe73b1d18a591444\\s+# v5\\.0\\.0/);\n  assert.match(workflow, /uses:\\s*actions\\/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f\\s+# v6\\.0\\.0/);\n  assert.match(workflow, /persist-credentials:\s*false/);
   assert.match(workflow, /--config wrangler\.preview-migrations\.jsonc/);
 });
 
@@ -27,6 +27,6 @@ test("Backup encrypts export, verifies decrypt integrity and publishes encrypted
   assert.match(workflow, /actual=.*sha256sum/);
   assert.match(workflow, /test "\$expected" = "\$actual"/);
   assert.match(workflow, /rm -f "\$plaintext"/);
-  assert.match(workflow, /prochelia-preview\.sql\.gpg/);
+  assert.match(workflow, /belybuz-preview\.sql\.gpg/);
   assert.match(workflow, /retention-days:\s*7/);
 });
