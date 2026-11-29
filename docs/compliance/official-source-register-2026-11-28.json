@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.14",
+  "registerVersion": "2026-11-29.15",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1472,6 +1472,29 @@
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-01",
       "evidenceNote": "Official Senate project page/text opened 29 Nov 2026; project no.192 was deposited 25 Nov 2026 as an omnibus EU-adaptation bill. Searches in the opened text for Directive (EU) 2024/2831 and 'travail via une plateforme' returned no match. This is a limited negative search only, not an exhaustive legislative-status determination and not enacted law. Recheck JORF/Légifrance after the 2 Dec deadline; counsel must verify current French transposition and PROCHÉLIA scope.",
+      "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "sourceId": "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_NIM_2026_11_29",
+      "jurisdiction": "EU",
+      "activityCode": "PLATFORM_WORK",
+      "scope": "EUR-Lex NIM status snapshot for national transposition measures under Directive (EU) 2024/2831. Search-result data reports France 0 measures and Italy 1; it is a notification-status signal, not a legal conclusion or proof that no national law exists.",
+      "title": "EUR-Lex — National transposition measures (NIM) for Directive (EU) 2024/2831",
+      "publisher": "European Union / EUR-Lex",
+      "officialUrl": "https://eur-lex.europa.eu/legal-content/ES/NIM/?uri=CELEX:32024L2831",
+      "checkedAt": "2026-11-29",
+      "accessLevel": "SEARCH_RESULT_ONLY",
+      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "legalReviewStatus": "PENDING_COUNSEL",
+      "controlImplementationStatus": "UNVERIFIED",
+      "controlIds": [
+        "EU_PLATFORM_WORK_NATIONAL_TRANSPOSITION_STATUS",
+        "FR_PLATFORM_WORK_TRANSPOSITION_STATUS"
+      ],
+      "owner": "LEGAL_COMPLIANCE",
+      "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
+      "reviewDueAt": "2026-12-01",
+      "evidenceNote": "EUR-Lex national-transposition NIM search-result snapshot (official Spanish-language page) reports France 0 measures and Italy 1 for Directive (EU) 2024/2831; the page states national transposition data is updated weekly. Direct open of the French NIM URL was inaccessible in this run. Search-result-only status is not proof that no national law or notification exists. Recheck the full NIM page, JORF/Légifrance after the 2 Dec 2026 deadline, and counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     }
   ]
