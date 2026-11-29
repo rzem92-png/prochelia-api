@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "2026-11-29.4",
+  "matrixVersion": "2026-11-29.5",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2026-12-01",
   "owner": "LEGAL_COMPLIANCE",
@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.4",
+  "sourceRegisterVersion": "2026-11-29.5",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -95,7 +95,8 @@
         "FR_PLATFORM_WORK_MISSION_REPORT_2026",
         "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
         "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
-        "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21"
+        "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
       ],
       "categories": {
         "consumer_platform": {
@@ -318,14 +319,15 @@
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
             "EU_AI_ACT_2024_1689",
-            "EU_AI_OMNIBUS_2026_1744"
+            "EU_AI_OMNIBUS_2026_1744",
+            "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
           ],
           "checkedAt": "2026-11-29",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "AI Act reference plus Regulation 2026/1744 registered from official EUR-Lex search result; updated high-risk application dates and imminent Article 5/50 deadlines noted. Full consolidated text, use-case qualification and controls remain unverified; legal review pending."
+          "evidenceNote": "AI Act and Regulation 2026/1744 plus Commission Article 50 FAQ opened 29 Nov: direct AI-interaction notice (unless obvious), machine-readable marking for generated/manipulated content where applicable; limited pre-2-Aug-2026 marking transition ends 2 Dec 2026. Nexus Supra use-case/role classification, notices, marking and controls remain UNVERIFIED; legal review pending."
         },
         "local_licensing": {
           "status": "SOURCE_REGISTERED",
@@ -444,7 +446,8 @@
         "EU_PLATFORM_WORK_2024_2831",
         "EU_PSD2_2015_2366",
         "EU_UNFAIR_COMMERCIAL_PRACTICES_2005_29",
-        "EU_AI_OMNIBUS_2026_1744"
+        "EU_AI_OMNIBUS_2026_1744",
+        "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
       ],
       "categories": {
         "consumer_platform": {
@@ -650,14 +653,15 @@
           "status": "SOURCE_REGISTERED",
           "sourceIds": [
             "EU_AI_ACT_2024_1689",
-            "EU_AI_OMNIBUS_2026_1744"
+            "EU_AI_OMNIBUS_2026_1744",
+            "EU_AI_ACT_ARTICLE_50_TRANSPARENCY_2026"
           ],
           "checkedAt": "2026-11-29",
-          "reviewDueAt": "2027-02-25",
+          "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "AI Act reference plus Regulation 2026/1744 registered from official EUR-Lex search result; updated high-risk application dates and imminent Article 5/50 deadlines noted. Full consolidated text, use-case qualification and controls remain unverified; legal review pending."
+          "evidenceNote": "AI Act and Regulation 2026/1744 plus Commission Article 50 FAQ opened 29 Nov: direct AI-interaction notice (unless obvious), machine-readable marking for generated/manipulated content where applicable; limited pre-2-Aug-2026 marking transition ends 2 Dec 2026. Nexus Supra use-case/role classification, notices, marking and controls remain UNVERIFIED; legal review pending."
         },
         "local_licensing": {
           "status": "NOT_RESEARCHED",
@@ -876,12 +880,19 @@
             "DZ_PRIVACY_LAW_18_07",
             "DZ_PRIVACY_AMENDMENT_25_11"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_DPO_DESIGNATION",
+            "DZ_PROCESSING_REGISTER",
+            "DZ_PROFILING",
+            "DZ_BIOMETRIC_SCOPE",
+            "DZ_DATA_BREACH"
+          ]
         },
         "retention_rights": {
           "status": "SOURCE_REGISTERED",
@@ -889,12 +900,18 @@
             "DZ_PRIVACY_LAW_18_07",
             "DZ_PRIVACY_AMENDMENT_25_11"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_PROCESSING_REGISTER",
+            "DZ_AUTOMATED_LOGBOOK",
+            "DZ_RETENTION_SCHEDULE",
+            "DZ_RIGHTS"
+          ]
         },
         "processor_contracts_transfers": {
           "status": "SOURCE_REGISTERED",
@@ -902,12 +919,17 @@
             "DZ_PRIVACY_LAW_18_07",
             "DZ_PRIVACY_AMENDMENT_25_11"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_PROCESSOR_REGISTER",
+            "DZ_RECIPIENTS_ABROAD",
+            "DZ_TRANSFER_SCOPE"
+          ]
         },
         "DPIA": {
           "status": "SOURCE_REGISTERED",
@@ -915,12 +937,16 @@
             "DZ_PRIVACY_LAW_18_07",
             "DZ_PRIVACY_AMENDMENT_25_11"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_IMPACT_ASSESSMENT_SCREENING",
+            "DZ_HIGH_RISK_SCOPE_REVIEW"
+          ]
         },
         "professional_qualifications_insurance": {
           "status": "NOT_RESEARCHED",
@@ -953,22 +979,33 @@
             "DZ_PRIVACY_LAW_18_07",
             "DZ_PRIVACY_AMENDMENT_25_11"
           ],
-          "checkedAt": "2026-11-28",
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official references registered; scope and national/local applicability require counsel; implementation remains unverified."
+          "evidenceNote": "JORADP JO 48/2025, Law 25-11 opened 29 Nov: adds definitions for profiling/biometrics/pseudonymization and personal-data breach; DPO designation provisions, controller/processor activity registers and automated operation logbooks. Impact-assessment provisions in the special law-enforcement title are not assumed to apply to ordinary platform processing. Current consolidated scope, formalities, transfers, and implementation remain for local counsel.",
+          "controlIds": [
+            "DZ_AUTOMATED_LOGBOOK",
+            "DZ_DATA_BREACH",
+            "DZ_SECURITY_MEASURES"
+          ]
         },
         "AI_governance": {
-          "status": "NOT_RESEARCHED",
-          "sourceIds": [],
-          "checkedAt": "2026-11-28",
+          "status": "SOURCE_REGISTERED",
+          "sourceIds": [
+            "DZ_PRIVACY_AMENDMENT_25_11"
+          ],
+          "checkedAt": "2026-11-29",
           "reviewDueAt": "2027-02-25",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "No official source/territorial qualification completed in this cycle; market stays blocked and counsel required."
+          "evidenceNote": "Limited source coverage only: Law 25-11 defines profiling and adds automated-decision restrictions in its special law-enforcement processing title. No general Algerian AI governance framework or applicability analysis completed; local counsel required.",
+          "controlIds": [
+            "DZ_PROFILING_SCOPE",
+            "DZ_AUTOMATED_DECISION_SCOPE"
+          ]
         },
         "local_licensing": {
           "status": "SOURCE_REGISTERED",
