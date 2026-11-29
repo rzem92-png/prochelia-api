@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.4",
+  "sourceRegisterVersion": "2026-11-29.5",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
@@ -95,7 +95,8 @@
         "FR_PLATFORM_WORK_MISSION_REPORT_2026",
         "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
         "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
-        "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21"
+        "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+        "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023"
       ],
       "categories": {
         "consumer_platform": {
@@ -347,14 +348,15 @@
             "FR_PLATFORM_WORK_MISSION_REPORT_2026",
             "FR_PLATFORM_WORK_PROPOSITION_3081_2026",
             "FR_PLATFORM_WORK_PRECOMPTE_SOCIAL_2027",
-            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21"
+            "FR_PLATFORM_WORK_TRANSPOSE_STATUS_2026_10_21",
+            "FR_PLATFORM_WORK_PRECOMPTE_TRANSITION_2023"
           ],
           "checkedAt": "2026-11-29",
           "reviewDueAt": "2026-12-01",
           "owner": "LEGAL_COMPLIANCE",
           "legalReviewStatus": "PENDING_COUNSEL",
           "controlImplementationStatus": "UNVERIFIED",
-          "evidenceNote": "Official EUR-Lex PDF opened 29 Nov: Directive 2024/2831 scope includes work organisation with automated monitoring/decision systems; pure directory listings without further involvement are excluded; algorithmic/data protections also apply to non-employees. Deadline 2 Dec 2026. Official Assembly transcript 21 Oct says transposition bill is being drafted and completion by deadline uncertain. Official Légifrance L613-6-1 opened: conditional social/tax precompte, monthly declaration/remittance and provider-identification requirements; mandatory relevant-receipt date 1 Jan 2027 with voluntary phased rollout from 2026 per law. Applicability to PROCHÉLIA is undetermined; counsel review required."
+          "evidenceNote": "Official Légifrance L613-6-1 opened 29 Nov (current at 27 Nov; amended by Law 2025-1403 arts 42/45): withholding, monthly reporting/remittance, provider-identification; penalties updated to 3,250 EUR provider and 15,000 EUR/platform per provider for identification failures and up to 5% for precompte failure. Law 2023-1250 Article 6 transition identified via official search result: relevant receipts from 1 Jan 2027, voluntary phased rollout from 1 Jan 2026; page open returned 403 so SEARCH_RESULT_ONLY. Directive transposition status remains NOT VERIFIED; ministerial mission report and parliamentary statement are not enacted law. PROCHÉLIA qualification, decrees/orders and counsel review remain pending."
         },
         "advertising_competition": {
           "status": "SOURCE_REGISTERED",
@@ -4422,5 +4424,6 @@
       },
       "reviewDueAt": "2027-02-25"
     }
-  ]
+  ],
+  "registerVersion": "2026-11-29.5"
 }
