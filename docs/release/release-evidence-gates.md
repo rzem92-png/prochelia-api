@@ -129,3 +129,9 @@ For each checkbox, record:
 - Current health of the hardcoded API endpoint `https://prochelia-api.rzem92.workers.dev` could not be verified from this environment (web fetch/DNS unavailable); do not rely on historical health results.
 
 - Current main `index.html` blob is identical to the 12 Nov production Pages deployment. Source audit: **163 localStorage references**, including seeded client/intervenant records and a demo mission, plus local business-state persistence. The current main page is static (`uses_functions=false`), so this is not server-backed proof and is a launch blocker. No data was modified. PR #118 Preview output is the safe shell, not a replacement production application; it remains draft and must not be merged/deployed without a human decision.
+
+
+## Compliance evidence refresh — 29 Nov 2026
+- PR #504 exact head `bb2ee0e50d4400b23d23fa0b3e606e8cbde3c556`: 46 sources / 16 territories / 20 categories / 5 activity models; metadata tests **31/31 PASS**, V7 **72/72 PASS**, Worker build validation **PASS** (no deploy).
+- Official Assembly resolution proposal 3187 (22 Sep 2026) opened; it is non-binding, and its authors' assertion of no transposition is not proof of Government status or enacted law. France's Platform Work Directive transposition deadline is 2 Dec 2026; status/qualification remain pending official docket and counsel review.
+- EU AI Act Article 50 FAQ and Algeria Law 25-11 JORADP source opened and registered; controls remain UNVERIFIED and market activation stays false.
