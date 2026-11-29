@@ -124,3 +124,6 @@ For each checkbox, record:
 - PR #118 in `-prochelia` `73dac7e3009dc3d4d1ef3969b34a950ca4dff29e`: Origin-gate syntax corrected at all 3 wrappers; Pages Preview 103/103 PASS. Draft only; API Worker not deployed.
 
 **Still NO-GO:** no PR merge, production deploy, migration, payment activation, Stripe Sandbox E2E, R2 backup/restore, tenant-isolation/API E2E, or human legal/operational approval. This snapshot is evidence of checks only, not release approval.
+
+- Production Pages environment contains `SUPRA_API_ORIGIN=https://feat-supra-intelligence-governance-v1-prochelia-api.rzem92.workers.dev/`; Cloudflare GET confirms that Worker script is **404/not present**. The current static `index.html` source does not reference that variable and Pages `uses_functions=false`, so its runtime use is unproven; treat as stale configuration drift requiring review, not as a confirmed active dependency.
+- Current health of the hardcoded API endpoint `https://prochelia-api.rzem92.workers.dev` could not be verified from this environment (web fetch/DNS unavailable); do not rely on historical health results.
