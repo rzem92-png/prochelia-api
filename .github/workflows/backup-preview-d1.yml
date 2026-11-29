@@ -104,7 +104,7 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/belybuz-backup"
           npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/belybuz-backup/belybuz-preview.sql"
-          test -s "$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
+          test -s "$RUNNER_TEMP/belybuz-backup/belybuz-preview.sql"
 
       - name: Chiffrer et vérifier l'export
         shell: bash
@@ -113,15 +113,15 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          plaintext="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
+          plaintext="$RUNNER_TEMP/belybuz-backup/belybuz-preview.sql"
           encrypted="$RUNNER_TEMP/belybuz-backup/belybuz-preview.sql.gpg"
           printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$encrypted" "$plaintext"
           test -s "$encrypted"
           expected="$(sha256sum "$plaintext" | cut -d ' ' -f 1)"
           printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$encrypted" > "$RUNNER_TEMP/belybuz-backup/decrypted-check.sql"
-          actual="$(sha256sum "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql" | cut -d ' ' -f 1)"
+          actual="$(sha256sum "$RUNNER_TEMP/belybuz-backup/decrypted-check.sql" | cut -d ' ' -f 1)"
           test "$expected" = "$actual"
-          rm -f "$plaintext" "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql"
+          rm -f "$plaintext" "$RUNNER_TEMP/belybuz-backup/decrypted-check.sql"
           printf 'database=%s\ncreated_utc=%s\nencrypted_file=belybuz-preview.sql.gpg\n' "$DB_NAME" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/belybuz-backup/README.txt"
 
       - name: Publier uniquement l'archive chiffrée
@@ -129,7 +129,7 @@ jobs:
         with:
           name: belybuz-preview-d1-encrypted-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/prochelia-backup/prochelia-preview.sql.gpg
-            ${{ runner.temp }}/prochelia-backup/README.txt
+            ${{ runner.temp }}/belybuz-backup/belybuz-preview.sql.gpg
+            ${{ runner.temp }}/belybuz-backup/README.txt
           if-no-files-found: error
           retention-days: 7
