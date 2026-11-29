@@ -34,6 +34,24 @@ function fakeD1({missingTables=[],missingColumns=[],missingIndexes=[],missingTri
   const queries=[];
   let writes=0;
   const tables=TABLES.filter(x=>!missingTables.includes(x));
+  const indexSql={
+    idx_payment_tx_mission:"CREATE INDEX idx_payment_tx_mission ON payment_transactions(mission_id,created_at)",
+    idx_payment_tx_intervenant:"CREATE INDEX idx_payment_tx_intervenant ON payment_transactions(intervenant_id,status,created_at)",
+    idx_payout_user:"CREATE INDEX idx_payout_user ON payout_requests(user_id,status,requested_at)",
+    idx_wallet_ledger_user_date:"CREATE INDEX idx_wallet_ledger_user_date ON payment_wallet_ledger(user_id,created_at)",
+    idx_wallet_ledger_tx:"CREATE INDEX idx_wallet_ledger_tx ON payment_wallet_ledger(transaction_id)",
+    idx_payment_webhook_claims_status_lease:"CREATE INDEX idx_payment_webhook_claims_status_lease ON payment_webhook_claims(status,lease_expires_at)",
+    idx_webhook_settlement_transaction_once:"CREATE UNIQUE INDEX idx_webhook_settlement_transaction_once ON payment_webhook_settlements(transaction_id,settlement_type) WHERE transaction_id IS NOT NULL",
+    idx_webhook_settlement_payout_once:"CREATE UNIQUE INDEX idx_webhook_settlement_payout_once ON payment_webhook_settlements(payout_id,settlement_type) WHERE payout_id IS NOT NULL",
+    idx_webhook_settlements_unapplied:"CREATE INDEX idx_webhook_settlements_unapplied ON payment_webhook_settlements(applied,created_at)"
+  };
+  const triggerSql={
+    trg_payment_wallet_ledger_require_wallet:"CREATE TRIGGER trg_payment_wallet_ledger_require_wallet BEFORE INSERT ON payment_wallet_ledger BEGIN SELECT RAISE(ABORT,'payment_wallet_not_found_or_currency_mismatch') WHERE NOT EXISTS (SELECT 1 FROM wallets WHERE user_id=NEW.user_id AND currency=NEW.currency); END",
+    trg_payment_wallet_ledger_guard_balances:"CREATE TRIGGER trg_payment_wallet_ledger_guard_balances BEFORE INSERT ON payment_wallet_ledger BEGIN SELECT RAISE(ABORT,'payment_wallet_integer_overflow'); SELECT RAISE(ABORT,'payment_wallet_negative_protected_balance') WHERE pending_delta_cents < 0 OR reserved_delta_cents < 0 OR paid_delta_cents < 0; END",
+    trg_payment_wallet_ledger_apply:"CREATE TRIGGER trg_payment_wallet_ledger_apply AFTER INSERT ON payment_wallet_ledger BEGIN UPDATE wallets SET available_cents=available_cents+NEW.available_delta_cents,pending_cents=pending_cents+NEW.pending_delta_cents,reserved_cents=reserved_cents+NEW.reserved_delta_cents,paid_cents=paid_cents+NEW.paid_delta_cents WHERE user_id=NEW.user_id; END",
+    trg_payment_wallet_ledger_no_update:"CREATE TRIGGER trg_payment_wallet_ledger_no_update BEFORE UPDATE ON payment_wallet_ledger BEGIN SELECT RAISE(ABORT,'payment_wallet_ledger_immutable'); END",
+    trg_payment_wallet_ledger_no_delete:"CREATE TRIGGER trg_payment_wallet_ledger_no_delete BEFORE DELETE ON payment_wallet_ledger BEGIN SELECT RAISE(ABORT,'payment_wallet_ledger_immutable'); END"
+  };
   const indexes=INDEXES.filter(x=>!missingIndexes.includes(x));
   const triggers=TRIGGERS.filter(x=>!missingTriggers.includes(x));
   return {
@@ -49,10 +67,10 @@ function fakeD1({missingTables=[],missingColumns=[],missingIndexes=[],missingTri
             return {results:tables.filter(x=>params.includes(x)).map(name=>({name}))};
           }
           if(sql.includes("sqlite_master")&&sql.includes("type='index'")){
-            return {results:indexes.filter(x=>params.includes(x)).map(name=>({name}))};
+            return {results:indexes.filter(x=>params.includes(x)).map(name=>({name,sql:weakenedIndexes.includes(name)?indexSql[name].replace("CREATE UNIQUE INDEX","CREATE INDEX").replace(/ WHERE .+$/,""):indexSql[name]}))};
           }
           if(sql.includes("sqlite_master")&&sql.includes("type='trigger'")){
-            return {results:triggers.filter(x=>params.includes(x)).map(name=>({name}))};
+            return {results:triggers.filter(x=>params.includes(x)).map(name=>({name,sql:weakenedTriggers.includes(name)?triggerSql[name].replace(/BEGIN[\\s\\S]*END$/,"BEGIN SELECT 1; END"):triggerSql[name]}))};
           }
           const m=sql.match(/^PRAGMA table_info\(([^)]+)\)$/);
           if(m){
@@ -92,6 +110,13 @@ test("missing claim token or payment columns fail closed",async()=>{
 
 test("missing immutable ledger trigger or settlement index fails closed",async()=>{
   const db=fakeD1({missingTriggers:["trg_payment_wallet_ledger_no_delete"],missingIndexes:["idx_webhook_settlement_transaction_once"]});
+  await assert.rejects(()=>assertPaymentSchemaReady({DB:db}),/PAYMENT_SCHEMA_NOT_MIGRATED/);
+  assert.equal(db.writes,0);
+});
+
+
+test("same-named weakened SQL trigger/index definitions fail closed",async()=>{
+  const db=fakeD1({weakenedTriggers:["trg_payment_wallet_ledger_no_delete"],weakenedIndexes:["idx_webhook_settlement_transaction_once"]});
   await assert.rejects(()=>assertPaymentSchemaReady({DB:db}),/PAYMENT_SCHEMA_NOT_MIGRATED/);
   assert.equal(db.writes,0);
 });
