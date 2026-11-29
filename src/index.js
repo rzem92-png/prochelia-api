@@ -1699,6 +1699,11 @@ async function copilotRecommend(env, input) {
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
   const body=await readJson(request)||{};
+  // Non-manager callers cannot attach arbitrary entity/mission identifiers.
+  // Ownership binding is not yet implemented for this API, so fail closed.
+  if(gate.auth.user.role!=='gerante' && ['client_id','company_id','intervenant_id','mission_id'].some(k=>clean(body[k]))) {
+    return json({ok:false,error:'CASE_OWNERSHIP_BINDING_REQUIRED',version:VERSION},403);
+  }
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
   const impact=String(body.impact_level||'LOW').toUpperCase();
