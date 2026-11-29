@@ -24,11 +24,7 @@ test("payment capability is explicitly fail-closed and not live", () => {
   assert.match(infoBlock, /release_gate:\s*'NO_GO'/);
 });
 
-test("payment handlers have no route registration in the main dispatch", () => {
-  const dispatchStart = source.indexOf("async function handleBase");
-  const dispatchEnd = source.indexOf("/* ============================================================", dispatchStart);
-  assert.notEqual(dispatchStart, -1, "main dispatch must be found");
-  assert.notEqual(dispatchEnd, -1, "main dispatch end marker must be found");
-  const dispatch = source.slice(dispatchStart, dispatchEnd);
-  assert.doesNotMatch(dispatch, /url\.pathname\s*===\s*['"]\/api\/payments\//);
+test("payment handlers have no route registration anywhere in the source", () => {
+  assert.doesNotMatch(source, /(?:url|u)\\.pathname\\s*===\\s*['"]\\/api\\/payments\\//);
+  assert.doesNotMatch(source, /path\\s*===\\s*['"]\\/api\\/payments\\//);
 });
