@@ -1107,7 +1107,7 @@ async function payoutRequest(request, env) {
   const amount = moneyCents(body?.amount_eur);
   const mode = clean(body?.mode) || 'standard';
   const idem = clean(request.headers.get('idempotency-key')) || clean(body?.idempotency_key);
-  if (amount === null || amount <= 0 || !['standard','express'].includes(mode) || !idem || idem.length > 200) {
+  if (amount === null || amount <= 0 || !['standard','express'].includes(mode) || !idem || idem.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(idem)) {
     return json({ok:false,error:'INVALID_PAYOUT_REQUEST',version:VERSION},400);
   }
 
