@@ -7,7 +7,7 @@
   "legalReviewStatus": "PENDING_COUNSEL",
   "controlImplementationStatus": "UNVERIFIED",
   "marketActivationAllowed": false,
-  "sourceRegisterVersion": "2026-11-29.9",
+  "sourceRegisterVersion": "2026-11-29.10",
   "activityModels": [
     "SERVICE_MARKETPLACE_INTERMEDIATION",
     "DIRECT_SERVICE_PROVIDER",
