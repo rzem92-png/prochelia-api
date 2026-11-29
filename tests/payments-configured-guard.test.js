@@ -25,11 +25,11 @@ test("disabled payment routes fail before runtime schema creation or request-bod
     const body=source.slice(start,end);
     const guard=body.indexOf("if(!paymentsConfigured(env))");
     assert.ok(guard>=0,name+" must have an early PSP guard");
-    assert.ok(guard<body.indexOf("ensurePaymentSchema(env)"),name+" guard must precede DDL");
+    assert.ok(guard<body.indexOf("paymentSchemaGate(env)"),name+" guard must precede DDL");
     assert.ok(guard<body.indexOf("readJson(request)"),name+" guard must precede body reads");
   }
   const status=source.slice(source.indexOf("async function paymentStatus"),source.indexOf("\nasync function ",source.indexOf("async function paymentStatus")+10));
-  assert.ok(status.indexOf("paymentsConfigured(env)")<status.indexOf("ensurePaymentSchema(env)"));
+  assert.ok(status.indexOf("paymentsConfigured(env)")<status.indexOf("paymentSchemaGate(env)"));
   assert.ok(status.includes("payments_enabled:false"));
   const webhook=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("\nasync function openPaymentDispute"));
   assert.ok(webhook.indexOf("paymentsConfigured(env)")<webhook.indexOf("readBoundedWebhookBody(request)"));
@@ -44,4 +44,16 @@ test("manual settlement handlers stay fail-closed without PSP adapter",()=>{
     assert.match(body,/PSP_.*REQUIRED/);
     assert.doesNotMatch(body,/ensurePaymentSchema\(env\)/);
   }
+});
+
+test("payment schema readiness is read-only and the readiness job does not create payment tables",()=>{
+  const helper=source.slice(source.indexOf("export async function assertPaymentSchemaReady"),source.indexOf("async function paymentSchemaGate"));
+  assert.doesNotMatch(helper,/CREATE TABLE|CREATE INDEX|INSERT INTO|UPDATE |DELETE FROM/);
+  assert.match(helper,/sqlite_master/);
+  assert.match(helper,/PRAGMA table_info/);
+  assert.match(helper,/claim_token/);
+  const check=source.slice(source.indexOf("async function productionConfigCheck"),source.indexOf("async function finalProductionAudit"));
+  assert.doesNotMatch(check,/ensurePaymentSchema\(env\)/);
+  assert.match(check,/payment_webhook_claims/);
+  assert.match(check,/payment_webhook_settlements/);
 });
