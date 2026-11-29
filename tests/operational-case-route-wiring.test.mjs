@@ -35,5 +35,7 @@ test("operational execution rejects caller actions and restricts stored actions"
   assert.match(execution,/!==['\"]NOTIFY/);
   assert.match(execution,/ACTION_TARGET_SCOPE_MISMATCH/);
   assert.match(execution,/ACTION_PAYLOAD_FIELD_NOT_ALLOWED/);
+  assert.match(execution,/CASE_MISSION_SCOPE_INTEGRITY_FAILED/);
+  assert.match(execution,/All action schemas and targets are checked before the first side effect/);
   assert.match(execution,/SELECT id FROM users WHERE id=\? AND status=\?/);
 });
