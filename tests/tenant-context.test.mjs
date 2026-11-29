@@ -185,11 +185,18 @@ test("tenant context listing fails closed when D1 reports unsuccessful query", a
 });
 
 test("tenant selection fails closed when D1 reports unsuccessful write", async () => {
+  const { d1 } = makeD1();
   const db = {
-    prepare() {
+    prepare(sql) {
+      const statement = d1.prepare(sql);
       return {
-        bind() { return this; },
-        run() { return { success: false, meta: { changes: 1 } }; }
+        bind(...values) { statement.bind(...values); return this; },
+        all() { return statement.all(); },
+        first() { return statement.first(); },
+        run() {
+          if (sql.includes("INSERT INTO tenant_session_context")) return { success: false, meta: { changes: 1 } };
+          return statement.run();
+        }
       };
     }
   };
