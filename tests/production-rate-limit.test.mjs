@@ -7,7 +7,7 @@ function json(data, status=200, headers={}) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
 }
 function request(method="POST", path="/api/mission", headers={}) {
-  return new Request("https://belybuz.test"+path, { method, headers });
+  return new Request("https://belybuz.test"+path, { method, headers: {"CF-Connecting-IP":"203.0.113.10", ...headers} });
 }
 class SqliteD1 {
   constructor() {
@@ -40,7 +40,7 @@ test("GET/HEAD bypass the limiter without touching D1", async()=>{
 
 test("ignores X-Forwarded-For and fails closed when Cloudflare IP is absent",async()=>{
   const db=new SqliteD1();
-  const result=await run(request("POST","/api/auth/login",{"X-Forwarded-For":"198.51.100.1"}),db);
+  const result=await run(new Request("https://belybuz.test/api/auth/login",{method:"POST",headers:{"X-Forwarded-For":"198.51.100.1"}}),db);
   assert.equal(result.ok,false);assert.equal(result.response.status,503);
   assert.equal((await result.response.json()).error,"RATE_LIMIT_TRUSTED_IP_UNAVAILABLE");
   assert.equal(db.statements.length,0);
