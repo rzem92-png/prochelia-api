@@ -42,9 +42,9 @@ export async function productionRateLimit(request, env, json, version, nowSecond
   }
 
   const bucket = (sensitive ? "SENSITIVE" : "GENERAL") + ":" + path;
-  const subject = await hashSubject(ip, path);
   const start = new Date(Math.floor(nowSeconds / WINDOW_SECONDS) * WINDOW_SECONDS * 1000).toISOString();
   try {
+    const subject = await hashSubject(ip, path);
     const row = await env.DB.prepare(`INSERT INTO security_rate_limits
       (id,bucket,subject_hash,window_start,request_count)
       VALUES(?,?,?,?,1)
