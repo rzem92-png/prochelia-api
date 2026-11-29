@@ -25,6 +25,10 @@ test("payment capability is explicitly fail-closed and not live", () => {
 });
 
 test("payment handlers have no route registration anywhere in the source", () => {
-  assert.doesNotMatch(source, /(?:url|u)\\.pathname\\s*===\\s*['"]\\/api\\/payments\\//);
-  assert.doesNotMatch(source, /path\\s*===\\s*['"]\\/api\\/payments\\//);
+  const registered = [
+    "url.pathname === '/api/payments/",
+    "u.pathname === '/api/payments/",
+    "path === '/api/payments/"
+  ].some((needle) => source.includes(needle));
+  assert.equal(registered, false);
 });
