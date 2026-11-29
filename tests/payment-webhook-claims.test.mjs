@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 
 const source=await readFile(new URL("../src/index.js",import.meta.url),"utf8");
+const processorMigration=await readFile(new URL("../migrations/0005_payment_processor_schema.sql",import.meta.url),"utf8");
 const walletMigration=await readFile(new URL("../migrations/0004_atomic_wallet_ledger.sql",import.meta.url),"utf8");
 const migration=await readFile(new URL("../migrations/0006_payment_webhook_idempotency.sql",import.meta.url),"utf8");
 const fencingMigration=await readFile(new URL("../migrations/0007_payment_webhook_claim_fencing.sql",import.meta.url),"utf8");
-const schema=source.slice(source.indexOf("async function ensurePaymentSchema"),source.indexOf("async function paymentWebhook"));
+const schema=[processorMigration,walletMigration,migration,fencingMigration].join("\n");
 
 test("webhook claims have unique provider/event key and lease recovery fields",()=>{
   assert.match(schema,/CREATE TABLE IF NOT EXISTS payment_webhook_claims/);
@@ -123,7 +124,7 @@ test("HMAC signature comparison avoids direct string equality",()=>{
 });
 
 test("webhook fails closed when migration schema is absent and performs no request-time DDL",()=>{
-  const helper=source.slice(source.indexOf("async function assertPaymentWebhookSchema"),source.indexOf("async function reserveWebhookClaim"));
+  const helper=source.slice(source.indexOf("export async function assertPaymentSchemaReady"),source.indexOf("async function reserveWebhookClaim"));
   assert.match(helper,/sqlite_master/);
   assert.match(helper,/PAYMENT_SCHEMA_NOT_MIGRATED/);
   const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
@@ -179,7 +180,7 @@ test("transaction and payout ledger writes are fenced by current claim token",()
 });
 test("migration adds the fencing column without request-time DDL",()=>{
   assert.match(fencingMigration,/ALTER TABLE payment_webhook_claims ADD COLUMN claim_token TEXT/);
-  const helper=source.slice(source.indexOf("async function assertPaymentWebhookSchema"),source.indexOf("async function reserveWebhookClaim"));
+  const helper=source.slice(source.indexOf("export async function assertPaymentSchemaReady"),source.indexOf("async function reserveWebhookClaim"));
   assert.match(helper,/PRAGMA table_info\(payment_webhook_claims\)/);
   assert.match(helper,/claim_token/);
 });
