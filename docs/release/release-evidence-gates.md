@@ -135,3 +135,5 @@ For each checkbox, record:
 - PR #504 exact head `bb2ee0e50d4400b23d23fa0b3e606e8cbde3c556`: 46 sources / 16 territories / 20 categories / 5 activity models; metadata tests **31/31 PASS**, V7 **72/72 PASS**, Worker build validation **PASS** (no deploy).
 - Official Assembly resolution proposal 3187 (22 Sep 2026) opened; it is non-binding, and its authors' assertion of no transposition is not proof of Government status or enacted law. France's Platform Work Directive transposition deadline is 2 Dec 2026; status/qualification remain pending official docket and counsel review.
 - EU AI Act Article 50 FAQ and Algeria Law 25-11 JORADP source opened and registered; controls remain UNVERIFIED and market activation stays false.
+
+- Table-presence recheck: Preview D1 has `d1_migrations` and backup tables, but **no** `tenants`, `tenant_memberships`, `tenant_invitations`, `tenant_session_context`, `payment_accounts`, `payment_transactions`, `payment_webhook_claims` or `payment_webhook_settlements`. Production and restore-validation D1 lack all of those plus migration/backup ledgers. Tenant and PSP schemas remain candidate migrations only.
