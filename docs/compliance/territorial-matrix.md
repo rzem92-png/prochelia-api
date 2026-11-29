@@ -1,7 +1,7 @@
 # PROCHÉLIA — matrice de conformité territoriale et par modèle
 
 > **État : DRAFT / NO-GO.** Ce document est un registre de qualification et de preuves, pas un avis juridique ni une attestation de conformité. Aucune ligne n'est déclarée « conforme » sans preuve d'implémentation, test et validation du responsable compétent.  
-> **Revue des sources : 2026-11-29.** Chaque source doit être recontrôlée avant lancement et lors d'un changement de territoire, d'activité, de flux de données ou de paiement.
+> **Revue des sources : 2026-11-29.7.** Chaque source doit être recontrôlée avant lancement et lors d'un changement de territoire, d'activité, de flux de données ou de paiement.
 
 ## 1. Périmètre à confirmer
 
@@ -169,3 +169,11 @@ Les éléments suivants sont des exigences de conception, **pas des preuves de c
 - France — proposition de loi n°3081, déposée 23/07/2026 : https://www.assemblee-nationale.fr/dyn/17/textes/l17b3081_proposition-loi ; proposition de résolution n°3187, enregistrée 22/09/2026 (page officielle ouverte 29/11; non-binding) : https://www.assemblee-nationale.fr/dyn/opendata/PNREANR5L17B3187.html
 - UE — règlement Digital Omnibus AI 2026/1744 (en vigueur, modifie les dates AI Act) : https://eur-lex.europa.eu/eli/reg/2026/1744/oj
 - UE — FAQ Commission obligations transparence Art.50 AI Act (page ouverte 29/11; mise à jour 24/07/2026) : https://digital-strategy.ec.europa.eu/en/faqs/transparency-obligations-under-article-50-ai-act
+
+
+### Point de contrôle — transposition travail via plateformes (29 novembre 2026)
+
+Le registre officiel EUR-Lex de mesures nationales de transposition de la directive (UE) 2024/2831 indique actuellement **France : 0 mesure communiquée** dans le résultat de recherche consulté le 29/11/2026. Le registre est annoncé comme mis à jour hebdomadairement; la page complète n'a pas pu être ouverte dans cette session. Ce constat ne prouve pas l'absence d'une loi nationale ni l'état définitif de la transposition. Le délai de transposition est le **2 décembre 2026**. Recontrôler le JORF/Légifrance et EUR-Lex après cette date; qualification de PROCHÉLIA, statut intervenants et contrôles algorithmiques restent à valider par conseil.
+
+- EUR-Lex — registre national de transposition (résultat consulté, accès SEARCH_RESULT_ONLY) : https://eur-lex.europa.eu/legal-content/ES/NIM/?uri=celex:32024L2831
+- Directive — article 29 et échéance 02/12/2026 : https://eur-lex.europa.eu/eli/dir/2024/2831/oj/fra
