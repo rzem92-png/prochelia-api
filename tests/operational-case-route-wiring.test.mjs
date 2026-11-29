@@ -32,7 +32,7 @@ test("operational execution rejects caller actions and restricts stored actions"
   assert.match(execution,/CALLER_ACTIONS_NOT_ALLOWED/);
   assert.match(execution,/NO_SERVER_APPROVED_ACTIONS/);
   assert.match(execution,/ACTION_TYPE_NOT_ALLOWED/);
-  assert.match(execution,/!== 'NOTIFY'/);
+  assert.match(execution,/!==['\"]NOTIFY/);
   assert.match(execution,/ACTION_TARGET_SCOPE_MISMATCH/);
   assert.match(execution,/ACTION_PAYLOAD_FIELD_NOT_ALLOWED/);
   assert.match(execution,/SELECT id FROM users WHERE id=\? AND status=\?/);
