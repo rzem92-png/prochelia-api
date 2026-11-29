@@ -1,5 +1,5 @@
 {
-  "registerVersion": "2026-11-29.11",
+  "registerVersion": "2026-11-29.12",
   "checkedAt": "2026-11-29",
   "reviewDueAt": "2027-02-25",
   "marketActivationAllowed": false,
@@ -1328,12 +1328,12 @@
       "activityCode": "PAYMENTS_PSP_PAYOUTS",
       "scope": "Cross-border payments, settlement, foreign-currency accounts and current transactions with foreign parties; relevant to FR/DZ marketplace payouts, commissions and conversion only if those flows are proposed.",
       "title": "Règlement n° 26-02 du 23 juillet 2026 — transactions courantes avec l’étranger et comptes devises",
-      "publisher": "Banque d’Algérie",
-      "officialUrl": "https://www.bank-of-algeria.dz/devises-reglement/",
+      "publisher": "Journal officiel de la République algérienne / Banque d’Algérie",
+      "officialUrl": "https://www.joradp.dz/FTP/JO-FRANCAIS/2026/F2026058.pdf",
       "publicationDate": "2026-07-23",
       "checkedAt": "2026-11-29",
-      "accessLevel": "SEARCH_RESULT_ONLY",
-      "sourceStatus": "SEARCH_RESULT_ONLY",
+      "accessLevel": "PAGE_OPENED",
+      "sourceStatus": "REFERENCE_CHECKED",
       "legalReviewStatus": "PENDING_LOCAL_COUNSEL",
       "controlImplementationStatus": "UNVERIFIED",
       "controlIds": [
@@ -1344,7 +1344,7 @@
       "owner": "LEGAL_COMPLIANCE_LOCAL_COUNSEL",
       "reviewer": "AUTOMATED_SOURCE_DISCOVERY",
       "reviewDueAt": "2026-12-15",
-      "evidenceNote": "Official Banque d’Algérie page search result identifies Reg 26-02 dated 23 July 2026 amending Reg 07-01 on current transactions with foreign parties and foreign-currency accounts; page open timed out. Exact text, permits, banking channels, settlement and PROCHÉLIA flows are not verified; local counsel/PSP review required.",
+      "evidenceNote": "Opened the official Algerian Journal officiel no. 58, dated 12 August 2026, pages 27–28, containing Regulation 26-02 dated 23 July 2026. Article 2 replaces Article 61 of Regulation 07-01: export proceeds are to be repatriated within 120 days from shipment/service completion; credit beyond 120 and up to 180 days requires prior export-credit insurance, and the payment term must be stated in the commercial contract. This is relevant only if PROCHÉLIA's FR/DZ service or commission flows legally qualify as export proceeds; bank/PSP channels, currency, domiciliation, reporting and platform role remain unverified and require local counsel.",
       "launchImpact": "BLOCKED_PENDING_HUMAN_REVIEW"
     },
     {
