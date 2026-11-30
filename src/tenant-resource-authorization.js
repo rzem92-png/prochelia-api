@@ -22,10 +22,10 @@ function validateIdentifier(value, code) {
   return value;
 }
 
-function validateColumns(columns) {
-  if (!Array.isArray(columns) || columns.length < 2 || columns.length > MAX_COLUMNS ||
+function validateColumns(columns, requiredColumns = ["id", "tenant_id"]) {
+  if (!Array.isArray(columns) || columns.length < 1 || columns.length > MAX_COLUMNS ||
       columns.some(column => typeof column !== "string" || !IDENTIFIER.test(column) || column.startsWith("__tenant_")) ||
-      new Set(columns).size !== columns.length || !columns.includes("id") || !columns.includes("tenant_id")) {
+      new Set(columns).size !== columns.length || requiredColumns.some(required => !columns.includes(required))) {
     throw new Error("TENANT_RESOURCE_COLUMNS_INVALID");
   }
   return columns;
