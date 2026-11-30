@@ -210,3 +210,54 @@ test("missing trusted CF-Connecting-IP never falls back to X-Forwarded-For",asyn
  assert.equal((await response.json()).error,"RATE_LIMIT_TRUSTED_IP_UNAVAILABLE");
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits").get().n,0,"no untrusted IP/email bucket is reserved without a trusted edge IP");
 });
+
+
+// Scheduled retention cleanup is opt-in, bounded, and never part of an HTTP request.
+test("auth login limiter retention cleanup is disabled by default and ignores other cron events",async()=>{
+ const{d1,statements}=makeD1();
+ const tasks=[];
+ const ctx={waitUntil(p){tasks.push(p);}};
+ await worker.scheduled({cron:"0 * * * *"},{DB:d1},ctx);
+ await worker.scheduled({cron:"0 5 * * *"},{DB:d1,AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED:"true"},ctx);
+ assert.equal(tasks.length,0);
+ assert.equal(statements.length,0);
+});
+
+test("scheduled retention cleanup deletes at most 500 expired rows per run and keeps the 24h cutoff",async()=>{
+ const{sqlite,d1,statements}=makeD1();
+ const nowSeconds=Math.floor(Date.now()/1000);
+ const cutoff=nowSeconds-24*60*60;
+ const oldStart=cutoff-900;
+ const insert=sqlite.prepare("INSERT INTO auth_login_rate_limits(id,bucket,subject_hash,window_start,attempts) VALUES(?,?,?,?,1)");
+ for(let i=0;i<501;i++)insert.run("expired-"+i,"ip","expired-subject-"+i,oldStart);
+ insert.run("at-cutoff","ip","cutoff-subject",cutoff);
+ insert.run("recent","ip","recent-subject",cutoff+900);
+ const originalNow=Date.now;
+ Date.now=()=>nowSeconds*1000;
+ try{
+  const tasks=[];
+  const ctx={waitUntil(p){tasks.push(p);}};
+  await worker.scheduled({cron:"0 * * * *"},{DB:d1,AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED:"true"},ctx);
+  await Promise.all(tasks);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE window_start < ?").get(cutoff).n,1,"one expired row remains after the first bounded batch");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE window_start >= ?").get(cutoff).n,2,"cutoff and recent windows are retained");
+  assert.equal(statements.filter(sql=>/^\s*DELETE\s+FROM\s+auth_login_rate_limits/i.test(sql)).length,1);
+  assert.match(statements.find(sql=>/^\s*DELETE\s+FROM\s+auth_login_rate_limits/i.test(sql)),/LIMIT\s*\?/i);
+  assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
+  const second=[];
+  await worker.scheduled({cron:"0 * * * *"},{DB:d1,AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED:"true"},{waitUntil(p){second.push(p);}});
+  await Promise.all(second);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE window_start < ?").get(cutoff).n,0,"the next scheduled batch drains the remaining expired row");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE window_start >= ?").get(cutoff).n,2);
+ }finally{
+  Date.now=originalNow;
+ }
+});
+
+test("scheduled retention cleanup fails visibly when storage or migration is missing without runtime DDL",async()=>{
+ const{d1,statements}=makeD1({withAuthLimiter:false});
+ const tasks=[];
+ await worker.scheduled({cron:"0 * * * *"},{DB:d1,AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED:"true"},{waitUntil(p){tasks.push(p);}});
+ await assert.rejects(Promise.all(tasks));
+ assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
+});

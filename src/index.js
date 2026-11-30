@@ -319,6 +319,31 @@ const AUTH_LOGIN_EMAIL_LIMIT = 5;
 const AUTH_LOGIN_IP_LIMIT = 20;
 const AUTH_LOGIN_WINDOW_SECONDS = 15 * 60;
 const AUTH_LOGIN_BODY_MAX_BYTES = 8192;
+const AUTH_LOGIN_RATE_LIMIT_RETENTION_SECONDS = 24 * 60 * 60;
+const AUTH_LOGIN_RATE_LIMIT_CLEANUP_BATCH_SIZE = 500;
+
+// Bounded retention cleanup is deliberately scheduled, never request-path work.
+// window_start is indexed by the canonical 0020 migration; keep this DELETE
+// limited to one batch so maintenance cannot monopolize D1.
+async function cleanupAuthLoginRateLimits(env, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (!env?.DB || typeof env.DB.prepare !== "function") throw new Error("AUTH_LOGIN_RATE_LIMIT_CLEANUP_DATABASE_REQUIRED");
+  const cutoff = Math.floor(nowSeconds) - AUTH_LOGIN_RATE_LIMIT_RETENTION_SECONDS;
+  const result = await env.DB.prepare(`
+    DELETE FROM auth_login_rate_limits
+    WHERE id IN (
+      SELECT id FROM auth_login_rate_limits
+      WHERE window_start < ?
+      ORDER BY window_start ASC
+      LIMIT ?
+    )
+  `).bind(cutoff, AUTH_LOGIN_RATE_LIMIT_CLEANUP_BATCH_SIZE).run();
+  const deletedCount = Number(result?.meta?.changes ?? 0);
+  if (!Number.isSafeInteger(deletedCount) || deletedCount < 0 || deletedCount > AUTH_LOGIN_RATE_LIMIT_CLEANUP_BATCH_SIZE) {
+    throw new Error("AUTH_LOGIN_RATE_LIMIT_CLEANUP_RESULT_INVALID");
+  }
+  return { deletedCount, cutoff, retentionSeconds: AUTH_LOGIN_RATE_LIMIT_RETENTION_SECONDS, batchSize: AUTH_LOGIN_RATE_LIMIT_CLEANUP_BATCH_SIZE };
+}
+
 
 function authLoginWindowStart(now = Date.now()) {
   return Math.floor(now / 1000 / AUTH_LOGIN_WINDOW_SECONDS) * AUTH_LOGIN_WINDOW_SECONDS;
@@ -3336,6 +3361,15 @@ async function handle(request,env){
 export default {
   fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
+    if(event?.cron === '0 * * * *' && env?.AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED === 'true'){
+      ctx.waitUntil(cleanupAuthLoginRateLimits(env).then(result => {
+        console.info('AUTH_LOGIN_RATE_LIMIT_CLEANUP', JSON.stringify(result));
+        return result;
+      }).catch(error => {
+        console.error('AUTH_LOGIN_RATE_LIMIT_CLEANUP_FAILED', String(error?.message || error));
+        throw error;
+      }));
+    }
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }

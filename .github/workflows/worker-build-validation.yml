@@ -46,6 +46,9 @@ jobs:
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
+      - name: Assert Preview-only cleanup cron remains opt-in
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import fs from "node:fs"; const preview=JSON.parse(fs.readFileSync("wrangler.preview.generated.json","utf8")); const production=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8")); assert.deepEqual(preview.triggers?.crons,["0 * * * *"]); assert.equal(preview.vars.AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED,"false"); assert.equal(production.vars?.AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED,undefined); assert.equal(production.triggers?.crons?.includes("0 * * * *") ?? false,false);'
       - name: Wrangler bundle validation only (no deploy)
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
