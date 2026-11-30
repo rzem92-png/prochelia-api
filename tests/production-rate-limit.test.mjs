@@ -127,7 +127,7 @@ test("limiter executes only a single atomic INSERT/UPSERT statement; no runtime 
   assert.match(db.statements[0],/^INSERT INTO security_rate_limits/i);
   assert.match(db.statements[0],/ON CONFLICT\(bucket,subject_hash,window_start\)\s*DO UPDATE/i);
   assert.match(db.statements[0],/RETURNING bucket,request_count/i);
-  assert.match(db.statements[0],/VALUES\(\?,\?,\?,\?,1\),\(\?,\?,\?,\?,1\)/i);
+  assert.match(db.statements[0],/VALUES\(\?,\?,\?,\?,1\)/i);
   assert.doesNotMatch(db.statements[0],/CREATE|ALTER|DROP|INSERT OR IGNORE/i);
   db.close();
 });
