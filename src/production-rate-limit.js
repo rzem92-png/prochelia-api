@@ -40,6 +40,10 @@ function normalizeIPv6(value) {
   if (compressed ? missing < 1 : missing !== 0) return null;
   const groups = [...left, ...Array(missing).fill("0"), ...right].map(g => parseInt(g, 16));
   if (groups.length !== 8) return null;
+  // IPv4-mapped IPv6 must share the same limiter identity as native IPv4.
+  if (groups.slice(0,5).every(g => g === 0) && groups[5] === 0xffff) {
+    return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+  }
   return groups.map(g => g.toString(16)).join(":");
 }
 
