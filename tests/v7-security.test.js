@@ -159,5 +159,5 @@ test("authenticated client is denied manager-only consolidated routes before DDL
     assert.equal((await response.json()).error,"FORBIDDEN",path);
   }
   const consolidatedTables = /(?:platform_settings|business_profiles|métier_catalog|metier_suggestions|pricing_policies|pricing_quotes|operational_cases|case_actions|copilot_log|activity_journal|commercial_tasks|recruitment_tasks|complaints|accounting_ledger|business_expenses|notification_outbox|compliance_events|promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts|action_outbox|copilot_briefings|loyalty_events|loyalty_balances|quality_events|b2b_leads|capacity_snapshots|finance_forecasts|system_checks)/i;
-  assert.equal(statements.some(sql=>/^\\s*CREATE\\s+(TABLE|INDEX)/i.test(sql) && consolidatedTables.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated business schema");
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql) && consolidatedTables.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated business schema");
 });
