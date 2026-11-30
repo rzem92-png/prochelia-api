@@ -243,7 +243,7 @@ For each checkbox, record:
 - #536 ledger/PSP/settlement/payout architecture is documentation only; no adapter, schema, Sandbox E2E or live money.
 
 ### Infrastructure and legal
-- R2 jurisdiction is still not independently re-proven this cycle because the Cloudflare connector does not expose the required jurisdiction header; bucket names are not proof. #516/#517/#483 are Preview-only drafts and do not establish an upload, backup integrity or successful isolated restore.
+- R2 default/WEUR namespace read-only inventory: 4 buckets, all `jurisdiction=default`; Preview default `prochelia-preview-backups-eu` has 10 objects (5 encrypted `.gpg` + 5 `.sha256`), Production default bucket has 4 (2 + 2), and default `-locked` bucket is empty/no lock rules. Latest listed artifacts are 16 Nov Preview and 15 Nov Production. Earlier header-based evidence #7265842566 reports the EU namespace `prochelia-preview-backups-eu-v2` (jurisdiction `eu`, EEUR) with 6 objects dated 17 Nov, but this connector cannot repeat that header query. #516 target `belybuz-preview-backups-eu-v2`, #517 target `prochelia-preview-backups-eu-v2`, and #483 locked-bucket target diverge. Sidecars hash plaintext SQL, not ciphertext; no independent decrypt/checksum/restore was performed.
 - #502, #518, #525, #529 remain documentation drafts; no legal/territorial qualification, financial forecast, founder GO or compliance certification.
 - Production deployment, real payments, payouts, refunds, remote migrations, secret changes, destructive actions and merge remain unauthorized.
 
