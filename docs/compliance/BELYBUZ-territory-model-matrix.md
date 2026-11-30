@@ -175,3 +175,10 @@ Official sources:
 - ANPDP information portal (current references to both laws): https://plaintes.anpdp.dz/notice.php
 
 **Territory status remains BLOCKED.** Sources verified does not mean controls implemented; no cross-border processing, payment, user onboarding or commercial launch in Algeria is authorized by this matrix.
+
+
+### AI Act — scope of the 2 December 2026 prohibitions (qualification required)
+
+Regulation 2026/1744 inserts Article 5(1), points b bis and b ter, and paragraphs 1 bis/1 ter. The targeted prohibitions concern systems generating/manipulating realistic material representing identifiable persons' intimate parts or sexually explicit activity without the required explicit consent, and material/spectacles within Directive 2011/93/UE; the amended Article 5 distinguishes provider/system marketing or deployment where the capability is intended or reasonably foreseeable/reproducible without reasonable safeguards, from use by a deployer for the prohibited purpose. This summary is not exhaustive and must be legally qualified.
+
+**BELYBUZ gate:** before LIVE, media generation, remix, AI assistant or user-uploaded media features, implement risk inventory, consent and safety checks, reporting/removal, age/safety controls and a documented provider/deployer assessment; do not treat the delayed high-risk-system dates as delaying these specific prohibitions.
