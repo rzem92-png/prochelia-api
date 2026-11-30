@@ -2605,6 +2605,7 @@ async function operationalExecute(request, env) {
     if(!title||title.length>100||!message||message.length>1000||!/^[A-Z0-9_]{1,32}$/.test(type))return json({ok:false,error:'ACTION_PAYLOAD_INVALID',version:VERSION},400);
     validated.push({title,message,type,recipients:scopeCheck.recipients});
   }
+  // All action schemas and targets are checked before the first side effect.
   let executionClaim;
   try { executionClaim=await claimOperationalCaseNotificationExecution(env.DB,c,approvalId,approvalRow.payload_json); }
   catch { return json({ok:false,error:'APPROVED_NOTIFICATION_CLAIM_UNAVAILABLE',version:VERSION},503); }
