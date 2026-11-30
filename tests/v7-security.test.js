@@ -174,7 +174,7 @@ test("case and mission-payment containment blocks canonical and normalized path 
     ["/api/%63ases", "CASE_SCOPE_NOT_READY"],
     ["/api/%2563ases", "CASE_SCOPE_NOT_READY"],
     ["/API/CASES", "CASE_SCOPE_NOT_READY"],
-    ["/api/unsafe/../cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/unsafe/%252e%252e/cases", "CASE_SCOPE_NOT_READY"],
     ["/api/cases?ignored=1", "CASE_SCOPE_NOT_READY"],
     ["/api/payments/mission/create", "PAYMENT_SCOPE_NOT_READY"],
     ["/api/payments/mission/create/", "PAYMENT_SCOPE_NOT_READY"],
@@ -182,15 +182,18 @@ test("case and mission-payment containment blocks canonical and normalized path 
     ["/api/payments/mission/%63reate", "PAYMENT_SCOPE_NOT_READY"],
     ["/api/payments/mission/%2563reate", "PAYMENT_SCOPE_NOT_READY"],
     ["/API/PAYMENTS/MISSION/CREATE", "PAYMENT_SCOPE_NOT_READY"],
-    ["/api/payments/unsafe/../mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/unsafe/%252e%252e/mission/create", "PAYMENT_SCOPE_NOT_READY"],
     ["/api/payments/mission/create?ignored=1", "PAYMENT_SCOPE_NOT_READY"]
   ];
   for (const [path, expectedError] of paths) {
-    const response = await worker.fetch(new Request("https://example.test" + path, {
+    const requestUrl = "https://example.test" + path;
+    const request = new Request(requestUrl, {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://belybuz.test" },
       body: JSON.stringify({ case_type: "absence_intervenant", impact_level: "LOW", mission_id: "foreign", client_id: "foreign", gross_eur: 9999 })
-    }), env);
+    });
+    if (path.includes("%252e%252e")) assert.match(new URL(request.url).pathname, /%252e%252e/i, "Request construction must preserve double-encoded dot segments for Worker testing");
+    const response = await worker.fetch(request, env);
     assert.equal(response.status, 503, `alias must hit containment: ${path}`);
     const payload = await response.json();
     assert.equal(payload.error, expectedError, `controlled fail-closed response: ${path}`);
