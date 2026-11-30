@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { paymentSchemaReady, REQUIRED_PAYMENT_TABLES } from "../src/payment-schema-readiness.js";
 
 function dbWithTables(tables, throwOnQuery = false) {
@@ -21,6 +22,12 @@ function dbWithTables(tables, throwOnQuery = false) {
     },
   };
 }
+
+test("payment runtime DDL is removed and guarded routes use read-only readiness", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.equal(source.includes("ensurePaymentSchema"), false);
+  assert.ok((source.match(/paymentSchemaReady\\(env.DB\\)/g) || []).length >= 6);
+});
 
 test("payment schema readiness is read-only and requires all migration-backed tables", async () => {
   const db = dbWithTables(new Set(REQUIRED_PAYMENT_TABLES));
