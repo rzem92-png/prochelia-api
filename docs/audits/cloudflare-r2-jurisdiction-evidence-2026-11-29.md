@@ -206,3 +206,65 @@ The EU Preview backup artifacts are present, but they are stale (17 Nov) and no 
 
 ### Gate status
 R2 jurisdiction is now freshly verified for the listed namespaces, but Production backup residency is not EU; backup checksum, decryption and restore remain NOT VERIFIED. Tenant foundation, authenticated D1 E2E, frontend real/server-backed integration, runtime privacy, human MFA and all Production release gates remain NO-GO.
+
+
+## Fresh read-only refresh — 30 Nov 2026, 11:59 CET
+
+This refresh used Cloudflare API GETs and SELECT-only D1 SQL. No secrets, business rows, uploads, migrations, deployment, configuration or permissions were changed.
+
+### D1 direct metadata and table reconciliation
+
+The D1 direct-detail API was read again. The SQL inventory includes Cloudflare internal `_cf_KV`; application-table totals below exclude it.
+
+| Database | Direct jurisdiction | API num_tables | SQL tables incl. _cf_KV | Application tables | Migration registry |
+|---|---|---:|---:|---|
+| `prochelia-db` (Production) | null | 36 | 37 | absent; no `d1_migrations` |
+| `prochelia-preview-db` (legacy Preview) | null | 107 | 108 | 33 entries; latest `0020_auth_login_rate_limits.sql` |
+| `prochelia-preview-eu-2026-11-17` (EU Preview) | eu | 93 | 94 | 23 entries; latest `0022_supra_persisted_approvals.sql` |
+| `prochelia-r2-restore-validation-2026-11-18` | eu | 0 | 1 | absent; only internal `_cf_KV` |
+
+Direct schema reads confirm the Production migration registry, tenant foundation, and `auth_login_rate_limits` are absent. Legacy and EU Preview have `d1_migrations` and login-rate-limit tables but still lack `tenants`, `tenant_memberships`, `tenant_invitations`, and `tenant_session_context`. The restore target remains empty of application schema. The collection endpoint's table-count metadata remains inconsistent with direct detail/SQL, so the latter is the evidence source.
+
+### R2 direct detail and object-list limitation
+
+GET bucket detail returned `location=WEUR` for all four currently listed buckets:
+- `prochelia-preview-backups`
+- `prochelia-preview-backups-eu`
+- `prochelia-preview-backups-eu-locked`
+- `prochelia-production-backups-eu`
+
+A no-custom-header object-list GET returned zero objects for each. **This is not an authoritative empty-bucket result**: the Cloudflare connector used in this cycle cannot send the required `cf-r2-jurisdiction: eu` header. Jurisdiction-specific object listing and lock-rule readback were not revalidated. Prior 29 Nov header-based evidence in this document remains the last evidence for the separate EU/default namespaces. The Production backup bucket's direct detail remains `WEUR`; no current evidence establishes EU jurisdiction for Production backups.
+
+### Worker inventory and runtime configuration
+
+Current account inventory has nine Workers; the dedicated `prochelia-api-staging` and `feat-supra-intelligence-governance-v1-prochelia-api` are absent.
+
+- `prochelia-api`: latest deployment record 12 Nov 2026 20:50 UTC. Observability disabled; persisted invocation logs enabled; 100% sampling; query-string redaction disabled.
+- `prochelia-api-preview`: latest deployment record 18 Nov 2026 12:24 UTC. Observability enabled; invocation logs disabled; query-string redaction enabled.
+- `prochelia-api-r2-preprod`: present; deployment history latest returned 7 Nov.
+- `prochelia` legacy Worker: deployment history latest returned 10 Nov.
+- Pages Production's `SUPRA_API_ORIGIN` points to the absent feature Worker. A read-only deployments request for that exact name returned 404 `This Worker does not exist on your account`.
+
+### Pages exact current readback
+
+Project `prochelia` remains connected to `rzem92-png/-prochelia`, production branch `main`, all Preview branches enabled, and `production_deployments_enabled=false`.
+
+- Latest Preview: deployment `b8891022`, branch `fix/pages-safe-static-build-on-brand-20261130`, exact commit `24be9fc4f9fda61b57d7ad8d0108c30b14e3cc21`, successful build/deploy at 03:06 UTC, URL `https://b8891022.prochelia.pages.dev`, `uses_functions=false`.
+- Canonical Production deployment readback: `cdddc5db`, commit `d31e12a29e50e737736d5fa5847d9f6a712721f5`, 12 Nov 2026. Production deployments remain disabled.
+- Preview API origin and Supra origin are blank; Production SUPRA origin is stale/absent as noted above.
+
+### Account MFA evidence
+
+The account member list reports the sole accepted member's `two_factor_authentication_enabled=false`. Account-level enforcement could not be revalidated through the available Cloudflare API schema/connector; the earlier `enforce_twofactor=false` finding remains the last direct evidence. Human MFA gate remains open.
+
+### Updated blockers
+
+- R2 object namespace/jurisdiction header readback: **NOT REVALIDATED this cycle** (connector header limitation).
+- Production backup EU jurisdiction: **NOT EVIDENCED**; direct bucket location is WEUR.
+- Backup object integrity/encryption/decryption and isolated restore: **NOT VERIFIED**.
+- Tenant foundation and tenant authorization: **NO-GO**.
+- API staging and authenticated D1/Worker E2E: **NO-GO**.
+- Production Worker logging privacy configuration: **BLOCKER**; PR #520 is still draft.
+- Supra API origin: **BLOCKER**; configured Worker absent.
+- Cloudflare MFA: **HUMAN ACTION REQUIRED**.
+- Production and live payments: **NO-GO**.
