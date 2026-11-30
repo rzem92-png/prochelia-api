@@ -117,3 +117,24 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
 });
+
+
+test("consolidated schema initialization is skipped before auth on manager-only GET routes", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true};}};}}};
+  for(const path of ["/api/ops/dashboard","/api/journal","/api/finance/summary","/api/metiers"]){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),env);
+    assert.equal(response.status,401,path);
+    assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
+  }
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"unauthenticated requests must not initialize consolidated tables or indexes");
+});
+
+test("public consolidated info endpoint does not trigger business-schema DDL", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true};}};}}};
+  const response=await worker.fetch(new Request("https://example.test/api/consolidated/info",{method:"GET"}),env);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).ok,true);
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false);
+});

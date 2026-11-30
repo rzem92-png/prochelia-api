@@ -1805,9 +1805,22 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
-  if (consolidatedPath) {
-    try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
+  const schemaRouteRoles = {
+    'GET /api/ops/dashboard':['gerante'],
+    'GET /api/journal':['gerante'],
+    'GET /api/metiers':['gerante','entreprise','client','intervenant'],
+    'POST /api/metiers/suggest':['gerante'],
+    'POST /api/pricing/quote':['gerante','client','entreprise','intervenant'],
+    'GET /api/finance/summary':['gerante'],
+    'POST /api/complaints':['gerante','client','entreprise'],
+    'POST /api/settings/phase':['gerante']
+  };
+  const schemaRouteKey = request.method.toUpperCase()+' '+url.pathname;
+  const schemaRoles = schemaRouteRoles[schemaRouteKey];
+  if (schemaRoles) {
+    const preflightAuth = await requireAuthRole(request,env,schemaRoles);
+    if (preflightAuth.error) return preflightAuth.error;
+    try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
