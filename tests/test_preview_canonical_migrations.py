@@ -188,7 +188,7 @@ except sqlite3.IntegrityError as error:
 # Accepted identity must match the normalized invitee address.
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-mismatch", "t2", "expired@example.test", "g" * 64, "MEMBER", "u2", "2099-01-01"),
+    ("i-mismatch", "t2", "expired@example.test", "7" * 64, "MEMBER", "u2", "2099-01-01"),
 )
 try:
     db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-mismatch'")
