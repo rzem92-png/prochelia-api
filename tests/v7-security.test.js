@@ -185,3 +185,23 @@ test("V13.9 operational routes do not initialize operational schema before authe
   const operationalTables=/(?:action_outbox|client_value_scores|loyalty_events|loyalty_balances|quality_events|capacity_snapshots|finance_forecasts|copilot_briefings|system_checks)/i;
   assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)&&operationalTables.test(sql)),false,"unauthenticated requests must not initialize operational tables or indexes");
 });
+
+
+test("strategic routes do not initialize schema before authentication", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const requests=[
+    ["GET","/api/strategic/dashboard"],
+    ["GET","/api/strategic/promotions"],
+    ["POST","/api/strategic/promotions/recommend"],
+    ["POST","/api/strategic/promotions"],
+    ["POST","/api/strategic/promotions/activate"]
+  ];
+  for(const [method,path] of requests){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
+    assert.equal(response.status,401,path);
+    assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
+  }
+  const strategicTables=/(?:promotions|promotion_recommendations|promotion_events|commercial_events|market_signals|client_value_scores|strategic_alerts)/i;
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)&&strategicTables.test(sql)),false,"unauthenticated requests must not initialize strategic tables or indexes");
+});
