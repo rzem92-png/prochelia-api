@@ -3674,6 +3674,12 @@ handle = async function(request,env){
     if (preflightPath === '/api/cases' && preflightMethod === 'POST') {
       return json({ok:false,error:'CASE_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
     }
+    // Payment transaction creation is blocked until mission, parties, tenant,
+    // accepted immutable quote, currency and idempotency replay are server-validated.
+    // Fail before payment-schema DDL, rate-limit D1 reads or transaction writes.
+    if (preflightPath === '/api/payments/mission/create' && preflightMethod === 'POST') {
+      return json({ok:false,error:'PAYMENT_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
+    }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
