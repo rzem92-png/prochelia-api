@@ -30,6 +30,7 @@ EXPECTED = [
     "0023_tenant_workspace_foundation.sql",
     "0024_tenant_owner_continuity_guards.sql",
     "0025_tenant_membership_context_invalidation.sql",
+    "0026_tenant_membership_context_delete_invalidation.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -129,6 +130,22 @@ db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)
 db.execute("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'")
 assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 0
 assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
+
+# Deleting a membership clears that user's selected context, while the last active owner remains protected.
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-owner3", "t1", "u3", "OWNER", "ACTIVE"),
+)
+db.execute("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)", ("s-owner3", "u3", "hash-owner3", "2099-01-01"))
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s-owner3", "t1"))
+db.execute("DELETE FROM tenant_memberships WHERE id='m-owner3'")
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s-owner3'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
+try:
+    db.execute("DELETE FROM tenant_memberships WHERE id='m-owner2'")
+    raise AssertionError("last active owner deletion unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_LAST_ACTIVE_OWNER_REQUIRED" in str(error)
 
 # A session cannot select a tenant without an active membership.
 db.execute(
