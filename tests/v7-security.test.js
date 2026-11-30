@@ -126,7 +126,7 @@ test("consolidated schema initialization is skipped before auth on manager-only 
     assert.equal(response.status,401,path);
     assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
   }
-  assert.equal(statements.some(sql=>/^ *CREATE *(TABLE|INDEX)/i.test(sql)),false,"unauthenticated requests must not initialize consolidated tables or indexes");
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"unauthenticated requests must not initialize consolidated tables or indexes");
 });
 
 test("public consolidated info endpoint does not trigger business-schema DDL", async () => {
@@ -135,7 +135,7 @@ test("public consolidated info endpoint does not trigger business-schema DDL", a
   const response=await worker.fetch(new Request("https://example.test/api/consolidated/info",{method:"GET"}),env);
   assert.equal(response.status,200);
   assert.equal((await response.json()).ok,true);
-  assert.equal(statements.some(sql=>/^ *CREATE *(TABLE|INDEX)/i.test(sql)),false);
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false);
 });
 
 test("authenticated client is denied manager-only consolidated routes before DDL", async () => {
@@ -155,5 +155,5 @@ test("authenticated client is denied manager-only consolidated routes before DDL
     assert.equal(response.status,403,path);
     assert.equal((await response.json()).error,"FORBIDDEN",path);
   }
-  assert.equal(statements.some(sql=>/^ *CREATE *(TABLE|INDEX)/i.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated schema");
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated schema");
 });
