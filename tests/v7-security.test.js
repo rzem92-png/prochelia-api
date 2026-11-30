@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
+import { listTenantContexts, selectTenantContext } from "../src/tenant-context.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -116,4 +117,32 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+test("tenant context fails closed on malformed D1 identity fields", async () => {
+  const valid = { id: "t1", kind: "PERSONAL", display_name: "Workspace", country_code: "FR", role: "OWNER", selected_at: null };
+  const malformed = [
+    { ...valid, id: null },
+    { ...valid, kind: "UNKNOWN" },
+    { ...valid, display_name: "" },
+    { ...valid, role: "SUPERUSER" },
+    { ...valid, country_code: "FRA" },
+    { ...valid, selected_at: undefined },
+    { ...valid, selected_at: 1 }
+  ];
+  for (const row of malformed) {
+    const db = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [row] }; } }; } };
+    await assert.rejects(listTenantContexts(db, "session", "user"), /TENANT_CONTEXT_ROW_INVALID/);
+  }
+});
+
+test("tenant context fails closed on duplicate tenant IDs", async () => {
+  const row = { id: "t1", kind: "PERSONAL", display_name: "Workspace", country_code: null, role: "OWNER", selected_at: null };
+  const db = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [row, { ...row }] }; } }; } };
+  await assert.rejects(listTenantContexts(db, "session", "user"), /TENANT_CONTEXT_ROW_INVALID/);
+});
+
+test("tenant context selection rejects malformed D1 change-count metadata", async () => {
+  const db = { prepare() { return { bind() { return this; }, run() { return { success: true, meta: { changes: "1" } }; } }; } };
+  await assert.rejects(selectTenantContext(db, "session", "user", "tenant"), /TENANT_CONTEXT_SELECT_QUERY_INVALID/);
 });

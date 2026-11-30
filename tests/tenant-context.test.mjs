@@ -205,3 +205,35 @@ test("tenant selection fails closed when D1 reports unsuccessful write", async (
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "TENANT_CONTEXT_UNAVAILABLE");
 });
+
+
+test("tenant context list rejects malformed D1 rows instead of coercing them into identities", async () => {
+  const valid = { id: "t-valid", kind: "PERSONAL", display_name: "Valid workspace", country_code: "FR", role: "OWNER", selected_at: null };
+  const invalidRows = [
+    { ...valid, id: null },
+    { ...valid, kind: "UNKNOWN" },
+    { ...valid, display_name: "   " },
+    { ...valid, role: "SUPERUSER" },
+    { ...valid, country_code: "FRA" },
+    { ...valid, selected_at: undefined },
+    { ...valid, selected_at: 123 }
+  ];
+  for (const row of invalidRows) {
+    const db = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [row] }; } }; } };
+    await assert.rejects(listTenantContexts(db, "s1", "u1"), /TENANT_CONTEXT_ROW_INVALID/);
+  }
+  const duplicateDb = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [valid, { ...valid }] }; } }; } };
+  await assert.rejects(listTenantContexts(duplicateDb, "s1", "u1"), /TENANT_CONTEXT_ROW_INVALID/);
+});
+
+test("tenant context worker fails closed on malformed D1 result rows", async () => {
+  const db = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [{ id: "t1", kind: "PERSONAL", display_name: "Tenant", country_code: "FR", role: "INVALID", selected_at: null }] }; } }; } };
+  const response = await worker.fetch(request("/api/tenant/context"), { DB: db });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_CONTEXT_UNAVAILABLE");
+});
+
+test("tenant selection rejects malformed D1 change counts", async () => {
+  const db = { prepare() { return { bind() { return this; }, run() { return { success: true, meta: { changes: "1" } }; } }; } };
+  await assert.rejects(selectTenantContext(db, "s1", "u1", "t1"), /TENANT_CONTEXT_SELECT_QUERY_INVALID/);
+});
