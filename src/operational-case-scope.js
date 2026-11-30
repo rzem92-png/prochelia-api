@@ -98,3 +98,8 @@ export function resolveOperationalCaseScope(input, records = {}) {
   if (companyId && (!records.companyProfile || records.companyProfile.id !== companyId || records.companyProfile.status !== "active")) return {ok:false,status:403,error:"COMPANY_PROFILE_NOT_ACTIVE"};
   return {ok:true,scope:{client_id:clientId,company_id:companyId,intervenant_id:intervenantId,mission_id:input.missionId||null}};
 }
+
+export function operationalCaseActionsPending(results) {
+  if (!Array.isArray(results)) return true;
+  return results.some(result => !["EXECUTED","DONE","COMPLETED"].includes(String(result?.status || "").toUpperCase()));
+}
