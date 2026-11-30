@@ -110,8 +110,7 @@ test("general aggregate counter prevents path rotation",async()=>{
   const blocked=await run(mission,db,120);
   assert.equal(blocked.response.status,429);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,121);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:/api/mission'").get().request_count,61);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:/api/cases'").get().request_count,60);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:ALL_MUTATING_ROUTES'").get().request_count,121);
   db.close();
 });
 
