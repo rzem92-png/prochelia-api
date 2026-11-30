@@ -12,8 +12,9 @@ const V7_MAX_JSON_BYTES = 16 * 1024;
 async function readBoundedJson(request) {
   const contentType = request.headers.get("content-type") ?? "";
   const mediaType = contentType.split(";", 1)[0].trim().toLowerCase();
-  if (mediaType !== "application/json" && !/^application\/[a-z0-9!#async function readBoundedJson(request) {
-  const declaredLength = request.headers.get("content-length");^_.+-]+\+json$/.test(mediaType)) {
+  const isJson = mediaType === "application/json" ||
+    (mediaType.startsWith("application/") && mediaType.endsWith("+json"));
+  if (!isJson) {
     return { response: Response.json({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, { status: 415 }) };
   }
   const declaredLength = request.headers.get("content-length");
