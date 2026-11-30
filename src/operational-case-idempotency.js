@@ -39,7 +39,7 @@ export async function reserveOperationalCaseIntake(db, identity, candidateCaseId
   const responseJson = JSON.stringify({ case_id: candidateCaseId, status: "WAITING_MANAGER" });
   const metadata = JSON.stringify({ caseType: record.case_type, impact: record.impact_level, source: record.source });
   try {
-    const results = await db.batch([
+    await db.batch([
       db.prepare("INSERT INTO idempotency_records (id,scope,idem_key,request_hash,response_json,status_code) VALUES(?,?,?,?,?,201) ON CONFLICT(scope,idem_key) DO NOTHING")
         .bind(crypto.randomUUID(), identity.scope, identity.keyHash, identity.requestHash, responseJson),
       db.prepare("INSERT INTO operational_cases (id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM idempotency_records WHERE scope=? AND idem_key=? AND request_hash=? AND response_json=?)")
