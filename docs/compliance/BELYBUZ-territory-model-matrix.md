@@ -182,3 +182,23 @@ Official sources:
 Regulation 2026/1744 inserts Article 5(1), points b bis and b ter, and paragraphs 1 bis/1 ter. The targeted prohibitions concern systems generating/manipulating realistic material representing identifiable persons' intimate parts or sexually explicit activity without the required explicit consent, and material/spectacles within Directive 2011/93/UE; the amended Article 5 distinguishes provider/system marketing or deployment where the capability is intended or reasonably foreseeable/reproducible without reasonable safeguards, from use by a deployer for the prohibited purpose. This summary is not exhaustive and must be legally qualified.
 
 **BELYBUZ gate:** before LIVE, media generation, remix, AI assistant or user-uploaded media features, implement risk inventory, consent and safety checks, reporting/removal, age/safety controls and a documented provider/deployer assessment; do not treat the delayed high-risk-system dates as delaying these specific prohibitions.
+
+## Official-source recheck — 30 November 2026 (platform-work deadline)
+
+This is monitoring only, not legal qualification or launch approval.
+
+- Directive (EU) 2024/2831 transposition deadline is **2 December 2026**.
+- The Ministry's mission report was published **3 November 2026** (report delivered 2 November); its recommendations are not enacted law.
+- In the National Assembly record of **21 October 2026**, the Minister said the government was drafting a bill and could not confirm it would finish the legislative process before the deadline.
+- PPL n°3081 was deposited **23 July 2026**; it is a bill, not enacted law.
+- A targeted official-source search as of 30 Nov found no enacted French transposition text. This is **NOT VERIFIED / PENDING_COUNSEL**, not a guarantee that no text exists; counsel must check JORF/Légifrance again before and after 2 Dec.
+- Existing French Code du travail Article **L7342-1** states that when a platform determines characteristics of the service and fixes its price, it has social responsibility toward the workers concerned under the chapter. This is already in-force national law and is distinct from the Directive's future transposition.
+
+**BELYBUZ P0 gate:** the actual operating model must be assessed for control over price, allocation, availability, ratings, monitoring, access/suspension, performance, payout and appeals. Before activating any work-like service, require local counsel classification and a human-review/appeal model; do not rely on the label “marketplace” or “independent provider.”
+
+Official sources checked:
+- Ministry mission report, 3 Nov 2026: https://travail-emploi.gouv.fr/rapport-de-la-mission-sur-la-transposition-de-la-directive-plateformes
+- National Assembly, minister statement, 21 Oct 2026: https://www.assemblee-nationale.fr/dyn/17/comptes-rendus/seance/session-ordinaire-de-2026-2027/deuxieme-seance-du-mercredi-21-octobre-2026
+- PPL n°3081 (deposited 23 Jul 2026; status is a bill): https://www.assemblee-nationale.fr/dyn/17/textes/l17b3081_proposition-loi
+- Directive (EU) 2024/2831 (deadline Art. 29): https://eur-lex.europa.eu/eli/dir/2024/2831
+- Code du travail L7342-1, current text: https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006072050/LEGISCTA000033013014/
