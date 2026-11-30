@@ -37,7 +37,7 @@ export async function handleV7Route(
           procheliaV7.version,
 
         module:
-          "PROCHÉLIA V7",
+          "BELYBUZ V7",
 
         mode:
           "additif",
