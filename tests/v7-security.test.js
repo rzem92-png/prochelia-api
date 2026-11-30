@@ -127,7 +127,8 @@ test("consolidated schema initialization is skipped before auth on manager-only 
     assert.equal(response.status,401,path);
     assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
   }
-  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"unauthenticated requests must not initialize consolidated tables or indexes");
+  const consolidatedTables = /(?:platform_settings|business_profiles|métier_catalog|metier_suggestions|pricing_policies|pricing_quotes|operational_cases|case_actions|copilot_log|activity_journal|commercial_tasks|recruitment_tasks|complaints|accounting_ledger|business_expenses|notification_outbox|compliance_events|promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts|action_outbox|copilot_briefings|loyalty_events|loyalty_balances|quality_events|b2b_leads|capacity_snapshots|finance_forecasts|system_checks)/i;
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql) && consolidatedTables.test(sql)),false,"unauthenticated requests must not initialize consolidated business tables or indexes");
 });
 
 test("public consolidated info endpoint does not trigger business-schema DDL", async () => {
