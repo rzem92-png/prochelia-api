@@ -136,3 +136,15 @@ test("D1 unsuccessful or malformed result fails closed instead of returning empt
   await assert.rejects(readTenantResource(malformed, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_RESULT_INVALID/);
   await assert.rejects(listTenantResources(failed, base), /TENANT_RESOURCE_QUERY_FAILED/);
 });
+
+
+test("session revocation by logout (session row deletion) and disabled user deny resource reads", async () => {
+  const { d1, sqlite } = makeD1();
+  sqlite.prepare("DELETE FROM sessions WHERE id='s1'").run();
+  assert.equal(await readTenantResource(d1, { ...base, resourceId: "a1" }), null, "deleted/revoked session cannot authorize");
+  assert.deepEqual(await listTenantResources(d1, { ...base }), { items: [], nextCursor: null }, "revoked session cannot list");
+  sqlite.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES('s1','u1','hash-u1-restored','2099-01-01')").run();
+  sqlite.prepare("UPDATE users SET status='inactive' WHERE id='u1'").run();
+  assert.equal(await readTenantResource(d1, { ...base, resourceId: "a1" }), null, "inactive account cannot read even with a session row");
+  assert.deepEqual(await listTenantResources(d1, { ...base }), { items: [], nextCursor: null }, "inactive account cannot list");
+});
