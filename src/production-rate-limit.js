@@ -103,7 +103,7 @@ export async function productionRateLimit(request, env, json, version, nowSecond
   }
 
   const familyBucket = sensitive ? sensitiveFamily(path) : "GENERAL";
-  const routeBucket = familyBucket + ":" + path;
+  // Never persist raw request paths as bucket keys: arbitrary path rotation\n  // otherwise creates unbounded unique D1 rows. Route-level tuning should use\n  // a bounded allowlisted route ID; until then, share one bucket per family.\n  const routeBucket = familyBucket + ":ALL_MUTATING_ROUTES";
   const start = new Date(Math.floor(nowSeconds / WINDOW_SECONDS) * WINDOW_SECONDS * 1000).toISOString();
   try {
     const subject = await hashSubject(ip);
