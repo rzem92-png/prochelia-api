@@ -18,7 +18,7 @@ function mockDb(result, error = null) {
 
 test("finance read returns rows only from a successful structured D1 result", async()=>{
   const db=mockDb({success:true,results:[{id:"row1"}]});
-  assert.deepEqual(await financeQueryRows(db,"SELECT * FROM finance_rows WHERE user_id=?",["u1"],"ledger"),[{id:"row1"}]);
+  assert.deepEqual(await financeQueryRows(db,"SELECT * FROM finance_rows WHERE user_id=?",[ "u1" ],"ledger"),[{id:"row1"}]);
   assert.deepEqual(db.captured.params,["u1"]);
 });
 
@@ -26,7 +26,7 @@ test("finance read rejects query exceptions and unsuccessful/malformed D1 result
   await assert.rejects(financeQueryRows(mockDb(null,new Error("table missing")),"SELECT *"),/FINANCE_DATA_UNAVAILABLE/);
   await assert.rejects(financeQueryRows(mockDb({success:false,results:[]}),"SELECT *"),/FINANCE_DATA_UNAVAILABLE/);
   await assert.rejects(financeQueryRows(mockDb({success:true}),"SELECT *"),/FINANCE_DATA_UNAVAILABLE/);
-  await assert.rejects(financeQueryRows({},"SELECT *"),/FINANCE_DATA_UNAVAILABLE/);
+  await assert.rejects(financeQueryRows({}, "SELECT *"),/FINANCE_DATA_UNAVAILABLE/);
 });
 
 test("finance read allows exactly 5000 records but fails closed on the sentinel row",async()=>{
@@ -46,17 +46,18 @@ test("finance read failure response distinguishes unavailable from incomplete da
   assert.equal(JSON.stringify(incomplete).includes("SQL"),false);
 });
 
-
-test("finance schema readiness is read-only and requires all migration-backed tables",async()=>{
-  const required=new Set(["finance_workspace_entries","finance_export_log","finance_resolution_cases"]);
+test("finance schema readiness is read-only and requires all source and migration-backed tables",async()=>{
+  const required=new Set(["payment_transactions","payout_requests","finance_workspace_entries","finance_export_log","finance_resolution_cases"]);
   const checked=[],statements=[];
   const readyDb={prepare(sql){statements.push(sql);let table=null;return {bind(name){table=name;checked.push(name);return this;},async first(){return required.has(table)?{name:table}:null;}};}};
   assert.equal(await financeSchemaReady(readyDb),true);
-  assert.deepEqual(checked,["finance_workspace_entries","finance_export_log","finance_resolution_cases"]);
+  assert.deepEqual(checked,[...required]);
   assert.ok(statements.every(sql=>/^SELECT\s+name\s+FROM\s+sqlite_master/i.test(sql)));
   assert.equal(statements.some(sql=>/CREATE|ALTER|INSERT|DELETE|UPDATE/i.test(sql)),false);
-  const missingDb={prepare(sql){return {bind(){return this;},async first(){return null;}};}};
-  await assert.rejects(financeSchemaReady(missingDb),/FINANCE_SCHEMA_NOT_READY/);
+  for (const missing of required) {
+    const missingDb={prepare(sql){return {bind(){return this;},async first(){return null;}};}};
+    await assert.rejects(financeSchemaReady(missingDb),/FINANCE_SCHEMA_NOT_READY/);
+  }
   const failedDb={prepare(){throw new Error("db unavailable");}};
   await assert.rejects(financeSchemaReady(failedDb),/FINANCE_SCHEMA_NOT_READY/);
 });
