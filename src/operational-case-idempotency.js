@@ -62,14 +62,15 @@ export async function reserveOperationalCaseIntake(db, identity, candidateCaseId
     let response;
     try { response = JSON.parse(saved.response_json || ""); } catch { return { ok: false, error: "IDEMPOTENCY_RECORD_INVALID" }; }
     if (!response || typeof response.case_id !== "string") return { ok: false, error: "IDEMPOTENCY_RECORD_INVALID" };
-    const existing = await db.prepare("SELECT id,status FROM operational_cases WHERE id=? LIMIT 1")
+    const existing = await db.prepare("SELECT id,status,proposed_solution_json FROM operational_cases WHERE id=? LIMIT 1")
       .bind(response.case_id).first();
     if (!existing) return { ok: false, error: "CASE_INTAKE_NOT_COMMITTED" };
     return {
       ok: true,
-      created: saved.response_json === responseJson && Number(results && results[1] && results[1].meta && results[1].meta.changes || 0) === 1,
+      created: saved.response_json === responseJson,
       caseId: response.case_id,
-      status: existing.status || "OPEN"
+      status: existing.status || "OPEN",
+      recommendation: (() => { try { return JSON.parse(existing.proposed_solution_json || "{}"); } catch { return null; } })()
     };
   } catch {
     return { ok: false, error: "IDEMPOTENCY_STORAGE_UNAVAILABLE" };
