@@ -106,6 +106,20 @@ test("unsupported mutating verbs on case creation and approval return 405 before
   }
   assert.equal(statements.length,0,"unsupported methods must not touch D1");
 });
+test("case journal global and operational-case reads fail closed before D1 until tenant read scope exists",async()=>{
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async all(){return {results:[]};},async first(){return null;},async run(){return {success:true};}};}}};
+  const paths=["/api/journal","/api/journal?type=operational_cases","/api/journal?type=operational_cases&limit=1","/api//journal?type=operational_cases","/api/%6aournal?type=operational_cases","/api/unsafe/../journal?type=operational_cases"];
+  for(const path of paths){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),env);
+    assert.equal(response.status,503,path);
+    const payload=await response.json();
+    assert.equal(payload.read_enabled,false,path);
+    assert.equal(payload.error,"CASE_READ_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0,"global journal and operational case reads must not reach D1 until tenant read authorization exists");
+});
+
 test("malformed and over-encoded mutating case paths fail before D1",async()=>{
   const statements=[];
   const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async all(){return {results:[]};},async first(){return null;},async run(){return {success:true};}};}}};
