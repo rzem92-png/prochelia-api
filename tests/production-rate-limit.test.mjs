@@ -22,7 +22,7 @@ class SqliteD1 {
   prepare(sql) {
     this.statements.push(sql);
     const db=this.db;
-    return { bind(...params) { return { first() { return db.prepare(sql).get(...params) || null; } }; } };
+    return { bind(...params) { return { first() { return db.prepare(sql).get(...params) || null; }, all() { return {results: db.prepare(sql).all(...params)}; } }; } };
   }
   close(){this.db.close();}
 }
@@ -51,10 +51,10 @@ test("only hashes CF-Connecting-IP, never the spoofable XFF value",async()=>{
   const db=new SqliteD1();
   const req=request("POST","/api/auth/login",{"CF-Connecting-IP":"203.0.113.10","X-Forwarded-For":"198.51.100.1"});
   assert.equal((await run(req,db)).ok,true);
-  const stored=db.db.prepare("SELECT subject_hash FROM security_rate_limits").get();
+  const stored=db.db.prepare("SELECT subject_hash FROM security_rate_limits LIMIT 1").get();
   const otherReq=request("POST","/api/auth/login",{"CF-Connecting-IP":"203.0.113.10","X-Forwarded-For":"203.0.113.99"});
   assert.equal((await run(otherReq,db)).ok,true);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,2);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH'").get().request_count,2);
   assert.equal(stored.subject_hash.length,64);
   db.close();
 });
@@ -66,7 +66,7 @@ test("atomic sensitive-route counter permits 20 and blocks the 21st with Retry-A
   assert.equal(blocked.ok,false);assert.equal(blocked.response.status,429);
   assert.equal(blocked.response.headers.get("retry-after"),"60");
   assert.equal((await blocked.response.json()).error,"RATE_LIMITED");
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,21);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:COMPLAINTS'").get().request_count,21);
   db.close();
 });
 
@@ -75,7 +75,7 @@ test("general route limit is 120; window resets atomically",async()=>{
   for(let i=1;i<=120;i++) assert.equal((await run(req,db,120)).ok,true);
   assert.equal((await run(req,db,120)).response.status,429);
   assert.equal((await run(req,db,180)).ok,true);
-  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,2);
+  assert.equal(db.db.prepare("SELECT COUNT(DISTINCT window_start) AS n FROM security_rate_limits WHERE bucket='GENERAL'").get().n,2);
   db.close();
 });
 
@@ -83,7 +83,35 @@ test("parallel calls increment a single unique bucket without lost updates",asyn
   const db=new SqliteD1(), req=request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"});
   const results=await Promise.all(Array.from({length:80},()=>run(req,db,120)));
   assert.equal(results.filter(r=>r.ok).length,80);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,80);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,80);
+  db.close();
+});
+
+test("sensitive family counter aggregates across multiple security routes",async()=>{
+  const db=new SqliteD1();
+  const verify=request("POST","/api/security/code/verify",{"CF-Connecting-IP":"203.0.113.10"});
+  const resend=request("POST","/api/security/resend",{"CF-Connecting-IP":"203.0.113.10"});
+  for(let i=0;i<10;i++) assert.equal((await run(verify,db,120)).ok,true);
+  for(let i=0;i<10;i++) assert.equal((await run(resend,db,120)).ok,true);
+  const blocked=await run(resend,db,120);
+  assert.equal(blocked.response.status,429);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,21);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:/api/security/code/verify'").get().request_count,10);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:/api/security/resend'").get().request_count,11);
+  db.close();
+});
+
+test("general aggregate counter prevents path rotation",async()=>{
+  const db=new SqliteD1();
+  const mission=request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"});
+  const cases=request("POST","/api/cases",{"CF-Connecting-IP":"203.0.113.10"});
+  for(let i=0;i<60;i++) assert.equal((await run(mission,db,120)).ok,true);
+  for(let i=0;i<60;i++) assert.equal((await run(cases,db,120)).ok,true);
+  const blocked=await run(mission,db,120);
+  assert.equal(blocked.response.status,429);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,121);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:/api/mission'").get().request_count,61);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:/api/cases'").get().request_count,60);
   db.close();
 });
 
@@ -102,7 +130,8 @@ test("limiter executes only a single atomic INSERT/UPSERT statement; no runtime 
   assert.equal(db.statements.length,1);
   assert.match(db.statements[0],/^INSERT INTO security_rate_limits/i);
   assert.match(db.statements[0],/ON CONFLICT\(bucket,subject_hash,window_start\)\s*DO UPDATE/i);
-  assert.match(db.statements[0],/RETURNING request_count/i);
+  assert.match(db.statements[0],/RETURNING bucket,request_count/i);
+  assert.match(db.statements[0],/VALUES\(\?,\?,\?,\?,1\),\(\?,\?,\?,\?,1\)/i);
   assert.doesNotMatch(db.statements[0],/CREATE|ALTER|DROP|INSERT OR IGNORE/i);
   db.close();
 });
@@ -125,8 +154,8 @@ test("normalizes equivalent IPv6 spellings to the same rate-limit subject",async
   const second=request("POST","/api/mission",{"CF-Connecting-IP":"2001:db8::1"});
   assert.equal((await run(first,db)).ok,true);
   assert.equal((await run(second,db)).ok,true);
-  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,1);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits").get().request_count,2);
+  assert.equal(db.db.prepare("SELECT COUNT(DISTINCT subject_hash) AS n FROM security_rate_limits").get().n,1);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,2);
   db.close();
 });
 
@@ -134,6 +163,6 @@ test("accepts IPv4-embedded IPv6 and canonicalizes it",async()=>{
   const db=new SqliteD1();
   const req=request("POST","/api/mission",{"CF-Connecting-IP":"::ffff:192.0.2.10"});
   assert.equal((await run(req,db)).ok,true);
-  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,1);
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,2);
   db.close();
 });
