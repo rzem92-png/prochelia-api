@@ -97,7 +97,7 @@ function approvalFieldsMatch(record,values) {
 }
 class ApprovalMockD1 {
   constructor(record){this.caseRecord={...record};this.approvals=new Map();}
-  prepare(sql){return {sql,bind:(...args)=>({sql,args,run:async()=>this.runOne(sql,args)})};
+  prepare(sql){return {sql,bind:(...args)=>({sql,args,run:async()=>this.runOne(sql,args)})};}
   async batch(statements){const results=[];for(const {sql,args} of statements){
     if(sql.includes("INSERT OR IGNORE INTO case_actions")){const [id,payload,metadata,caseId,...fields]=args;const c=this.caseRecord;const valid=c&&c.id===caseId&&c.status==="OPEN"&&Number(c.requires_manager)===1&&approvalFieldsMatch(c,fields);if(valid&&!this.approvals.has(id)){this.approvals.set(id,{id,case_id:caseId,status:"APPROVED",payload_json:payload,result_json:metadata});results.push({meta:{changes:1}});}else results.push({meta:{changes:0}});}
     else if(sql.includes("UPDATE operational_cases SET status='EXECUTING'")){const [id,...rest]=args;const fields=rest.slice(0,12),approvalId=rest[12],payload=rest[13],c=this.caseRecord,a=this.approvals.get(approvalId);const valid=c&&c.id===id&&c.status==="OPEN"&&Number(c.requires_manager)===1&&approvalFieldsMatch(c,fields)&&a?.status==="APPROVED"&&a.payload_json===payload;if(valid){c.status="EXECUTING";c.requires_manager=0;results.push({meta:{changes:1}});}else results.push({meta:{changes:0}});}
