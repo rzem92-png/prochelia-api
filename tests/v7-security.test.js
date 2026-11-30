@@ -159,3 +159,29 @@ test("mission payment creation fails closed before D1 until server quote and mis
   assert.equal(typeof payload.version, "string");
   assert.equal(statements.length, 0, "payment create must not invoke D1 schema, rate-limit, or transaction statements");
 });
+
+
+test("case and mission-payment containment survives path variants without D1 access", async () => {
+  const statements = [];
+  const env = { DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } } };
+  const paths = [
+    "/api/cases/",
+    "/api//cases",
+    "/api/%63ases",
+    "/api/cases?ignored=1",
+    "/api/payments/mission/create/",
+    "/api/payments//mission/create",
+    "/api/payments/mission/%63reate",
+    "/api/payments/mission/create?ignored=1"
+  ];
+  for (const path of paths) {
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ case_type: "absence_intervenant", mission_id: "foreign", gross_eur: 9999 })
+    }), env);
+    assert.ok(response.status < 500 || response.status === 503, `unexpected server error for ${path}: ${response.status}`);
+    assert.notEqual(response.status, 200, `unsafe variant unexpectedly accepted: ${path}`);
+  }
+  assert.equal(statements.length, 0, "path variants must not reach D1 before containment/route rejection");
+});
