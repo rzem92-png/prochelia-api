@@ -108,7 +108,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_acceptance_before_expiry
 BEFORE UPDATE OF status ON tenant_invitations
 WHEN OLD.status = 'PENDING' AND NEW.status = 'ACCEPTED'
-  AND datetime('now') >= datetime(OLD.expires_at)
+  AND (datetime(OLD.expires_at) IS NULL OR datetime('now') >= datetime(OLD.expires_at))
 BEGIN
   SELECT RAISE(ABORT, 'TENANT_INVITATION_EXPIRED');
 END;
@@ -148,6 +148,7 @@ WHEN (
 ) OR (
   NEW.status = 'ACCEPTED' AND (
     NEW.accepted_by_user_id IS NULL OR NEW.accepted_at IS NULL OR
+    NOT EXISTS (SELECT 1 FROM users u WHERE u.id = NEW.accepted_by_user_id AND lower(trim(u.email)) = NEW.invitee_email) OR
     NEW.revoked_at IS NOT NULL OR NEW.expired_at IS NOT NULL
   )
 ) OR (
