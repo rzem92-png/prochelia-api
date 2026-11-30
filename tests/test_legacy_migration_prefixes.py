@@ -6,7 +6,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations"
-PREFIX = re.compile(r"^(\\d{4})_[a-z0-9_]+\\.sql$")
+PREFIX = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 EXPECTED_COLLISION = {
     "0005": {
