@@ -14,6 +14,8 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "tests/auth-login-rate-limit.test.mjs"
+      - "migrations-preview-canonical/0020_auth_login_rate_limits.sql"
       - "wrangler.jsonc"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
