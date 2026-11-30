@@ -24,3 +24,21 @@ export function financeReadErrorResponse(error) {
   const code = error?.message === "FINANCE_DATA_INCOMPLETE" ? "FINANCE_DATA_INCOMPLETE" : "FINANCE_DATA_UNAVAILABLE";
   return { status: 503, body: { ok: false, error: code, message: "Les données financières ne sont pas disponibles en intégralité. Réessayez plus tard." } };
 }
+
+
+const REQUIRED_FINANCE_TABLES = ["finance_workspace_entries", "finance_export_log", "finance_resolution_cases"];
+
+/** Read-only migration readiness check; never creates or seeds schema at request time. */
+export async function financeSchemaReady(db) {
+  if (!db || typeof db.prepare !== "function") throw new Error("FINANCE_SCHEMA_NOT_READY");
+  for (const table of REQUIRED_FINANCE_TABLES) {
+    let result;
+    try {
+      result = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=? LIMIT 1").bind(table).first();
+    } catch {
+      throw new Error("FINANCE_SCHEMA_NOT_READY");
+    }
+    if (!result || typeof result.name !== "string" || result.name !== table) throw new Error("FINANCE_SCHEMA_NOT_READY");
+  }
+  return true;
+}
