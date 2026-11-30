@@ -26,8 +26,9 @@ class SqliteD1 {
   }
   close(){this.db.close();}
 }
+const TEST_HASH_KEY = "test-only-key-with-at-least-32-bytes-000000";
 async function run(req,db,now=120,jsonFn=json) {
-  return productionRateLimit(req,{DB:db},jsonFn,"TEST",now);
+  return productionRateLimit(req,{DB:db,RATE_LIMIT_HASH_KEY:TEST_HASH_KEY},jsonFn,"TEST",now);
 }
 
 test("GET/HEAD bypass the limiter without touching D1", async()=>{
@@ -115,11 +116,35 @@ test("general aggregate counter prevents path rotation",async()=>{
   db.close();
 });
 
+test("missing HMAC key fails closed before any D1 statement", async () => {
+  const db = new SqliteD1();
+  const result = await productionRateLimit(
+    request("POST", "/api/mission", {"CF-Connecting-IP":"203.0.113.10"}),
+    {DB:db}, json, "TEST", 120
+  );
+  assert.equal(result.ok,false);
+  assert.equal(result.response.status,503);
+  assert.equal((await result.response.json()).error,"RATE_LIMIT_HASH_KEY_UNAVAILABLE");
+  assert.equal(db.statements.length,0);
+  db.close();
+});
+
+test("HMAC key prevents direct IP hash correlation across key scopes", async () => {
+  const db = new SqliteD1();
+  const req = request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"});
+  assert.equal((await run(req,db)).ok,true);
+  const otherKey = "different-test-key-with-at-least-32-bytes-000";
+  assert.equal((await productionRateLimit(req,{DB:db,RATE_LIMIT_HASH_KEY:otherKey},json,"TEST",120)).ok,true);
+  const subjects = db.db.prepare("SELECT COUNT(DISTINCT subject_hash) AS n FROM security_rate_limits").get();
+  assert.equal(subjects.n,2);
+  db.close();
+});
+
 test("missing or failing limiter storage returns 503 and never fails open",async()=>{
   const missing=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{},json,"TEST",120);
   assert.equal(missing.response.status,503);
   const failing={prepare(){throw new Error("database unavailable");}};
-  const result=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{DB:failing},json,"TEST",120);
+  const result=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{DB:failing,RATE_LIMIT_HASH_KEY:TEST_HASH_KEY},json,"TEST",120);
   assert.equal(result.response.status,503);
   assert.equal((await result.response.json()).error,"RATE_LIMIT_STORAGE_UNAVAILABLE");
 });

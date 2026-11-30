@@ -71,10 +71,14 @@ function sensitiveFamily(path) {
   return "SENSITIVE:OTHER";
 }
 
-async function hashSubject(ip) {
-  const bytes = new TextEncoder().encode(ip);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+async function hashSubject(ip, secret) {
+  const keyBytes = new TextEncoder().encode(secret);
+  if (keyBytes.length < 32) throw new Error("RATE_LIMIT_HASH_KEY_INVALID");
+  const key = await crypto.subtle.importKey(
+    "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(ip));
+  return Array.from(new Uint8Array(signature), value => value.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -101,12 +105,18 @@ export async function productionRateLimit(request, env, json, version, nowSecond
       ok: false, error: "RATE_LIMIT_STORAGE_UNAVAILABLE", version
     }, 503, { "retry-after": "5" }) };
   }
+  const hashKey = env.RATE_LIMIT_HASH_KEY;
+  if (typeof hashKey !== "string" || new TextEncoder().encode(hashKey).length < 32) {
+    return { ok: false, response: json({
+      ok: false, error: "RATE_LIMIT_HASH_KEY_UNAVAILABLE", version
+    }, 503, { "retry-after": "5" }) };
+  }
 
   const familyBucket = sensitive ? sensitiveFamily(path) : "GENERAL";
   const routeBucket = familyBucket + ":" + path;
   const start = new Date(Math.floor(nowSeconds / WINDOW_SECONDS) * WINDOW_SECONDS * 1000).toISOString();
   try {
-    const subject = await hashSubject(ip);
+    const subject = await hashSubject(ip, hashKey);
     // Increment the shared family counter and the exact route counter in one
     // atomic SQL statement. Path rotation cannot bypass the family ceiling.
     const rows = await env.DB.prepare(`INSERT INTO security_rate_limits
