@@ -123,3 +123,55 @@ Pour chaque nouveau pays, créer une fiche dédiée: (1) société/établissemen
 - Revue mensuelle minimale; immédiate à chaque changement de pays, modèle de contrôle, paiement, catégories de services, AI/Nexus Supra, PSP, stockage/transfert ou loi.
 - Owner, date, territoire, modèle, source, statut, preuve, risque résiduel et reviewer doivent être renseignés à chaque ligne.
 - Juriste local doit valider les interprétations, exemptions, contrats et obligations; fondateur approuve le GO commercial/production.
+
+
+## Fresh official-source recheck — 30 November 2026
+
+**Review status:** monitoring update only; no legal qualification, launch authorization or compliance conclusion. Counsel must re-check primary sources immediately before launch and whenever a law changes.
+
+### France — digital-platform work deadline is imminent
+
+- Directive (EU) 2024/2831 sets the transposition deadline **2 December 2026**. The Directive was published in the Official Journal and is listed on Légifrance.
+- The Ministry of Labour published the transposition mission report on **3 November 2026**; it was delivered on 2 November. The report describes options, not enacted law.
+- In the National Assembly record of **21 October 2026**, Minister Jean-Pierre Farandou stated that the government was drafting a bill and was uncertain whether it could complete the legislative process by the deadline. A private-member bill n°3081 was deposited **23 July 2026** and referred to the Social Affairs Committee.
+- This targeted recheck found no enacted French transposition text. Treat this as **NOT VERIFIED / PENDING COUNSEL**, not a definitive statement that no law exists; check JORF/Légifrance daily after the deadline.
+- The same parliamentary record says the platform social-contribution precompte will be generalized from **1 January 2027**. Applicability to BELYBUZ must be determined by the actual activity, legal role and statutory scope; do not assume a generic marketplace is excluded.
+
+**BELYBUZ gate:** before any model with allocation, supervision, ratings, pricing, monitoring, sanctions, suspension or work-like services is activated, counsel must assess worker classification, algorithmic management, occupational safety, social contributions, platform status and appeal/human review.
+
+Official sources:
+- Directive 2024/2831 (Légifrance): https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000050487902
+- Ministry mission report (3 Nov 2026): https://travail-emploi.gouv.fr/rapport-de-la-mission-sur-la-transposition-de-la-directive-plateformes
+- National Assembly session (21 Oct 2026; minister's statement): https://www.assemblee-nationale.fr/dyn/17/comptes-rendus/seance/session-ordinaire-de-2026-2027/deuxieme-seance-du-mercredi-21-octobre-2026
+- PPL n°3081 dossier (23 Jul 2026): https://www.assemblee-nationale.fr/dyn/17/textes/l17b3081_proposition-loi
+- Social contributions phase-in decree: https://www.legifrance.gouv.fr/loda/id/JORFTEXT000054238585
+
+### France — consumer pre-contract disclosure
+
+Article L.221-5 of the Code de la consommation is in force in its amended version from **19 June 2026** (Ordonnance n°2026-2 du 5 janvier 2026). It includes disclosure of personalized pricing based on automated decision-making where applicable. Recheck the actual journey and applicable service/contract classification; capture durable evidence of price, fees, identity, terms, withdrawal exceptions and automated personalization disclosures.
+
+Official version: https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221331/2026-06-23/
+
+### EU AI Act — timeline update
+
+Regulation (EU) **2026/1744** (Digital Omnibus on AI) is an enacted amendment. The general AI Act application date remains 2 August 2026; specified prohibitions in Article 5(1), points b bis/b ter, and paragraphs 1 bis/1 ter apply from **2 December 2026**; Annex III high-risk rules apply from **2 December 2027**; Annex I product-related high-risk rules apply from **2 August 2028**. Article 50(2) marking transition for generative systems marketed before 2 August 2026 ends 2 December 2026. These delays do not suspend all AI Act obligations.
+
+**BELYBUZ gate:** classify Nexus Supra use cases and provider/deployer role; inventory generation, recommendation/ranking, work allocation, evaluation, access, performance and suspension decisions; enforce human oversight, traceability, appeals, prohibited-practice safeguards and required content disclosures before enabling them.
+
+Official source: https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=OJ:L_202601744
+
+### Algeria — Law 25-11 amendments rechecked against Official Journal
+
+Official Journal n°48, **24 July 2025**, Law n°25-11 amending Law n°18-07:
+- Article 41 bis adds a DPO designation/contact obligation for the controller (and competent authorities in its scope).
+- Article 41 bis 2 adds controller and processor records of processing activities.
+- Article 41 bis 3 adds an automated operations journal with purpose, date/time and, where possible, user/recipient identification, covering processing operations; maintain access and minimization controls.
+- The new Title V bis is expressly about law-enforcement/criminal-justice processing. Its impact-study provisions (45 bis 6) and five-day breach-notification rule (45 bis 8) **must not automatically be applied to ordinary BELYBUZ platform processing** without legal qualification. Counsel must determine the general-law duties and the exact consolidated text.
+- The original Law 18-07 Article 44/45 transfer rules and the 2025 amendments must be reviewed in consolidated form by local counsel before any Algeria-to-EU/third-country processing, support access, PSP or Cloudflare hosting. EU residency does not by itself satisfy Algerian transfer requirements.
+
+Official sources:
+- Law 25-11, Official Journal n°48 (24 Jul 2025): https://www.joradp.dz/FTP/JO-FRANCAIS/2025/F2025048.pdf
+- Law 18-07, Official Journal n°34 (10 Jun 2018): https://www.joradp.dz/FTP/jo-francais/2018/F2018034.pdf
+- ANPDP information portal (current references to both laws): https://plaintes.anpdp.dz/notice.php
+
+**Territory status remains BLOCKED.** Sources verified does not mean controls implemented; no cross-border processing, payment, user onboarding or commercial launch in Algeria is authorized by this matrix.
