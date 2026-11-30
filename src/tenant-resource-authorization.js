@@ -84,7 +84,8 @@ function validateReturnedRow(row, columns, allowedRoles) {
       typeof row.__tenant_id !== "string" || !row.__tenant_id ||
       !ROLES.has(row.__tenant_role) ||
       typeof row.id !== "string" || !row.id ||
-      typeof row.tenant_id !== "string" || row.tenant_id !== row.__tenant_id ||\n      columns.some(column => !Object.hasOwn(row, column))) {
+      typeof row.tenant_id !== "string" || row.tenant_id !== row.__tenant_id ||
+      columns.some(column => !Object.hasOwn(row, column))) {
     throw new Error("TENANT_RESOURCE_RESULT_INVALID");
   }
   if (allowedRoles && !allowedRoles.has(row.__tenant_role)) return null;
