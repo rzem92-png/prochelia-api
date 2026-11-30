@@ -3875,6 +3875,13 @@ handle = async function(request,env){
     if (['/api/cases','/api/cases/approve'].includes(caseContainmentPath) && ['PUT','PATCH','DELETE'].includes(preflightMethod)) {
       return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
     }
+    // The operational-case journal is a global read (including the unfiltered journal). Until a tenant-scoped read predicate is wired and accepted, block this sensitive data path before D1/auth/rate-limit/schema side effects.
+    if (caseContainmentPath === '/api/journal' && preflightMethod === 'GET') {
+      const journalType = preflightUrl.searchParams.get('type');
+      if (!journalType || journalType === 'operational_cases') {
+        return json({ok:false,error:'CASE_READ_SCOPE_NOT_READY',version:VERSION,read_enabled:false},503);
+      }
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
