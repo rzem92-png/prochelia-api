@@ -312,3 +312,9 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 - PR #540 exact head `fa546cf7b5a2c43932fc6933e20b746dd574977a`: Worker validation SUCCESS (login throttle tests 12/12, syntax, actionlint, isolated Preview config, Wrangler dry-run), Production rate-limit regression SUCCESS, V7 security SUCCESS.
 - Integration #505 → #537 completed as candidate #540; standalone #505 closed unmerged. Initial test failures were resolved: test HMAC encoding now matches hex persistence; generic limiter counter now saturates at `limit+1` after the test exposed unbounded blocked-hit increments. Exact-head CI green.
 - Release gates remain: configure secret separately (not done), apply/test canonical migration only after isolated backup/restore and human approval, validate real D1 atomic UPSERT/RETURNING/concurrency, verify trusted CF ingress and IPv6 normalization, privacy/retention/key-rotation review. No merge, migration, secret, deploy or production action.
+
+
+### Login throttle final exact-head verification — 30 Nov 2026 07:37 UTC
+- PR #540 current exact head `2dcd2f633f0a242b17f2f1ae59de9a4a810cee03`: **Worker build SUCCESS** (12/12 login tests, syntax, actionlint, isolated Preview config, Wrangler dry-run); **rate-limit SUCCESS**; **V7 security SUCCESS**.
+- Evidence run IDs: Worker `46375078913` / job `141700588952`; rate-limit `46375078983`; V7 `46375078893`. Login tests cover fail-closed missing auth schema/key, bounded body, 5/email and 20/IP windows, successful email bucket clearing, concurrent limits, global route family, malformed email, dummy PBKDF2.
+- Earlier failing exact-head runs remain recorded; the latest head is green. Candidate remains Draft and stacked on #537. Shared secret remains unset; migration 0020 is not applied; no deploy, merge, remote write or Production authorization.
