@@ -206,8 +206,7 @@ test("missing trusted CF-Connecting-IP never falls back to X-Forwarded-For",asyn
   headers:{"content-type":"application/json","x-forwarded-for":"198.51.100.77"},
   body:body("forwarded@example.test")
  }),{DB:d1,RATE_LIMIT_HASH_KEY});
- assert.equal(response.status,401);
- const emailHash=sha("email:forwarded@example.test");
- assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=? AND window_start=?").get(emailHash,windowStart()).attempts,1);
- assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='ip'").get().n,0);
+ assert.equal(response.status,503,"missing trusted edge IP fails closed; spoofed XFF is not accepted");
+ assert.equal((await response.json()).error,"LOGIN_RATE_LIMIT_UNAVAILABLE");
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits").get().n,0,"no untrusted IP/email bucket is reserved without a trusted edge IP");
 });
