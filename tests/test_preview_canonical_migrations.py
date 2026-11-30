@@ -141,6 +141,68 @@ try:
 except sqlite3.IntegrityError:
     pass
 
+# Terminal invitation acceptance evidence cannot be rewritten.
+try:
+    db.execute("UPDATE tenant_invitations SET accepted_at='2099-01-01' WHERE id='i1'")
+    raise AssertionError("terminal acceptance timestamp unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_IMMUTABLE" in str(error)
+
+# Accepted identity must remain consistent with the invitation's recipient.
+try:
+    db.execute("UPDATE tenant_invitations SET accepted_by_user_id='u1' WHERE id='i1'")
+    raise AssertionError("terminal accepted identity unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_STATUS_MISMATCH" in str(error)
+
+# Expired invitations cannot be accepted even if a runtime caller omits its expiry check.
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-expired", "t2", "b@example.test", "e" * 64, "MEMBER", "u2", "2000-01-01 00:00:00"),
+)
+try:
+    db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-expired'")
+    raise AssertionError("expired invitation unexpectedly accepted")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRED" in str(error)
+assert db.execute("SELECT status FROM tenant_invitations WHERE id='i-expired'").fetchone()[0] == "PENDING"
+
+# Malformed expiry timestamps fail closed rather than becoming NULL comparisons.
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-invalid-expiry", "t2", "a@example.test", "f" * 64, "MEMBER", "u2", "not-a-date"),
+)
+try:
+    db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u1',accepted_at=CURRENT_TIMESTAMP WHERE id='i-invalid-expiry'")
+    raise AssertionError("invitation with invalid expiry unexpectedly accepted")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRED" in str(error)
+
+# Malformed expiry evidence cannot be used to mark a pending invitation expired.
+try:
+    db.execute("UPDATE tenant_invitations SET status='EXPIRED',expired_at=CURRENT_TIMESTAMP WHERE id='i-invalid-expiry'")
+    raise AssertionError("invalid expiry timestamp unexpectedly accepted as expiration evidence")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRY_EVIDENCE_REQUIRED" in str(error)
+
+# Accepted identity must match the normalized invitee address.
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-mismatch", "t2", "expired@example.test", "7" * 64, "MEMBER", "u2", "2099-01-01"),
+)
+try:
+    db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-mismatch'")
+    raise AssertionError("invitation accepted by a mismatched user unexpectedly")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_STATUS_MISMATCH" in str(error)
+
+# Tenant creator is an immutable audit/authority anchor.
+try:
+    db.execute("UPDATE tenants SET created_by_user_id='u2' WHERE id='t1'")
+    raise AssertionError("tenant creator unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_CREATOR_IMMUTABLE" in str(error)
+
 # Revocation and tenant suspension invalidate any selected context for affected sessions.
 db.execute(
     "UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'"
