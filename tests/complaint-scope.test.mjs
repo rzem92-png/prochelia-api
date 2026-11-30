@@ -137,10 +137,14 @@ test("route integration validates bounded input and uses derived scope before co
   assert.match(route, /persistComplaintCaseLink\(env\.DB,identity,complaintId/);
   assert.match(route, /IDEMPOTENCY_KEY_REUSED/);
   assert.doesNotMatch(route, /\.bind\(id,String\(b\.client_type/);
-  assert.match(route, /const caseType='reclamation_client'/);
+  assert.match(route, /caseDraft=\{case_type:'reclamation_client'/);
+  assert.match(route, /validateOperationalCaseInput\(caseDraft\)/);
+  assert.match(source, /async function createOperationalCaseRecord\(/);
+  assert.match(route, /createOperationalCaseRecord\(env,caseValidation\.normalized,complaintScope,'COMPLAINT'/);
+  assert.doesNotMatch(route, /fakeReq|new Request\(/);
   assert.match(route, /case_link_status/);
   assert.match(route, /caseId\?201:202/);
-  assert.match(route, /caseHeaders\.delete\('content-length'\)/);
+
 });
 
 test("bounded JSON reader enforces declared and streamed payload size", () => {
