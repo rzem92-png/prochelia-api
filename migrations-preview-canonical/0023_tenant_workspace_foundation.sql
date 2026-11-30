@@ -97,7 +97,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_expiry_evidence
 BEFORE UPDATE OF status ON tenant_invitations
 WHEN NEW.status = 'EXPIRED'
-  AND (NEW.expired_at IS NULL OR datetime('now') < datetime(OLD.expires_at))
+  AND (NEW.expired_at IS NULL OR datetime(OLD.expires_at) IS NULL OR datetime('now') < datetime(OLD.expires_at))
 BEGIN
   SELECT RAISE(ABORT, 'TENANT_INVITATION_EXPIRY_EVIDENCE_REQUIRED');
 END;
