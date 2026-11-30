@@ -199,6 +199,26 @@ test("case and mission-payment containment blocks canonical and normalized path 
   assert.equal(statements.length, 0, "every normalized alias must be blocked before D1 schema, limiter or business statements");
 });
 
+test("unsupported mutating methods on contained routes fail before D1", async () => {
+  const statements = [];
+  const env = {
+    CORS_ORIGIN: "https://belybuz.test",
+    DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
+  };
+  for (const path of ["/api/cases", "/api/cases/", "/api//cases", "/api/%63ases",
+                      "/api/payments/mission/create", "/api/payments/mission/create/"]) {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
+      const response = await worker.fetch(new Request("https://example.test" + path, {
+        method, headers: { origin: "https://belybuz.test", "content-type": "application/json" }, body: "{}"
+      }), env);
+      assert.equal(response.status, 405, method + " " + path);
+      assert.equal(response.headers.get("allow"), "POST");
+      assert.equal((await response.json()).error, "METHOD_NOT_ALLOWED");
+    }
+  }
+  assert.equal(statements.length, 0, "unsupported mutating verbs on normalized containment routes must fail before D1");
+});
+
 test("mutating requests with malformed or over-encoded paths fail before D1", async () => {
   const statements = [];
   const env = {
