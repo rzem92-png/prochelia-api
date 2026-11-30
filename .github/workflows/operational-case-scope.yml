@@ -2,7 +2,7 @@ name: BELYBUZ operational case scope regression
 
 on:
   pull_request:
-    branches: [fix-complaint-scope-server-preview-20261128]
+    branches: [fix-complaint-scope-server-preview-20261128, security/cases-tenant-scope-20261129]
     paths:
       - "src/operational-case-scope.js"
       - "tests/operational-case-scope.test.mjs"

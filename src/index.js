@@ -3830,6 +3830,25 @@ async function strictProductionAudit(request,env){
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+// Normalize only for fail-closed case-intake preflight. The router receives the original URL.
+function normalizeCaseContainmentPath(pathname){
+  let value=pathname;
+  for(let pass=0;pass<4;pass++){
+    let decoded;
+    try{decoded=decodeURIComponent(value);}catch{return null;}
+    if(decoded===value)break;
+    value=decoded;
+  }
+  if(/%[0-9a-f]{2}/i.test(value)||value.includes('\\'))return null;
+  const segments=[];
+  for(const segment of value.split('/')){
+    if(!segment||segment==='.')continue;
+    if(segment==='..')segments.pop();
+    else segments.push(segment);
+  }
+  return ('/'+segments.join('/')).toLowerCase();
+}
+
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -3839,6 +3858,23 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
+    const caseContainmentPath = normalizeCaseContainmentPath(preflightPath);
+    if (isMutatingMethod(preflightMethod) && caseContainmentPath === null) {
+      return json({ok:false,error:'INVALID_PATH_ENCODING',version:VERSION},400);
+    }
+    // Direct case creation and approval remain disabled until server-derived
+    // tenant membership/ownership is implemented and independently accepted.
+    // This precedes Origin checks, rate-limit D1, consolidated schema DDL and
+    // all business handlers; complaint intake uses its separate validated path.
+    if (caseContainmentPath === '/api/cases' && preflightMethod === 'POST') {
+      return json({ok:false,error:'CASE_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
+    }
+    if (caseContainmentPath === '/api/cases/approve' && preflightMethod === 'POST') {
+      return json({ok:false,error:'CASE_APPROVAL_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
+    }
+    if (['/api/cases','/api/cases/approve'].includes(caseContainmentPath) && ['PUT','PATCH','DELETE'].includes(preflightMethod)) {
+      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
