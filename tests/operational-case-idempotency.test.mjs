@@ -12,7 +12,7 @@ const actor = { id: "manager-7", role: "gerante" };
 const input = { caseType: "retard_leger", impact: "LOW", clientId: "C-1", companyId: null, intervenantId: "I-1", missionId: "M-1", description: "Service delayed; needs review", context: { reason: "delay" } };
 const scope = { client_id: "C-1", company_id: null, intervenant_id: "I-1", mission_id: "M-1" };
 function record(candidateId) {
-  return { id: candidateId, case_type: input.caseType, source: "API", phase: "TEST", priority: 10, status: "OPEN", auto_mode: "MANAGER_APPROVAL", client_id: scope.client_id, company_id: null, intervenant_id: scope.intervenant_id, mission_id: scope.mission_id, impact_level: input.impact, description: input.description, context_json: JSON.stringify(input.context), proposed_solution_json: JSON.stringify({ action: "ANALYZE_AND_PROPOSE", mode: "MANAGER_APPROVAL", solution: { automatic: false } }), requires_manager: 1 };
+  return { id: candidateId, case_type: input.caseType, source: "API", phase: "TEST", priority: 10, status: "OPEN", auto_mode: "MANAGER_APPROVAL", client_id: scope.client_id, company_id: null, intervenant_id: scope.intervenant_id, mission_id: scope.mission_id, impact_level: input.impact, description: input.description, context_json: JSON.stringify(input.context), proposed_solution_json: JSON.stringify(recommendation), requires_manager: 1 };
 }
 const recommendation = { action: "ANALYZE_AND_PROPOSE", confidence: 0.82, mode: "MANAGER_APPROVAL", solution: { automatic: false, steps: ["review"] } };
 
