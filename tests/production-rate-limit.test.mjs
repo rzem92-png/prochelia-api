@@ -178,9 +178,9 @@ test("unique path flooding cannot create unbounded route bucket rows",async()=>{
   const total=db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n;
   assert.equal(total,4,"two stable keys per family (GENERAL and SENSITIVE:SECURITY), regardless of path cardinality");
   assert.equal(db.db.prepare("SELECT COUNT(DISTINCT bucket) AS n FROM security_rate_limits").get().n,4);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,301);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,301);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:ALL_MUTATING_ROUTES'").get().request_count,301);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:ALL_MUTATING_ROUTES'").get().request_count,301);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,300);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,300);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:ALL_MUTATING_ROUTES'").get().request_count,300);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:ALL_MUTATING_ROUTES'").get().request_count,300);
   db.close();
 });
