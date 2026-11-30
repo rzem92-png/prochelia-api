@@ -44,7 +44,12 @@ test("stored scope is revalidated before approval and execution",()=>{
   assert.match(caseExecution,/CASE_ALREADY_CLOSED/);
 });
 test("operational execution rejects caller actions and restricts stored actions",()=>{
-  assert.ok(execution.includes("Object.prototype.hasOwnProperty.call(b,'actions')"));
+  assert.match(execution,/Object.keys(b).some(key=>key!=='case_id')/);
+  assert.match(execution,/CASE_MANAGER_APPROVAL_REQUIRED/);
+  assert.match(execution,/CASE_APPROVAL_RECORD_REQUIRED/);
+  assert.match(execution,/claimOperationalCaseNotificationExecution/);
+  assert.match(execution,/case-approval:/);
+  assert.match(execution,/CASE_APPROVAL_SNAPSHOT_CHANGED/);
   assert.match(execution,/validateStoredOperationalCaseScope\(env,c\)/);
   assert.match(execution,/NO_SERVER_APPROVED_ACTIONS/);
   assert.match(execution,/ACTION_TYPE_NOT_ALLOWED/);
