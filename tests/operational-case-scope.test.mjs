@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateOperationalCaseInput, resolveOperationalCaseScope } from "../src/operational-case-scope.js";
+import { validateOperationalCaseInput, resolveOperationalCaseScope, operationalCaseActionsPending } from "../src/operational-case-scope.js";
 
 const valid = {case_type:"retard_leger",impact_level:"LOW",description:"Delayed service needs review",context:{reason:"provider delayed"}};
 test("validates allowlisted case type and normalizes impact",()=>{
@@ -64,4 +64,20 @@ test("mission company scope must match its persisted relationship",()=>{
   assert.equal(resolveOperationalCaseScope(input,{mission,clientProfile:{id:"C-1"},companyProfile:{id:"B-1",status:"active"}}).error,"MISSION_COMPANY_SCOPE_MISMATCH");
   const withoutCompanyColumn={id:"M-1",client_id:"C-1",intervenant_id:null};
   assert.equal(resolveOperationalCaseScope(input,{mission:withoutCompanyColumn,clientProfile:{id:"C-1"},companyProfile:{id:"B-1",status:"active"}}).error,"MISSION_COMPANY_SCOPE_UNVERIFIABLE");
+});
+
+
+test("queued, failed, or unclassified case actions remain pending",()=>{
+  assert.equal(operationalCaseActionsPending([]),false);
+  assert.equal(operationalCaseActionsPending([{status:"PENDING"}]),true);
+  assert.equal(operationalCaseActionsPending([{status:"WAITING_PROVIDER"}]),true);
+  assert.equal(operationalCaseActionsPending([{status:"FAILED"}]),true);
+  assert.equal(operationalCaseActionsPending([{}]),true);
+  assert.equal(operationalCaseActionsPending(null),true);
+});
+test("only explicit execution evidence allows a case to resolve",()=>{
+  assert.equal(operationalCaseActionsPending([{status:"EXECUTED"}]),false);
+  assert.equal(operationalCaseActionsPending([{status:"DONE"}]),false);
+  assert.equal(operationalCaseActionsPending([{status:"COMPLETED"}]),false);
+  assert.equal(operationalCaseActionsPending([{status:"EXECUTED"},{status:"PENDING"}]),true);
 });
