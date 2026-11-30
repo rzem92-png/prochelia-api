@@ -199,3 +199,15 @@ test("login limiter fails closed when HMAC privacy secret is missing",async()=>{
  assert.equal((await response.json()).error,"RATE_LIMIT_HASH_KEY_UNAVAILABLE");
  assert.doesNotMatch(statements.join("\\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
 });
+test("missing trusted CF-Connecting-IP never falls back to X-Forwarded-For",async()=>{
+ const{sqlite,d1}=makeD1();
+ const response=await worker.fetch(new Request("https://api.example/api/auth/login",{
+  method:"POST",
+  headers:{"content-type":"application/json","x-forwarded-for":"198.51.100.77"},
+  body:body("forwarded@example.test")
+ }),{DB:d1,RATE_LIMIT_HASH_KEY});
+ assert.equal(response.status,401);
+ const emailHash=sha("email:forwarded@example.test");
+ assert.equal(sqlite.prepare("SELECT attempts FROM auth_login_rate_limits WHERE bucket='email' AND subject_hash=? AND window_start=?").get(emailHash,windowStart()).attempts,1);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM auth_login_rate_limits WHERE bucket='ip'").get().n,0);
+});
