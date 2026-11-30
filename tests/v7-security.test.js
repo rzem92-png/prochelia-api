@@ -217,3 +217,26 @@ test("public brand identity and UI config endpoints do not trigger schema DDL", 
   }
   assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"public GET endpoints must remain read-only and must not initialize schemas");
 });
+
+
+test("V14 operational route method mismatches do not initialize schema", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const requests=[
+    ["GET","/api/ops/case/execute"],
+    ["GET","/api/ops/outbox/process"],
+    ["POST","/api/copilot/briefing"],
+    ["GET","/api/clients/score"],
+    ["GET","/api/loyalty/update"],
+    ["GET","/api/quality"],
+    ["POST","/api/capacity/dashboard"],
+    ["GET","/api/finance/forecast"],
+    ["POST","/api/system/audit"]
+  ];
+  for(const [method,path] of requests){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
+    assert.notEqual(response.status,500,path+" must not fail by attempting schema DDL before method validation");
+  }
+  const operationalTables=/(?:action_outbox|client_value_scores|loyalty_events|loyalty_balances|quality_events|capacity_snapshots|finance_forecasts|copilot_briefings|system_checks)/i;
+  assert.equal(statements.some(sql=>/^\\s*CREATE\\s+(TABLE|INDEX)/i.test(sql)&&operationalTables.test(sql)),false,"method mismatch must not initialize operational schema");
+});
