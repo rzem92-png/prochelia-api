@@ -173,7 +173,7 @@ db.execute(
     ("i-invalid-expiry", "t2", "a@example.test", "f" * 64, "MEMBER", "u2", "not-a-date"),
 )
 try:
-    db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-invalid-expiry'")
+    db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u1',accepted_at=CURRENT_TIMESTAMP WHERE id='i-invalid-expiry'")
     raise AssertionError("invitation with invalid expiry unexpectedly accepted")
 except sqlite3.IntegrityError as error:
     assert "TENANT_INVITATION_EXPIRED" in str(error)
