@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { strategicSchemaReady } from "./strategic-schema-readiness.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1836,118 +1837,6 @@ const PROMOTION_TYPES = new Set([
   'FILL_RATE','CUSTOM'
 ]);
 
-async function ensureStrategicSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS promotions (
-      id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      phase TEXT NOT NULL,
-      client_type TEXT NOT NULL DEFAULT 'ALL',
-      service_code TEXT,
-      zone_code TEXT,
-      discount_type TEXT NOT NULL DEFAULT 'PERCENT',
-      discount_value REAL NOT NULL DEFAULT 0,
-      min_amount_cents INTEGER NOT NULL DEFAULT 0,
-      max_discount_cents INTEGER,
-      budget_cents INTEGER,
-      used_cents INTEGER NOT NULL DEFAULT 0,
-      target_margin_percent REAL NOT NULL DEFAULT 0,
-      intervenant_protection_cents INTEGER NOT NULL DEFAULT 0,
-      starts_at TEXT NOT NULL,
-      ends_at TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'DRAFT',
-      auto_apply INTEGER NOT NULL DEFAULT 0,
-      requires_manager INTEGER NOT NULL DEFAULT 1,
-      rationale TEXT,
-      rules_json TEXT NOT NULL DEFAULT '{}',
-      created_by TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_promotions_active
-      ON promotions(status, phase, client_type, starts_at, ends_at)`,
-    `CREATE TABLE IF NOT EXISTS promotion_recommendations (
-      id TEXT PRIMARY KEY,
-      promotion_id TEXT,
-      phase TEXT NOT NULL,
-      service_code TEXT,
-      client_type TEXT NOT NULL,
-      zone_code TEXT,
-      recommendation_type TEXT NOT NULL,
-      suggested_discount_type TEXT NOT NULL,
-      suggested_discount_value REAL NOT NULL,
-      expected_conversion REAL,
-      expected_revenue_cents INTEGER,
-      expected_margin_cents INTEGER,
-      risk_level TEXT NOT NULL DEFAULT 'LOW',
-      rationale TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'PROPOSED',
-      approved_by TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      decided_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_promotion_reco_status
-      ON promotion_recommendations(status, created_at)`,
-    `CREATE TABLE IF NOT EXISTS commercial_events (
-      id TEXT PRIMARY KEY,
-      event_type TEXT NOT NULL,
-      client_id TEXT,
-      company_id TEXT,
-      promotion_id TEXT,
-      service_code TEXT,
-      zone_code TEXT,
-      amount_cents INTEGER,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_commercial_events
-      ON commercial_events(event_type, created_at)`,
-    `CREATE TABLE IF NOT EXISTS market_signals (
-      id TEXT PRIMARY KEY,
-      source TEXT NOT NULL,
-      signal_type TEXT NOT NULL,
-      service_code TEXT,
-      zone_code TEXT,
-      observed_value REAL,
-      unit TEXT,
-      confidence REAL NOT NULL DEFAULT 0,
-      observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}'
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_market_signals
-      ON market_signals(signal_type, service_code, zone_code, observed_at)`,
-    `CREATE TABLE IF NOT EXISTS client_value_scores (
-      id TEXT PRIMARY KEY,
-      client_id TEXT,
-      company_id TEXT,
-      segment TEXT NOT NULL,
-      score REAL NOT NULL DEFAULT 0,
-      churn_risk REAL NOT NULL DEFAULT 0,
-      lifetime_value_cents INTEGER NOT NULL DEFAULT 0,
-      last_activity_at TEXT,
-      next_best_action TEXT,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(client_id, company_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS strategic_alerts (
-      id TEXT PRIMARY KEY,
-      alert_type TEXT NOT NULL,
-      severity TEXT NOT NULL DEFAULT 'MEDIUM',
-      entity_type TEXT,
-      entity_id TEXT,
-      recommendation TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      closed_at TEXT
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-}
 
 function promotionCandidate(input) {
   const phase = String(input.phase || 'TEST').toUpperCase();
@@ -1978,7 +1867,7 @@ function promotionCandidate(input) {
 async function recommendPromotions(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
 
   const b = await readJson(request) || {};
   const phase = String(b.phase || await getSetting(env, 'project_phase', 'TEST')).toUpperCase();
@@ -2077,7 +1966,7 @@ async function recommendPromotions(request, env) {
 async function createPromotion(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
 
   const b = await readJson(request) || {};
   const code = clean(b.code);
@@ -2122,7 +2011,7 @@ async function createPromotion(request, env) {
 async function promotionList(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante','entreprise','client']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const status = new URL(request.url).searchParams.get('status');
   const q = status
     ? 'SELECT * FROM promotions WHERE status=? ORDER BY created_at DESC LIMIT 200'
@@ -2134,7 +2023,7 @@ async function promotionList(request, env) {
 async function activatePromotion(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b = await readJson(request) || {};
   if (!b.promotion_id) return json({ok:false,error:'PROMOTION_ID_REQUIRED',version:VERSION},400);
 
@@ -2153,7 +2042,7 @@ async function activatePromotion(request, env) {
 async function strategicDashboard(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
 
   const queries = {
     active_promotions: `SELECT COUNT(*) n FROM promotions WHERE status='ACTIVE'`,
@@ -2178,17 +2067,7 @@ async function strategicDashboard(request, env) {
 
 async function handleStrategic(request, env) {
   const url = new URL(request.url);
-  const strategicPaths = [
-    '/api/strategic/promotions/recommend',
-    '/api/strategic/promotions',
-    '/api/strategic/promotions/activate',
-    '/api/strategic/dashboard'
-  ];
-
-  if (strategicPaths.includes(url.pathname)) {
-    try { await ensureStrategicSchema(env); }
-    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
+  // Strategic route handlers must authenticate/method-check before read-only schema readiness.
 
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
     return recommendPromotions(request, env);
@@ -2393,7 +2272,7 @@ async function operationalExecute(request, env) {
 
 async function scoreClients(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureStrategicSchema(env); await ensureOperationalSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); await ensureOperationalSchema(env);
   const rows=[];
   if(await tableExists(env,'payment_transactions')){
     const r=await env.DB.prepare(`SELECT client_id,COUNT(*) tx_count,COALESCE(SUM(gross_cents),0) gross,MAX(created_at) last_activity FROM payment_transactions WHERE client_id IS NOT NULL GROUP BY client_id LIMIT 1000`).all();
@@ -2475,7 +2354,7 @@ async function financeForecast(request, env) {
 
 async function copilotBriefing(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureStrategicSchema(env); await ensureOperationalSchema(env);
+  await ensureConsolidatedSchema(env); if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); await ensureOperationalSchema(env);
   const phase=await getSetting(env,'project_phase','TEST'); const items=[];
   const open=await env.DB.prepare(`SELECT * FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 20`).all();
   for(const c of (open.results||[])) items.push({priority:Number(c.priority||10),category:'OPERATIONS',title:c.description||c.case_type,recommendation:c.proposed_solution_json||'Analyser et proposer une résolution',entity_type:'CASE',entity_id:c.id});
@@ -2585,9 +2464,10 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   if (!env?.DB) throw new Error('DATABASE_REQUIRED');
   // Readiness GETs must inspect current state, not auto-create or mutate schema.
   if (persist) {
-    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
+    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureFinalHardeningSchema(env);
   }
   const checks=[];
+  checks.push({code:'STRATEGIC_SCHEMA',status:await strategicSchemaReady(env.DB)?'OK':'MISSING'});
   const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
@@ -2621,7 +2501,7 @@ async function finalProductionAudit(request,env) {
 
 async function copilotNextActions(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
+  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); await ensureFinalHardeningSchema(env);
   const phase=await getSetting(env,'project_phase','TEST');
   const items=[];
   const cases=await env.DB.prepare(`SELECT id,case_type,priority,status,impact_level,description,proposed_solution_json FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 30`).all();
