@@ -209,7 +209,7 @@ test("strategic routes do not initialize schema before authentication", async ()
 
 test("public brand identity and UI config endpoints do not trigger schema DDL", async () => {
   const statements=[];
-  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){if(sql.includes("brand_identity"))throw new Error("no such table");return null;},async all(){if(sql.includes("brand_assets"))throw new Error("no such table");return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
   for(const path of ["/api/brand/identity","/api/ui/config"]){
     const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),env);
     assert.equal(response.status,200,path);
