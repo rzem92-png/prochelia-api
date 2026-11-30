@@ -121,8 +121,9 @@ test("intervenant directory returns the deterministic final-page contract", asyn
 test("consolidated schema initialization is skipped before auth on manager-only GET routes", async () => {
   const statements=[];
   const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true};}};}}};
-  for(const path of ["/api/ops/dashboard","/api/journal","/api/finance/summary","/api/metiers","/api/cases","/api/cases/approve"]){
-    const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),env);
+  const protectedRequests=[["GET","/api/ops/dashboard"],["GET","/api/journal"],["GET","/api/finance/summary"],["GET","/api/metiers"],["POST","/api/cases"],["POST","/api/cases/approve"]];
+  for(const [method,path] of protectedRequests){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
     assert.equal(response.status,401,path);
     assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
   }
