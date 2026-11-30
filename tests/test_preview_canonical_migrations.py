@@ -66,6 +66,10 @@ db.execute(
     ("u2", "client", "b@example.test", "B", "Test", "fixture"),
 )
 db.execute(
+    "INSERT INTO users(id,role,email,first_name,last_name,password_hash) VALUES(?,?,?,?,?,?)",
+    ("u3", "client", "c@example.test", "C", "Test", "fixture"),
+)
+db.execute(
     "INSERT INTO tenants(id,kind,display_name,created_by_user_id,country_code) VALUES(?,?,?,?,?)",
     ("t1", "PERSONAL", "A workspace", "u1", "FR"),
 )
@@ -104,12 +108,15 @@ db.execute(
 )
 db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
 
-# Changing the member identity clears context for sessions belonging to both the old and new users.
-db.execute("UPDATE tenant_memberships SET user_id='u2' WHERE id='m1'")
-assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id IN ('s1','s2')").fetchone()[0] == 0
+# Changing the member identity clears context for sessions belonging to both old and new users.
+db.execute("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)", ("s-user3", "u3", "session-hash-u3", "2099-01-01"))
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s-user3", "t1"))
+db.execute("UPDATE tenant_memberships SET user_id='u3' WHERE id='m1'")
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id IN ('s1','s-user3')").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s2'").fetchone()[0] == 1
 db.execute("UPDATE tenant_memberships SET user_id='u1' WHERE id='m1'")
 db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t1"))
-db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s-user3", "t1"))
 
 # A role downgrade is allowed when another active owner exists, but clears only
 # the changed member's context. Restore OWNER and reselect to test revocation.
