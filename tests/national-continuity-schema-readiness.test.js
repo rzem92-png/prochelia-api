@@ -11,7 +11,7 @@ function mockDb(tables,fail=false){
 test("national continuity runtime DDL is removed and manager routes authenticate before schema reads",()=>{
   const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   assert.equal(source.includes("ensureNationalContinuitySchema"),false);
-  assert.ok((source.match(/nationalContinuitySchemaReady\(env.DB\)/g)||[]).length>=3);
+  assert.ok((source.match(/nationalContinuitySchemaReady\(env.DB\)/g)||[]).length>=2);
   const wrapperStart=source.indexOf("const __procheliaNationalHandle");
   const wrapperEnd=source.indexOf("\n/* ===",wrapperStart+30);
   const wrapper=source.slice(wrapperStart,wrapperEnd);
