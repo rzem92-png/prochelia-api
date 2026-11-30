@@ -2,17 +2,16 @@ name: BELYBUZ operational case scope regression
 
 on:
   pull_request:
-    branches: [fix-complaint-scope-server-preview-20261128]
+    branches: [fix-complaint-scope-server-preview-20261128, security/cases-tenant-scope-20261129]
     paths:
       - "src/operational-case-scope.js"
       - "src/operational-case-approval.js"
-      - "tests/operational-case-approval.test.mjs"
       - "tests/operational-case-scope.test.mjs"
       - "tests/operational-case-route-wiring.test.mjs"
       - "src/index.js"
       - ".github/workflows/operational-case-scope.yml"
   push:
-    branches: [security/cases-tenant-scope-20261129]
+    branches: [security/cases-tenant-scope-20261129, security/case-approval-fencing-20261130]
     paths:
       - "src/operational-case-scope.js"
       - "tests/operational-case-scope.test.mjs"
