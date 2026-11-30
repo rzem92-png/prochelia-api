@@ -59,7 +59,7 @@ test("login fails closed when auth limiter migration is absent without request-t
  const{d1,statements}=makeD1({withAuthLimiter:false});
  const response=await worker.fetch(req(body("missing@example.test")), {DB:d1,RATE_LIMIT_HASH_KEY});
  assert.equal(response.status,503);
- assert.equal((await response.json()).error,"LOGIN_RATE_LIMIT_UNAVAILABLE");
+ assert.equal((await response.json()).error,"RATE_LIMIT_TRUSTED_IP_UNAVAILABLE");
  assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
 });
 
