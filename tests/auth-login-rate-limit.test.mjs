@@ -151,7 +151,7 @@ test("concurrent login requests cannot race past the atomic global sensitive-rou
  assert.equal(authIpCount,20,"the global gate rejects the final request before the login limiter");
  const additional=await Promise.all([21,22].map(i=>worker.fetch(req(body("extra"+i+"@example.test"),ip),{DB:d1,RATE_LIMIT_HASH_KEY})));
  assert.deepEqual(additional.map(r=>r.status),[429,429]);
- const capped=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:/api/auth/login' AND subject_hash=?").get(subject).n;
+ const capped=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH:/api/auth/login' AND subject_hash=?").get(subject).n;
  assert.equal(capped,21,"blocked global counter is capped at limit plus one");
 });
 
@@ -188,4 +188,13 @@ test("unknown, inactive and malformed-hash accounts still perform one PBKDF2 ver
  } finally {
   crypto.subtle.deriveBits=original;
  }
+});
+
+
+test("login limiter fails closed when HMAC privacy secret is missing",async()=>{
+ const{d1,statements}=makeD1();
+ const response=await worker.fetch(req(body("person@example.test")), {DB:d1});
+ assert.equal(response.status,503);
+ assert.equal((await response.json()).error,"RATE_LIMIT_HASH_KEY_UNAVAILABLE");
+ assert.doesNotMatch(statements.join("\\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
 });
