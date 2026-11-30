@@ -2,6 +2,7 @@ import { handleV7Route } from "./v7-routes.js";
 import { validateComplaintDraft, resolveComplaintScope } from "./complaint-scope.js";
 import { normalizeComplaintIdempotencyKey, buildComplaintIdempotencyIdentity, reserveComplaintIntake, persistComplaintCaseLink } from "./complaint-idempotency.js";
 import { validateOperationalCaseInput, resolveOperationalCaseScope, operationalCaseActionsPending } from "./operational-case-scope.js";
+import { normalizeOperationalCaseIdempotencyKey, buildOperationalCaseIdempotencyIdentity, reserveOperationalCaseIntake } from "./operational-case-idempotency.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1476,7 +1477,7 @@ async function copilotRecommend(env, input) {
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
 }
 
-async function createOperationalCaseRecord(env, input, scope, source, actorRole, actorId) {
+async function createOperationalCaseRecord(env, input, scope, source, actorRole, actorId, idempotencyIdentity=null) {
   const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
   const priority=CASE_PRIORITIES[input.impact]||10;
   const rec=await copilotRecommend(env,{caseType:input.caseType,impact:input.impact,phase,context:input.context});
@@ -1484,12 +1485,24 @@ async function createOperationalCaseRecord(env, input, scope, source, actorRole,
   rec.mode='MANAGER_APPROVAL';
   if(rec.solution)rec.solution.automatic=false;
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  const caseRecord={
+    id,case_type:input.caseType,source,phase,priority,status:'OPEN',auto_mode:rec.mode,
+    client_id:scope.client_id||null,company_id:scope.company_id||null,
+    intervenant_id:scope.intervenant_id||null,mission_id:scope.mission_id||null,
+    impact_level:input.impact,description:input.description||null,
+    context_json:JSON.stringify(input.context),proposed_solution_json:JSON.stringify(rec),requires_manager:1
+  };
+  if(idempotencyIdentity){
+    const reservation=await reserveOperationalCaseIntake(env.DB,idempotencyIdentity,id,caseRecord,rec,actorRole,actorId);
+    if(!reservation.ok)return reservation;
+    return {ok:true,case_id:reservation.caseId,recommendation:rec,status:'WAITING_MANAGER',created:reservation.created};
+  }
+  await env.DB.prepare("INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(id,input.caseType,source,phase,priority,'OPEN',rec.mode,scope.client_id||null,scope.company_id||null,scope.intervenant_id||null,scope.mission_id||null,input.impact,input.description||null,JSON.stringify(input.context),JSON.stringify(rec),1).run();
-  await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
+  await env.DB.prepare("INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode).run();
   await journal(env,actorRole,actorId,'CASE_CREATED','operational_case',id,'OK',{caseType:input.caseType,impact:input.impact,source});
-  return {case_id:id,recommendation:rec,status:'WAITING_MANAGER'};
+  return {ok:true,case_id:id,recommendation:rec,status:'WAITING_MANAGER',created:true};
 }
 
 async function createOperationalCase(request, env) {
@@ -1507,19 +1520,27 @@ async function createOperationalCase(request, env) {
     if(!missionColumns.includes('client_id')||!missionColumns.includes('intervenant_id'))return json({ok:false,error:'MISSION_SCOPE_SCHEMA_UNAVAILABLE',version:VERSION},503);
     const select=['id','client_id','intervenant_id'];
     if(missionColumns.includes('company_id'))select.push('company_id');
-    mission=await env.DB.prepare(`SELECT ${select.join(',')} FROM missions WHERE id=? LIMIT 1`).bind(input.missionId).first();
+    mission=await env.DB.prepare("SELECT "+select.join(',')+" FROM missions WHERE id=? LIMIT 1").bind(input.missionId).first();
     if(mission&& !Object.prototype.hasOwnProperty.call(mission,'company_id') && missionColumns.includes('company_id'))mission.company_id=null;
   }
   const clientId=input.missionId?(mission?.client_id||null):input.clientId;
   const intervenantId=input.missionId?(mission?.intervenant_id||null):input.intervenantId;
   const companyId=input.missionId?(mission?.company_id||null):input.companyId;
-  if(clientId)clientProfile=await env.DB.prepare('SELECT id FROM clients WHERE id=? LIMIT 1').bind(clientId).first();
-  if(intervenantId)intervenantProfile=await env.DB.prepare('SELECT id FROM intervenants WHERE id=? LIMIT 1').bind(intervenantId).first();
-  if(companyId)companyProfile=await env.DB.prepare('SELECT id,kind,status FROM business_profiles WHERE id=? LIMIT 1').bind(companyId).first();
+  if(clientId)clientProfile=await env.DB.prepare("SELECT id FROM clients WHERE id=? LIMIT 1").bind(clientId).first();
+  if(intervenantId)intervenantProfile=await env.DB.prepare("SELECT id FROM intervenants WHERE id=? LIMIT 1").bind(intervenantId).first();
+  if(companyId)companyProfile=await env.DB.prepare("SELECT id,kind,status FROM business_profiles WHERE id=? LIMIT 1").bind(companyId).first();
   const scopeResult=resolveOperationalCaseScope(input,{mission,clientProfile,intervenantProfile,companyProfile});
   if(!scopeResult.ok)return json({ok:false,error:scopeResult.error,version:VERSION},scopeResult.status);
-  const result=await createOperationalCaseRecord(env,input,scopeResult.scope,'API','gerante',gate.auth.user.id);
-  return json({ok:true,version:VERSION,...result},201);
+  const idempotencyKey=normalizeOperationalCaseIdempotencyKey(request.headers.get('Idempotency-Key'));
+  if(!idempotencyKey)return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_INVALID',version:VERSION},400);
+  const identity=await buildOperationalCaseIdempotencyIdentity(gate.auth.user,idempotencyKey,input,scopeResult.scope);
+  if(!identity)return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_INVALID',version:VERSION},400);
+  const result=await createOperationalCaseRecord(env,input,scopeResult.scope,'API','gerante',gate.auth.user.id,identity);
+  if(!result.ok){
+    const conflict=result.error==='IDEMPOTENCY_KEY_REUSED';
+    return json({ok:false,error:result.error,version:VERSION},conflict?409:503);
+  }
+  return json({ok:true,version:VERSION,...result,idempotent_replay:!result.created},result.created?201:200);
 }
 
 async function getTableColumns(env, table) {
