@@ -55,8 +55,9 @@ test("finance schema readiness is read-only and requires all source and migratio
   assert.ok(statements.every(sql=>/^SELECT\s+name\s+FROM\s+sqlite_master/i.test(sql)));
   assert.equal(statements.some(sql=>/CREATE|ALTER|INSERT|DELETE|UPDATE/i.test(sql)),false);
   for (const missing of required) {
-    const missingDb={prepare(sql){return {bind(){return this;},async first(){return null;}};}};
-    await assert.rejects(financeSchemaReady(missingDb),/FINANCE_SCHEMA_NOT_READY/);
+    const remaining = new Set([...required].filter(table => table !== missing));
+    const missingDb={prepare(sql){let table=null;return {bind(name){table=name;return this;},async first(){return remaining.has(table)?{name:table}:null;}};}};
+    await assert.rejects(financeSchemaReady(missingDb),/FINANCE_SCHEMA_NOT_READY/, `missing table: ${missing}`);
   }
   const failedDb={prepare(){throw new Error("db unavailable");}};
   await assert.rejects(financeSchemaReady(failedDb),/FINANCE_SCHEMA_NOT_READY/);
