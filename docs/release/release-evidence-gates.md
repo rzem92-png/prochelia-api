@@ -323,3 +323,10 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 ### Rate-limit retention gap — 30 Nov 2026
 - Exact-head #540 CI is green at `2dcd2f633f0a242b17f2f1ae59de9a4a810cee03`. Additional code review: login-specific `auth_login_rate_limits` records HMAC subject × window rows and only an index on `window_start`; no retention cleanup was found in candidate. Successful login deletes that email subject rows, but IP and failed/unknown email rows can accumulate. Global `security_rate_limits` requires its own retention owner.
 - Acceptance: documented retention, bounded batch purge or maintenance mechanism, tests ensuring active-window counters aren't deleted, storage-growth assessment. Do not use request-path DDL or per-request unbounded cleanup. No code/runtime mutation made.
+
+
+### Migration-lineage exact-head reconciliation — 30 Nov 2026
+- #342 exact head `da59a779dc8013e912fda781989c402d72c7b520`: migration SQL, Nexus policy safety, V7 and Worker validation SUCCESS; canonical chain extends to 0044 tenant security records scope.
+- #351 exact head `dbc0fdb7830c122b1433814e37239530cd4003cd` stacks on #342; Nexus policy, V7 and Worker validation SUCCESS; candidate removes runtime DDL from tenant-aware/payment routes.
+- #462 exact head `fb7207b729c019a1a51448fbceb54841e8b25a68` is independent and introduces a conflicting new `0023_tenant_workspace_foundation.sql`; migration SQL and V7 checks SUCCESS. Do not merge/apply independently.
+- Reconciliation recommendation: canonicalize the #342→#351 lineage; map the required workspace foundation semantics into it through issue #499, then validate the complete chain. No renumbering/cherry-pick/remote migration. Draft only; Preview/Production untouched.
