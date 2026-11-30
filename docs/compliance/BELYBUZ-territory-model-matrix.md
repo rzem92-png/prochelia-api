@@ -214,3 +214,17 @@ Official sources checked:
 Official monitoring link: https://eur-lex.europa.eu/legal-content/ES/NIM/?uri=CELEX%3A32024L2831  
 Official Directive/deadline: https://eur-lex.europa.eu/eli/dir/2024/2831/oj  
 DGE mission report (published 3 Nov 2026; recommendations, not enacted law): https://www.entreprises.gouv.fr/la-dge/publications/rapport-de-la-mission-sur-la-transposition-de-la-directive-europeenne-dite
+
+
+## Official-source cross-check — 30 November 2026 (platform-work transposition)
+
+- Directive (EU) 2024/2831 Article 29 deadline remains **2 December 2026**. The EUR-Lex national-measures register's indexed snapshot showed France with zero notified measures; live access was challenged and this is not an exhaustive JORF check.
+- The Senate Commission on European Affairs account of 25 June 2026 records that a second draft had been sent to social partners on 5 June and reports a Government hope for adoption by year-end and implementation from 1 January 2028. This is a parliamentary report of draft/planning, not enacted law and does not change the transposition deadline.
+- The National Assembly's written-question response published 21 July 2026 confirms the Government's mission and identifies algorithmic management, transparency and remedies among the subjects; its mission conclusions were expected before end-Q3 2026. It is not a statutory transposition instrument.
+- No enacted transposition text was located in this run. Status remains **NOT VERIFIED / P0 PENDING_COUNSEL**; do not infer legal absence from search. Re-check EUR-Lex, JORF and Légifrance on/after 2 December and record the actual instrument/notification if found.
+
+Sources:
+- Senate Commission account (25 June 2026): https://intranet.senat.fr/compte-rendu-commissions/20260622/euro.html
+- National Assembly Question 14781 response (21 July 2026): https://questions.assemblee-nationale.fr/q17/17-14781QE.htm
+- Directive (EU) 2024/2831: https://eur-lex.europa.eu/eli/dir/2024/2831/oj
+- EUR-Lex transposition register: https://eur-lex.europa.eu/legal-content/ES/NIM/?uri=CELEX%3A32024L2831
