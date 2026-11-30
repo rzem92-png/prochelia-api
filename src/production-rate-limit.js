@@ -108,26 +108,20 @@ export async function productionRateLimit(request, env, json, version, nowSecond
 
   const familyBucket = sensitive ? sensitiveFamily(path) : "GENERAL";
   // Never persist raw request paths as bucket keys: arbitrary path rotation
-  // otherwise creates unbounded unique D1 rows. A single family counter is
-  // sufficient for this policy; route-level tuning needs allowlisted IDs.
+  // otherwise creates unbounded unique D1 rows. One family counter is sufficient.
   const start = new Date(Math.floor(nowSeconds / WINDOW_SECONDS) * WINDOW_SECONDS * 1000).toISOString();
   try {
     const subject = await hashSubject(ip);
-    // Increment the shared family counter and the exact route counter in one
-    // atomic SQL statement. Path rotation cannot bypass the family ceiling.
-    const rows = await env.DB.prepare(`INSERT INTO security_rate_limits
+    const row = await env.DB.prepare(`INSERT INTO security_rate_limits
       (id,bucket,subject_hash,window_start,request_count)
-      VALUES(?,?,?,?,1),(?,?,?,?,1)
+      VALUES(?,?,?,?,1)
       ON CONFLICT(bucket,subject_hash,window_start)
       DO UPDATE SET request_count=security_rate_limits.request_count+1
       RETURNING bucket,request_count`)
-      .bind(crypto.randomUUID(), familyBucket, subject, start,
-            crypto.randomUUID(), routeBucket, subject, start).all();
-    const counts = new Map((rows?.results || []).map(row => [row.bucket, Number(row.request_count)]));
-    const familyCount = counts.get(familyBucket);
-    const routeCount = counts.get(routeBucket);
-    if (![familyCount,routeCount].every(count => Number.isSafeInteger(count) && count >= 1)) throw new Error("RATE_LIMIT_COUNTER_INVALID");
-    if (familyCount > limit || routeCount > limit) {
+      .bind(crypto.randomUUID(), familyBucket, subject, start).first();
+    const familyCount = Number(row?.request_count);
+    if (!Number.isSafeInteger(familyCount) || familyCount < 1) throw new Error("RATE_LIMIT_COUNTER_INVALID");
+    if (familyCount > limit) {
       const retryAfter = Math.max(1, WINDOW_SECONDS - (nowSeconds % WINDOW_SECONDS));
       return { ok: false, response: json({
         ok: false, error: "RATE_LIMITED", version, retry_after_seconds: retryAfter
