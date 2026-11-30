@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { readTenantResource, listTenantResources } from "../src/tenant-resource-authorization.js";
+import { readTenantResource, listTenantResources, readTenantChildResource, listTenantChildResources } from "../src/tenant-resource-authorization.js";
 
 const migration = readFileSync(new URL("../migrations-preview-canonical/0023_tenant_workspace_foundation.sql", import.meta.url), "utf8");
 
@@ -49,6 +49,15 @@ function makeD1() {
            ('b1','t2','B-1','private-b1'),
            ('b2','t2','B-2','private-b2'),
            ('c1','t3','C-1','private-c1');
+    CREATE TABLE tenant_test_child_resources(
+      id TEXT PRIMARY KEY, parent_resource_id TEXT NOT NULL, label TEXT NOT NULL, secret TEXT
+    );
+    INSERT INTO tenant_test_child_resources(id,parent_resource_id,label,secret)
+    VALUES ('child-a1','a1','Child A1','secret-a1'),
+           ('child-a2','a2','Child A2','secret-a2'),
+           ('child-b1','b1','Child B1','secret-b1'),
+           ('child-c1','c1','Child C1','secret-c1'),
+           ('child-orphan','missing-parent','Orphan','secret-orphan');
   `);
   const d1 = {
     prepare(sql) {
@@ -133,4 +142,52 @@ test("D1 unsuccessful or malformed result fails closed instead of returning empt
   const malformed = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [{}] }; } }; } };
   await assert.rejects(readTenantResource(malformed, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_RESULT_INVALID/);
   await assert.rejects(listTenantResources(failed, base), /TENANT_RESOURCE_QUERY_FAILED/);
+});
+
+
+const childBase = {
+  table: "tenant_test_child_resources",
+  parentTable: "tenant_test_resources",
+  parentIdColumn: "parent_resource_id",
+  columns: ["id", "parent_resource_id", "label"],
+  sessionId: "s1",
+  userId: "u1"
+};
+
+test("child reads inherit tenant scope from the parent and hide foreign or orphan IDs", async () => {
+  const { d1, sqlite } = makeD1();
+  assert.deepEqual(await readTenantChildResource(d1, { ...childBase, resourceId: "child-a1" }), {
+    id: "child-a1", parent_resource_id: "a1", label: "Child A1"
+  });
+  assert.equal(await readTenantChildResource(d1, { ...childBase, resourceId: "child-b1" }), null,
+    "membership in the foreign parent tenant does not override the selected tenant");
+  assert.equal(await readTenantChildResource(d1, { ...childBase, resourceId: "child-orphan" }), null,
+    "orphan children are not readable because the parent join fails");
+  sqlite.prepare("UPDATE tenant_session_context SET tenant_id='t2' WHERE session_id='s1'").run();
+  assert.deepEqual(await readTenantChildResource(d1, { ...childBase, resourceId: "child-b1" }), {
+    id: "child-b1", parent_resource_id: "b1", label: "Child B1"
+  });
+});
+
+test("child list pagination is tenant-scoped through parent joins", async () => {
+  const { d1 } = makeD1();
+  const first = await listTenantChildResources(d1, { ...childBase, limit: 1 });
+  assert.deepEqual(first.items.map(row => row.id), ["child-a1"]);
+  assert.equal(first.nextCursor, "child-a1");
+  const second = await listTenantChildResources(d1, { ...childBase, limit: 1, cursor: first.nextCursor });
+  assert.deepEqual(second.items.map(row => row.id), ["child-a2"]);
+  assert.equal(second.nextCursor, null);
+  assert.ok([...first.items, ...second.items].every(row => row.parent_resource_id.startsWith("a")));
+});
+
+test("child scope configuration and D1 failures fail closed before returning data", async () => {
+  let calls = 0;
+  const spy = { prepare() { calls++; throw new Error("unexpected query"); } };
+  await assert.rejects(readTenantChildResource(spy, { ...childBase, resourceId: "child-a1", parentTable: "parent;DROP" }), /TENANT_RESOURCE_PARENT_TABLE_INVALID/);
+  await assert.rejects(readTenantChildResource(spy, { ...childBase, resourceId: "child-a1", parentIdColumn: "parent_id OR 1=1" }), /TENANT_RESOURCE_PARENT_FK_INVALID/);
+  assert.equal(calls, 0);
+  const failed = { prepare() { return { bind() { return this; }, all() { return { success: false, results: [] }; } }; } };
+  await assert.rejects(readTenantChildResource(failed, { ...childBase, resourceId: "child-a1" }), /TENANT_RESOURCE_QUERY_FAILED/);
+  const malformed = { prepare() { return { bind() { return this; }, all() { return { success: true, results: [{ id: "child-a1", parent_resource_id: "a1", label: "Child A1", __tenant_id: "t1", __tenant_context_id: "t2", __tenant_role: "OWNER" }] }; } }; } };
+  await assert.rejects(readTenantChildResource(malformed, { ...childBase, resourceId: "child-a1" }), /TENANT_RESOURCE_RESULT_INVALID/);
 });
