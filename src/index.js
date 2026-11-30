@@ -2616,6 +2616,7 @@ async function operationalExecute(request, env) {
     await finalizeOperationalCaseApproval(env.DB,claim,caseId,{ok:false,error:'CASE_APPROVAL_SNAPSHOT_CHANGED'});
     return json({ok:false,error:'CASE_APPROVAL_SNAPSHOT_CHANGED',version:VERSION},409);
   }
+  // All action schemas, targets, and recipients are checked before the first side effect.
   const results=[];
   try {
     for(const action of validated){
