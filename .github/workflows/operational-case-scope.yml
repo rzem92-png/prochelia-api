@@ -14,6 +14,7 @@ on:
     branches: [security/cases-tenant-scope-20261129, security/case-approval-fencing-20261130]
     paths:
       - "src/operational-case-scope.js"
+      - "src/operational-case-approval.js"
       - "tests/operational-case-scope.test.mjs"
       - "tests/operational-case-route-wiring.test.mjs"
       - "src/index.js"
@@ -38,7 +39,7 @@ jobs:
           node-version: 22
       - name: Validate case scope syntax
         run: node --check src/operational-case-scope.js
-      - name: Run case scope regression
+      - name: Validate approval helper syntax
         run: node --check src/operational-case-approval.js
       - name: Run operational case scope and approval regressions
         run: node --test tests/operational-case-scope.test.mjs tests/operational-case-route-wiring.test.mjs
