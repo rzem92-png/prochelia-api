@@ -158,7 +158,7 @@ except sqlite3.IntegrityError as error:
 # Expired invitations cannot be accepted even if a runtime caller omits its expiry check.
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-expired", "t2", "expired@example.test", "e" * 64, "MEMBER", "u2", "2000-01-01 00:00:00"),
+    ("i-expired", "t2", "b@example.test", "e" * 64, "MEMBER", "u2", "2000-01-01 00:00:00"),
 )
 try:
     db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-expired'")
