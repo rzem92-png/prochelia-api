@@ -10,6 +10,12 @@ import { procheliaV7 } from "./v7.js";
 const V7_MAX_JSON_BYTES = 16 * 1024;
 
 async function readBoundedJson(request) {
+  const contentType = request.headers.get("content-type") ?? "";
+  const mediaType = contentType.split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json" && !/^application\/[a-z0-9!#async function readBoundedJson(request) {
+  const declaredLength = request.headers.get("content-length");^_.+-]+\+json$/.test(mediaType)) {
+    return { response: Response.json({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, { status: 415 }) };
+  }
   const declaredLength = request.headers.get("content-length");
   if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > V7_MAX_JSON_BYTES) {
     return { response: Response.json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, { status: 413 }) };

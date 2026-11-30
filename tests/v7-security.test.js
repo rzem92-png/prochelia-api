@@ -150,3 +150,31 @@ test("V7 bounded parser preserves valid validator behavior", async () => {
   assert.equal(response.status, 200);
   assert.equal((await response.json()).email, "hello@example.com");
 });
+
+
+test("V7 POST routes reject non-JSON media types", async () => {
+  const request = new Request("https://example.test/api/v7/check/email", {
+    method: "POST", headers: { "content-type": "text/plain" }, body: '{"email":"hello@example.com"}'
+  });
+  const response = await handleV7Route(request, {}, "/api/v7/check/email", null);
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).error, "JSON_CONTENT_TYPE_REQUIRED");
+});
+
+test("V7 POST routes accept JSON structured-suffix media types", async () => {
+  const request = new Request("https://example.test/api/v7/check/email", {
+    method: "POST", headers: { "content-type": "application/vnd.example+json" }, body: '{"email":"hello@example.com"}'
+  });
+  const response = await handleV7Route(request, {}, "/api/v7/check/email", null);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).email, "hello@example.com");
+});
+
+test("V7 POST routes reject oversized declared Content-Length before reading", async () => {
+  const request = new Request("https://example.test/api/v7/check/email", {
+    method: "POST", headers: { "content-type": "application/json", "content-length": String(16 * 1024 + 1) }, body: "{}"
+  });
+  const response = await handleV7Route(request, {}, "/api/v7/check/email", null);
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "REQUEST_BODY_TOO_LARGE");
+});
