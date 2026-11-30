@@ -2603,7 +2603,7 @@ async function copilotNextActions(request,env) {
 }
 
 async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
-  if (!await finalHardeningSchemaReady(env.DB)) return json({ok:false,error:'FINAL_HARDENING_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
+  if (!await finalHardeningSchemaReady(env.DB)) throw new Error('FINAL_HARDENING_SCHEMA_NOT_READY');
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO background_jobs(id,job_type,payload_json,max_attempts) VALUES(?,?,?,?)`).bind(id,jobType,JSON.stringify(payload),maxAttempts).run();
   return id;
