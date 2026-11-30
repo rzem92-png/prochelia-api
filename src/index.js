@@ -3651,6 +3651,29 @@ async function strictProductionAudit(request,env){
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+// Canonicalize only for the preflight containment boundary. The business router
+// still receives the original URL; ambiguous/encoded paths are rejected before
+// any D1-backed middleware so alternate spellings cannot evade fail-closed gates.
+function normalizeContainmentPath(pathname){
+  let value=pathname;
+  for(let pass=0;pass<4;pass++){
+    let decoded;
+    try{decoded=decodeURIComponent(value);}catch{return null;}
+    if(decoded===value)break;
+    value=decoded;
+  }
+  // Refuse paths that remain multiply encoded after bounded decoding, and
+  // backslash separators whose interpretation can vary between proxies/routers.
+  if(/%[0-9a-f]{2}/i.test(value)||value.includes('\\'))return null;
+  const segments=[];
+  for(const segment of value.split('/')){
+    if(!segment||segment==='.')continue;
+    if(segment==='..')segments.pop();
+    else segments.push(segment);
+  }
+  return ('/'+segments.join('/')).toLowerCase();
+}
+
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -3659,7 +3682,11 @@ handle = async function(request,env){
     // déclencher le middleware de limitation de débit.
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
+    const containmentPath = normalizeContainmentPath(preflightPath);
     const preflightMethod = request.method.toUpperCase();
+    if (isMutatingMethod(preflightMethod) && containmentPath === null) {
+      return json({ok:false,error:'INVALID_PATH_ENCODING',version:VERSION},400);
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
@@ -3671,13 +3698,13 @@ handle = async function(request,env){
     // ownership, tenant scope, role/type policy and human-approval gates are proven.
     // This must precede rate limiting and consolidated-schema checks so an unsafe
     // request cannot trigger runtime DDL, inserts, outbox effects or AUTO_RESOLVE.
-    if (preflightPath === '/api/cases' && preflightMethod === 'POST') {
+    if (containmentPath === '/api/cases' && preflightMethod === 'POST') {
       return json({ok:false,error:'CASE_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
     }
     // Payment transaction creation is blocked until mission, parties, tenant,
     // accepted immutable quote, currency and idempotency replay are server-validated.
     // Fail before payment-schema DDL, rate-limit D1 reads or transaction writes.
-    if (preflightPath === '/api/payments/mission/create' && preflightMethod === 'POST') {
+    if (containmentPath === '/api/payments/mission/create' && preflightMethod === 'POST') {
       return json({ok:false,error:'PAYMENT_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
     }
     // Block anonymous mission validation before rate limiting touches D1.
