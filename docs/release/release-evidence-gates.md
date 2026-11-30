@@ -219,3 +219,32 @@ For each checkbox, record:
 - Cross-source conclusion: the Cloudflare Pages Preview build is successful and has concrete 14/14 test evidence; GitHub Actions runner results remain infrastructure-limited. Production stays disabled and NO-GO.
 
 - Follow-up polling completed: PR #122/#123/#120 latest GitHub Actions attempts all ended `failure` with empty `steps=[]` (no job execution); PR #122 job-log retrieval also returned `BlobNotFound`. These remain infrastructure-unverified. Cloudflare Pages deployment logs for #122's exact commit independently show 14/14 tests and successful safe-shell publish.
+
+
+## Revalidation snapshot — 30 Nov 2026 (read-only; NO-GO)
+
+### Bound D1 schema evidence
+- Main `wrangler.jsonc` binds Production `DB` to `prochelia-db` (UUID `04f52830-ef5a-4f17-a640-42bbc2381bba`) and Preview to `prochelia-preview-eu-2026-11-17` (UUID `e3cf167c-37e1-4d72-9ac6-b3e27c14b97f`).
+- Preview EU: 94 tables including `_cf_KV`; migration registry has 23 entries, latest `0022_supra_persisted_approvals.sql`. No `tenants`, `tenant_memberships`, `tenant_audit_events`; `operational_cases` has no `tenant_id`.
+- Production-bound D1: 37 tables including `_cf_KV`; no `d1_migrations`; no tenant/membership/audit tables; `operational_cases` has no `tenant_id`; database metadata jurisdiction is null and the read query served from WEUR.
+- All SELECT/PRAGMA queries returned `changed_db=false`, `rows_written=0`; no business row data was read. Direct metadata + SQL inventory supersedes the D1 collection endpoint's unreliable `num_tables=0` fields.
+
+### Operational-case candidate lineage (all drafts/unmerged)
+- #532 direct-case creation containment, head `e5b2f6ae410642388a4c7da78aca03887cc1b98e`, base current main: 2/2 CI PASS. Public `POST /api/cases` returns 503 before D1; disables creation for all callers.
+- #530 scope/intake candidate, head `02eadb1b8e2bedb00a38c45f16fccab684c1afcb`, base #451: 4/4 CI PASS (21/21 operational-case tests, 29/29 complaint tests, V7, Worker build).
+- #535 snapshot approval/claim candidate, head `da9eae1e0d17bc08bef37fe8f6818eb59e8211dd`, stacked on #530: 4/4 CI PASS; focused 30/30 tests recorded. D1 SQL compatibility was EXPLAIN-only; no live race/transaction test.
+- Recovery blocker remains: crashes/finalization failures can leave approval/case `EXECUTING`; no lease/reconciliation path proved. Tenant/ownership E2E and independent review remain open.
+- #451 and #521 are older/containment alternatives. Do not merge stacked or competing candidates independently; select one reviewed lineage.
+
+### Rate limit, payment, tenant and finance candidates
+- #524 rate-limit candidate: 3/3 CI PASS; #537 HMAC privacy follow-up, head `8664f9c9731cc51e643b485e1a4cf658f919cb2f`, stacked on #524: 3/3 CI PASS. Secret `RATE_LIMIT_HASH_KEY` is not configured/verified; ingress provenance, actual D1 concurrency and retention remain open.
+- #533 blocks mission-payment creation with 503 before D1: 2/2 CI PASS. This is containment, not PSP integration.
+- #531/#534 tenant-context validation line is stacked; #534 exact-head V7, migration SQL tests and Worker build PASS. It does not provision or integrate the tenant architecture.
+- #536 ledger/PSP/settlement/payout architecture is documentation only; no adapter, schema, Sandbox E2E or live money.
+
+### Infrastructure and legal
+- R2 jurisdiction is still not independently re-proven this cycle because the Cloudflare connector does not expose the required jurisdiction header; bucket names are not proof. #516/#517/#483 are Preview-only drafts and do not establish an upload, backup integrity or successful isolated restore.
+- #502, #518, #525, #529 remain documentation drafts; no legal/territorial qualification, financial forecast, founder GO or compliance certification.
+- Production deployment, real payments, payouts, refunds, remote migrations, secret changes, destructive actions and merge remain unauthorized.
+
+**Decision: NO-GO.** CI green on isolated candidates is not Production certification. Release gates require exact integrated lineage, authenticated Preview E2E, tenant adversarial tests, live D1 transaction/race evidence, verified EU backup/restore, PSP Sandbox/reconciliation, legal/security/privacy/finance review, 2FA/least-privilege remediation, and explicit human/founder authorization.
