@@ -335,3 +335,8 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 ### Migration 0044 legacy-attribution blocker — 30 Nov 2026
 - Read-only review of #342 `0044_security_records_tenant_scope.sql`: legacy `mission_security` rows retain `tenant_id=NULL`, but `trg_mission_security_unscoped_no_update` blocks any update when old or new tenant is NULL. The stated controlled attribution process has no schema exception/procedure in this patch, so attribution is currently blocked by design.
 - Acceptance: separately reviewed one-time attribution path with source evidence, deterministic ownership proof, ambiguous-row quarantine, maker-checker approval, dry-run counts, rollback, and negative tests. Do not relax ordinary guard or guess/backfill tenant IDs. No D1 change.
+
+
+### Tenant branch rate-limiter merge dependency — 30 Nov 2026
+- #351 tenant/no-runtime-DDL branch's `productionRateLimit` still uses read-then-write counter logic and separate audit insert. #537/#540 lineage has the newer atomic family+route UPSERT/RETURNING, normalized CF IP, HMAC privacy, and fail-closed schema/key checks.
+- Integration rule: do not merge #351 limiter over #537/#540. Reconcile route gating with the modern limiter and retain/adapt regression tests. No code change/merge.
