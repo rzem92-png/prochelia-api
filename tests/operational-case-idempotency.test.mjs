@@ -138,7 +138,8 @@ test("replay keeps intake response stable and exposes current case state", async
   db.close();
 });
 
-\ntest("invalid or missing idempotency key is rejected before scope D1 lookups", async () => {
+
+test("invalid or missing idempotency key is rejected before scope D1 lookups", async () => {
   const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   const start = source.indexOf("async function createOperationalCase(request, env) {");
   const end = source.indexOf("async function getTableColumns(env, table) {", start);
