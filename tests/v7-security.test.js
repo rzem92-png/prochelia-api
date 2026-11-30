@@ -205,7 +205,7 @@ test("mutating requests with malformed or over-encoded paths fail before D1", as
     CORS_ORIGIN: "https://belybuz.test",
     DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
   };
-  for (const path of ["/api/%ZZcases", "/api/%25252563ases"]) {
+  for (const path of ["/api/%ZZcases", "/api/%2525252563ases"]) {
     const response = await worker.fetch(new Request("https://example.test" + path, {
       method: "POST", headers: { origin: "https://belybuz.test", "content-type": "application/json" }, body: "{}"
     }), env);
