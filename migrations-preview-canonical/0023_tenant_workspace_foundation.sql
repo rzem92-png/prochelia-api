@@ -102,6 +102,77 @@ BEGIN
   SELECT RAISE(ABORT, 'TENANT_INVITATION_EXPIRY_EVIDENCE_REQUIRED');
 END;
 
+-- Database-level guard: acceptance must occur before expiry, even if a runtime
+-- caller forgets the timestamp check. The application still verifies token,
+-- recipient identity, membership state and inviter authority.
+CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_acceptance_before_expiry
+BEFORE UPDATE OF status ON tenant_invitations
+WHEN OLD.status = 'PENDING' AND NEW.status = 'ACCEPTED'
+  AND datetime('now') >= datetime(OLD.expires_at)
+BEGIN
+  SELECT RAISE(ABORT, 'TENANT_INVITATION_EXPIRED');
+END;
+
+-- Acceptance/revocation/expiry evidence is immutable after a terminal transition.
+-- Pending rows cannot be edited to pre-populate evidence outside their transition.
+CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_terminal_evidence_immutable
+BEFORE UPDATE OF accepted_by_user_id, accepted_at, revoked_at, expired_at
+ON tenant_invitations
+WHEN (
+  OLD.status <> 'PENDING' AND (
+    NEW.accepted_by_user_id IS NOT OLD.accepted_by_user_id OR
+    NEW.accepted_at IS NOT OLD.accepted_at OR
+    NEW.revoked_at IS NOT OLD.revoked_at OR
+    NEW.expired_at IS NOT OLD.expired_at
+  )
+) OR (
+  OLD.status = 'PENDING' AND NEW.status = 'PENDING' AND (
+    NEW.accepted_by_user_id IS NOT OLD.accepted_by_user_id OR
+    NEW.accepted_at IS NOT OLD.accepted_at OR
+    NEW.revoked_at IS NOT OLD.revoked_at OR
+    NEW.expired_at IS NOT OLD.expired_at
+  )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'TENANT_INVITATION_EVIDENCE_IMMUTABLE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_evidence_matches_terminal_status
+BEFORE UPDATE OF status, accepted_by_user_id, accepted_at, revoked_at, expired_at
+ON tenant_invitations
+WHEN (
+  NEW.status = 'PENDING' AND (
+    NEW.accepted_by_user_id IS NOT NULL OR NEW.accepted_at IS NOT NULL OR
+    NEW.revoked_at IS NOT NULL OR NEW.expired_at IS NOT NULL
+  )
+) OR (
+  NEW.status = 'ACCEPTED' AND (
+    NEW.accepted_by_user_id IS NULL OR NEW.accepted_at IS NULL OR
+    NEW.revoked_at IS NOT NULL OR NEW.expired_at IS NOT NULL
+  )
+) OR (
+  NEW.status = 'REVOKED' AND (
+    NEW.revoked_at IS NULL OR NEW.accepted_by_user_id IS NOT NULL OR
+    NEW.accepted_at IS NOT NULL OR NEW.expired_at IS NOT NULL
+  )
+) OR (
+  NEW.status = 'EXPIRED' AND (
+    NEW.expired_at IS NULL OR NEW.accepted_by_user_id IS NOT NULL OR
+    NEW.accepted_at IS NOT NULL OR NEW.revoked_at IS NOT NULL
+  )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'TENANT_INVITATION_EVIDENCE_STATUS_MISMATCH');
+END;
+
+-- Creator identity is an audit/authority anchor; it may not be rewritten.
+CREATE TRIGGER IF NOT EXISTS trg_tenant_creator_immutable
+BEFORE UPDATE OF created_by_user_id ON tenants
+WHEN NEW.created_by_user_id IS NOT OLD.created_by_user_id
+BEGIN
+  SELECT RAISE(ABORT, 'TENANT_CREATOR_IMMUTABLE');
+END;
+
 -- Selected workspace is per-session and is not authorization by itself.
 -- Runtime code must re-check session/user/membership/tenant state on EVERY request.
 CREATE TABLE IF NOT EXISTS tenant_session_context (
