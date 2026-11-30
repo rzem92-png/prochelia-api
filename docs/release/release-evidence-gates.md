@@ -272,3 +272,25 @@ For each checkbox, record:
 - Draft #540 carries login-specific controls into #537 HMAC branch: 5 attempts/email + 20/IP per 15 minutes, bounded 8 KiB login JSON, dummy PBKDF2 for unknown/inactive/corrupt-hash users, successful-login email bucket clear, HMAC pseudonyms using shared `RATE_LIMIT_HASH_KEY` (>=32 UTF-8 bytes), fail-closed behavior, and SQLite regressions. CI now runs the login tests.
 - #540 exact head `836933bd111f907afcd07ba2760539b9394b9d39`: rate-limit, V7 security and Worker build are IN_PROGRESS at evidence snapshot. Await completion before any approval; review exact test output.
 - No secret configured, no migration applied, no merge/deployment/runtime/Production action. Keep NO-GO.
+
+
+### Route-scope matrix seed — 30 Nov 2026
+
+This is a **seed inventory**, not an exhaustive route list or authorization acceptance matrix. Source baseline: `main` `src/index.js` SHA `d54e20f81407228e56b9580053f212905200089d`, `src/v7-routes.js` SHA `3cef3ab687951362058f6f9cf5f3884678c5cbf3`. All tenant/resource authorization is currently **NOT VERIFIED** on main.
+
+| Route group / representative endpoints | Baseline role/auth | Tenant/resource scope evidence | Interim control / release condition |
+|---|---|---|---|
+| Tenant context: `/api/tenant/context`, `/api/tenant/context/select` | Session-auth candidate in #466 | Context selection only; no business-route middleware | #531/#534 candidate checks D1 result/row shape; does not prove isolation |
+| Client/intervenant/mission reads+writes: `/api/clients`, `/api/intervenants`, `/api/missions` | Route-specific; inventory incomplete | Tenant ownership not demonstrated | Deny by default until route × role × ownership tests |
+| Operational cases: `/api/cases`, `/api/cases/approve`, `/api/ops/case/execute` | Role check present in case-create baseline | Caller-supplied IDs; scope not verified | #532/#539 candidate blocks direct create before rate-limit/schema D1; approval/execution still require scope proof |
+| Complaints: `/api/complaints` | Candidate ownership protections #451 lineage | Scope and tenant integration not fully proved | Test all ID-bearing reads/writes; do not merge stacked case features before tenant gate |
+| Finance: `/api/finance/*`, `/api/journal`, `/api/ops/dashboard` | Role-specific/partial | Tenant-scoped query audit absent | Redact sensitive fields; tenant filtering and ownership matrix required |
+| Payments: `/api/payments/mission/create`, payout, dispute, finalize, webhook | Manager role checks exist for some paths | Party/mission/tenant/quote binding incomplete | #539 blocks mission-create; webhook/payout/settlement require independent signature, idempotency, scope and reconciliation evidence |
+| V7 finance/check routes: `/api/v7/finance/calculate`, `/api/v7/check/*` | Auth is passed into V7 handler; exact per-route policy varies | Tenant/resource scope not established | Route-specific authorization + adversarial tests before enabling any writes |
+| Security/identity: `/api/security/*`, `/api/auth/*` | Authentication/verification controls exist | Account/session scope, sensitive event privacy and recovery require separate review | Exact route × role checks, secret/config evidence, no PII logs |
+| Admin/ops: `/api/jobs/process`, `/api/ops/outbox/process`, `/api/system/*`, backup | Privileged/role-specific | Tenant boundary and operational separation must be verified | Allowlist, authorization, idempotency, audit chain, isolation, read-only diagnostic proof |
+| Commercial/pricing: `/api/pricing/quote`, `/api/prestations`, `/api/metiers`, promotions | Varies | Tenant-specific catalog/quote integrity not verified | Server-derived catalog and immutable quote binding; no client-authoritative price |
+
+**Acceptance evidence still required:** enumerate every route+method (including dynamic aliases), auth state, allowed role, selected tenant resolution, tenant status/membership freshness, resource owner predicate, body/query ID handling, D1 statements before authorization, side effects/outbox, negative cross-tenant tests, and positive same-tenant tests. Include no-tenant, revoked membership, suspended tenant, stale session, multi-tenant selection, pagination/filter, linked-object and concurrent mutation cases. This table must be expanded from code/tests; it is not a claim of completion.
+
+**Release status:** P0 blocker #297. Do not merge or deploy tenant foundation as proof of route isolation. Production remains NO-GO.
