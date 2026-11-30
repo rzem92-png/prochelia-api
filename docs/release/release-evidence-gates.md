@@ -265,3 +265,10 @@ For each checkbox, record:
 - #505 also contains a generic production limiter overlapping #524/#537. Its reviewed candidate returns `ok:true` if trusted `CF-Connecting-IP` is missing (subject hash null), creating a fail-open path; its subject pseudonyms use unkeyed SHA-256 and route-only buckets. This overlap is recorded on #505.
 - Integration decision: **do not merge #505 independently**. Preserve the login-specific controls but reconcile the generic limiter with #524 → #537 (trusted-IP fail-closed, family + route atomic counters, HMAC), and consider HMAC for email/IP login bucket subjects. Exact integrated tests must cover missing secret/schema, malformed IP, IPv4/IPv6, concurrency and request-body boundaries.
 - No change to runtime/main; candidate remains Draft. Production NO-GO.
+
+
+### Integrated login throttle privacy lineage — 30 Nov 2026 07:32 UTC
+- Login-throttle #505 was reviewed for overlap with #524 → #537: it contained a generic limiter with a fail-open missing trusted-IP path and unkeyed subject hashing. #505 is now closed **superseded, unmerged**.
+- Draft #540 carries login-specific controls into #537 HMAC branch: 5 attempts/email + 20/IP per 15 minutes, bounded 8 KiB login JSON, dummy PBKDF2 for unknown/inactive/corrupt-hash users, successful-login email bucket clear, HMAC pseudonyms using shared `RATE_LIMIT_HASH_KEY` (>=32 UTF-8 bytes), fail-closed behavior, and SQLite regressions. CI now runs the login tests.
+- #540 exact head `836933bd111f907afcd07ba2760539b9394b9d39`: rate-limit, V7 security and Worker build are IN_PROGRESS at evidence snapshot. Await completion before any approval; review exact test output.
+- No secret configured, no migration applied, no merge/deployment/runtime/Production action. Keep NO-GO.
