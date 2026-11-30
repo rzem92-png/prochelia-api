@@ -77,6 +77,8 @@ test("concurrent retries create one case, one copilot record and one audit row",
   assert.equal(a.caseId, b.caseId);
   assert.deepEqual(a.recommendation, recommendation);
   assert.deepEqual(b.recommendation, recommendation);
+  assert.equal(a.status,'OPEN');
+  assert.equal(b.status,'OPEN');
   assert.equal(db.count("operational_cases"), 1);
   assert.equal(db.count("copilot_log"), 1);
   assert.equal(db.count("activity_journal"), 1);
@@ -119,4 +121,18 @@ test("case insert failure rolls back the idempotency claim", async () => {
 test("missing idempotency storage fails closed", async () => {
   const identity = await buildOperationalCaseIdempotencyIdentity(actor, randomUUID(), input, scope);
   assert.deepEqual(await reserveOperationalCaseIntake({}, identity, "case-a", record("case-a"), recommendation, actor.role, actor.id), { ok: false, error: "IDEMPOTENCY_STORAGE_UNAVAILABLE" });
+});
+
+test("replay keeps intake response stable and exposes current case state", async () => {
+  const db = new SqliteD1(), key = randomUUID(), identity = await buildOperationalCaseIdempotencyIdentity(actor, key, input, scope);
+  const first = await reserveOperationalCaseIntake(db, identity, "case-a", record("case-a"), recommendation, actor.role, actor.id);
+  db.prepare("UPDATE operational_cases SET status=? WHERE id=?").bind("EXECUTING", first.caseId).run();
+  const replay = await reserveOperationalCaseIntake(db, identity, "case-b", record("case-b"), recommendation, actor.role, actor.id);
+  assert.equal(first.created, true);
+  assert.equal(replay.created, false);
+  assert.equal(replay.caseId, first.caseId);
+  assert.equal(replay.status, "EXECUTING");
+  assert.deepEqual(replay.recommendation, recommendation);
+  assert.equal(db.count("operational_cases"), 1);
+  db.close();
 });
