@@ -3224,52 +3224,21 @@ async function backupTables(env){
   return (r.results||[]).map(x=>String(x.name));
 }
 async function runNationalBackup(env,trigger='MANUAL'){
-  if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
-  if(!env.BACKUP_BUCKET) throw new Error('BACKUP_R2_NOT_CONFIGURED');
-  const secret=env.BACKUP_ENCRYPTION_KEY;
-  if(!secret) throw new Error('BACKUP_ENCRYPTION_KEY_REQUIRED');
-  const runId=crypto.randomUUID(), day=new Date().toISOString().slice(0,10);
-  await env.DB.prepare(`INSERT INTO backup_runs(id,status,trigger_type,storage_provider,metadata_json) VALUES(?,?,?,?,?)`).bind(runId,'RUNNING',trigger,'R2',JSON.stringify({version:VERSION,scope:'FULL_LOGICAL_DB'})).run();
-  let objects=0,rowsTotal=0;
-  try{
-    for(const table of await backupTables(env)){
-      let offset=0, tableRows=0;
-      while(true){
-        const safe=table.replace(/"/g,'""');
-        const r=await env.DB.prepare(`SELECT * FROM "${safe}" LIMIT ? OFFSET ?`).bind(500,offset).all();
-        const rows=r.results||[]; if(!rows.length) break;
-        const plain=rows.map(x=>JSON.stringify(x)).join('\n')+'\n';
-        const enc=await backupEncrypt(plain,secret);
-        const key=`prochelia/backups/${day}/${runId}/${table}/part-${String(offset/500).padStart(8,'0')}.json.enc`;
-        await env.BACKUP_BUCKET.put(key,enc,{httpMetadata:{contentType:'application/octet-stream'}});
-        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,rows.length,new TextEncoder().encode(enc).byteLength,await backupHash(enc)).run();
-        objects++; rowsTotal+=rows.length; tableRows+=rows.length; offset+=rows.length;
-        if(rows.length<500) break;
-      }
-      if(!tableRows){
-        const key=`prochelia/backups/${day}/${runId}/${table}/empty.json.enc`,enc=await backupEncrypt('',secret);
-        await env.BACKUP_BUCKET.put(key,enc,{httpMetadata:{contentType:'application/octet-stream'}});
-        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,0,new TextEncoder().encode(enc).byteLength,await backupHash(enc)).run();
-        objects++;
-      }
-    }
-    await env.DB.prepare(`UPDATE backup_runs SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=? WHERE id=?`).bind(objects,rowsTotal,runId).run();
-    return {ok:true,runId,status:'COMPLETED',objectCount:objects,rowCount:rowsTotal,storage:'R2',encrypted:true};
-  }catch(e){
-    await env.DB.prepare(`UPDATE backup_runs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=?,error_message=? WHERE id=?`).bind(objects,rowsTotal,String(e.message||e),runId).run();
-    throw e;
-  }
+  // Logical table-by-table LIMIT/OFFSET is not a consistent D1 snapshot:
+  // writes between pages can cause omissions/duplicates. Fail closed until
+  // an externally verified snapshot/export provider is integrated.
+  throw new Error('BACKUP_SNAPSHOT_UNSUPPORTED');
 }
 async function nationalScaleStatus(env){
   if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const c=await env.DB.prepare(`SELECT key,value_json FROM platform_scale_config ORDER BY key`).all();
   const t=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
-  return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:true,encrypted:true},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
+  return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:false,enabled:false,consistentSnapshot:false,encryptedAtRestByApplication:true,status:'BLOCKED_UNTIL_CONSISTENT_SNAPSHOT_PROVIDER'},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
 }
 async function backupStatus(env){
   if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const r=await env.DB.prepare(`SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20`).all();
-  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:90,runs:r.results||[]};
+  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,supported:false,enabled:false,automatic:false,consistency:'UNSUPPORTED',reason:'Consistent snapshot/export provider is not integrated; logical paging is unsafe.',frequency:null,retentionDays:null,runs:r.results||[]};
 }
 
 const __procheliaNationalHandle = handle;
