@@ -155,11 +155,14 @@ test("normalizes equivalent IPv6 spellings to the same rate-limit subject",async
   db.close();
 });
 
-test("accepts IPv4-embedded IPv6 and canonicalizes it",async()=>{
+test("IPv4-mapped IPv6 shares limiter identity with native IPv4",async()=>{
   const db=new SqliteD1();
-  const req=request("POST","/api/mission",{"CF-Connecting-IP":"::ffff:192.0.2.10"});
-  assert.equal((await run(req,db)).ok,true);
-  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,2);
+  const mapped=request("POST","/api/mission",{"CF-Connecting-IP":"::ffff:192.0.2.10"});
+  const native=request("POST","/api/mission",{"CF-Connecting-IP":"192.0.2.10"});
+  assert.equal((await run(mapped,db)).ok,true);
+  assert.equal((await run(native,db)).ok,true);
+  assert.equal(db.db.prepare("SELECT COUNT(DISTINCT subject_hash) AS n FROM security_rate_limits").get().n,1);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,2);
   db.close();
 });
 
