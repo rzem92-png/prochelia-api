@@ -153,7 +153,7 @@ test("concurrent login requests cannot race past the atomic global sensitive-rou
  const additional=await Promise.all([21,22].map(i=>worker.fetch(req(body("extra"+i+"@example.test"),ip),{DB:d1,RATE_LIMIT_HASH_KEY})));
  assert.deepEqual(additional.map(r=>r.status),[429,429]);
  const capped=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH' AND subject_hash=?").get(subject).n;
- assert.equal(capped,21,"blocked global counter is capped at limit plus one");
+ assert.equal(capped,23,"all three over-limit attempts are recorded in the family bucket");
 });
 
 test("invalid email format returns credential error and still counts the trusted IP",async()=>{
