@@ -2200,10 +2200,7 @@ async function handleStrategic(request, env) {
     '/api/strategic/dashboard'
   ];
 
-  if (strategicPaths.includes(url.pathname)) {
-    try { await ensureStrategicSchema(env); }
-    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
+  // Strategic handlers authenticate before any schema initialization.
 
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
     return recommendPromotions(request, env);
