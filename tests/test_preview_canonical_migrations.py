@@ -29,6 +29,7 @@ EXPECTED = [
     "0022_supra_persisted_approvals.sql",
     "0023_tenant_workspace_foundation.sql",
     "0024_tenant_owner_continuity_guards.sql",
+    "0025_tenant_membership_context_invalidation.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -97,6 +98,20 @@ db.execute(
     "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
     ("m-owner2", "t1", "u2", "OWNER", "ACTIVE"),
 )
+db.execute(
+    "INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
+    ("s2", "u2", "session-hash-2", "2099-01-01"),
+)
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
+
+# A role downgrade is allowed when another active owner exists, but clears only
+# the changed member's context. Restore OWNER and reselect to test revocation.
+db.execute("UPDATE tenant_memberships SET role='ADMIN' WHERE id='m1'")
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s2'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
+db.execute("UPDATE tenant_memberships SET role='OWNER' WHERE id='m1'")
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t1"))
 db.execute("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'")
 assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 0
 assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
@@ -105,6 +120,10 @@ assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' 
 db.execute(
     "INSERT INTO tenants(id,kind,display_name,created_by_user_id) VALUES(?,?,?,?)",
     ("t2", "ORGANIZATION", "Other workspace", "u2"),
+)
+db.execute(
+    "INSERT INTO tenants(id,kind,display_name,created_by_user_id) VALUES(?,?,?,?)",
+    ("t3", "ORGANIZATION", "Moved membership destination", "u1"),
 )
 try:
     db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t2"))
@@ -165,22 +184,30 @@ try:
 except sqlite3.IntegrityError:
     pass
 
-# Revocation and tenant suspension invalidate any selected context for affected sessions.
-db.execute(
-    "UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'"
-)
-assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 0
+# Membership move and tenant suspension invalidate only the affected selected contexts.
 db.execute(
     "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
-    ("m3", "t2", "u2", "OWNER", "ACTIVE"),
+    ("m3", "t2", "u1", "OWNER", "ACTIVE"),
+)
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m4", "t2", "u2", "OWNER", "ACTIVE"),
 )
 db.execute(
     "INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
-    ("s2", "u2", "session-hash-2", "2099-01-01"),
+    ("s3", "u1", "session-hash-3", "2099-01-01"),
 )
-db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t2"))
+db.execute(
+    "INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
+    ("s4", "u2", "session-hash-4", "2099-01-01"),
+)
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s3", "t2"))
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s4", "t2"))
+db.execute("UPDATE tenant_memberships SET tenant_id='t3' WHERE id='m3'")
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s3'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s4'").fetchone()[0] == 1
 db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='t2'")
-assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s2'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s4'").fetchone()[0] == 0
 
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Tenant fixtures create foreign-key violations: {violations[:10]}"
