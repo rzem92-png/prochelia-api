@@ -53,7 +53,7 @@ test("finance schema readiness is read-only and requires all migration-backed ta
   const readyDb={prepare(sql){statements.push(sql);let table=null;return {bind(name){table=name;checked.push(name);return this;},async first(){return required.has(table)?{name:table}:null;}};}};
   assert.equal(await financeSchemaReady(readyDb),true);
   assert.deepEqual(checked,["finance_workspace_entries","finance_export_log","finance_resolution_cases"]);
-  assert.ok(statements.every(sql=>/^SELECT\\s+name\\s+FROM\\s+sqlite_master/i.test(sql)));
+  assert.ok(statements.every(sql=>/^SELECT\s+name\s+FROM\s+sqlite_master/i.test(sql)));
   assert.equal(statements.some(sql=>/CREATE|ALTER|INSERT|DELETE|UPDATE/i.test(sql)),false);
   const missingDb={prepare(sql){return {bind(){return this;},async first(){return null;}};}};
   await assert.rejects(financeSchemaReady(missingDb),/FINANCE_SCHEMA_NOT_READY/);
