@@ -60,8 +60,19 @@ function isSensitivePath(path) {
     path === "/api/system/backup/run";
 }
 
-async function hashSubject(ip, route) {
-  const bytes = new TextEncoder().encode(ip + "|" + route);
+function sensitiveFamily(path) {
+  if (path.startsWith("/api/auth/")) return "SENSITIVE:AUTH";
+  if (path.startsWith("/api/security/")) return "SENSITIVE:SECURITY";
+  if (path.startsWith("/api/payments/")) return "SENSITIVE:PAYMENTS";
+  if (path.startsWith("/api/support/")) return "SENSITIVE:SUPPORT";
+  if (path === "/api/complaints") return "SENSITIVE:COMPLAINTS";
+  if (path === "/api/jobs/process") return "SENSITIVE:JOBS";
+  if (path === "/api/system/backup/run") return "SENSITIVE:BACKUP";
+  return "SENSITIVE:OTHER";
+}
+
+async function hashSubject(ip) {
+  const bytes = new TextEncoder().encode(ip);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
 }
@@ -91,20 +102,26 @@ export async function productionRateLimit(request, env, json, version, nowSecond
     }, 503, { "retry-after": "5" }) };
   }
 
-  const bucket = (sensitive ? "SENSITIVE" : "GENERAL") + ":" + path;
+  const familyBucket = sensitive ? sensitiveFamily(path) : "GENERAL";
+  const routeBucket = familyBucket + ":" + path;
   const start = new Date(Math.floor(nowSeconds / WINDOW_SECONDS) * WINDOW_SECONDS * 1000).toISOString();
   try {
-    const subject = await hashSubject(ip, path);
-    const row = await env.DB.prepare(`INSERT INTO security_rate_limits
+    const subject = await hashSubject(ip);
+    // Increment the shared family counter and the exact route counter in one
+    // atomic SQL statement. Path rotation cannot bypass the family ceiling.
+    const rows = await env.DB.prepare(`INSERT INTO security_rate_limits
       (id,bucket,subject_hash,window_start,request_count)
-      VALUES(?,?,?,?,1)
+      VALUES(?,?,?,?,1),(?,?,?,?,1)
       ON CONFLICT(bucket,subject_hash,window_start)
       DO UPDATE SET request_count=security_rate_limits.request_count+1
-      RETURNING request_count`)
-      .bind(crypto.randomUUID(), bucket, subject, start).first();
-    const count = Number(row?.request_count);
-    if (!Number.isSafeInteger(count) || count < 1) throw new Error("RATE_LIMIT_COUNTER_INVALID");
-    if (count > limit) {
+      RETURNING bucket,request_count`)
+      .bind(crypto.randomUUID(), familyBucket, subject, start,
+            crypto.randomUUID(), routeBucket, subject, start).all();
+    const counts = new Map((rows?.results || []).map(row => [row.bucket, Number(row.request_count)]));
+    const familyCount = counts.get(familyBucket);
+    const routeCount = counts.get(routeBucket);
+    if (![familyCount,routeCount].every(count => Number.isSafeInteger(count) && count >= 1)) throw new Error("RATE_LIMIT_COUNTER_INVALID");
+    if (familyCount > limit || routeCount > limit) {
       const retryAfter = Math.max(1, WINDOW_SECONDS - (nowSeconds % WINDOW_SECONDS));
       return { ok: false, response: json({
         ok: false, error: "RATE_LIMITED", version, retry_after_seconds: retryAfter
