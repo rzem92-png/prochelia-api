@@ -74,10 +74,13 @@ function tenantAuthJoin(scopeTenantExpression) {
 function buildTenantResourceSql(table, columns, list = false) {
   const projection = columns.map(column => `r."${column}"`).join(", ");
   const internal = `r.tenant_id AS "__tenant_id", t.id AS "__tenant_context_id", m.role AS "__tenant_role"`;
+  const cursorGuard = list
+    ? ` AND (? = '' OR EXISTS (SELECT 1 FROM "${table}" AS cursor_r WHERE cursor_r.id = ? AND cursor_r.tenant_id = r.tenant_id))`
+    : "";
   return `SELECT ${projection}, ${internal}
     FROM "${table}" AS r
     ${tenantAuthJoin("r.tenant_id")}
-    WHERE ${list ? "r.id > ?" : "r.id = ?"}
+    WHERE ${list ? "r.id > ?" : "r.id = ?"}${cursorGuard}
     ${list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 2"}`;
 }
 
@@ -218,7 +221,7 @@ export async function listTenantChildResources(db, {
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentKeyColumn, parentTenantColumn, columns, true);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, limit + 1], columns, allowedRoles, limit + 1);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
   if (rows.some(row => row === null)) return { items: [], nextCursor: null };
   const ids = new Set();
   for (const row of rows) {
