@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "tests/auth-login-rate-limit.test.mjs"
+      - "migrations-preview-canonical/0020_auth_login_rate_limits.sql"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
@@ -34,6 +36,8 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+      - name: Login throttle integration tests
+        run: node --test tests/auth-login-rate-limit.test.mjs
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
