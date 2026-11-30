@@ -2606,7 +2606,7 @@ async function operationalExecute(request, env) {
     validated.push({title,message,type,recipients:scopeCheck.recipients});
   }
   let executionClaim;
-  try { executionClaim=await claimOperationalCaseNotificationExecution(env.DB,caseId,approvalId,approvalRow.payload_json); }
+  try { executionClaim=await claimOperationalCaseNotificationExecution(env.DB,c,approvalId,approvalRow.payload_json); }
   catch { return json({ok:false,error:'APPROVED_NOTIFICATION_CLAIM_UNAVAILABLE',version:VERSION},503); }
   if(!executionClaim.claimed)return json({ok:false,error:'APPROVED_NOTIFICATION_ALREADY_CLAIMED_OR_CHANGED',version:VERSION},409);
   const claimedCase=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
