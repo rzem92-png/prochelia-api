@@ -161,3 +161,27 @@ test("authenticated client is denied manager-only consolidated routes before DDL
   const consolidatedTables = /(?:platform_settings|business_profiles|métier_catalog|metier_suggestions|pricing_policies|pricing_quotes|operational_cases|case_actions|copilot_log|activity_journal|commercial_tasks|recruitment_tasks|complaints|accounting_ledger|business_expenses|notification_outbox|compliance_events|promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts|action_outbox|copilot_briefings|loyalty_events|loyalty_balances|quality_events|b2b_leads|capacity_snapshots|finance_forecasts|system_checks)/i;
   assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql) && consolidatedTables.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated business schema");
 });
+
+
+test("V13.9 operational routes do not initialize operational schema before authentication", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const requests=[
+    ["GET","/api/copilot/briefing"],
+    ["GET","/api/capacity/dashboard"],
+    ["GET","/api/system/audit"],
+    ["POST","/api/ops/case/execute"],
+    ["POST","/api/ops/outbox/process"],
+    ["POST","/api/clients/score"],
+    ["POST","/api/loyalty/update"],
+    ["POST","/api/quality"],
+    ["POST","/api/finance/forecast"]
+  ];
+  for(const [method,path] of requests){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
+    assert.equal(response.status,401,path);
+    assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
+  }
+  const operationalTables=/(?:action_outbox|client_value_scores|loyalty_events|loyalty_balances|quality_events|capacity_snapshots|finance_forecasts|copilot_briefings|system_checks)/i;
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)&&operationalTables.test(sql)),false,"unauthenticated requests must not initialize operational tables or indexes");
+});
