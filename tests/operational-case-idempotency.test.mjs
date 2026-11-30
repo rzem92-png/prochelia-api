@@ -24,7 +24,7 @@ class SqliteD1 {
   }
   prepare(sql) {
     const db = this.db;
-    return { bind(...params) { return { run() { return db.prepare(sql).run(...params); }, first() { return db.prepare(sql).get(...params) || null; } }; };
+    return { bind(...params) { return { run() { return db.prepare(sql).run(...params); }, first() { return db.prepare(sql).get(...params) || null; } }; } };
   }
   batch(statements) {
     const task = this.tail.then(() => {
