@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_tenant_workspace_foundation.sql",
+    "0024_tenant_owner_continuity_guards.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -76,6 +77,29 @@ db.execute(
     ("s1", "u1", "session-hash-1", "2099-01-01"),
 )
 db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t1"))
+
+# The final ACTIVE OWNER cannot be revoked, suspended, downgraded or deleted.
+for sql, params in [
+    ("UPDATE tenant_memberships SET role='ADMIN' WHERE id='m1'", ()),
+    ("UPDATE tenant_memberships SET status='SUSPENDED' WHERE id='m1'", ()),
+    ("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'", ()),
+    ("DELETE FROM tenant_memberships WHERE id='m1'", ()),
+]:
+    try:
+        db.execute(sql, params)
+        raise AssertionError("last active owner removal unexpectedly allowed")
+    except sqlite3.IntegrityError as error:
+        assert "TENANT_LAST_ACTIVE_OWNER_REQUIRED" in str(error)
+assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
+
+# A second active owner permits controlled transfer/removal of the original owner.
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-owner2", "t1", "u2", "OWNER", "ACTIVE"),
+)
+db.execute("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'")
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
 
 # A session cannot select a tenant without an active membership.
 db.execute(
