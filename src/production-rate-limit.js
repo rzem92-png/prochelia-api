@@ -123,10 +123,10 @@ export async function productionRateLimit(request, env, json, version, nowSecond
       (id,bucket,subject_hash,window_start,request_count)
       VALUES(?,?,?,?,1),(?,?,?,?,1)
       ON CONFLICT(bucket,subject_hash,window_start)
-      DO UPDATE SET request_count=security_rate_limits.request_count+1
+      DO UPDATE SET request_count=MIN(security_rate_limits.request_count+1, ?)
       RETURNING bucket,request_count`)
       .bind(crypto.randomUUID(), familyBucket, subject, start,
-            crypto.randomUUID(), routeBucket, subject, start).all();
+            crypto.randomUUID(), routeBucket, subject, start, limit + 1).all();
     const counts = new Map((rows?.results || []).map(row => [row.bucket, Number(row.request_count)]));
     const familyCount = counts.get(familyBucket);
     const routeCount = counts.get(routeBucket);
