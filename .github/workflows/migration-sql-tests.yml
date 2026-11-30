@@ -5,6 +5,7 @@ on:
     paths:
       - "migrations/**"
       - "migrations-preview-canonical/**"
+      - "migrations-preview-canonical/SHA1SUMS"
       - "tests/test_migrations_sqlite.py"
       - "tests/test_preview_canonical_migrations.py"
       - "scripts/prepare-d1-restore.py"
