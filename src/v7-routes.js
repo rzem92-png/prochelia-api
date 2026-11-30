@@ -1,5 +1,5 @@
 /// =====================================================
-// PROCHÉLIA V7 - ROUTES ADDITIVES
+// BELYBUZ V7 - ROUTES ADDITIVES
 // =====================================================
 // Ces routes sont isolées.
 // Elles ne remplacent aucune route existante.
