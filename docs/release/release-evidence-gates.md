@@ -225,8 +225,8 @@ For each checkbox, record:
 
 ### Bound D1 schema evidence
 - Main `wrangler.jsonc` binds Production `DB` to `prochelia-db` (UUID `04f52830-ef5a-4f17-a640-42bbc2381bba`) and Preview to `prochelia-preview-eu-2026-11-17` (UUID `e3cf167c-37e1-4d72-9ac6-b3e27c14b97f`).
-- Preview EU: 94 tables including `_cf_KV`; migration registry has 23 entries, latest `0022_supra_persisted_approvals.sql`. No `tenants`, `tenant_memberships`, `tenant_audit_events`; `operational_cases` has no `tenant_id`.
-- Production-bound D1: 37 tables including `_cf_KV`; no `d1_migrations`; no tenant/membership/audit tables; `operational_cases` has no `tenant_id`; database metadata jurisdiction is null and the read query served from WEUR.
+- Preview EU: 95 total tables (93 application, 1 `_cf_KV`, 1 SQLite internal `sqlite_sequence`); migration registry has 23 entries, latest `0022_supra_persisted_approvals.sql`. No `tenants`, `tenant_memberships`, `tenant_audit_events`; `operational_cases` has no `tenant_id`.
+- Production-bound D1: 37 total tables (36 application, 1 `_cf_KV`; no `sqlite_sequence`); no `d1_migrations`; no tenant/membership/audit tables; `operational_cases` has no `tenant_id`; database metadata jurisdiction is null and the read query served from WEUR.
 - All SELECT/PRAGMA queries returned `changed_db=false`, `rows_written=0`; no business row data was read. Direct metadata + SQL inventory supersedes the D1 collection endpoint's unreliable `num_tables=0` fields.
 
 ### Operational-case candidate lineage (all drafts/unmerged)
