@@ -5,6 +5,7 @@ on:
     paths:
       - "migrations/**"
       - "migrations-preview-canonical/**"
+      - "migrations-preview-canonical/SHA1SUMS"
       - "tests/test_migrations_sqlite.py"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/preview-migration-workflow.test.mjs"
@@ -18,9 +19,14 @@ on:
     paths:
       - "migrations/**"
       - "migrations-preview-canonical/**"
+      - "migrations-preview-canonical/SHA1SUMS"
       - "tests/test_migrations_sqlite.py"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/preview-migration-workflow.test.mjs"
+      - "scripts/prepare-d1-restore.py"
+      - "tests/test_prepare_d1_restore.py"
+      - ".github/workflows/preview-directory-e2e-acceptance.yml"
+      - ".github/workflows/restore-production-backup-isolated-test.yml"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
@@ -38,7 +44,6 @@ jobs:
           "$HOME/go/bin/actionlint" .github/workflows/apply-preview-d1-migrations.yml
           "$HOME/go/bin/actionlint" .github/workflows/migration-sql-tests.yml
           "$HOME/go/bin/actionlint" .github/workflows/preview-directory-e2e-acceptance.yml
-          "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml
       - name: Validate migration SQL and payment ledger invariants in isolated SQLite
         run: |
           python3 tests/test_migrations_sqlite.py
