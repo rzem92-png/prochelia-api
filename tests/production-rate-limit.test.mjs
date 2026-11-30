@@ -26,8 +26,9 @@ class SqliteD1 {
   }
   close(){this.db.close();}
 }
+const TEST_HASH_KEY = "test-only-key-with-at-least-32-bytes-000000";
 async function run(req,db,now=120,jsonFn=json) {
-  return productionRateLimit(req,{DB:db},jsonFn,"TEST",now);
+  return productionRateLimit(req,{DB:db,RATE_LIMIT_HASH_KEY:TEST_HASH_KEY},jsonFn,"TEST",now);
 }
 
 test("GET/HEAD bypass the limiter without touching D1", async()=>{
