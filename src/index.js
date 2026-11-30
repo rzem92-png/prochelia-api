@@ -1495,7 +1495,7 @@ async function createOperationalCaseRecord(env, input, scope, source, actorRole,
   if(idempotencyIdentity){
     const reservation=await reserveOperationalCaseIntake(env.DB,idempotencyIdentity,id,caseRecord,rec,actorRole,actorId);
     if(!reservation.ok)return reservation;
-    return {ok:true,case_id:reservation.caseId,recommendation:reservation.recommendation||rec,status:'WAITING_MANAGER',created:reservation.created};
+    return {ok:true,case_id:reservation.caseId,recommendation:reservation.recommendation||rec,status:'WAITING_MANAGER',case_status:reservation.status,created:reservation.created};
   }
   await env.DB.prepare("INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(id,input.caseType,source,phase,priority,'OPEN',rec.mode,scope.client_id||null,scope.company_id||null,scope.intervenant_id||null,scope.mission_id||null,input.impact,input.description||null,JSON.stringify(input.context),JSON.stringify(rec),1).run();
