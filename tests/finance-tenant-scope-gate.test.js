@@ -18,7 +18,7 @@ test("finance reads have no global manager branch and every source uses user-id 
   const rows=source.slice(start,end);
   assert.equal(rows.includes("1=1"),false);
   assert.equal(rows.includes("['GERANTE','ADMIN'].includes(role)"),false);
-  assert.match(rows,/FROM payment_transactions WHERE ${paymentScope}/);
+  assert.ok(rows.includes("FROM payment_transactions WHERE ${paymentScope}"));
   assert.match(rows,/FROM finance_workspace_entries WHERE user_id=\?/);
   assert.match(rows,/FROM payout_requests WHERE user_id=\?/);
 });
