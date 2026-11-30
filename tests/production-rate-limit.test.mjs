@@ -166,3 +166,23 @@ test("accepts IPv4-embedded IPv6 and canonicalizes it",async()=>{
   assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n,2);
   db.close();
 });
+
+
+test("unique path flooding cannot create unbounded route bucket rows",async()=>{
+  const db=new SqliteD1();
+  const ip={"CF-Connecting-IP":"203.0.113.10"};
+  for(let i=0;i<300;i++){
+    const sensitive=request("POST",`/api/security/unknown/${i}/${"x".repeat(i%20)}`,ip);
+    const general=request("POST",`/unknown-route/${i}`,ip);
+    await run(sensitive,db,120);
+    await run(general,db,120);
+  }
+  const total=db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n;
+  assert.equal(total,4,"two stable keys per family (GENERAL and SENSITIVE:SECURITY), regardless of path cardinality");
+  assert.equal(db.db.prepare("SELECT COUNT(DISTINCT bucket) AS n FROM security_rate_limits").get().n,4);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,301);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,301);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:ALL_MUTATING_ROUTES'").get().request_count,301);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:ALL_MUTATING_ROUTES'").get().request_count,301);
+  db.close();
+});
