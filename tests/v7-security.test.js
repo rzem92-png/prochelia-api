@@ -141,7 +141,7 @@ test("public consolidated info endpoint does not trigger business-schema DDL", a
 test("authenticated client is denied manager-only consolidated routes before DDL", async () => {
   const statements=[];
   const sessionRow={id:"client-1",role:"client",email:"client@example.test",first_name:"Test",last_name:"Client",phone:null,status:"active",created_at:null,updated_at:null,session_id:"session-1"};
-  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){if(sql.includes("FROM sessions s"))return sessionRow;if(sql.includes("INSERT INTO security_rate_limits"))return {bucket:"GENERAL",request_count:1};return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){if(sql.includes("FROM sessions s"))return sessionRow;if(sql.includes("FROM security_rate_limits"))return {request_count:0};return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
   const cookie="prochelia_session=test-session-token";
   const requests=[
     ["GET","/api/ops/dashboard"],
