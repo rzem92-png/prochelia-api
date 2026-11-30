@@ -70,6 +70,29 @@
 | DSA-05 | P1 | Ranking/recommendation transparency and advertising identification; user controls where required | UX + policy + test | TBD | NOT VERIFIED |
 | DSA-06 | P1 | Systemic-risk, transparency reporting, contact-point and authority-request duties only if applicable to the service category/size | Scope memo + evidence | TBD | NOT VERIFIED |
 
+## Platform work / algorithmic management — urgent 2 December 2026 transposition gate
+
+Directive (EU) 2024/2831 has a Member-State transposition deadline of **2 December 2026**. BELYBUZ must not assume it is outside scope based on labels such as “independent provider” or “marketplace”; counsel must assess the factual organization/control and how Nexus Supra allocates, monitors, evaluates, prices, suspends or deactivates providers.
+
+| ID | Priority | Requirement / evidence to collect | Evidence artifact / link | Owner | Review date | Status |
+|---|---|---|---|---|---|
+| PW-01 | P0 | Assess whether the service is a digital labour platform and whether any provider may qualify as a person performing platform work; assess factual employment-status tests and national implementation | France counsel scope memo, activity/control matrix | TBD | NOT VERIFIED |
+| PW-02 | P0 | Check France’s transposition status and applicable national rules effective by 2 Dec 2026; track official publication and commencement | Current official texts + counsel note | TBD | NOT VERIFIED |
+| PW-03 | P0 | Inventory all algorithmic monitoring/decision systems affecting providers (ranking, matching, pricing, task allocation, evaluation, sanctions, access/deactivation); establish transparency, lawful data, human review and override controls | Algorithm register + user/provider notices + audit tests | TBD | NOT VERIFIED |
+| PW-04 | P0 | Prevent fully automated decisions that materially affect status, access, earnings, safety or rights without required human oversight; provide explanations, contest/appeal and correction routes | Permission matrix + tested appeal and human override | TBD | NOT VERIFIED |
+| PW-05 | P0 | Risk assessment for health/safety, psychosocial and ergonomic impacts; prevent undue pressure, discriminatory or unsafe incentives; effective reporting channels | Risk assessment + provider safety procedure + tabletop | TBD | NOT VERIFIED |
+| PW-06 | P1 | Provider and representative information/consultation obligations and regulator reporting, where applicable | Counsel applicability memo + operational procedure | TBD | NOT VERIFIED |
+
+## AI Act — current application dates and Nexus Supra classification
+
+| ID | Priority | Requirement / evidence to collect | Evidence artifact / link | Owner | Review date | Status |
+|---|---|---|---|---|---|---|
+| AI-06 | P0 | AI Act applicability/classification per Nexus Supra feature: employment/recruitment, worker management, access to essential services, profiling and other Annex III use cases; document provider/deployer role | Feature-by-feature classification memo | TBD | NOT VERIFIED |
+| AI-07 | P0 | Article 50 transparency: identify AI interaction; label generated/manipulated content as applicable; ensure any required machine-readable synthetic-content marking | UX/content test evidence + technical marking report | TBD | NOT VERIFIED |
+| AI-08 | P0 | AI literacy training for staff/operators and documented training for people supervising AI systems | Training plan + attendance/evaluation | TBD | NOT VERIFIED |
+| AI-09 | P0 | Check prohibitions already applicable and the 2 Dec 2026 provisions; filter features/content, test abuse prevention and escalation | Prohibited-practices review + test suite | TBD | NOT VERIFIED |
+| AI-10 | P1 | Track Annex III high-risk obligations currently scheduled from 2 Dec 2027 and Annex I product-embedded high-risk rules from 2 Aug 2028; prepare governance/documentation before deadlines | Regulatory roadmap + reassessment dates | TBD | NOT VERIFIED |
+
 ## Payments, finance, tax & e-invoicing
 
 | ID | Priority | Requirement / evidence to collect | Evidence artifact / link | Owner | Review date | Status |
@@ -90,7 +113,7 @@
 | AI-02 | P0 | No autonomous binding contracts, real-money actions, payouts, legal commitments, user sanctions or irreversible actions without approved policy and human control | Permission matrix + safety tests | TBD | NOT VERIFIED |
 | AI-03 | P0 | Human review, explanation, appeal, audit trail, stop switch and rollback for consequential actions | Governance policy + drills | TBD | NOT VERIFIED |
 | AI-04 | P1 | Algorithmic-management/platform-work legal assessment, worker status, transparency, profiling and monitoring limits | Counsel memo | TBD | NOT VERIFIED |
-| AI-05 | P1 | Bias/fairness, quality, robustness, abuse, hallucination and monitoring tests with defined thresholds | Evaluation report | TBD | NOT VERIFIED |
+| AI-05 | P1 | Bias/fairness, quality, robustness, abuse, hallucination and monitoring tests with defined thresholds | Evaluation report | TBD | NOT VERIFIED |\n| AI-06–10 | P0/P1 | Detailed AI Act feature classification, Article 50 transparency, literacy, prohibitions and forward high-risk roadmap | See dedicated AI Act section above | TBD | NOT VERIFIED |
 
 ## Accessibility, cybersecurity and operational readiness
 
@@ -127,7 +150,7 @@ For each **PASS**, record: requirement ID; scope; artifact URL/file and hash/ver
 - CNIL — Gérer la sous-traitance: https://www.cnil.fr/fr/securite-gerer-la-sous-traitance
 - DGCCRF — Obligations d'information des plateformes numériques: https://www.economie.gouv.fr/dgccrf/laction-de-la-dgccrf/les-enquetes-et-les-controles/les-obligations-dinformation-des-plateformes-numeriques
 - Service-Public — Achat à distance / information précontractuelle: https://www.service-public.gouv.fr/particuliers/vosdroits/F10483
-- European Commission — DSA Q&A: https://digital-strategy.ec.europa.eu/fr/faqs/digital-services-act-questions-and-answers
+- European Commission — DSA Q&A: https://digital-strategy.ec.europa.eu/fr/faqs/digital-services-act-questions-and-answers\n- EUR-Lex — Directive (EU) 2024/2831, platform work (transposition deadline 2 Dec 2026): https://eur-lex.europa.eu/eli/dir/2024/2831/oj/fra\n- EUR-Lex — AI Act consolidated text (27 July 2026): https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=OJ%3AL_202401689\n- European Commission — AI Act implementation timeline: https://ai-act-service-desk.ec.europa.eu/en/ai-act/timeline/timeline-implementation-eu-ai-act
 - Algeria Official Gazette source for Law 25-11 amending Law 18-07 (24 July 2025): https://douane.gov.dz/IMG/pdf/loi_18-07_du_24_07_2025_fr_dz.pdf
 
 **Review reminder:** links are source checkpoints, not a complete legal analysis. Confirm the latest texts and applicability before launch.
