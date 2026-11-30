@@ -49,7 +49,7 @@ for line in manifest.read_text(encoding="utf-8").splitlines():
 assert sorted(pins) == sorted(EXPECTED), "Migration blob pin manifest does not exactly match the canonical chain"
 for name in EXPECTED:
     raw = (MIGRATIONS / name).read_bytes()
-    git_blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\\0" + raw).hexdigest()
+    git_blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
     assert git_blob == pins[name], f"Canonical migration blob changed without pin review: {name}"
 
 db = sqlite3.connect(":memory:")
