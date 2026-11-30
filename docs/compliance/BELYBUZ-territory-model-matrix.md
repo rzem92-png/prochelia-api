@@ -202,3 +202,15 @@ Official sources checked:
 - PPL n°3081 (deposited 23 Jul 2026; status is a bill): https://www.assemblee-nationale.fr/dyn/17/textes/l17b3081_proposition-loi
 - Directive (EU) 2024/2831 (deadline Art. 29): https://eur-lex.europa.eu/eli/dir/2024/2831
 - Code du travail L7342-1, current text: https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006072050/LEGISCTA000033013014/
+
+
+## Official transposition-register snapshot — 30 November 2026 (urgent monitoring)
+
+- EUR-Lex's national-transposition-measures register for Directive (EU) 2024/2831 has an indexed snapshot showing **France: 0 notified transposition measures**. The snapshot was crawled approximately five days before this review; opening the live page was blocked by the site's anti-bot challenge, so this is **not a live, exhaustive JORF check**.
+- The legal transposition deadline is **2 December 2026** (Directive Article 29). At this review, two days remain.
+- Classification: **NOT VERIFIED / P0 PENDING COUNSEL**. Do not conclude either that France has transposed or definitively failed to transpose solely from this snapshot. Re-check EUR-Lex, JORF and Légifrance on/after 2 Dec, and retain the enacted text or official notification as evidence.
+- BELYBUZ's work-like model remains blocked for every market until counsel assesses control over price, assignment, availability, ratings, monitoring, suspension, performance, payout, algorithmic decisions and appeals against current national law and the Directive.
+
+Official monitoring link: https://eur-lex.europa.eu/legal-content/ES/NIM/?uri=CELEX%3A32024L2831  
+Official Directive/deadline: https://eur-lex.europa.eu/eli/dir/2024/2831/oj  
+DGE mission report (published 3 Nov 2026; recommendations, not enacted law): https://www.entreprises.gouv.fr/la-dge/publications/rapport-de-la-mission-sur-la-transposition-de-la-directive-europeenne-dite
