@@ -3261,13 +3261,13 @@ async function runNationalBackup(env,trigger='MANUAL'){
   }
 }
 async function nationalScaleStatus(env){
-  await ensureNationalContinuitySchema(env);
+  if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const c=await env.DB.prepare(`SELECT key,value_json FROM platform_scale_config ORDER BY key`).all();
   const t=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
   return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:true,encrypted:true},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
 }
 async function backupStatus(env){
-  await ensureNationalContinuitySchema(env);
+  if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const r=await env.DB.prepare(`SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20`).all();
   return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:90,runs:r.results||[]};
 }
