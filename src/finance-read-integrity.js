@@ -25,8 +25,13 @@ export function financeReadErrorResponse(error) {
   return { status: 503, body: { ok: false, error: code, message: "Les données financières ne sont pas disponibles en intégralité. Réessayez plus tard." } };
 }
 
-
-const REQUIRED_FINANCE_TABLES = ["finance_workspace_entries", "finance_export_log", "finance_resolution_cases"];
+const REQUIRED_FINANCE_TABLES = [
+  "payment_transactions",
+  "payout_requests",
+  "finance_workspace_entries",
+  "finance_export_log",
+  "finance_resolution_cases",
+];
 
 /** Read-only migration readiness check; never creates or seeds schema at request time. */
 export async function financeSchemaReady(db) {
