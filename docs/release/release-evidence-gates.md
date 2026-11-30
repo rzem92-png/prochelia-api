@@ -306,3 +306,9 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 ### Login integration test correction checkpoint — 30 Nov 2026
 - First integrated #540 run failed (worker-build job 141698818453): missing dummy-password helper/constant caused credential paths to return 500. This was corrected at commit `076f2891e858d18a573616d481342eff69f25d05`; subsequent run confirmed login/email/IP/success-clear/missing-schema tests PASS, but the family-counter assertion was incorrect.
 - Assertion correction: test the aggregate `SENSITIVE:AUTH` counter and account for the two further blocked attempts that are intentionally recorded (23 total after 21 initial + 2 extra). Candidate current head `3ba2fea42c2eedf92ba76ce9a5a8fb829e6ae61e`; exact-head CI has not yet returned checks at this evidence snapshot. **No GO.**
+
+
+### Login throttle exact-head PASS — 30 Nov 2026 07:36 UTC
+- PR #540 exact head `fa546cf7b5a2c43932fc6933e20b746dd574977a`: Worker validation SUCCESS (login throttle tests 12/12, syntax, actionlint, isolated Preview config, Wrangler dry-run), Production rate-limit regression SUCCESS, V7 security SUCCESS.
+- Integration #505 → #537 completed as candidate #540; standalone #505 closed unmerged. Initial test failures were resolved: test HMAC encoding now matches hex persistence; generic limiter counter now saturates at `limit+1` after the test exposed unbounded blocked-hit increments. Exact-head CI green.
+- Release gates remain: configure secret separately (not done), apply/test canonical migration only after isolated backup/restore and human approval, validate real D1 atomic UPSERT/RETURNING/concurrency, verify trusted CF ingress and IPv6 normalization, privacy/retention/key-rotation review. No merge, migration, secret, deploy or production action.
