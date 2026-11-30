@@ -75,6 +75,8 @@ test("concurrent retries create one case, one copilot record and one audit row",
   assert.equal(a.ok, true); assert.equal(b.ok, true);
   assert.equal([a.created, b.created].filter(Boolean).length, 1);
   assert.equal(a.caseId, b.caseId);
+  assert.deepEqual(a.recommendation, recommendation);
+  assert.deepEqual(b.recommendation, recommendation);
   assert.equal(db.count("operational_cases"), 1);
   assert.equal(db.count("copilot_log"), 1);
   assert.equal(db.count("activity_journal"), 1);
