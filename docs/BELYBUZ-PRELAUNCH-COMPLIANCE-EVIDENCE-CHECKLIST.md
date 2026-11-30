@@ -113,7 +113,6 @@ Directive (EU) 2024/2831 has a Member-State transposition deadline of **2 Decemb
 | AI-02 | P0 | No autonomous binding contracts, real-money actions, payouts, legal commitments, user sanctions or irreversible actions without approved policy and human control | Permission matrix + safety tests | TBD | NOT VERIFIED |
 | AI-03 | P0 | Human review, explanation, appeal, audit trail, stop switch and rollback for consequential actions | Governance policy + drills | TBD | NOT VERIFIED |
 | AI-04 | P1 | Algorithmic-management/platform-work legal assessment, worker status, transparency, profiling and monitoring limits | Counsel memo | TBD | NOT VERIFIED |
-| AI-05 | P1 | Bias/fairness, quality, robustness, abuse, hallucination and monitoring tests with defined thresholds | Evaluation report | TBD | NOT VERIFIED |\n| AI-06–10 | P0/P1 | Detailed AI Act feature classification, Article 50 transparency, literacy, prohibitions and forward high-risk roadmap | See dedicated AI Act section above | TBD | NOT VERIFIED |
 
 ## Accessibility, cybersecurity and operational readiness
 
