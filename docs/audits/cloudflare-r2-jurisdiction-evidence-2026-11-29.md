@@ -163,3 +163,46 @@ PR #517 fixes the confirmed scheduled Preview D1 backup failure: missing checkou
 - API staging and API/auth E2E: NO-GO, dedicated staging Worker absent.
 - Production runtime parity: NO-GO, deployed API is older than the candidate corrections.
 - Production and live payments: NO-GO.
+
+
+
+## Fresh read-only refresh — 30 Nov 2026, 10:05 CET
+
+### D1 direct schema inventory (SELECT-only; no business rows read)
+The fresh sqlite_master query included Cloudflare's internal _cf_KV; subtracting it yields the same application-table counts as the prior audit. The d1_migrations registry was queried only where present.
+
+| Database | App tables | Migration registry | Tenant foundation | Rate-limit tables | Payment tables |
+|---|---:|---|---|---|
+| Production prochelia-db | 36 | absent | absent | security_rate_limits only | accounting_ledger only |
+| Legacy Preview prochelia-preview-db | 107 | 33 entries; latest 0020_auth_login_rate_limits.sql | absent | security_rate_limits, auth_login_rate_limits | payment accounts/transactions, disputes, reconciliation, webhook, payout, wallets, wallet ledger |
+| EU Preview prochelia-preview-eu-2026-11-17 | 93 | 23 entries; latest 0022_supra_persisted_approvals.sql | absent | both rate-limit tables | accounting_ledger, wallet/ledger only |
+
+The direct SQL inventories are consistent with the prior count once _cf_KV is excluded. Production still lacks the migration registry and tenant foundation; Preview does not yet have tenant/membership tables either. This is schema evidence only, not migration parity or tenant-isolation proof.
+
+### R2 bucket namespace readback (explicit jurisdiction header)
+The connector request supports the jurisdiction header when passed explicitly. Separate same-named buckets were read in eu and default namespaces; all detail, object-list and lock requests were GET-only.
+
+| Requested namespace | Bucket | Returned jurisdiction/location | Objects | Lock rules |
+|---|---|---|---:|---|
+| EU | prochelia-preview-backups-eu-v2 | eu / EEUR | 6 (3 encrypted SQL artifacts + 3 SHA-256 sidecars; latest 17 Nov 20:51 UTC) | none |
+| EU | prochelia-preview-backups-eu | eu / EEUR | 0 | none |
+| EU | prochelia-preview-backups-eu-locked | eu / EEUR | 0 | none |
+| EU | prochelia-staging-storage | eu / EEUR | 0 | none |
+| default | prochelia-production-backups-eu | default / WEUR | 4 (2 encrypted SQL artifacts + 2 SHA-256 sidecars; 9 Nov and 15 Nov) | none |
+| default | prochelia-preview-backups | default / WEUR | 0 | none |
+| default | prochelia-preview-backups-eu | default / WEUR | 10 (5 encrypted SQL artifacts + 5 sidecars; 8, 13 and 16 Nov) | none |
+| default | prochelia-preview-backups-eu-locked | default / WEUR | 0 | none |
+
+All inspected buckets have only the default multipart-abort lifecycle rule (7 days); no object-retention rule was observed. The “locked” buckets returned an empty lock-rules array. The suffix -eu is not proof of EU residency: the Production backup bucket is in the default namespace / WEUR, and no same-name Production bucket was present in the EU list. No object checksum was downloaded/compared, decrypted, restored or application-validated.
+
+The EU Preview backup artifacts are present, but they are stale (17 Nov) and no complete backup→integrity→isolated restore chain is proven. The candidate target belybuz-preview-backups-eu-v2 is still absent; no bucket was created.
+
+### Worker / Pages current state
+- Production Worker prochelia-api deployment record: 12 Nov 2026; deployment version has 100% traffic. Current observability config: top-level disabled, persisted invocation logs enabled, 100% sampling, redact_query_string=false.
+- Preview Worker prochelia-api-preview remains the older 18 Nov deployment. Dedicated prochelia-api-staging is absent.
+- Pages project prochelia: production deployments disabled; Preview latest commit 24be9fc4f9fda61b57d7ad8d0108c30b14e3cc21 on fix/pages-safe-static-build-on-brand-20261130, uses_functions=false. Production config still contains SUPRA_API_ORIGIN host feat-supra-intelligence-governance-v1-prochelia-api.rzem92.workers.dev; latent because Production deployments are disabled.
+- Frontend structural-smoke run 46344912656 failed with a GitHub log-storage BlobNotFound; job steps returned empty and log retrieval returned HTTP 404 BlobNotFound. Treat as CI infrastructure failure, not a code conclusion.
+- Cloudflare account MFA enforcement and the sole accepted member's MFA remain false (separate human gate #484).
+
+### Gate status
+R2 jurisdiction is now freshly verified for the listed namespaces, but Production backup residency is not EU; backup checksum, decryption and restore remain NOT VERIFIED. Tenant foundation, authenticated D1 E2E, frontend real/server-backed integration, runtime privacy, human MFA and all Production release gates remain NO-GO.
