@@ -46,6 +46,7 @@ function makeD1() {
     VALUES ('a1','t1','A-1','private-a1'),
            ('a2','t1','A-2','private-a2'),
            ('a3','t1','A-3','private-a3'),
+           ('0b1','t2','B-0','private-b0'),
            ('b1','t2','B-1','private-b1'),
            ('b2','t2','B-2','private-b2'),
            ('c1','t3','C-1','private-c1');
@@ -53,7 +54,8 @@ function makeD1() {
       id TEXT PRIMARY KEY, parent_resource_id TEXT NOT NULL, label TEXT NOT NULL, secret TEXT
     );
     INSERT INTO tenant_test_child_resources(id,parent_resource_id,label,secret)
-    VALUES ('child-a1','a1','Child A1','secret-a1'),
+    VALUES ('child-0','b1','Foreign Child Before Tenant A IDs','secret-b0'),
+           ('child-a1','a1','Child A1','secret-a1'),
            ('child-a2','a2','Child A2','secret-a2'),
            ('child-b1','b1','Child B1','secret-b1'),
            ('child-c1','c1','Child C1','secret-c1'),
@@ -116,6 +118,8 @@ test("list reads are tenant-scoped, bounded and cursor-stable", async () => {
   assert.deepEqual(second.items.map(row => row.id), ["a3"]);
   assert.equal(second.nextCursor, null);
   assert.ok([...first.items, ...second.items].every(row => row.tenant_id === "t1"));
+  const foreignCursor = await listTenantResources(d1, { ...base, limit: 2, cursor: "0b1" });
+  assert.deepEqual(foreignCursor, { items: [], nextCursor: null }, "foreign cursor must not start or skip a tenant list");
 });
 
 test("missing resources are indistinguishable from foreign-tenant resources", async () => {
@@ -178,6 +182,10 @@ test("child list pagination is tenant-scoped through parent joins", async () => 
   assert.deepEqual(second.items.map(row => row.id), ["child-a2"]);
   assert.equal(second.nextCursor, null);
   assert.ok([...first.items, ...second.items].every(row => row.parent_resource_id.startsWith("a")));
+  const foreignCursor = await listTenantChildResources(d1, { ...childBase, limit: 1, cursor: "child-0" });
+  assert.deepEqual(foreignCursor, { items: [], nextCursor: null }, "foreign-parent cursor must not affect selected-tenant child pagination");
+  const missingCursor = await listTenantChildResources(d1, { ...childBase, limit: 1, cursor: "not-present" });
+  assert.deepEqual(missingCursor, { items: [], nextCursor: null }, "unknown cursor should fail closed");
 });
 
 test("child scope configuration and D1 failures fail closed before returning data", async () => {
