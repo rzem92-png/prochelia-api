@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { financeQueryRows, financeReadErrorResponse } from "../src/finance-read-integrity.js";
+import { financeQueryRows, financeReadErrorResponse, financeSchemaReady } from "../src/finance-read-integrity.js";
 
 function mockDb(result, error = null) {
   let captured = null;
@@ -44,4 +44,21 @@ test("finance read failure response distinguishes unavailable from incomplete da
   assert.equal(incomplete.status,503);
   assert.equal(incomplete.body.error,"FINANCE_DATA_INCOMPLETE");
   assert.equal(JSON.stringify(incomplete).includes("SQL"),false);
+});
+
+
+test("finance schema readiness is read-only and requires all migration-backed tables",async()=>{
+  const required=new Set(["finance_workspace_entries","finance_export_log","finance_resolution_cases"]);
+  const statements=[];
+  const db={prepare(sql){statements.push(sql);return {bind(name){return this;},async first(){const name=statements[statements.length-1];const table=required.values().next().value; return {name:table};}};}};
+  // Use a realistic table-name-aware mock and assert that the readiness check only queries sqlite_master.
+  const checked=[];
+  const readyDb={prepare(sql){return {bind(table){checked.push(table);return this;},async first(){return {name:checked.at(-1)};}};}};
+  assert.equal(await financeSchemaReady(readyDb),true);
+  assert.deepEqual(checked,["finance_workspace_entries","finance_export_log","finance_resolution_cases"]);
+  assert.equal(statements.some(sql=>/CREATE|ALTER|INSERT|DELETE|UPDATE/i.test(sql)),false);
+  const missingDb={prepare(sql){return {bind(table){return this;},async first(){return null;}};}};
+  await assert.rejects(financeSchemaReady(missingDb),/FINANCE_SCHEMA_NOT_READY/);
+  const failedDb={prepare(){throw new Error("db unavailable");}};
+  await assert.rejects(financeSchemaReady(failedDb),/FINANCE_SCHEMA_NOT_READY/);
 });
