@@ -1,5 +1,6 @@
 import sqlite3
 from pathlib import Path
+import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations-preview-canonical"
@@ -34,6 +35,22 @@ assert actual == sorted(EXPECTED), (
     f"Canonical Preview migration chain mismatch. Missing={sorted(set(EXPECTED)-set(actual))}; "
     f"unexpected={sorted(set(actual)-set(EXPECTED))}"
 )
+
+# Pin the exact Git blobs so migration edits cannot silently alter the reviewed chain.
+manifest = MIGRATIONS / "SHA1SUMS"
+assert manifest.exists(), "Canonical migration blob pin manifest is missing"
+pins = {}
+for line in manifest.read_text(encoding="utf-8").splitlines():
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    digest, filename = line.split(maxsplit=1)
+    pins[filename.strip()] = digest
+assert sorted(pins) == sorted(EXPECTED), "Migration blob pin manifest does not exactly match the canonical chain"
+for name in EXPECTED:
+    raw = (MIGRATIONS / name).read_bytes()
+    git_blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\\0" + raw).hexdigest()
+    assert git_blob == pins[name], f"Canonical migration blob changed without pin review: {name}"
 
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
