@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { finalHardeningSchemaReady } from "./final-hardening-schema-readiness.js";
 import { productionRateLimit as enforceProductionRateLimit } from "./production-rate-limit.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
@@ -2532,41 +2533,6 @@ async function handleV139(request, env) {
 // changements métier explicitement décidés, pas des trous structurels.
 // ================================================================
 
-async function ensureFinalHardeningSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS system_config_checks (
-      id TEXT PRIMARY KEY, check_code TEXT NOT NULL, status TEXT NOT NULL,
-      details_json TEXT NOT NULL DEFAULT '{}', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_system_config_checks_code ON system_config_checks(check_code,checked_at)`,
-    `CREATE TABLE IF NOT EXISTS idempotency_records (
-      id TEXT PRIMARY KEY, scope TEXT NOT NULL, idem_key TEXT NOT NULL,
-      request_hash TEXT, response_json TEXT, status_code INTEGER,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope,idem_key)
-    )`,
-    `CREATE TABLE IF NOT EXISTS background_jobs (
-      id TEXT PRIMARY KEY, job_type TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0,
-      max_attempts INTEGER NOT NULL DEFAULT 5, run_after TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      locked_at TEXT, last_error TEXT, result_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      completed_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_background_jobs_ready ON background_jobs(status,run_after,created_at)`,
-    `CREATE TABLE IF NOT EXISTS security_rate_limits (
-      id TEXT PRIMARY KEY, bucket TEXT NOT NULL, subject_hash TEXT NOT NULL,
-      window_start TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0,
-      UNIQUE(bucket,subject_hash,window_start)
-    )`,
-    `CREATE TABLE IF NOT EXISTS integration_registry (
-      id TEXT PRIMARY KEY, integration_code TEXT NOT NULL UNIQUE, category TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'NOT_CONFIGURED', required_secrets_json TEXT NOT NULL DEFAULT '[]',
-      capabilities_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, details_json TEXT NOT NULL DEFAULT '{}'
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-}
 
 function finalSecretConfigured(env, key) {
   return typeof env?.[key] === 'string' && env[key].trim().length > 0;
@@ -2586,9 +2552,10 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   if (!env?.DB) throw new Error('DATABASE_REQUIRED');
   // Readiness GETs must inspect current state, not auto-create or mutate schema.
   if (persist) {
-    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
+    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env);
   }
   const checks=[];
+  checks.push({code:'FINAL_HARDENING_SCHEMA',status:await finalHardeningSchemaReady(env.DB)?'OK':'MISSING'});
   const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
@@ -2622,7 +2589,7 @@ async function finalProductionAudit(request,env) {
 
 async function copilotNextActions(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
+  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); if (!await finalHardeningSchemaReady(env.DB)) return json({ok:false,error:'FINAL_HARDENING_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const phase=await getSetting(env,'project_phase','TEST');
   const items=[];
   const cases=await env.DB.prepare(`SELECT id,case_type,priority,status,impact_level,description,proposed_solution_json FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 30`).all();
@@ -2636,7 +2603,7 @@ async function copilotNextActions(request,env) {
 }
 
 async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
-  await ensureFinalHardeningSchema(env);
+  if (!await finalHardeningSchemaReady(env.DB)) return json({ok:false,error:'FINAL_HARDENING_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO background_jobs(id,job_type,payload_json,max_attempts) VALUES(?,?,?,?)`).bind(id,jobType,JSON.stringify(payload),maxAttempts).run();
   return id;
@@ -2644,7 +2611,7 @@ async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
 
 async function processBackgroundJobs(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureFinalHardeningSchema(env); await ensureOperationalSchema(env);
+  if (!await finalHardeningSchemaReady(env.DB)) return json({ok:false,error:'FINAL_HARDENING_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); await ensureOperationalSchema(env);
   const rows=await env.DB.prepare(`SELECT * FROM background_jobs WHERE status='PENDING' AND run_after<=CURRENT_TIMESTAMP ORDER BY created_at LIMIT 25`).all();
   const results=[];
   for(const job of rows.results||[]) {
