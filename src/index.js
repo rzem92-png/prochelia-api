@@ -2518,10 +2518,6 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
-  const operationalPaths=[
-    '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
-    '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
-  ];
   // Schema initialization is deferred to each handler after its own auth/role gate.
   // Never run request-time DDL merely because an unauthenticated caller selected a route.
   if(url.pathname==='/api/ops/case/execute'&&request.method==='POST')return operationalExecute(request,env);
