@@ -248,3 +248,13 @@ For each checkbox, record:
 - Production deployment, real payments, payouts, refunds, remote migrations, secret changes, destructive actions and merge remain unauthorized.
 
 **Decision: NO-GO.** CI green on isolated candidates is not Production certification. Release gates require exact integrated lineage, authenticated Preview E2E, tenant adversarial tests, live D1 transaction/race evidence, verified EU backup/restore, PSP Sandbox/reconciliation, legal/security/privacy/finance review, 2FA/least-privilege remediation, and explicit human/founder authorization.
+
+
+### New containment integration — 30 Nov 2026 07:27 UTC
+- #539 combined containment candidate is stacked on #532 (rather than the competing #533 branch): direct `POST /api/cases` and `POST /api/payments/mission/create` both fail closed with 503 before D1 access. The added payment regression supplies forged mission/client/provider IDs, amount/commission and an idempotency key; it asserts zero D1 statements.
+- Exact HEAD `be2a396225f0493cc4a95df433be7247379e943f`: V7 security SUCCESS (run 46373713287) and Worker build SUCCESS (run 46373713244; syntax, workflow lint, isolated Preview config, Wrangler bundle validation only). Draft, unmerged, not deployed; no live route validation or tenant authorization is implied.
+- #533 closed as superseded by #539 only; not merged. #532 remains the base containment. #530/#535/#538 remain a separate stacked feature lineage; do not merge/re-enable creation before ownership/tenant authorization proof. #539 is a candidate guard consolidation, not final remediation.
+- Main-code read-only review at `src/index.js` SHA `d54e20f81407228e56b9580053f212905200089d` found no `resolveTenantContext` integration in the file and readiness explicitly reports `TENANT_ISOLATION: NOT_VERIFIED`. Main branch remains unsafe baseline; issue #297 P0.
+- All actions in this checkpoint are draft-branch/doc/comment operations only. No main changes, remote D1 write/migration, deployment, secret, payment, merge or Production action.
+
+**NO-GO remains unchanged.**
