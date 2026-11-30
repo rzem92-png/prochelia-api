@@ -90,6 +90,6 @@ test("case notification executor requires a completed manager approval and atomi
   assert.match(notificationExecution,/case-approval:/);
   assert.match(notificationExecution,/CASE_APPROVAL_RECORD_REQUIRED/);
   assert.match(notificationExecution,/claimOperationalCaseNotificationExecution/);
-  assert.match(notificationExecution,/status='WAITING_PROVIDER'/);
+  assert.match(notificationExecution,/caseStatus!=='WAITING_PROVIDER'/);
   assert.doesNotMatch(notificationExecution,/ensureOperationalSchema\(env\)/);
 });
