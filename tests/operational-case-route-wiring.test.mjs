@@ -10,6 +10,7 @@ const complaints=between("async function complaintCreate(request, env) {","async
 const outbox=between("async function processActionOutbox(request, env) {","async function validateStoredOperationalCaseScope(env, c) {");
 const scopeValidation=between("async function validateStoredOperationalCaseScope(env, c) {","async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {");
 const approval=between("async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {","async function approveOperationalCase(request, env) {");
+const businessActions=between("async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {","async function processActionOutbox(request, env) {");
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
 
 test("public operational case intake is manager-only and bounded JSON",()=>{
@@ -54,4 +55,19 @@ test("outbox processor never marks unexecuted actions complete",()=>{
   assert.match(outbox,/NO_SAFE_EXECUTOR_IMPLEMENTED/);
   assert.match(outbox,/WAITING_PROVIDER/);
   assert.doesNotMatch(outbox,/status='COMPLETED'/);
+});
+
+
+test("legacy replacement and reschedule context cannot directly mutate missions",()=>{
+  assert.doesNotMatch(businessActions,/UPDATE missions SET/);
+  assert.match(businessActions,/enqueueAction\(env,c\.id,'ASSIGN_REPLACEMENT'/);
+  assert.match(businessActions,/enqueueAction\(env,c\.id,'RESCHEDULE_MISSION'/);
+  assert.match(businessActions,/MANUAL_PROVIDER_VALIDATION_REQUIRED/);
+});
+test("queued operational effects remain pending instead of falsely resolving cases",()=>{
+  assert.match(approval,/caseStatus==='WAITING_PROVIDER'/);
+  assert.match(approval,/operationalCaseActionsPending\(businessResults\)/);
+  assert.match(approval,/finalStatus=pending\?'WAITING_PROVIDER':'RESOLVED'/);
+  assert.match(approval,/status,payload_json,result_json,completed_at/);
+  assert.match(approval,/pending\?null:new Date\(\)\.toISOString\(\)/);
 });
