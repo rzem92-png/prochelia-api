@@ -78,7 +78,6 @@ test("audit actor is taken from authenticated session, not request body", async 
   assert.equal(body.audit.actorRole, "gerante");
 });
 
-
 test("directory listing rejects anonymous and non-manager callers before database reads", async () => {
   const requests=[];
   const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async all(){return {results:[]};}};}}};
@@ -119,7 +118,6 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.match(query,/FROM intervenants i JOIN users u/);
 });
 
-
 test("consolidated schema initialization is skipped before auth on manager-only GET routes", async () => {
   const statements=[];
   const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true};}};}}};
@@ -128,7 +126,7 @@ test("consolidated schema initialization is skipped before auth on manager-only 
     assert.equal(response.status,401,path);
     assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
   }
-  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"unauthenticated requests must not initialize consolidated tables or indexes");
+  assert.equal(statements.some(sql=>/^\\s*CREATE\\s+(TABLE|INDEX)/i.test(sql)),false,"unauthenticated requests must not initialize consolidated tables or indexes");
 });
 
 test("public consolidated info endpoint does not trigger business-schema DDL", async () => {
@@ -137,5 +135,25 @@ test("public consolidated info endpoint does not trigger business-schema DDL", a
   const response=await worker.fetch(new Request("https://example.test/api/consolidated/info",{method:"GET"}),env);
   assert.equal(response.status,200);
   assert.equal((await response.json()).ok,true);
-  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false);
+  assert.equal(statements.some(sql=>/^\\s*CREATE\\s+(TABLE|INDEX)/i.test(sql)),false);
+});
+
+test("authenticated client is denied manager-only consolidated routes before DDL", async () => {
+  const statements=[];
+  const sessionRow={id:"client-1",role:"client",email:"client@example.test",first_name:"Test",last_name:"Client",phone:null,status:"active",created_at:null,updated_at:null,session_id:"session-1"};
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return sql.includes("FROM sessions s")?sessionRow:null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const cookie="prochelia_session=test-session-token";
+  const requests=[
+    ["GET","/api/ops/dashboard"],
+    ["GET","/api/journal"],
+    ["GET","/api/finance/summary"],
+    ["POST","/api/metiers/suggest"],
+    ["POST","/api/settings/phase"]
+  ];
+  for(const [method,path] of requests){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{cookie,"content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
+    assert.equal(response.status,403,path);
+    assert.equal((await response.json()).error,"FORBIDDEN",path);
+  }
+  assert.equal(statements.some(sql=>/^\\s*CREATE\\s+(TABLE|INDEX)/i.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated schema");
 });
