@@ -31,6 +31,7 @@ EXPECTED = [
     "0024_tenant_owner_continuity_guards.sql",
     "0025_tenant_membership_context_invalidation.sql",
     "0026_tenant_membership_context_delete_invalidation.sql",
+    "0027_payment_transaction_payout_schema.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -54,8 +55,36 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "tenants", "tenant_memberships", "tenant_invitations", "tenant_session_context",
+    "payment_transactions", "payout_requests", "payment_webhook_events",
+    "payment_disputes", "payment_reconciliation", "payment_audit",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Payment schema is migration-backed; idempotency and provider event/reconciliation uniqueness are enforced.
+db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('pt1','idem-1','charge','pending')")
+try:
+    db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('pt2','idem-1','charge','pending')")
+    raise AssertionError("duplicate payment idempotency key unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents) VALUES('po1','payout-idem-1','w1','u1',100)")
+try:
+    db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents) VALUES('po2','payout-idem-1','w1','u1',100)")
+    raise AssertionError("duplicate payout idempotency key unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('wh1','test','evt-1','payment.updated')")
+try:
+    db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('wh2','test','evt-1','payment.updated')")
+    raise AssertionError("duplicate provider webhook event unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+db.execute("INSERT INTO payment_reconciliation(id,provider,external_id) VALUES('rec1','test','ext-1')")
+try:
+    db.execute("INSERT INTO payment_reconciliation(id,provider,external_id) VALUES('rec2','test','ext-1')")
+    raise AssertionError("duplicate provider reconciliation ID unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
 
 # Tenant foundation invariants are tested against SQLite without any remote D1 writes.
 db.execute(
