@@ -34,6 +34,7 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/master-complement-schema-readiness.js
           node --experimental-default-type=module --check src/public-brand-schema-readiness.js
       - name: Lint guarded Preview deployment workflow
         run: |
