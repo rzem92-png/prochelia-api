@@ -12,6 +12,7 @@ const scopeValidation=between("async function validateStoredOperationalCaseScope
 const caseExecution=between("async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {","async function approveOperationalCase(request, env) {");
 const businessActions=between("async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {","async function processActionOutbox(request, env) {");
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
+const notificationExecution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
 const approvalRoute=between("async function approveOperationalCase(request, env) {","async function getOperationsDashboard(request, env) {");
 
 test("public operational case intake is manager-only and bounded JSON",()=>{
@@ -81,4 +82,14 @@ test("case approval persists a snapshot-bound single-use claim before execution"
   assert.match(approvalRoute,/CASE_APPROVAL_ALREADY_CLAIMED_OR_CHANGED/);
   assert.match(approvalRoute,/finalizeOperationalCaseApproval/);
   assert.doesNotMatch(approvalRoute,/executeOperationalCase\(env,body\.case_id/);
+});
+
+
+test("case notification executor requires a completed manager approval and atomic claim",()=>{
+  assert.match(notificationExecution,/CASE_MANAGER_APPROVAL_REQUIRED/);
+  assert.match(notificationExecution,/case-approval:/);
+  assert.match(notificationExecution,/CASE_APPROVAL_RECORD_REQUIRED/);
+  assert.match(notificationExecution,/claimOperationalCaseNotificationExecution/);
+  assert.match(notificationExecution,/status='WAITING_PROVIDER'/);
+  assert.doesNotMatch(notificationExecution,/ensureOperationalSchema\(env\)/);
 });

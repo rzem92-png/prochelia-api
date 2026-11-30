@@ -74,3 +74,25 @@ export async function finalizeOperationalCaseApproval(db, claim, caseId, executi
   `).bind(status, resultJson, status, claim.approvalId, caseId, claim.approvalPayload).run();
   return { finalized: Number(result?.meta?.changes) === 1, status };
 }
+
+
+export async function claimOperationalCaseNotificationExecution(db, caseId, approvalId, approvalPayload) {
+  if (!db || typeof db.batch !== "function" || !caseId || !approvalId || !approvalPayload) {
+    return { claimed: false, error: "APPROVED_NOTIFICATION_CLAIM_REQUIRED" };
+  }
+  const claimCase = db.prepare(`
+    UPDATE operational_cases SET status='EXECUTING',updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND status='WAITING_PROVIDER' AND requires_manager=0
+      AND EXISTS (SELECT 1 FROM case_actions WHERE id=? AND case_id=? AND status='WAITING_PROVIDER' AND payload_json=?)
+  `).bind(caseId, approvalId, caseId, approvalPayload);
+  const claimApproval = db.prepare(`
+    UPDATE case_actions SET status='EXECUTING'
+    WHERE id=? AND case_id=? AND status='WAITING_PROVIDER' AND payload_json=?
+      AND EXISTS (SELECT 1 FROM operational_cases WHERE id=? AND status='EXECUTING')
+  `).bind(approvalId, caseId, approvalPayload, caseId);
+  const results = await db.batch([claimCase, claimApproval]);
+  if (Number(results?.[0]?.meta?.changes) !== 1 || Number(results?.[1]?.meta?.changes) !== 1) {
+    return { claimed: false, error: "APPROVED_NOTIFICATION_ALREADY_CLAIMED_OR_CHANGED" };
+  }
+  return { claimed: true, approvalId, caseId, approvalPayload };
+}

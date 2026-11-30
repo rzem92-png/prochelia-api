@@ -2,7 +2,7 @@ import { handleV7Route } from "./v7-routes.js";
 import { validateComplaintDraft, resolveComplaintScope } from "./complaint-scope.js";
 import { normalizeComplaintIdempotencyKey, buildComplaintIdempotencyIdentity, reserveComplaintIntake, persistComplaintCaseLink } from "./complaint-idempotency.js";
 import { validateOperationalCaseInput, resolveOperationalCaseScope, operationalCaseActionsPending } from "./operational-case-scope.js";
-import { operationalCaseApprovalSnapshot, claimOperationalCaseApproval, finalizeOperationalCaseApproval } from "./operational-case-approval.js";
+import { operationalCaseApprovalSnapshot, claimOperationalCaseApproval, claimOperationalCaseNotificationExecution, finalizeOperationalCaseApproval } from "./operational-case-approval.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -2563,23 +2563,34 @@ async function executeQueuedAction(env, action) {
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const contentType=request.headers.get('content-type')||'';
   if(contentType.split(';',1)[0].trim().toLowerCase()!=='application/json')return json({ok:false,error:'JSON_CONTENT_TYPE_REQUIRED',version:VERSION},415);
-  const parsed=await readBoundedJson(request,8192);
+  const parsed=await readBoundedJson(request,4096);
   if(!parsed.ok)return json({ok:false,error:parsed.error,version:VERSION},parsed.status);
-  const b=parsed.value||{};
-  if(Object.prototype.hasOwnProperty.call(b,'actions'))return json({ok:false,error:'CALLER_ACTIONS_NOT_ALLOWED',version:VERSION},400);
-  if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
+  const b=parsed.value;
+  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(key=>key!=='case_id'))return json({ok:false,error:'CASE_EXECUTION_PAYLOAD_INVALID',version:VERSION},400);
+  const caseId=typeof b.case_id==='string'?b.case_id.trim():'';
+  if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(caseId))return json({ok:false,error:'CASE_ID_INVALID',version:VERSION},400);
+  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
   if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  if(['RESOLVED','CLOSED'].includes(String(c.status||'').toUpperCase()))return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
+  const caseStatus=String(c.status||'').toUpperCase();
+  if(['RESOLVED','CLOSED'].includes(caseStatus))return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
+  if(caseStatus!=='WAITING_PROVIDER'||Number(c.requires_manager)!==0)return json({ok:false,error:'CASE_MANAGER_APPROVAL_REQUIRED',version:VERSION},409);
   const scopeCheck=await validateStoredOperationalCaseScope(env,c);
-  if(!scopeCheck.ok)return json({ok:false,error:scopeCheck.error,version:VERSION},scopeCheck.status);
-  const activeRecipients=scopeCheck.recipients;
-  const solution=JSON.parse(c.proposed_solution_json||'{}');
-  const actions=Array.isArray(solution.actions)?solution.actions:[];
+  if(!scopeCheck.ok)return json({ok:false,error:scopeCheck.error,version:VERSION},scopeCheck.status||403);
+  const approvalId='case-approval:'+caseId;
+  const approvalRow=await env.DB.prepare('SELECT id,status,payload_json,result_json FROM case_actions WHERE id=? AND case_id=? LIMIT 1').bind(approvalId,caseId).first();
+  if(!approvalRow||String(approvalRow.status||'').toUpperCase()!=='WAITING_PROVIDER')return json({ok:false,error:'CASE_APPROVAL_RECORD_REQUIRED',version:VERSION},409);
+  let approvalPayload;
+  try { approvalPayload=JSON.parse(approvalRow.payload_json||'{}'); } catch { return json({ok:false,error:'CASE_APPROVAL_RECORD_INVALID',version:VERSION},409); }
+  if(!/^[a-f0-9]{64}$/.test(String(approvalPayload.snapshot_sha256||'')))return json({ok:false,error:'CASE_APPROVAL_HASH_INVALID',version:VERSION},409);
+  const snapshot=await operationalCaseApprovalSnapshot(c);
+  if(snapshot.hash!==approvalPayload.snapshot_sha256)return json({ok:false,error:'CASE_APPROVAL_SNAPSHOT_CHANGED',version:VERSION},409);
+  let rec;
+  try { rec=JSON.parse(c.proposed_solution_json||'{}'); } catch { return json({ok:false,error:'CASE_PROPOSAL_INVALID',version:VERSION},409); }
+  const actions=Array.isArray(rec.actions)?rec.actions:[];
   if(!actions.length)return json({ok:false,error:'NO_SERVER_APPROVED_ACTIONS',version:VERSION},400);
+  if(!scopeCheck.recipients.length)return json({ok:false,error:'NO_ACTIVE_CASE_RECIPIENTS',version:VERSION},403);
   const validated=[];
   const allowedPayload=new Set(['type','title','message']);
   for(const a of actions){
@@ -2592,24 +2603,46 @@ async function operationalExecute(request, env) {
     const message=typeof payload.message==='string'?payload.message.trim():'';
     const type=typeof payload.type==='string'?payload.type.trim():'OPERATIONAL';
     if(!title||title.length>100||!message||message.length>1000||!/^[A-Z0-9_]{1,32}$/.test(type))return json({ok:false,error:'ACTION_PAYLOAD_INVALID',version:VERSION},400);
-    validated.push({title,message,type,recipients:activeRecipients});
+    validated.push({title,message,type,recipients:scopeCheck.recipients});
   }
-  // All action schemas and targets are checked before the first side effect.
+  let executionClaim;
+  try { executionClaim=await claimOperationalCaseNotificationExecution(env.DB,caseId,approvalId,approvalRow.payload_json); }
+  catch { return json({ok:false,error:'APPROVED_NOTIFICATION_CLAIM_UNAVAILABLE',version:VERSION},503); }
+  if(!executionClaim.claimed)return json({ok:false,error:'APPROVED_NOTIFICATION_ALREADY_CLAIMED_OR_CHANGED',version:VERSION},409);
+  const claimedCase=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
+  const claimedSnapshot=await operationalCaseApprovalSnapshot(claimedCase);
+  if(!claimedCase||claimedSnapshot.hash!==approvalPayload.snapshot_sha256){
+    const claim={...executionClaim,hash:approvalPayload.snapshot_sha256,metadata:approvalRow.result_json};
+    await finalizeOperationalCaseApproval(env.DB,claim,caseId,{ok:false,error:'CASE_APPROVAL_SNAPSHOT_CHANGED'});
+    return json({ok:false,error:'CASE_APPROVAL_SNAPSHOT_CHANGED',version:VERSION},409);
+  }
   const results=[];
-  for(const action of validated){
-    for(const recipientId of action.recipients){
-      const q=await queueAction(env,'NOTIFY','CASE',c.id,{channel:'IN_APP',recipient_id:recipientId,type:action.type,title:action.title,message:action.message},c.id+':notify:'+recipientId+':'+action.type);
-      if(String(q.status||'').toUpperCase()==='DONE'){results.push({ok:true,status:'DONE',already:true,action_id:q.id});continue;}
-      if(String(q.status||'').toUpperCase()!=='PENDING'){results.push({ok:false,error:'ACTION_STATUS_NOT_RETRYABLE',status:q.status,action_id:q.id});continue;}
-      results.push(await executeQueuedAction(env,q));
+  try {
+    for(const action of validated){
+      for(const recipientId of action.recipients){
+        const q=await queueAction(env,'NOTIFY','CASE',caseId,{channel:'IN_APP',recipient_id:recipientId,type:action.type,title:action.title,message:action.message},caseId+':notify:'+recipientId+':'+action.type);
+        if(String(q.status||'').toUpperCase()==='DONE'){results.push({ok:true,status:'DONE',already:true,action_id:q.id});continue;}
+        if(String(q.status||'').toUpperCase()!=='PENDING'){results.push({ok:false,error:'ACTION_STATUS_NOT_RETRYABLE',status:q.status,action_id:q.id});continue;}
+        results.push(await executeQueuedAction(env,q));
+      }
     }
+  } catch { 
+    const claim={...executionClaim,hash:approvalPayload.snapshot_sha256,metadata:approvalRow.result_json};
+    await finalizeOperationalCaseApproval(env.DB,claim,caseId,{ok:false,error:'CASE_NOTIFICATION_EXECUTION_FAILED'});
+    return json({ok:false,error:'CASE_NOTIFICATION_EXECUTION_FAILED',version:VERSION},503);
   }
   const allDone=results.every(x=>x.ok&&x.status==='DONE');
-  await env.DB.prepare("UPDATE operational_cases SET status='IN_PROGRESS',resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=NULL WHERE id=?").bind(JSON.stringify({approved_by:gate.auth.user.id,notifications:results}),c.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'CASE_NOTIFICATIONS_EXECUTED','operational_case',c.id,allDone?'OK':'PARTIAL',{results});
-  return json({ok:true,version:VERSION,case_id:c.id,status:'IN_PROGRESS',results});
+  const finalCaseStatus=allDone?'IN_PROGRESS':'WAITING_PROVIDER';
+  const updated=await env.DB.prepare("UPDATE operational_cases SET status=?,resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=NULL WHERE id=? AND status='EXECUTING'").bind(finalCaseStatus,JSON.stringify({approved_by:gate.auth.user.id,notifications:results}),caseId).run();
+  if(Number(updated?.meta?.changes)!==1)return json({ok:false,error:'CASE_NOTIFICATION_STATE_UPDATE_FAILED',version:VERSION},503);
+  const claim={...executionClaim,hash:approvalPayload.snapshot_sha256,metadata:approvalRow.result_json};
+  let finalized;
+  try { finalized=await finalizeOperationalCaseApproval(env.DB,claim,caseId,{ok:true,pending:!allDone,case_id:caseId,results}); }
+  catch { return json({ok:false,error:'CASE_NOTIFICATION_APPROVAL_FINALIZATION_FAILED',version:VERSION},503); }
+  if(!finalized.finalized)return json({ok:false,error:'CASE_NOTIFICATION_APPROVAL_FINALIZATION_FAILED',version:VERSION},503);
+  await journal(env,'gerante',gate.auth.user.id,'CASE_NOTIFICATIONS_EXECUTED','operational_case',caseId,allDone?'OK':'PARTIAL',{results});
+  return json({ok:true,version:VERSION,case_id:caseId,status:finalCaseStatus,approval_status:finalized.status,results});
 }
-
 async function scoreClients(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureStrategicSchema(env); await ensureOperationalSchema(env);

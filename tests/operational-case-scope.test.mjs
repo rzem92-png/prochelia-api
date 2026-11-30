@@ -83,7 +83,7 @@ test("only explicit execution evidence allows a case to resolve",()=>{
 });
 
 
-import { operationalCaseApprovalSnapshot, claimOperationalCaseApproval, finalizeOperationalCaseApproval } from "../src/operational-case-approval.js";
+import { operationalCaseApprovalSnapshot, claimOperationalCaseApproval, finalizeOperationalCaseApproval, claimOperationalCaseNotificationExecution } from "../src/operational-case-approval.js";
 
 function approvalFixture(overrides={}) {
   return {id:"CASE-123",case_type:"retard_leger",source:"API",phase:"TEST",priority:10,status:"OPEN",requires_manager:1,
@@ -112,3 +112,5 @@ test("approval claim is single-winner under concurrent retries",async()=>{const 
 test("approval claim fails closed when stored case differs",async()=>{const record=approvalFixture(),db=new ApprovalMockD1(approvalFixture({context_json:'{"reason":"tampered"}'})),claim=await claimOperationalCaseApproval(db,record,"MANAGER-1");assert.equal(claim.claimed,false);assert.equal(db.caseRecord.status,"OPEN");assert.equal(db.approvals.size,0);});
 test("approval claim requires manager-review state",async()=>{const record=approvalFixture({requires_manager:0}),db=new ApprovalMockD1(record),claim=await claimOperationalCaseApproval(db,record,"MANAGER-1");assert.equal(claim.claimed,false);assert.equal(db.caseRecord.status,"OPEN");});
 test("approval finalization is bound to claimed snapshot",async()=>{const record=approvalFixture(),db=new ApprovalMockD1(record),claim=await claimOperationalCaseApproval(db,record,"MANAGER-1"),result=await finalizeOperationalCaseApproval(db,claim,record.id,{ok:true,pending:true});assert.deepEqual(result,{finalized:true,status:"WAITING_PROVIDER"});assert.equal(db.approvals.get(claim.approvalId).status,"WAITING_PROVIDER");});
+
+test("post-approval notification execution claim is single-winner",async()=>{const record=approvalFixture({status:"WAITING_PROVIDER",requires_manager:0}),db=new ApprovalMockD1(record),approvalId="case-approval:"+record.id,payload=JSON.stringify({approval_protocol_version:1,snapshot_sha256:"b".repeat(64)});db.approvals.set(approvalId,{id:approvalId,case_id:record.id,status:"WAITING_PROVIDER",payload_json:payload,result_json:"{}"});const [a,b]=await Promise.all([claimOperationalCaseNotificationExecution(db,record.id,approvalId,payload),claimOperationalCaseNotificationExecution(db,record.id,approvalId,payload)]);assert.equal([a,b].filter(x=>x.claimed).length,1);assert.equal(db.caseRecord.status,"EXECUTING");assert.equal(db.approvals.get(approvalId).status,"EXECUTING");});
