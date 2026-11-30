@@ -141,6 +141,36 @@ try:
 except sqlite3.IntegrityError:
     pass
 
+# Terminal invitation acceptance evidence cannot be rewritten.
+for sql in [
+    "UPDATE tenant_invitations SET accepted_by_user_id='u1' WHERE id='i1'",
+    "UPDATE tenant_invitations SET accepted_at='2099-01-01' WHERE id='i1'",
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError("terminal invitation acceptance evidence unexpectedly mutable")
+    except sqlite3.IntegrityError as error:
+        assert "TENANT_INVITATION_EVIDENCE_IMMUTABLE" in str(error)
+
+# Expired invitations cannot be accepted even if a runtime caller omits its expiry check.
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-expired", "t2", "expired@example.test", "e" * 64, "MEMBER", "u2", "2000-01-01 00:00:00"),
+)
+try:
+    db.execute("UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-expired'")
+    raise AssertionError("expired invitation unexpectedly accepted")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRED" in str(error)
+assert db.execute("SELECT status FROM tenant_invitations WHERE id='i-expired'").fetchone()[0] == "PENDING"
+
+# Tenant creator is an immutable audit/authority anchor.
+try:
+    db.execute("UPDATE tenants SET created_by_user_id='u2' WHERE id='t1'")
+    raise AssertionError("tenant creator unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_CREATOR_IMMUTABLE" in str(error)
+
 # Revocation and tenant suspension invalidate any selected context for affected sessions.
 db.execute(
     "UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'"
