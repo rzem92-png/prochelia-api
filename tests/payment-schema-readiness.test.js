@@ -26,14 +26,14 @@ function dbWithTables(tables, throwOnQuery = false) {
 test("payment runtime DDL is removed and guarded routes use read-only readiness", () => {
   const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   assert.equal(source.includes("ensurePaymentSchema"), false);
-  assert.ok((source.match(/paymentSchemaReady\\(env.DB\\)/g) || []).length >= 6);
+  assert.ok((source.match(/paymentSchemaReady\(env.DB\)/g) || []).length >= 6);
 });
 
 test("payment schema readiness is read-only and requires all migration-backed tables", async () => {
   const db = dbWithTables(new Set(REQUIRED_PAYMENT_TABLES));
   assert.equal(await paymentSchemaReady(db), true);
   assert.equal(db.queries.length, REQUIRED_PAYMENT_TABLES.length);
-  assert.ok(db.queries.every(sql => /^SELECT\\s+name\\s+FROM\\s+sqlite_master/i.test(sql)));
+  assert.ok(db.queries.every(sql => /^SELECT\s+name\s+FROM\s+sqlite_master/i.test(sql)));
   assert.equal(db.queries.some(sql => /CREATE|ALTER|INSERT|DELETE|UPDATE/i.test(sql)), false);
 });
 
