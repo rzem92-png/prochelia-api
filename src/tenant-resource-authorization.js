@@ -142,7 +142,7 @@ export async function listTenantResources(db, {
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantResourceSql(table, columns, true);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
   if (rows.some(row => row === null)) return { items: [], nextCursor: null };
   const ids = new Set();
   for (const row of rows) {
