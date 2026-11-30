@@ -1514,6 +1514,9 @@ async function createOperationalCase(request, env) {
   const validation=validateOperationalCaseInput(parsed.value);
   if(!validation.ok)return json({ok:false,error:validation.error,version:VERSION},validation.status);
   const input=validation.normalized;
+  // Reject missing/invalid idempotency keys before any scope/profile D1 reads.
+  const idempotencyKey=normalizeOperationalCaseIdempotencyKey(request.headers.get('Idempotency-Key'));
+  if(!idempotencyKey)return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_INVALID',version:VERSION},400);
   let mission=null,clientProfile=null,intervenantProfile=null,companyProfile=null;
   if(input.missionId){
     const missionColumns=await getTableColumns(env,'missions');
@@ -1531,8 +1534,6 @@ async function createOperationalCase(request, env) {
   if(companyId)companyProfile=await env.DB.prepare("SELECT id,kind,status FROM business_profiles WHERE id=? LIMIT 1").bind(companyId).first();
   const scopeResult=resolveOperationalCaseScope(input,{mission,clientProfile,intervenantProfile,companyProfile});
   if(!scopeResult.ok)return json({ok:false,error:scopeResult.error,version:VERSION},scopeResult.status);
-  const idempotencyKey=normalizeOperationalCaseIdempotencyKey(request.headers.get('Idempotency-Key'));
-  if(!idempotencyKey)return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_INVALID',version:VERSION},400);
   const identity=await buildOperationalCaseIdempotencyIdentity(gate.auth.user,idempotencyKey,input,scopeResult.scope);
   if(!identity)return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_INVALID',version:VERSION},400);
   const result=await createOperationalCaseRecord(env,input,scopeResult.scope,'API','gerante',gate.auth.user.id,identity);
