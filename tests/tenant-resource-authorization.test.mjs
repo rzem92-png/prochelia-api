@@ -119,7 +119,7 @@ test("invalid identifiers, columns, role policies and identity fail before any D
   let calls = 0;
   const spy = { prepare() { calls++; throw new Error("unexpected query"); } };
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", table: "tenant_test_resources; DROP TABLE users" }), /TENANT_RESOURCE_TABLE_INVALID/);
-  await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", columns: ["id", "tenant_id", "*"] }), /TENANT_RESOURCE_COLUMNS_INVALID/);
+  await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", columns: ["id", "tenant_id", "*"] }), /TENANT_RESOURCE_COLUMNS_INVALID/);\n  await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", columns: ["id", "tenant_id", "__tenant_role"] }), /TENANT_RESOURCE_COLUMNS_INVALID/);
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", requiredRoles: ["SUPERUSER"] }), /TENANT_RESOURCE_ROLE_POLICY_INVALID/);
   await assert.rejects(listTenantResources(spy, { ...base, limit: 51 }), /TENANT_RESOURCE_LIMIT_INVALID/);
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", sessionId: "" }), /TENANT_RESOURCE_AUTH_IDENTITY_REQUIRED/);
