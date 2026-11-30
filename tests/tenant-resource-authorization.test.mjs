@@ -107,6 +107,8 @@ test("list reads are tenant-scoped, bounded and cursor-stable", async () => {
   assert.deepEqual(second.items.map(row => row.id), ["a3"]);
   assert.equal(second.nextCursor, null);
   assert.ok([...first.items, ...second.items].every(row => row.tenant_id === "t1"));
+  const foreignCursor = await listTenantResources(d1, { ...base, limit: 2, cursor: "b2" });
+  assert.deepEqual(foreignCursor, { items: [], nextCursor: null }, "foreign-tenant cursor must not skip into current tenant listing");
 });
 
 test("missing resources are indistinguishable from foreign-tenant resources", async () => {
