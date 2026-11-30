@@ -178,6 +178,13 @@ try:
 except sqlite3.IntegrityError as error:
     assert "TENANT_INVITATION_EXPIRED" in str(error)
 
+# Malformed expiry evidence cannot be used to mark a pending invitation expired.
+try:
+    db.execute("UPDATE tenant_invitations SET status='EXPIRED',expired_at=CURRENT_TIMESTAMP WHERE id='i-invalid-expiry'")
+    raise AssertionError("invalid expiry timestamp unexpectedly accepted as expiration evidence")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRY_EVIDENCE_REQUIRED" in str(error)
+
 # Accepted identity must match the normalized invitee address.
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
