@@ -104,6 +104,15 @@ db.execute(
 )
 db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
 
+# Changing the member identity clears context for sessions belonging to both the old and new users.
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t1"))
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
+db.execute("UPDATE tenant_memberships SET user_id='u2' WHERE id='m1'")
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id IN ('s1','s2')").fetchone()[0] == 0
+db.execute("UPDATE tenant_memberships SET user_id='u1' WHERE id='m1'")
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t1"))
+db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
+
 # A role downgrade is allowed when another active owner exists, but clears only
 # the changed member's context. Restore OWNER and reselect to test revocation.
 db.execute("UPDATE tenant_memberships SET role='ADMIN' WHERE id='m1'")
