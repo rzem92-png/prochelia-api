@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import worker from "../src/index.js";
 import { readFile } from "node:fs/promises";
 
 const source=await readFile(new URL("../src/index.js",import.meta.url),"utf8");
@@ -12,14 +13,21 @@ const scopeValidation=between("async function validateStoredOperationalCaseScope
 const approval=between("async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {","async function approveOperationalCase(request, env) {");
 const businessActions=between("async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {","async function processActionOutbox(request, env) {");
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
+const safetyPreflight=source.slice(source.indexOf("const __procheliaProductionSafetyHandle = handle;"),source.indexOf("return __procheliaProductionSafetyHandle(request,env);",source.indexOf("const __procheliaProductionSafetyHandle = handle;")));
 
-test("public operational case intake is manager-only and bounded JSON",()=>{
-  assert.match(intake,/requireAuthRole\(request,env,\['gerante'\]\)/);
-  assert.match(intake,/readBoundedJson\(request,8192\)/);
-  assert.match(intake,/validateOperationalCaseInput/);
-  assert.match(intake,/resolveOperationalCaseScope/);
-  assert.match(intake,/MISSION_SCOPE_SCHEMA_UNAVAILABLE/);
+test("direct operational case intake and approval are blocked before middleware until tenant ownership exists",()=>{
+  assert.match(safetyPreflight,/CASE_SCOPE_NOT_READY/);
+  assert.match(safetyPreflight,/CASE_APPROVAL_SCOPE_NOT_READY/);
+  assert.match(safetyPreflight,/write_enabled:false/);
+  assert.ok(safetyPreflight.indexOf("CASE_SCOPE_NOT_READY") < safetyPreflight.indexOf("securityOriginAllowed"));
+  assert.ok(safetyPreflight.indexOf("CASE_SCOPE_NOT_READY") < safetyPreflight.indexOf("productionRateLimit"));
   assert.doesNotMatch(intake,/executeOperationalCase\(/);
+});
+test("case containment path normalizer is bounded and fail-closed",()=>{
+  assert.match(source,/function normalizeCaseContainmentPath\(pathname\)/);
+  assert.match(source,/decodeURIComponent\(value\)/);
+  assert.match(source,/pass<4/);
+  assert.match(source,/INVALID_PATH_ENCODING/);
 });
 test("case persistence is always OPEN and requires manager approval",()=>{
   assert.match(persistence,/rec\.mode='MANAGER_APPROVAL'/);
@@ -70,4 +78,41 @@ test("queued operational effects remain pending instead of falsely resolving cas
   assert.match(approval,/finalStatus=pending\?'WAITING_PROVIDER':'RESOLVED'/);
   assert.match(approval,/status,payload_json,result_json,completed_at/);
   assert.match(approval,/pending\?null:new Date\(\)\.toISOString\(\)/);
+});
+
+test("direct POST case creation and approval return 503 before any D1 statement across path aliases",async()=>{
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async all(){return {results:[]};},async first(){return null;},async run(){return {success:true};}};}}};
+  const paths=["/api/cases","/api/cases/","/api//cases","/api/%63ases","/api/%2563ases","/api/cases?x=ignored","/api/unsafe/../cases","/api/cases/approve","/api/cases/approve/","/api//cases/approve","/api/%63ases/approve"];
+  for(const path of paths){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({case_type:"absence_intervenant",impact_level:"LOW",mission_id:"foreign",client_id:"foreign",company_id:"foreign",intervenant_id:"foreign"})}),env);
+    assert.equal(response.status,503,path);
+    const payload=await response.json();
+    assert.equal(payload.write_enabled,false,path);
+    assert.ok(["CASE_SCOPE_NOT_READY","CASE_APPROVAL_SCOPE_NOT_READY"].includes(payload.error),path);
+  }
+  assert.equal(statements.length,0,"case intake/approval containment must precede D1, schema, auth or rate-limit queries");
+});
+test("unsupported mutating verbs on case creation and approval return 405 before D1",async()=>{
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async all(){return {results:[]};},async first(){return null;},async run(){return {success:true};}};}}};
+  for(const path of ["/api/cases","/api/cases/","/api/cases/approve","/api/cases/approve/","/api/%63ases/approve"]){
+    for(const method of ["PUT","PATCH","DELETE"]){
+      const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{"content-type":"application/json"},body:"{}"}),env);
+      assert.equal(response.status,405,method+" "+path);
+      assert.equal(response.headers.get("allow"),"POST");
+      assert.equal((await response.json()).error,"METHOD_NOT_ALLOWED");
+    }
+  }
+  assert.equal(statements.length,0,"unsupported methods must not touch D1");
+});
+test("malformed and over-encoded mutating case paths fail before D1",async()=>{
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async all(){return {results:[]};},async first(){return null;},async run(){return {success:true};}};}}};
+  for(const path of ["/api/%ZZcases","/api/%2525252563ases"]){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"POST",headers:{"content-type":"application/json"},body:"{}"}),env);
+    assert.equal(response.status,400,path);
+    assert.equal((await response.json()).error,"INVALID_PATH_ENCODING",path);
+  }
+  assert.equal(statements.length,0,"malformed paths must not invoke D1");
 });
