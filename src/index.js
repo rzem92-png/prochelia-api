@@ -2,6 +2,7 @@ import { handleV7Route } from "./v7-routes.js";
 import { validateComplaintDraft, resolveComplaintScope } from "./complaint-scope.js";
 import { normalizeComplaintIdempotencyKey, buildComplaintIdempotencyIdentity, reserveComplaintIntake, persistComplaintCaseLink } from "./complaint-idempotency.js";
 import { validateOperationalCaseInput, resolveOperationalCaseScope, operationalCaseActionsPending } from "./operational-case-scope.js";
+import { operationalCaseApprovalSnapshot, claimOperationalCaseApproval, finalizeOperationalCaseApproval } from "./operational-case-approval.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1666,9 +1667,48 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
 
 async function approveOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
-  return json({...result,version:VERSION},result.ok?200:409);
+  const contentType=request.headers.get('content-type')||'';
+  if(contentType.split(';',1)[0].trim().toLowerCase()!=='application/json')return json({ok:false,error:'JSON_CONTENT_TYPE_REQUIRED',version:VERSION},415);
+  const parsed=await readBoundedJson(request,4096);
+  if(!parsed.ok)return json({ok:false,error:parsed.error,version:VERSION},parsed.status);
+  const body=parsed.value;
+  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(key=>key!=='case_id'))return json({ok:false,error:'CASE_APPROVAL_PAYLOAD_INVALID',version:VERSION},400);
+  const caseId=typeof body.case_id==='string'?body.case_id.trim():'';
+  if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(caseId))return json({ok:false,error:'CASE_ID_INVALID',version:VERSION},400);
+  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
+  if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
+  const status=String(c.status||'').toUpperCase();
+  if(status==='RESOLVED')return json({ok:true,already:true,case_id:caseId,status,version:VERSION},200);
+  if(status==='WAITING_PROVIDER')return json({ok:true,pending:true,already_queued:true,case_id:caseId,status,version:VERSION},200);
+  if(status==='EXECUTING')return json({ok:false,error:'CASE_APPROVAL_IN_PROGRESS',version:VERSION},409);
+  if(status==='CLOSED')return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
+  if(status!=='OPEN'||Number(c.requires_manager)!==1)return json({ok:false,error:'CASE_NOT_APPROVABLE',version:VERSION},409);
+  const scopeCheck=await validateStoredOperationalCaseScope(env,c);
+  if(!scopeCheck.ok)return json({ok:false,error:scopeCheck.error,version:VERSION},scopeCheck.status||403);
+  let claim;
+  try { claim=await claimOperationalCaseApproval(env.DB,c,gate.auth.user.id); }
+  catch { return json({ok:false,error:'CASE_APPROVAL_CLAIM_UNAVAILABLE',version:VERSION},503); }
+  if(!claim.claimed){
+    const current=await env.DB.prepare('SELECT status FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
+    const currentStatus=String(current?.status||'').toUpperCase();
+    if(currentStatus==='WAITING_PROVIDER')return json({ok:true,pending:true,already_queued:true,case_id:caseId,status:currentStatus,version:VERSION},200);
+    if(currentStatus==='RESOLVED')return json({ok:true,already:true,case_id:caseId,status:currentStatus,version:VERSION},200);
+    return json({ok:false,error:'CASE_APPROVAL_ALREADY_CLAIMED_OR_CHANGED',version:VERSION},409);
+  }
+  const claimedCase=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
+  const currentSnapshot=await operationalCaseApprovalSnapshot(claimedCase);
+  if(!claimedCase||currentSnapshot.hash!==claim.hash){
+    await finalizeOperationalCaseApproval(env.DB,claim,caseId,{ok:false,error:'APPROVAL_SNAPSHOT_CHANGED'});
+    return json({ok:false,error:'CASE_APPROVAL_SNAPSHOT_CHANGED',version:VERSION},409);
+  }
+  let executionResult;
+  try { executionResult=await executeOperationalCase(env,caseId,gate.auth.user.id,false); }
+  catch { executionResult={ok:false,error:'CASE_EXECUTION_UNAVAILABLE'}; }
+  let finalized;
+  try { finalized=await finalizeOperationalCaseApproval(env.DB,claim,caseId,executionResult); }
+  catch { return json({ok:false,error:'CASE_APPROVAL_FINALIZATION_UNAVAILABLE',version:VERSION},503); }
+  if(!finalized.finalized)return json({ok:false,error:'CASE_APPROVAL_FINALIZATION_FAILED',version:VERSION},503);
+  return json({...executionResult,approval:{status:finalized.status,snapshot_sha256:claim.hash},version:VERSION},executionResult.ok?200:409);
 }
 
 async function getOperationsDashboard(request, env) {

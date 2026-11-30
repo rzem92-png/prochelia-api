@@ -5,6 +5,8 @@ on:
     branches: [fix-complaint-scope-server-preview-20261128]
     paths:
       - "src/operational-case-scope.js"
+      - "src/operational-case-approval.js"
+      - "tests/operational-case-approval.test.mjs"
       - "tests/operational-case-scope.test.mjs"
       - "tests/operational-case-route-wiring.test.mjs"
       - "src/index.js"
@@ -38,4 +40,6 @@ jobs:
       - name: Validate case scope syntax
         run: node --check src/operational-case-scope.js
       - name: Run case scope regression
+        run: node --check src/operational-case-approval.js
+      - name: Run operational case scope and approval regressions
         run: node --test tests/operational-case-scope.test.mjs tests/operational-case-route-wiring.test.mjs

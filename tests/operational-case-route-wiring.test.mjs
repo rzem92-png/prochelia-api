@@ -12,6 +12,7 @@ const scopeValidation=between("async function validateStoredOperationalCaseScope
 const approval=between("async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {","async function approveOperationalCase(request, env) {");
 const businessActions=between("async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {","async function processActionOutbox(request, env) {");
 const execution=between("async function operationalExecute(request, env) {","async function scoreClients(request, env) {");
+const approval=between("async function approveOperationalCase(request, env) {","async function getOperationsDashboard(request, env) {");
 
 test("public operational case intake is manager-only and bounded JSON",()=>{
   assert.match(intake,/requireAuthRole\(request,env,\['gerante'\]\)/);
@@ -70,4 +71,14 @@ test("queued operational effects remain pending instead of falsely resolving cas
   assert.match(approval,/finalStatus=pending\?'WAITING_PROVIDER':'RESOLVED'/);
   assert.match(approval,/status,payload_json,result_json,completed_at/);
   assert.match(approval,/pending\?null:new Date\(\)\.toISOString\(\)/);
+});
+
+
+test("case approval persists a snapshot-bound single-use claim before execution",()=>{
+  assert.match(approval,/readBoundedJson\(request,4096\)/);
+  assert.match(approval,/claimOperationalCaseApproval\(env\.DB,c,gate\.auth\.user\.id\)/);
+  assert.match(approval,/operationalCaseApprovalSnapshot\(claimedCase\)/);
+  assert.match(approval,/CASE_APPROVAL_ALREADY_CLAIMED_OR_CHANGED/);
+  assert.match(approval,/finalizeOperationalCaseApproval/);
+  assert.doesNotMatch(approval,/executeOperationalCase\(env,body\.case_id/);
 });
