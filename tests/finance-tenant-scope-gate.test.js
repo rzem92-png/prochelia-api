@@ -2,26 +2,40 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("unscoped FINANCE role is denied until tenant/resource authorization is implemented",()=>{
-  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+
+test("finance allowlist excludes every privileged role without tenant/resource scoping",()=>{
   const start=source.indexOf("function financeRoleAllowed");
   const end=source.indexOf("\nasync function financeAuth",start);
   const allowlist=source.slice(start,end);
-  assert.equal(allowlist.includes("'FINANCE'"),false);
-  assert.ok(allowlist.includes("'GERANTE'"));
-  assert.ok(allowlist.includes("'ADMIN'"));
-  const rowsStart=source.indexOf("async function financeRowsForUser");
-  const rowsEnd=source.indexOf("\nfunction financeSummaryFromRows",rowsStart);
-  const rows=source.slice(rowsStart,rowsEnd);
-  assert.equal(rows.includes("['GERANTE','ADMIN','FINANCE'].includes(role)"),false);
-  assert.ok(rows.includes("['GERANTE','ADMIN'].includes(role)"));
+  for(const role of ["FINANCE","GERANTE","ADMIN","SUPPORT"]) assert.equal(allowlist.includes(`'${role}'`),false,`${role} must remain denied`);
+  for(const role of ["CLIENT","CLIENT_SOCIAL","SOCIETE","COMPANY","INTERVENANT"]) assert.ok(allowlist.includes(`'${role}'`),`${role} owner scope must remain`);
 });
 
-test("finance endpoints fail authorization before any finance schema readiness or data query for FINANCE role",()=>{
-  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+test("finance reads have no global manager branch and every source uses user-id predicates",()=>{
+  const start=source.indexOf("async function financeRowsForUser");
+  const end=source.indexOf("\nfunction financeSummaryFromRows",start);
+  const rows=source.slice(start,end);
+  assert.equal(rows.includes("1=1"),false);
+  assert.equal(rows.includes("['GERANTE','ADMIN'].includes(role)"),false);
+  assert.match(rows,/FROM payment_transactions WHERE ${paymentScope}/);
+  assert.match(rows,/FROM finance_workspace_entries WHERE user_id=\?/);
+  assert.match(rows,/FROM payout_requests WHERE user_id=\?/);
+});
+
+test("finance auth rejects role before schema readiness or any finance data access",()=>{
   const start=source.indexOf("async function financeAuth");
   const end=source.indexOf("\nfunction financeMoney",start);
   const auth=source.slice(start,end);
   assert.ok(auth.indexOf("financeRoleAllowed(auth.user.role)")<auth.indexOf("financeSchemaReady"));
   assert.ok(auth.includes("FORBIDDEN"));
+});
+
+test("finance resolution case lookup is owner-scoped and manager bypass is removed",()=>{
+  const start=source.indexOf("async function financeProblemResolve");
+  const end=source.indexOf("\nasync function handleFinanceWorkspace",start);
+  const resolve=source.slice(start,end);
+  assert.match(resolve,/WHERE id=\? AND user_id=\? LIMIT 1/);
+  assert.equal(resolve.includes("const manager="),false);
+  assert.equal(resolve.includes("if(!owner&&!manager)"),false);
 });
