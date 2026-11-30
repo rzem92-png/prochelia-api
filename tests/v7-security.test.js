@@ -192,3 +192,15 @@ test("V14 consolidated pre-DDL authorization matrix covers every mapped method/p
   const consolidatedTables = /(?:platform_settings|business_profiles|métier_catalog|metier_suggestions|pricing_policies|pricing_quotes|operational_cases|case_actions|copilot_log|activity_journal|commercial_tasks|recruitment_tasks|complaints|accounting_ledger|business_expenses|notification_outbox|compliance_events|promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts|action_outbox|copilot_briefings|loyalty_events|loyalty_balances|quality_events|b2b_leads|capacity_snapshots|finance_forecasts|system_checks)/i;
   assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)&&consolidatedTables.test(sql)),false,"unauthenticated or unauthorized requests must not initialize consolidated business tables");
 });
+
+
+test("V14 complaints role matrix denies intervenant before consolidated DDL", async () => {
+  const statements=[];
+  const sessionRow={id:"provider-1",role:"intervenant",email:"p@example.test",first_name:"P",last_name:"Provider",phone:null,status:"active",created_at:null,updated_at:null,session_id:"s1"};
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){if(sql.includes("FROM sessions s"))return sessionRow;return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  const response=await worker.fetch(new Request("https://example.test/api/complaints",{method:"POST",headers:{cookie:"prochelia_session=test-session-token",origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:"{}"}),env);
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"FORBIDDEN");
+  const consolidatedTables = /(?:platform_settings|business_profiles|métier_catalog|metier_suggestions|pricing_policies|pricing_quotes|operational_cases|case_actions|copilot_log|activity_journal|commercial_tasks|recruitment_tasks|complaints|accounting_ledger|business_expenses|notification_outbox|compliance_events|promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts|action_outbox|copilot_briefings|loyalty_events|loyalty_balances|quality_events|b2b_leads|capacity_snapshots|finance_forecasts|system_checks)/i;
+  assert.equal(statements.some(sql=>/^\\s*CREATE\\s+(TABLE|INDEX)/i.test(sql)&&consolidatedTables.test(sql)),false,"intervenant must not trigger consolidated business-schema DDL");
+});
