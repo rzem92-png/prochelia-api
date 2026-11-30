@@ -117,7 +117,7 @@ test("global mutating rate limiter also fails closed if its migration is missing
  const{d1,statements}=makeD1({withGlobalLimiter:false});
  const response=await worker.fetch(req(body("person@example.test")), {DB:d1,RATE_LIMIT_HASH_KEY});
  assert.equal(response.status,503);
- assert.equal((await response.json()).error,"RATE_LIMIT_SCHEMA_UNAVAILABLE");
+ assert.equal((await response.json()).error,"RATE_LIMIT_STORAGE_UNAVAILABLE");
  assert.doesNotMatch(statements.join("\n"),/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);
 });
 
