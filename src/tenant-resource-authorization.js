@@ -56,35 +56,38 @@ function validatePageSize(limit) {
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) throw new Error("TENANT_RESOURCE_LIMIT_INVALID");
 }
 
-const TENANT_AUTH_JOIN = `
-  JOIN sessions AS s
-    ON s.id = ? AND s.user_id = ? AND s.expires_at > CURRENT_TIMESTAMP
-  JOIN users AS u
-    ON u.id = s.user_id AND u.status = 'active'
-  JOIN tenant_session_context AS c
-    ON c.session_id = s.id AND c.tenant_id = r.tenant_id
-  JOIN tenants AS t
-    ON t.id = c.tenant_id AND t.status = 'ACTIVE'
-  JOIN tenant_memberships AS m
-    ON m.tenant_id = t.id AND m.user_id = s.user_id AND m.status = 'ACTIVE'
-`;
+function tenantAuthJoin(scopeTenantExpression) {
+  return `
+    JOIN sessions AS s
+      ON s.id = ? AND s.user_id = ? AND s.expires_at > CURRENT_TIMESTAMP
+    JOIN users AS u
+      ON u.id = s.user_id AND u.status = 'active'
+    JOIN tenant_session_context AS c
+      ON c.session_id = s.id AND c.tenant_id = ${scopeTenantExpression}
+    JOIN tenants AS t
+      ON t.id = c.tenant_id AND t.status = 'ACTIVE'
+    JOIN tenant_memberships AS m
+      ON m.tenant_id = t.id AND m.user_id = s.user_id AND m.status = 'ACTIVE'
+  `;
+}
 
 function buildTenantResourceSql(table, columns, list = false) {
   const projection = columns.map(column => `r."${column}"`).join(", ");
-  const internal = `t.id AS "__tenant_id", m.role AS "__tenant_role"`;
+  const internal = `r.tenant_id AS "__tenant_id", t.id AS "__tenant_context_id", m.role AS "__tenant_role"`;
   return `SELECT ${projection}, ${internal}
     FROM "${table}" AS r
-    ${TENANT_AUTH_JOIN}
+    ${tenantAuthJoin("r.tenant_id")}
     WHERE ${list ? "r.id > ?" : "r.id = ?"}
-    ${list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 1"}`;
+    ${list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 2"}`;
 }
 
 function validateReturnedRow(row, columns, allowedRoles) {
   if (!row || typeof row !== "object" || Array.isArray(row) ||
       typeof row.__tenant_id !== "string" || !row.__tenant_id ||
+      typeof row.__tenant_context_id !== "string" || row.__tenant_context_id !== row.__tenant_id ||
       !ROLES.has(row.__tenant_role) ||
       typeof row.id !== "string" || !row.id ||
-      typeof row.tenant_id !== "string" || row.tenant_id !== row.__tenant_id ||
+      (Object.hasOwn(row, "tenant_id") && row.tenant_id !== row.__tenant_id) ||
       columns.some(column => !Object.hasOwn(row, column))) {
     throw new Error("TENANT_RESOURCE_RESULT_INVALID");
   }
@@ -141,6 +144,77 @@ export async function listTenantResources(db, {
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantResourceSql(table, columns, true);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, limit + 1], columns, allowedRoles, limit + 1);
+  if (rows.some(row => row === null)) return { items: [], nextCursor: null };
+  const ids = new Set();
+  for (const row of rows) {
+    if (ids.has(row.id)) throw new Error("TENANT_RESOURCE_RESULT_INVALID");
+    ids.add(row.id);
+  }
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  return { items, nextCursor: hasMore ? items[items.length - 1].id : null };
+}
+
+
+function buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentKeyColumn, parentTenantColumn, columns, list = false) {
+  const projection = columns.map(column => `r."${column}"`).join(", ");
+  const internal = `p."${parentTenantColumn}" AS "__tenant_id", t.id AS "__tenant_context_id", m.role AS "__tenant_role"`;
+  const parentJoin = `JOIN "${parentTable}" AS p ON p."${parentKeyColumn}" = r."${parentIdColumn}"`;
+  return `SELECT ${projection}, ${internal}
+    FROM "${table}" AS r
+    ${parentJoin}
+    ${tenantAuthJoin(`p."${parentTenantColumn}"`)}
+    WHERE ${list ? "r.id > ?" : "r.id = ?"}
+    ${list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 2"}`;
+}
+
+/**
+ * Read a child resource whose tenant ownership is inherited from a parent row.
+ * All relation/table/column names must be fixed by trusted route code; none
+ * may be sourced from request data. The parent tenant is checked in the same
+ * SELECT as the child read and the authenticated session/membership.
+ */
+export async function readTenantChildResource(db, {
+  table, parentTable, parentIdColumn, parentKeyColumn = "id", parentTenantColumn = "tenant_id",
+  resourceId, sessionId, userId, columns = ["id"], requiredRoles
+} = {}) {
+  requireDb(db);
+  validateIdentifier(table, "TENANT_RESOURCE_TABLE_INVALID");
+  validateIdentifier(parentTable, "TENANT_RESOURCE_PARENT_TABLE_INVALID");
+  validateIdentifier(parentIdColumn, "TENANT_RESOURCE_PARENT_FK_INVALID");
+  validateIdentifier(parentKeyColumn, "TENANT_RESOURCE_PARENT_KEY_INVALID");
+  validateIdentifier(parentTenantColumn, "TENANT_RESOURCE_PARENT_TENANT_COLUMN_INVALID");
+  validateColumns(columns, ["id"]);
+  validateIdentity(sessionId, userId);
+  validateResourceId(resourceId);
+  const allowedRoles = validateRolePolicy(requiredRoles);
+  const sql = buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentKeyColumn, parentTenantColumn, columns, false);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId], columns, allowedRoles, 1);
+  return rows[0] ?? null;
+}
+
+/**
+ * Bounded child-resource list with tenant scope inherited through its parent.
+ * This prevents unscoped child IDs, joins, and pagination from leaking across
+ * selected tenant boundaries.
+ */
+export async function listTenantChildResources(db, {
+  table, parentTable, parentIdColumn, parentKeyColumn = "id", parentTenantColumn = "tenant_id",
+  sessionId, userId, columns = ["id"], requiredRoles, limit = 20, cursor = ""
+} = {}) {
+  requireDb(db);
+  validateIdentifier(table, "TENANT_RESOURCE_TABLE_INVALID");
+  validateIdentifier(parentTable, "TENANT_RESOURCE_PARENT_TABLE_INVALID");
+  validateIdentifier(parentIdColumn, "TENANT_RESOURCE_PARENT_FK_INVALID");
+  validateIdentifier(parentKeyColumn, "TENANT_RESOURCE_PARENT_KEY_INVALID");
+  validateIdentifier(parentTenantColumn, "TENANT_RESOURCE_PARENT_TENANT_COLUMN_INVALID");
+  validateColumns(columns, ["id"]);
+  validateIdentity(sessionId, userId);
+  validatePageSize(limit);
+  if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
+  const allowedRoles = validateRolePolicy(requiredRoles);
+  const sql = buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentKeyColumn, parentTenantColumn, columns, true);
   const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, limit + 1], columns, allowedRoles, limit + 1);
   if (rows.some(row => row === null)) return { items: [], nextCursor: null };
   const ids = new Set();
