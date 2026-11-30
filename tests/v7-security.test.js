@@ -142,3 +142,20 @@ test("direct operational-case creation fails closed before any D1 access", async
   }
   assert.equal(statements.length, 0, "case POST must not run rate-limit queries, runtime DDL or business SQL");
 });
+
+test("mission payment creation fails closed before D1 until server quote and mission scope are verified", async () => {
+  const statements = [];
+  const env = { DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } } };
+  const response = await worker.fetch(new Request("https://example.test/api/payments/mission/create", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "forged-replay-key" },
+    body: JSON.stringify({ mission_id: "foreign-mission", client_id: "foreign-client", intervenant_id: "foreign-provider", gross_eur: 9999, commission_eur: 1 })
+  }), env);
+  assert.equal(response.status, 503);
+  const payload = await response.json();
+  assert.equal(payload.ok, false);
+  assert.equal(payload.error, "PAYMENT_SCOPE_NOT_READY");
+  assert.equal(payload.write_enabled, false);
+  assert.equal(typeof payload.version, "string");
+  assert.equal(statements.length, 0, "payment create must not invoke D1 schema, rate-limit, or transaction statements");
+});
