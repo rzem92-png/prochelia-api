@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import worker from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+const v7Routes = await readFile(new URL("../src/v7-routes.js", import.meta.url), "utf8");
+const v7Source = await readFile(new URL("../src/v7.js", import.meta.url), "utf8");
+const ledgerDoc = await readFile(new URL("../docs/PROCHELIA-ACCOUNTING-LEDGER-V1.md", import.meta.url), "utf8");
 
 test("API surface and source comments use current BELYBUZ brand", () => {
   assert.doesNotMatch(source, /PROCHÉLIA/);
@@ -59,4 +62,13 @@ test("brand identity endpoint masks stale legacy display fields without mutating
   assert.equal(JSON.parse(payload.brand.identity.visual_json).primary, "#0D4F4A");
   assert.equal(payload.brand.identity.uniqueness_policy_json.includes("no_claim_of_legal_exclusivity_without_clearance"), true);
   assert.equal(stale.name, "PROCHÉLIA", "projection must not mutate stored/mock row");
+});
+
+test("V7 module and accounting document display BELYBUZ while legacy filenames remain stable", () => {
+  assert.doesNotMatch(v7Routes, /PROCHÉLIA/);
+  assert.match(v7Routes, /BELYBUZ V7/);
+  assert.doesNotMatch(v7Source, /PROCHÉLIA/);
+  assert.match(v7Source, /BELYBUZ V7/);
+  assert.doesNotMatch(ledgerDoc, /PROCHÉLIA/);
+  assert.match(ledgerDoc, /BELYBUZ/);
 });
