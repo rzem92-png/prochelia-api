@@ -1,7 +1,7 @@
 import { handleV7Route } from "./v7-routes.js";
 import { validateComplaintDraft, resolveComplaintScope } from "./complaint-scope.js";
 import { normalizeComplaintIdempotencyKey, buildComplaintIdempotencyIdentity, reserveComplaintIntake, persistComplaintCaseLink } from "./complaint-idempotency.js";
-import { validateOperationalCaseInput, resolveOperationalCaseScope } from "./operational-case-scope.js";
+import { validateOperationalCaseInput, resolveOperationalCaseScope, operationalCaseActionsPending } from "./operational-case-scope.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1652,7 +1652,7 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
   const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
-  const pending = businessResults.some(result => !['EXECUTED','DONE','COMPLETED'].includes(String(result?.status||'').toUpperCase()));
+  const pending = operationalCaseActionsPending(businessResults);
   const finalStatus=pending?'WAITING_PROVIDER':'RESOLVED';
   const resolution={executed:!pending,pending,execution_status:finalStatus,automatic,action:rec.action||'RESOLVE',steps:rec.solution?.steps||[],business_results:businessResults,executed_at:new Date().toISOString()};
   await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
