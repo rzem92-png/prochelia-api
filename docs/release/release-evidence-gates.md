@@ -330,3 +330,8 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 - #351 exact head `dbc0fdb7830c122b1433814e37239530cd4003cd` stacks on #342; Nexus policy, V7 and Worker validation SUCCESS; candidate removes runtime DDL from tenant-aware/payment routes.
 - #462 exact head `fb7207b729c019a1a51448fbceb54841e8b25a68` is independent and introduces a conflicting new `0023_tenant_workspace_foundation.sql`; migration SQL and V7 checks SUCCESS. Do not merge/apply independently.
 - Reconciliation recommendation: canonicalize the #342→#351 lineage; map the required workspace foundation semantics into it through issue #499, then validate the complete chain. No renumbering/cherry-pick/remote migration. Draft only; Preview/Production untouched.
+
+
+### Migration 0044 legacy-attribution blocker — 30 Nov 2026
+- Read-only review of #342 `0044_security_records_tenant_scope.sql`: legacy `mission_security` rows retain `tenant_id=NULL`, but `trg_mission_security_unscoped_no_update` blocks any update when old or new tenant is NULL. The stated controlled attribution process has no schema exception/procedure in this patch, so attribution is currently blocked by design.
+- Acceptance: separately reviewed one-time attribution path with source evidence, deterministic ownership proof, ambiguous-row quarantine, maker-checker approval, dry-run counts, rollback, and negative tests. Do not relax ordinary guard or guess/backfill tenant IDs. No D1 change.
