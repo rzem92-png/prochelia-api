@@ -3698,12 +3698,18 @@ handle = async function(request,env){
     // ownership, tenant scope, role/type policy and human-approval gates are proven.
     // This must precede rate limiting and consolidated-schema checks so an unsafe
     // request cannot trigger runtime DDL, inserts, outbox effects or AUTO_RESOLVE.
+    if (containmentPath === '/api/cases' && ['PUT','PATCH','DELETE'].includes(preflightMethod)) {
+      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
+    }
     if (containmentPath === '/api/cases' && preflightMethod === 'POST') {
       return json({ok:false,error:'CASE_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
     }
     // Payment transaction creation is blocked until mission, parties, tenant,
     // accepted immutable quote, currency and idempotency replay are server-validated.
     // Fail before payment-schema DDL, rate-limit D1 reads or transaction writes.
+    if (containmentPath === '/api/payments/mission/create' && ['PUT','PATCH','DELETE'].includes(preflightMethod)) {
+      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
+    }
     if (containmentPath === '/api/payments/mission/create' && preflightMethod === 'POST') {
       return json({ok:false,error:'PAYMENT_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
     }
