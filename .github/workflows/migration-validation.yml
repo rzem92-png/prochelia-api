@@ -1,4 +1,4 @@
-name: PROCHÉLIA migration validation
+name: BELYBUZ migration validation
 
 on:
   pull_request:

@@ -1,4 +1,4 @@
-name: PROCHÉLIA — sauvegarde D1 préproduction chiffrée
+name: BELYBUZ — encrypted Preview D1 backup
 
 on:
   workflow_dispatch:

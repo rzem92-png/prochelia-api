@@ -1,4 +1,4 @@
-name: PROCHÉLIA — restauration D1 isolée v2 (préproduction)
+name: BELYBUZ — restore isolated D1 v2 (Preview)
 
 on:
   workflow_dispatch:
