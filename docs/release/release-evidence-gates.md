@@ -258,3 +258,10 @@ For each checkbox, record:
 - All actions in this checkpoint are draft-branch/doc/comment operations only. No main changes, remote D1 write/migration, deployment, secret, payment, merge or Production action.
 
 **NO-GO remains unchanged.**
+
+
+### Login throttling overlap audit — 30 Nov 2026
+- #505 exact head `ac1e59b61c17ee242236a87c37cf23f0c1aba136`: Workers Builds, V7 security and Worker build all SUCCESS. Login-specific candidate includes 5/email + 20/IP fixed-window atomic reservation, bounded 8 KiB JSON, dummy PBKDF2, fail-closed auth limiter schema and SQLite concurrency tests.
+- #505 also contains a generic production limiter overlapping #524/#537. Its reviewed candidate returns `ok:true` if trusted `CF-Connecting-IP` is missing (subject hash null), creating a fail-open path; its subject pseudonyms use unkeyed SHA-256 and route-only buckets. This overlap is recorded on #505.
+- Integration decision: **do not merge #505 independently**. Preserve the login-specific controls but reconcile the generic limiter with #524 → #537 (trusted-IP fail-closed, family + route atomic counters, HMAC), and consider HMAC for email/IP login bucket subjects. Exact integrated tests must cover missing secret/schema, malformed IP, IPv4/IPv6, concurrency and request-body boundaries.
+- No change to runtime/main; candidate remains Draft. Production NO-GO.
