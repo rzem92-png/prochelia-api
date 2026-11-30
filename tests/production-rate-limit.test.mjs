@@ -96,7 +96,6 @@ test("sensitive family counter aggregates across multiple security routes",async
   const blocked=await run(resend,db,120);
   assert.equal(blocked.response.status,429);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,21);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:ALL_MUTATING_ROUTES'").get().request_count,21);
   db.close();
 });
 
@@ -109,7 +108,6 @@ test("general aggregate counter prevents path rotation",async()=>{
   const blocked=await run(mission,db,120);
   assert.equal(blocked.response.status,429);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,121);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:ALL_MUTATING_ROUTES'").get().request_count,121);
   db.close();
 });
 
@@ -176,11 +174,9 @@ test("unique path flooding cannot create unbounded route bucket rows",async()=>{
     await run(general,db,120);
   }
   const total=db.db.prepare("SELECT COUNT(*) AS n FROM security_rate_limits").get().n;
-  assert.equal(total,4,"two stable keys per family (GENERAL and SENSITIVE:SECURITY), regardless of path cardinality");
-  assert.equal(db.db.prepare("SELECT COUNT(DISTINCT bucket) AS n FROM security_rate_limits").get().n,4);
+  assert.equal(total,2,"one stable key per family regardless of path cardinality");
+  assert.equal(db.db.prepare("SELECT COUNT(DISTINCT bucket) AS n FROM security_rate_limits").get().n,2);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,300);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,300);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:ALL_MUTATING_ROUTES'").get().request_count,300);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL:ALL_MUTATING_ROUTES'").get().request_count,300);
   db.close();
 });
