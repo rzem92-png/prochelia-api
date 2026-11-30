@@ -117,3 +117,36 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
 });
+
+
+test("V7 POST routes reject bodies larger than the fixed 16 KiB limit", async () => {
+  const bytes = new Uint8Array(16 * 1024 + 1);
+  bytes.fill(65);
+  const stream = new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } });
+  const request = new Request("https://example.test/api/v7/check/email", {
+    method: "POST", headers: { "content-type": "application/json" }, body: stream, duplex: "half"
+  });
+  const response = await handleV7Route(request, {}, "/api/v7/check/email", null);
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "REQUEST_BODY_TOO_LARGE");
+});
+
+test("V7 POST routes reject malformed JSON and non-object payloads with 400", async () => {
+  const malformed = new Request("https://example.test/api/v7/check/email", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{"
+  });
+  const invalid = await handleV7Route(malformed, {}, "/api/v7/check/email", null);
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).error, "INVALID_JSON");
+
+  const arrayRequest = post("/api/v7/check/email", []);
+  const arrayResponse = await handleV7Route(arrayRequest, {}, "/api/v7/check/email", null);
+  assert.equal(arrayResponse.status, 400);
+  assert.equal((await arrayResponse.json()).error, "JSON_OBJECT_REQUIRED");
+});
+
+test("V7 bounded parser preserves valid validator behavior", async () => {
+  const response = await handleV7Route(post("/api/v7/check/email", { email: "hello@example.com" }), {}, "/api/v7/check/email", null);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).email, "hello@example.com");
+});
