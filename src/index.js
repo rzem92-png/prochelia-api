@@ -103,6 +103,21 @@ async function hashPassword(password) {
   return `pbkdf2$${PBKDF2_ITERATIONS}$${base64url(salt)}$${base64url(new Uint8Array(bits))}`;
 }
 
+const DUMMY_LOGIN_PASSWORD_HASH = 'pbkdf2$100000$AQIDBAUGBwgJCgsMDQ4PEA$WPpJyrZrpZfg729psjzK7n5Idl1guY2R_gpuUlnlNmM';
+
+function passwordHashUsable(stored) {
+  try {
+    const parts = String(stored || '').split(String.fromCharCode(36));
+    if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+    const iterations = Number(parts[1]);
+    if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) return false;
+    if (!/^[A-Za-z0-9_-]+$/.test(parts[2]) || !/^[A-Za-z0-9_-]+$/.test(parts[3])) return false;
+    return fromBase64url(parts[2]).length === 16 && fromBase64url(parts[3]).length === 32;
+  } catch {
+    return false;
+  }
+}
+
 async function verifyPassword(password, stored) {
   try {
     const parts = String(stored || '').split('$');
