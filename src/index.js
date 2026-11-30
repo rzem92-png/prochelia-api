@@ -2858,7 +2858,7 @@ async function growthDashboard(request,env){
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
 function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+  // FINANCE is intentionally denied until tenant membership/resource scoping is enforced.\n  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','SUPPORT'].includes(String(role||'').toUpperCase());
 }
 
 async function financeAuth(request, env) {
@@ -2884,7 +2884,7 @@ async function financeRowsForUser(env, user) {
   const uid = user.id;
   const params = [];
   let where = '';
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
+  if (['GERANTE','ADMIN'].includes(role)) {
     where = '1=1';
   } else if (role === 'INTERVENANT') {
     where = 'intervenant_id=?'; params.push(uid);
