@@ -142,15 +142,18 @@ except sqlite3.IntegrityError:
     pass
 
 # Terminal invitation acceptance evidence cannot be rewritten.
-for sql in [
-    "UPDATE tenant_invitations SET accepted_by_user_id='u1' WHERE id='i1'",
-    "UPDATE tenant_invitations SET accepted_at='2099-01-01' WHERE id='i1'",
-]:
-    try:
-        db.execute(sql)
-        raise AssertionError("terminal invitation acceptance evidence unexpectedly mutable")
-    except sqlite3.IntegrityError as error:
-        assert "TENANT_INVITATION_EVIDENCE_IMMUTABLE" in str(error)
+try:
+    db.execute("UPDATE tenant_invitations SET accepted_at='2099-01-01' WHERE id='i1'")
+    raise AssertionError("terminal acceptance timestamp unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_IMMUTABLE" in str(error)
+
+# Accepted identity must remain consistent with the invitation's recipient.
+try:
+    db.execute("UPDATE tenant_invitations SET accepted_by_user_id='u1' WHERE id='i1'")
+    raise AssertionError("terminal accepted identity unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_STATUS_MISMATCH" in str(error)
 
 # Expired invitations cannot be accepted even if a runtime caller omits its expiry check.
 db.execute(
