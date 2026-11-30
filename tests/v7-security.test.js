@@ -142,3 +142,98 @@ test("direct operational-case creation fails closed before any D1 access", async
   }
   assert.equal(statements.length, 0, "case POST must not run rate-limit queries, runtime DDL or business SQL");
 });
+
+test("mission payment creation fails closed before D1 until server quote and mission scope are verified", async () => {
+  const statements = [];
+  const env = { DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } } };
+  const response = await worker.fetch(new Request("https://example.test/api/payments/mission/create", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "forged-replay-key" },
+    body: JSON.stringify({ mission_id: "foreign-mission", client_id: "foreign-client", intervenant_id: "foreign-provider", gross_eur: 9999, commission_eur: 1 })
+  }), env);
+  assert.equal(response.status, 503);
+  const payload = await response.json();
+  assert.equal(payload.ok, false);
+  assert.equal(payload.error, "PAYMENT_SCOPE_NOT_READY");
+  assert.equal(payload.write_enabled, false);
+  assert.equal(typeof payload.version, "string");
+  assert.equal(statements.length, 0, "payment create must not invoke D1 schema, rate-limit, or transaction statements");
+});
+
+
+test("case and mission-payment containment blocks canonical and normalized path aliases before D1", async () => {
+  const statements = [];
+  const env = {
+    CORS_ORIGIN: "https://belybuz.test",
+    DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
+  };
+  const paths = [
+    ["/api/cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/cases/", "CASE_SCOPE_NOT_READY"],
+    ["/api//cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/%63ases", "CASE_SCOPE_NOT_READY"],
+    ["/api/%2563ases", "CASE_SCOPE_NOT_READY"],
+    ["/API/CASES", "CASE_SCOPE_NOT_READY"],
+    ["/api/unsafe/%252e%252e/cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/cases?ignored=1", "CASE_SCOPE_NOT_READY"],
+    ["/api/payments/mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/create/", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments//mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/%63reate", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/%2563reate", "PAYMENT_SCOPE_NOT_READY"],
+    ["/API/PAYMENTS/MISSION/CREATE", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/unsafe/%252e%252e/mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/create?ignored=1", "PAYMENT_SCOPE_NOT_READY"]
+  ];
+  for (const [path, expectedError] of paths) {
+    const requestUrl = "https://example.test" + path;
+    const request = new Request(requestUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://belybuz.test" },
+      body: JSON.stringify({ case_type: "absence_intervenant", impact_level: "LOW", mission_id: "foreign", client_id: "foreign", gross_eur: 9999 })
+    });
+    if (path.includes("%252e%252e")) assert.match(new URL(request.url).pathname, /%252e%252e/i, "Request construction must preserve double-encoded dot segments for Worker testing");
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 503, `alias must hit containment: ${path}`);
+    const payload = await response.json();
+    assert.equal(payload.error, expectedError, `controlled fail-closed response: ${path}`);
+    assert.equal(payload.write_enabled, false, `write gate must be closed: ${path}`);
+  }
+  assert.equal(statements.length, 0, "every normalized alias must be blocked before D1 schema, limiter or business statements");
+});
+
+test("unsupported mutating methods on contained routes fail before D1", async () => {
+  const statements = [];
+  const env = {
+    CORS_ORIGIN: "https://belybuz.test",
+    DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
+  };
+  for (const path of ["/api/cases", "/api/cases/", "/api//cases", "/api/%63ases",
+                      "/api/payments/mission/create", "/api/payments/mission/create/"]) {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
+      const response = await worker.fetch(new Request("https://example.test" + path, {
+        method, headers: { origin: "https://belybuz.test", "content-type": "application/json" }, body: "{}"
+      }), env);
+      assert.equal(response.status, 405, method + " " + path);
+      assert.equal(response.headers.get("allow"), "POST");
+      assert.equal((await response.json()).error, "METHOD_NOT_ALLOWED");
+    }
+  }
+  assert.equal(statements.length, 0, "unsupported mutating verbs on normalized containment routes must fail before D1");
+});
+
+test("mutating requests with malformed or over-encoded paths fail before D1", async () => {
+  const statements = [];
+  const env = {
+    CORS_ORIGIN: "https://belybuz.test",
+    DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
+  };
+  for (const path of ["/api/%ZZcases", "/api/%2525252563ases"]) {
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method: "POST", headers: { origin: "https://belybuz.test", "content-type": "application/json" }, body: "{}"
+    }), env);
+    assert.equal(response.status, 400, path);
+    assert.equal((await response.json()).error, "INVALID_PATH_ENCODING", path);
+  }
+  assert.equal(statements.length, 0, "ambiguous mutating paths must not invoke D1");
+});
