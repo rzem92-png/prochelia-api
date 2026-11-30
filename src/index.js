@@ -1810,6 +1810,8 @@ async function handleConsolidated(request, env) {
     'GET /api/journal':['gerante'],
     'GET /api/metiers':['gerante','entreprise','client','intervenant'],
     'POST /api/metiers/suggest':['gerante'],
+    'POST /api/cases':['gerante','client','intervenant','entreprise'],
+    'POST /api/cases/approve':['gerante'],
     'POST /api/pricing/quote':['gerante','client','entreprise','intervenant'],
     'GET /api/finance/summary':['gerante'],
     'POST /api/complaints':['gerante','client','entreprise'],
