@@ -2902,15 +2902,15 @@ async function financeRowsForUser(env, user) {
 
   const ledger = await financeQueryRows(env.DB,
     `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-       FROM finance_workspace_entries ${['GERANTE','ADMIN','FINANCE'].includes(role)?'':'WHERE user_id=?'}
+       FROM finance_workspace_entries ${['GERANTE','ADMIN'].includes(role)?'':'WHERE user_id=?'}
       ORDER BY created_at DESC LIMIT 5001`,
-    ['GERANTE','ADMIN','FINANCE'].includes(role)?[]:[uid],"ledger");
+    ['GERANTE','ADMIN'].includes(role)?[]:[uid],"ledger");
 
   const payouts = await financeQueryRows(env.DB,
     `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
-       FROM payout_requests ${['GERANTE','ADMIN','FINANCE'].includes(role)?'':'WHERE user_id=?'}
+       FROM payout_requests ${['GERANTE','ADMIN'].includes(role)?'':'WHERE user_id=?'}
       ORDER BY requested_at DESC LIMIT 5001`,
-    ['GERANTE','ADMIN','FINANCE'].includes(role)?[]:[uid],"payouts");
+    ['GERANTE','ADMIN'].includes(role)?[]:[uid],"payouts");
   return {payments,ledger,payouts};
 }
 
@@ -3051,7 +3051,7 @@ async function financeProblemResolve(request,env) {
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   const role=String(auth.user.role||'').toUpperCase();
   const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
+  const manager=['GERANTE','ADMIN'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
