@@ -205,3 +205,15 @@ test("strategic routes do not initialize schema before authentication", async ()
   const strategicTables=/(?:promotions|promotion_recommendations|promotion_events|commercial_events|market_signals|client_value_scores|strategic_alerts)/i;
   assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)&&strategicTables.test(sql)),false,"unauthenticated requests must not initialize strategic tables or indexes");
 });
+
+
+test("public brand identity and UI config endpoints do not trigger schema DDL", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  for(const path of ["/api/brand/identity","/api/ui/config"]){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),env);
+    assert.equal(response.status,200,path);
+    assert.equal((await response.json()).ok,true,path);
+  }
+  assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql)),false,"public GET endpoints must remain read-only and must not initialize schemas");
+});
