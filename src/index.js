@@ -3442,8 +3442,16 @@ async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
 async function brandIdentityEndpoint(request,env){
   await ensureProcheliaMasterComplementSchema(env);
   const r=await env.DB.prepare(`SELECT * FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
+  // Preserve the legacy database key, but never leak stale historical display
+  // branding from an existing row. This is a read-only presentation projection.
+  const identity=r?{
+    ...r,
+    name:PROCHELIA_BRAND.name,
+    visual_json:JSON.stringify(PROCHELIA_BRAND.visual),
+    uniqueness_policy_json:JSON.stringify(PROCHELIA_BRAND.uniqueness_policy)
+  }:null;
   const assets=await env.DB.prepare(`SELECT asset_type,asset_name,storage_key,checksum,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
-  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r||null,assets:assets.results||[],visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
+  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity,assets:assets.results||[],visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
 }
 
 async function brandClearanceRecord(request,env){
