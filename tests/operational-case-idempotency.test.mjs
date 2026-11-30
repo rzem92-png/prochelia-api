@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { readFile } from "node:fs/promises";
 import {
   normalizeOperationalCaseIdempotencyKey,
   buildOperationalCaseIdempotencyIdentity,
@@ -135,4 +136,20 @@ test("replay keeps intake response stable and exposes current case state", async
   assert.deepEqual(replay.recommendation, recommendation);
   assert.equal(db.count("operational_cases"), 1);
   db.close();
+});
+
+\ntest("invalid or missing idempotency key is rejected before scope D1 lookups", async () => {
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function createOperationalCase(request, env) {");
+  const end = source.indexOf("async function getTableColumns(env, table) {", start);
+  assert.ok(start >= 0 && end > start, "route source boundaries must exist");
+  const route = source.slice(start, end);
+  const auth = route.indexOf("requireAuthRole(request,env,['gerante'])");
+  const keyCheck = route.indexOf("normalizeOperationalCaseIdempotencyKey(request.headers.get('Idempotency-Key'))");
+  const scopeRead = route.indexOf("getTableColumns(env,'missions')");
+  const profileRead = route.indexOf("env.DB.prepare(\"SELECT id FROM clients");
+  assert.ok(auth >= 0 && keyCheck > auth, "authentication must precede the idempotency-key check");
+  assert.ok(scopeRead < 0 || keyCheck < scopeRead, "key validation must precede mission schema/query reads");
+  assert.ok(profileRead < 0 || keyCheck < profileRead, "key validation must precede profile reads");
+  assert.ok(route.indexOf("if(!idempotencyKey)") > keyCheck, "invalid keys must fail immediately");
 });
