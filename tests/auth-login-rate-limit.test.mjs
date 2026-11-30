@@ -8,6 +8,7 @@ const RATE_WINDOW=900;
 const RATE_LIMIT_HASH_KEY="test-only-secret-key-that-is-at-least-32-bytes-long";
 function windowStart(){return Math.floor(Date.now()/1000/RATE_WINDOW)*RATE_WINDOW;}
 function sha(value){return createHmac("sha256",RATE_LIMIT_HASH_KEY).update(value).digest("base64url");}
+function hmacHex(value){return createHmac("sha256",RATE_LIMIT_HASH_KEY).update(value).digest("hex");}
 function makeD1({withAuthLimiter=true,withGlobalLimiter=true}={}){
  const sqlite=new DatabaseSync(":memory:");
  sqlite.exec("PRAGMA foreign_keys=ON;");
@@ -144,7 +145,7 @@ test("concurrent login requests cannot race past the atomic global sensitive-rou
  const responses=await Promise.all(Array.from({length:21},(_,i)=>worker.fetch(req(body("global"+i+"@example.test"),ip),{DB:d1,RATE_LIMIT_HASH_KEY})));
  const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
  assert.deepEqual(statuses,[...Array(20).fill(401),429]);
- const subject=sha(ip);
+ const subject=hmacHex(ip);
  const globalCount=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH:/api/auth/login' AND subject_hash=?").get(subject).n;
  assert.equal(globalCount,21,"blocked reservation must be recorded, and concurrency must not bypass the 20-request limit");
  const authIpCount=sqlite.prepare("SELECT COALESCE(SUM(attempts),0) AS n FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=?").get(sha("ip:"+ip)).n;
