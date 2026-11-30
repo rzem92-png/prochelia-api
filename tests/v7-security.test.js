@@ -161,3 +161,34 @@ test("authenticated client is denied manager-only consolidated routes before DDL
   const consolidatedTables = /(?:platform_settings|business_profiles|métier_catalog|metier_suggestions|pricing_policies|pricing_quotes|operational_cases|case_actions|copilot_log|activity_journal|commercial_tasks|recruitment_tasks|complaints|accounting_ledger|business_expenses|notification_outbox|compliance_events|promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts|action_outbox|copilot_briefings|loyalty_events|loyalty_balances|quality_events|b2b_leads|capacity_snapshots|finance_forecasts|system_checks)/i;
   assert.equal(statements.some(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql) && consolidatedTables.test(sql)),false,"authenticated but unauthorized clients must not initialize consolidated business schema");
 });
+
+
+test("V14 consolidated pre-DDL authorization matrix covers every mapped method/path", async () => {
+  const matrix=[
+    ["GET","/api/ops/dashboard",["gerante"]],
+    ["GET","/api/journal",["gerante"]],
+    ["GET","/api/metiers",["gerante","entreprise","client","intervenant"]],
+    ["POST","/api/metiers/suggest",["gerante"]],
+    ["POST","/api/cases",["gerante","client","intervenant","entreprise"]],
+    ["POST","/api/cases/approve",["gerante"]],
+    ["POST","/api/pricing/quote",["gerante","client","entreprise","intervenant"]],
+    ["GET","/api/finance/summary",["gerante"]],
+    ["POST","/api/complaints",["gerante","client","entreprise"]],
+    ["POST","/api/settings/phase",["gerante"]]
+  ];
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){if(sql.includes("FROM sessions s"))return {id:"client-1",role:"client",email:"c@example.test",first_name:"C",last_name:"Client",status:"active",session_id:"s1"};return null;},async all(){return {results:[]};},async run(){return {success:true,meta:{changes:0}};}};}}};
+  for(const [method,path] of matrix){
+    const anonymous=await worker.fetch(new Request("https://example.test"+path,{method,headers:{origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
+    assert.equal(anonymous.status,401,"anonymous "+method+" "+path);
+    assert.equal((await anonymous.json()).error,"UNAUTHENTICATED","anonymous "+method+" "+path);
+  }
+  for(const [method,path,roles] of matrix){
+    if(roles.includes("client"))continue;
+    const denied=await worker.fetch(new Request("https://example.test"+path,{method,headers:{cookie:"prochelia_session=test-session-token",origin:"https://56b01f85.prochelia.pages.dev","content-type":"application/json"},body:method==="POST"?"{}":undefined}),env);
+    assert.equal(denied.status,403,"client "+method+" "+path);
+    assert.equal((await denied.json()).error,"FORBIDDEN","client "+method+" "+path);
+  }
+  const ddl=statements.filter(sql=>/^\s*CREATE\s+(TABLE|INDEX)/i.test(sql));
+  assert.equal(ddl.length,0,"unauthenticated or unauthorized requests must not initialize any schema");
+});
