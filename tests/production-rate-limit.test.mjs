@@ -96,8 +96,7 @@ test("sensitive family counter aggregates across multiple security routes",async
   const blocked=await run(resend,db,120);
   assert.equal(blocked.response.status,429);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,21);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:/api/security/code/verify'").get().request_count,10);
-  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:/api/security/resend'").get().request_count,11);
+  assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY:ALL_MUTATING_ROUTES'").get().request_count,21);
   db.close();
 });
 
