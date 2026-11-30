@@ -146,13 +146,13 @@ test("concurrent login requests cannot race past the atomic global sensitive-rou
  const statuses=responses.map(r=>r.status).sort((a,b)=>a-b);
  assert.deepEqual(statuses,[...Array(20).fill(401),429]);
  const subject=hmacHex(ip);
- const globalCount=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH:/api/auth/login' AND subject_hash=?").get(subject).n;
+ const globalCount=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH' AND subject_hash=?").get(subject).n;
  assert.equal(globalCount,21,"blocked reservation must be recorded, and concurrency must not bypass the 20-request limit");
  const authIpCount=sqlite.prepare("SELECT COALESCE(SUM(attempts),0) AS n FROM auth_login_rate_limits WHERE bucket='ip' AND subject_hash=?").get(sha("ip:"+ip)).n;
  assert.equal(authIpCount,20,"the global gate rejects the final request before the login limiter");
  const additional=await Promise.all([21,22].map(i=>worker.fetch(req(body("extra"+i+"@example.test"),ip),{DB:d1,RATE_LIMIT_HASH_KEY})));
  assert.deepEqual(additional.map(r=>r.status),[429,429]);
- const capped=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH:/api/auth/login' AND subject_hash=?").get(subject).n;
+ const capped=sqlite.prepare("SELECT COALESCE(SUM(request_count),0) AS n FROM security_rate_limits WHERE bucket='SENSITIVE:AUTH' AND subject_hash=?").get(subject).n;
  assert.equal(capped,21,"blocked global counter is capped at limit plus one");
 });
 
