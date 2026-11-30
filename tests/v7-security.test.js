@@ -161,29 +161,56 @@ test("mission payment creation fails closed before D1 until server quote and mis
 });
 
 
-test("case and mission-payment containment survives path variants without D1 access", async () => {
+test("case and mission-payment containment blocks canonical and normalized path aliases before D1", async () => {
   const statements = [];
-  const env = { DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } } };
+  const env = {
+    CORS_ORIGIN: "https://belybuz.test",
+    DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
+  };
   const paths = [
-    "/api/cases/",
-    "/api//cases",
-    "/api/%63ases",
-    "/api/cases?ignored=1",
-    "/api/payments/mission/create/",
-    "/api/payments//mission/create",
-    "/api/payments/mission/%63reate",
-    "/api/payments/mission/create?ignored=1"
+    ["/api/cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/cases/", "CASE_SCOPE_NOT_READY"],
+    ["/api//cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/%63ases", "CASE_SCOPE_NOT_READY"],
+    ["/api/%2563ases", "CASE_SCOPE_NOT_READY"],
+    ["/API/CASES", "CASE_SCOPE_NOT_READY"],
+    ["/api/unsafe/../cases", "CASE_SCOPE_NOT_READY"],
+    ["/api/cases?ignored=1", "CASE_SCOPE_NOT_READY"],
+    ["/api/payments/mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/create/", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments//mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/%63reate", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/%2563reate", "PAYMENT_SCOPE_NOT_READY"],
+    ["/API/PAYMENTS/MISSION/CREATE", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/unsafe/../mission/create", "PAYMENT_SCOPE_NOT_READY"],
+    ["/api/payments/mission/create?ignored=1", "PAYMENT_SCOPE_NOT_READY"]
   ];
-  for (const path of paths) {
+  for (const [path, expectedError] of paths) {
     const response = await worker.fetch(new Request("https://example.test" + path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ case_type: "absence_intervenant", mission_id: "foreign", gross_eur: 9999 })
+      headers: { "content-type": "application/json", origin: "https://belybuz.test" },
+      body: JSON.stringify({ case_type: "absence_intervenant", impact_level: "LOW", mission_id: "foreign", client_id: "foreign", gross_eur: 9999 })
     }), env);
-    assert.ok(response.status < 200 || response.status >= 300, `unsafe path variant returned success: ${path}`);
-    // Some malformed aliases may currently reach a generic 500, which is
-    // undesirable UX but still fail-closed; the zero-D1 assertion below is
-    // the security invariant. A follow-up should normalize them to 404/503.
+    assert.equal(response.status, 503, `alias must hit containment: ${path}`);
+    const payload = await response.json();
+    assert.equal(payload.error, expectedError, `controlled fail-closed response: ${path}`);
+    assert.equal(payload.write_enabled, false, `write gate must be closed: ${path}`);
   }
-  assert.equal(statements.length, 0, "path variants must not reach D1 before containment/route rejection");
+  assert.equal(statements.length, 0, "every normalized alias must be blocked before D1 schema, limiter or business statements");
+});
+
+test("mutating requests with malformed or over-encoded paths fail before D1", async () => {
+  const statements = [];
+  const env = {
+    CORS_ORIGIN: "https://belybuz.test",
+    DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } }
+  };
+  for (const path of ["/api/%ZZcases", "/api/%25252563ases"]) {
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method: "POST", headers: { origin: "https://belybuz.test", "content-type": "application/json" }, body: "{}"
+    }), env);
+    assert.equal(response.status, 400, path);
+    assert.equal((await response.json()).error, "INVALID_PATH_ENCODING", path);
+  }
+  assert.equal(statements.length, 0, "ambiguous mutating paths must not invoke D1");
 });
