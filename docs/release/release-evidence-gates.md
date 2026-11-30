@@ -318,3 +318,8 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 - PR #540 current exact head `2dcd2f633f0a242b17f2f1ae59de9a4a810cee03`: **Worker build SUCCESS** (12/12 login tests, syntax, actionlint, isolated Preview config, Wrangler dry-run); **rate-limit SUCCESS**; **V7 security SUCCESS**.
 - Evidence run IDs: Worker `46375078913` / job `141700588952`; rate-limit `46375078983`; V7 `46375078893`. Login tests cover fail-closed missing auth schema/key, bounded body, 5/email and 20/IP windows, successful email bucket clearing, concurrent limits, global route family, malformed email, dummy PBKDF2.
 - Earlier failing exact-head runs remain recorded; the latest head is green. Candidate remains Draft and stacked on #537. Shared secret remains unset; migration 0020 is not applied; no deploy, merge, remote write or Production authorization.
+
+
+### Rate-limit retention gap — 30 Nov 2026
+- Exact-head #540 CI is green at `2dcd2f633f0a242b17f2f1ae59de9a4a810cee03`. Additional code review: login-specific `auth_login_rate_limits` records HMAC subject × window rows and only an index on `window_start`; no retention cleanup was found in candidate. Successful login deletes that email subject rows, but IP and failed/unknown email rows can accumulate. Global `security_rate_limits` requires its own retention owner.
+- Acceptance: documented retention, bounded batch purge or maintenance mechanism, tests ensuring active-window counters aren't deleted, storage-growth assessment. Do not use request-path DDL or per-request unbounded cleanup. No code/runtime mutation made.
