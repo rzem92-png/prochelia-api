@@ -301,3 +301,8 @@ This is a **seed inventory**, not an exhaustive route list or authorization acce
 - Root cause of first failure: the test queried HMAC subject in base64url while generic limiter persists HMAC digest as hexadecimal. Corrected the assertion in commit `1857c9b1d5397a33ecf892d4ab57645d947edc7d`.
 - Second run exposed counter assertion: generic limiter continued incrementing blocked requests beyond threshold+1. This was a real bounded-counter gap, not just a test mismatch. Candidate fix in commit `fa546cf7b5a2c43932fc6933e20b746dd574977a` saturates atomic UPSERT counter at `limit + 1` using SQL `MIN`; counters stay bounded while preserving blocked decision and atomic family/route writes. CI for this exact head has not yet reported results.
 - #540 remains Draft / NO-GO until exact-head CI fully passes and external secret/schema/runtime validation. No production secret, migration or deploy. The standalone #505 is not to be revived; avoid duplicate integration branches.
+
+
+### Login integration test correction checkpoint — 30 Nov 2026
+- First integrated #540 run failed (worker-build job 141698818453): missing dummy-password helper/constant caused credential paths to return 500. This was corrected at commit `076f2891e858d18a573616d481342eff69f25d05`; subsequent run confirmed login/email/IP/success-clear/missing-schema tests PASS, but the family-counter assertion was incorrect.
+- Assertion correction: test the aggregate `SENSITIVE:AUTH` counter and account for the two further blocked attempts that are intentionally recorded (23 total after 21 initial + 2 extra). Candidate current head `3ba2fea42c2eedf92ba76ce9a5a8fb829e6ae61e`; exact-head CI has not yet returned checks at this evidence snapshot. **No GO.**
