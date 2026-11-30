@@ -151,7 +151,7 @@ test("authenticated client is denied manager-only consolidated routes before DDL
     ["POST","/api/settings/phase"]
   ];
   for(const [method,path] of requests){
-    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{cookie,"content-type":"application/json",origin:"https://prochelia.pages.dev"},body:method==="POST"?"{}":undefined}),env);
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:{cookie,"content-type":"application/json",origin:"https://56b01f85.prochelia.pages.dev"},body:method==="POST"?"{}":undefined}),env);
     assert.equal(response.status,403,`${path}: ${JSON.stringify(await response.clone().json())}`);
     assert.equal((await response.json()).error,"FORBIDDEN",path);
   }
