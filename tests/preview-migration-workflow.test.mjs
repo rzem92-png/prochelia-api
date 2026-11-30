@@ -246,3 +246,14 @@ test("tenant workspace foundation remains a local Preview candidate until the re
   assert.match(workflow, /ref: 1fc258c9c8d25e5e7b89241504218bf102afbf27/);
   assert.doesNotMatch(workflow, /0023_tenant_workspace_foundation\.sql/, "remote migration gate must stay pinned to the previously reviewed baseline");
 });
+
+
+test("tenant membership role changes and moves invalidate selected context in candidate 0025 without expanding the remote apply gate", async () => {
+  const candidate = await readFile(new URL("../migrations-preview-canonical/0025_tenant_membership_context_invalidation.sql", import.meta.url), "utf8");
+  assert.match(candidate, /AFTER UPDATE OF tenant_id, role ON tenant_memberships/);
+  assert.match(candidate, /NEW\.tenant_id <> OLD\.tenant_id OR NEW\.role <> OLD\.role/);
+  assert.match(candidate, /SELECT id FROM sessions WHERE user_id = OLD\.user_id/);
+  assert.match(candidate, /tenant_id IN \(OLD\.tenant_id, NEW\.tenant_id\)/);
+  assert.match(workflow, /len\(local\) != 23/);
+  assert.doesNotMatch(workflow, /0025_tenant_membership_context_invalidation\.sql/);
+});
