@@ -2858,7 +2858,8 @@ async function growthDashboard(request,env){
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
 function financeRoleAllowed(role) {
-  // FINANCE is intentionally denied until tenant membership/resource scoping is enforced.\n  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','SUPPORT'].includes(String(role||'').toUpperCase());
+  // FINANCE is intentionally denied until tenant membership/resource scoping is enforced.
+  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','SUPPORT'].includes(String(role||'').toUpperCase());
 }
 
 async function financeAuth(request, env) {
