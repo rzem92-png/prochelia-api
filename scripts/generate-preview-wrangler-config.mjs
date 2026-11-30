@@ -18,6 +18,7 @@ const preview = {
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
+    AUTH_LOGIN_RATE_LIMIT_CLEANUP_ENABLED: "false",
     CORS_ORIGIN: [
       "https://83a36d32.prochelia.pages.dev",
       "https://c3ceec86.prochelia.pages.dev",
@@ -27,6 +28,7 @@ const preview = {
       "https://repair-prochelia-frontend-xs.prochelia.pages.dev"
     ].join(",")
   },
+  triggers: { crons: ["0 * * * *"] },
   d1_databases: [{
     binding: "DB",
     database_name: "prochelia-preview-eu-2026-11-17",
