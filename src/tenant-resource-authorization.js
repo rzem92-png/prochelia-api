@@ -144,7 +144,7 @@ export async function listTenantResources(db, {
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantResourceSql(table, columns, true);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, limit + 1], columns, allowedRoles, limit + 1);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
   if (rows.some(row => row === null)) return { items: [], nextCursor: null };
   const ids = new Set();
   for (const row of rows) {
@@ -161,11 +161,14 @@ function buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentK
   const projection = columns.map(column => `r."${column}"`).join(", ");
   const internal = `p."${parentTenantColumn}" AS "__tenant_id", t.id AS "__tenant_context_id", m.role AS "__tenant_role"`;
   const parentJoin = `JOIN "${parentTable}" AS p ON p."${parentKeyColumn}" = r."${parentIdColumn}"`;
+  const cursorGuard = list
+    ? ` AND (? = '' OR EXISTS (SELECT 1 FROM "${table}" AS cursor_r JOIN "${parentTable}" AS cursor_p ON cursor_p."${parentKeyColumn}" = cursor_r."${parentIdColumn}" WHERE cursor_r.id = ? AND cursor_p."${parentTenantColumn}" = p."${parentTenantColumn}"))`
+    : "";
   return `SELECT ${projection}, ${internal}
     FROM "${table}" AS r
     ${parentJoin}
     ${tenantAuthJoin(`p."${parentTenantColumn}"`)}
-    WHERE ${list ? "r.id > ?" : "r.id = ?"}
+    WHERE ${list ? "r.id > ?" : "r.id = ?"}${cursorGuard}
     ${list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 2"}`;
 }
 
