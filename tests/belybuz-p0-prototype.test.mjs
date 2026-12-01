@@ -547,3 +547,5 @@ test("acceptance blocks zero net, invalid fee, malformed currency and overflow",
 test("acceptance fails closed on unknown fields and accessors",()=>{const x=acceptanceBase();x.offer.extra="bad";assert.equal(creatorAcceptancePreflight(x).code,"SHAPE_INVALID");const y=acceptanceBase();Object.defineProperty(y.actor,"userId",{enumerable:true,get(){throw Error("hostile")}});assert.equal(creatorAcceptancePreflight(y).outcome,"blocked")});
 
 test("acceptance rejects fee-basis-point disclosure inconsistent with gross and net",()=>{const x=acceptanceBase();x.offer.feeBps=999;assert.equal(creatorAcceptancePreflight(x).code,"FEE_DISCLOSURE_MISMATCH")});
+
+test("creator cannot accept their own offer",()=>{const x=acceptanceBase();x.scope.requesterId="creator-1";x.actor.actorId="creator-1";x.actor.userId="creator-1";assert.equal(creatorAcceptancePreflight(x).code,"SELF_ACCEPTANCE_FORBIDDEN")});
