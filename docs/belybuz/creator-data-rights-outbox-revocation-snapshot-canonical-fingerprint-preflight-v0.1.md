@@ -14,4 +14,4 @@ Issuer, key ID, tenant/event/consumer, key fingerprint, status, check time, expi
 - Unknown status fail-closed.
 
 ## Non-claims
-Fingerprint consistency does not verify revocation authority or status truth. A revoked status remains a candidate for downstream block; it is not an authoritative revocation proof. No mutation, retry, dispatch or side effect.
+Fingerprint consistency does not verify revocation authority or status truth. A revoked status blocks this preflight; it is still not an authoritative revocation proof. No mutation, retry, dispatch or side effect.
