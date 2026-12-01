@@ -247,3 +247,12 @@ test("idempotency scope mismatch fails without revealing stored request ID", () 
   assert.deepEqual(result, { outcome: "scope_conflict" });
   assert.ok(!JSON.stringify(result).includes("private-id"));
 });
+
+
+test("idempotency rejects non-plain scope and malformed stored record", () => {
+  const scope = { ownerId: "u1", tenantId: "t1" };
+  const key = "request-123456";
+  const fingerprint = "b".repeat(64);
+  assert.equal(resolveIdempotency(null, Object.create(scope), key, fingerprint).outcome, "invalid");
+  assert.equal(resolveIdempotency({ ...scope, idempotency_key: key }, scope, key, fingerprint).outcome, "invalid_existing_record");
+});
