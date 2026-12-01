@@ -115,6 +115,7 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-verification-key-snapshot-signature-preflight.js"
       - "tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-verification-key-snapshot-signature-preflight-v0.1.md"
+      - "docs/belybuz/creator-data-rights-outbox-trust-evidence-reconciliation-stack-v0.1.md"
   push:
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
       - "belybuz/creator-data-rights-decision-preflight-clean-20261201"
@@ -184,6 +185,7 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
+      - "docs/belybuz/creator-data-rights-outbox-trust-evidence-reconciliation-stack-v0.1.md"
 permissions:
   contents: read
 
