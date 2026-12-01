@@ -2,7 +2,11 @@
 
 Pure, fail-closed sandbox validator for a proposed retry transaction outcome receipt.
 
-## Hardening\n- The operation plan array must be dense, exactly three indexed own data properties, with no extra keys and the native array prototype. Accessor indexes, sparse arrays, extra properties and nonstandard prototypes are rejected without invoking accessors.\n\n## Bound evidence
+## Hardening
+- The operation plan array must be dense, exactly three indexed own data properties, with no extra keys and the native array prototype.
+- Accessor indexes, sparse arrays, extra properties and nonstandard prototypes are rejected without invoking accessors.
+
+## Bound evidence
 - Exact tenant/event/consumer scope and purpose.
 - Transaction ID, request fingerprint and idempotency fingerprint.
 - Three-operation plan in fixed order: CAS claim, unique retry insert, audit append.
