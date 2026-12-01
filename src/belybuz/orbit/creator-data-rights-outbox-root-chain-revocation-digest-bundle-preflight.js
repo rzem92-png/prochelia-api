@@ -10,7 +10,7 @@ function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const{scop
  if(c.rootChainBound!==true||c.signatureVerified!==true||c.keySnapshotFingerprintConsistent!==true||c.rootSignatureVerified!==true||c.rootTrustVerified!==false||c.keyTrustVerified!==false||c.revocationVerified!==false||c.sourceAuthorized!==false)return blocked("ROOT_CHAIN_CANDIDATE_INVALID");
  if(d.revocationFingerprintConsistent!==true||d.revocationVerified!==false||d.authorityVerified!==false||d.statusCandidate!==r.status)return blocked("REVOCATION_DIGEST_CANDIDATE_INVALID");
  if(["tenantId","eventId","consumer"].some(v=>s[v]!==k[v]||s[v]!==r[v])||k.issuer!==r.issuer||k.keyId!==r.keyId||k.keyFingerprint!==r.keyFingerprint)return blocked("CROSS_BINDING_INVALID");
- if(!["not_revoked","revoked"].includes(r.status))return blocked("REVOCATION_STATUS_BLOCKED");
+ if(r.status==="revoked")return blocked("KEY_REVOKED");if(r.status!=="not_revoked")return blocked("REVOCATION_STATUS_BLOCKED");
  if(r.checkedAtMs>nowMs||r.expiresAtMs<=nowMs||r.expiresAtMs<=r.checkedAtMs||r.expiresAtMs-r.checkedAtMs>120000)return blocked("FRESHNESS_INVALID");
  return {outcome:"root_chain_revocation_digest_bundle_candidate",revocationEvidenceBundleBound:true,rootTrustVerified:false,keyTrustVerified:false,revocationVerified:false,authorityVerified:false,sourceAuthorized:false,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false};
 }
