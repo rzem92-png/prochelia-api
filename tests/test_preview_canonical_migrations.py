@@ -33,6 +33,7 @@ EXPECTED = [
     "0025_tenant_membership_context_invalidation.sql",
     "0026_tenant_membership_context_delete_invalidation.sql",
     "0027_payment_transaction_payout_schema.sql",
+    "0028_tenant_membership_user_identity_immutable.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -117,6 +118,10 @@ db.execute(
     ("u3", "client", "c@example.test", "C", "Test", "fixture"),
 )
 db.execute(
+    "INSERT INTO users(id,role,email,first_name,last_name,password_hash) VALUES(?,?,?,?,?,?)",
+    ("u4", "client", "d@example.test", "D", "Test", "fixture"),
+)
+db.execute(
     "INSERT INTO tenants(id,kind,display_name,created_by_user_id,country_code) VALUES(?,?,?,?,?)",
     ("t1", "PERSONAL", "A workspace", "u1", "FR"),
 )
@@ -155,15 +160,17 @@ db.execute(
 )
 db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s2", "t1"))
 
-# Changing the member identity clears context for sessions belonging to both old and new users.
+# Existing membership identity is immutable; transfer must use a new membership
+# plus explicit revocation/downgrade, preserving the audit trail.
 db.execute("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)", ("s-user3", "u3", "session-hash-u3", "2099-01-01"))
-db.execute("UPDATE tenant_memberships SET user_id='u3' WHERE id='m1'")
-db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s-user3", "t1"))
-assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 0
-assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id IN ('s2','s-user3')").fetchone()[0] == 2
-db.execute("UPDATE tenant_memberships SET user_id='u1' WHERE id='m1'")
-assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s-user3'").fetchone()[0] == 0
-db.execute("INSERT INTO tenant_session_context(session_id,tenant_id) VALUES(?,?)", ("s1", "t1"))
+try:
+    db.execute("UPDATE tenant_memberships SET user_id='u3' WHERE id='m1'")
+    raise AssertionError("owner membership identity rewrite unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "IMMUTABLE_TENANT_MEMBERSHIP_USER_ID" in str(error)
+assert db.execute("SELECT user_id FROM tenant_memberships WHERE id='m1'").fetchone()[0] == "u1"
+assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s1'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND user_id='u3'").fetchone()[0] == 0
 
 # A role downgrade is allowed when another active owner exists, but clears only
 # the changed member's context. Restore OWNER and reselect to test revocation.
@@ -270,6 +277,25 @@ db.execute(
     "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
     ("m4", "t2", "u2", "OWNER", "ACTIVE"),
 )
+# Even with another active owner, identity reassignment is forbidden.
+try:
+    db.execute("UPDATE tenant_memberships SET user_id='u3' WHERE id='m3'")
+    raise AssertionError("owner membership identity rewrite unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "IMMUTABLE_TENANT_MEMBERSHIP_USER_ID" in str(error)
+assert db.execute("SELECT user_id FROM tenant_memberships WHERE id='m3'").fetchone()[0] == "u1"
+
+# Regular memberships use the same immutable identity rule.
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m5", "t2", "u3", "MEMBER", "ACTIVE"),
+)
+try:
+    db.execute("UPDATE tenant_memberships SET user_id='u4' WHERE id='m5'")
+    raise AssertionError("member identity rewrite unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "IMMUTABLE_TENANT_MEMBERSHIP_USER_ID" in str(error)
+assert db.execute("SELECT user_id FROM tenant_memberships WHERE id='m5'").fetchone()[0] == "u3"
 db.execute(
     "INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
     ("s3", "u1", "session-hash-3", "2099-01-01"),
