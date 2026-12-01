@@ -90,8 +90,9 @@ test("privileged roles are denied across finance workspace routes before schema/
     for (const [method, path, body] of managerRoutes) {
       const db = deniedDb(role);
       const response = await worker.fetch(request(method, path, body), { DB: db });
-      assert.equal(response.status, 403, `${role} ${method} ${path}`);
-      assert.equal((await response.json()).error, "FORBIDDEN", `${role} ${method} ${path}`);
+      const payload = await response.json();
+      assert.equal(response.status, 403, `${role} ${method} ${path} got ${response.status}: ${JSON.stringify(payload)}`);
+      assert.equal(payload.error, "FORBIDDEN", `${role} ${method} ${path}`);
       assert.equal(db.statements.length, 1, "only authentication's session lookup may touch D1");
       assert.ok(db.statements[0].sql.includes("FROM sessions s"), "no schema readiness or finance data query is allowed");
     }
