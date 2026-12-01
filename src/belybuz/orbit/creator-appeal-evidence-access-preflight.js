@@ -1,6 +1,6 @@
 /** BELYBUZ ORBIT appeal-evidence access preflight; metadata only. */
 const INPUT=["appeal","decision","scope","actor","reviewer","access","evidence","nowMs"];
-const APPEAL=["appealId","decisionId","creatorId","tenantId","decisionVersion","decisionFingerprint","status","reviewerAssignedId","reviewStartedAtMs","reviewDeadlineAtMs"];
+const APPEAL=["appealId","decisionId","creatorId","tenantId","decisionVersion","decisionFingerprint","status","submittedAtMs","reviewerAssignedId","reviewStartedAtMs","reviewDeadlineAtMs"];
 const DECISION=["decisionId","creatorId","tenantId","decisionVersion","decisionFingerprint","status","decidedAtMs"];
 const SCOPE=["appealId","creatorId","tenantId","purpose"];
 const ACTOR=["role","actorId","userId","tenantId"];
@@ -21,9 +21,9 @@ function evaluate(x){
  if(!exact(p,APPEAL)||!exact(d,DECISION)||!exact(s,SCOPE)||!exact(a,ACTOR)||!exact(r,REVIEWER)||!exact(q,ACCESS)||!boundedArray(e,5,1)||!boundedArray(q.requestedEvidenceIds,5,1))return blocked("SHAPE_INVALID");
  const ids=[p.appealId,p.decisionId,p.creatorId,p.tenantId,p.decisionVersion,d.decisionId,d.creatorId,d.tenantId,d.decisionVersion,s.appealId,s.creatorId,s.tenantId,a.actorId,a.userId,a.tenantId,r.reviewerId,r.userId,r.tenantId,q.requestId,q.appealId,q.decisionId,q.creatorId,q.tenantId,q.decisionVersion,q.policyVersion,...q.requestedEvidenceIds,...e.map(v=>v.evidenceId)];
  const hashes=[p.decisionFingerprint,d.decisionFingerprint,r.authorizationFingerprint,q.decisionFingerprint,...e.map(v=>v.fingerprint)];
- const times=[p.reviewStartedAtMs,p.reviewDeadlineAtMs,d.decidedAtMs,r.authorizationExpiresAtMs,q.requestedAtMs,q.expiresAtMs,nowMs,...e.map(v=>v.submittedAtMs),...e.map(v=>v.expiresAtMs)];
+ const times=[p.submittedAtMs,p.reviewStartedAtMs,p.reviewDeadlineAtMs,d.decidedAtMs,r.authorizationExpiresAtMs,q.requestedAtMs,q.expiresAtMs,nowMs,...e.map(v=>v.submittedAtMs),...e.map(v=>v.expiresAtMs)];
  if(!ids.every(validId)||!hashes.every(v=>typeof v==="string"&&HASH.test(v))||!times.every(validTime))return blocked("IDENTITY_TIME_OR_FINGERPRINT_INVALID");
- if(p.status!=="review_in_progress"||p.reviewerAssignedId!==r.reviewerId||p.reviewStartedAtMs>nowMs||p.reviewDeadlineAtMs<nowMs||p.reviewDeadlineAtMs<p.reviewStartedAtMs)return blocked("APPEAL_REVIEW_NOT_ACTIVE");
+ if(p.status!=="review_in_progress"||p.reviewerAssignedId!==r.reviewerId||p.submittedAtMs<d.decidedAtMs||p.submittedAtMs>nowMs||p.reviewStartedAtMs<p.submittedAtMs||p.reviewStartedAtMs<d.decidedAtMs||p.reviewStartedAtMs>nowMs||p.reviewDeadlineAtMs<nowMs||p.reviewDeadlineAtMs<p.reviewStartedAtMs)return blocked("APPEAL_REVIEW_NOT_ACTIVE");
  if(d.status!=="finalized"||p.decisionId!==d.decisionId||p.creatorId!==d.creatorId||p.tenantId!==d.tenantId||p.decisionVersion!==d.decisionVersion||p.decisionFingerprint!==d.decisionFingerprint||p.decisionFingerprint!==q.decisionFingerprint)return blocked("DECISION_BINDING_MISMATCH");
  if(s.appealId!==p.appealId||s.creatorId!==p.creatorId||s.tenantId!==p.tenantId||s.purpose!=="creator_appeal_evidence_access_preflight"||a.role!=="appeal_reviewer"||a.actorId!==a.userId||a.userId!==r.userId||a.userId!==r.reviewerId||a.tenantId!==s.tenantId||r.tenantId!==s.tenantId||r.role!=="appeal_reviewer")return blocked("ACTOR_OR_SCOPE_MISMATCH");
  if(r.authorizationStatus!=="active"||r.authorizationExpiresAtMs<=nowMs)return blocked("REVIEWER_AUTHORIZATION_NOT_CURRENT");
