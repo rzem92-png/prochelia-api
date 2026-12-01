@@ -32,7 +32,7 @@ function unsafe(input){
  if(r.verificationStatus!=="verified"||r.destinationStatus!=="verified"||r.disputeStatus!=="none"||!Array.isArray(r.holdFlags)||r.holdFlags.length!==0)return blocked("RISK_HOLD");
  if(x.role!=="finance_reviewer"||x.actorId!==a.reviewerId||x.userId!==a.reviewerId||a.decision!=="approve_payout_review"||a.approved!==true||a.reviewerId===d.creatorId||a.reviewerId===d.requesterId)return blocked("APPROVAL_INVALID");
  if(a.reviewedAtMs>nowMs||a.expiresAtMs<=nowMs||nowMs-a.reviewedAtMs>MAX_REVIEW_AGE_MS)return blocked("APPROVAL_STALE");
- if(t.reconciledAtMs>d.completedAtMs)return blocked("LEDGER_TIME_INVALID");
+ if(t.reconciledAtMs<d.completedAtMs||t.reconciledAtMs>nowMs)return blocked("LEDGER_TIME_INVALID");
  return {outcome:"eligible_for_external_payment_review",settlementId:t.settlementId,dealId:d.dealId,tenantId:d.tenantId,creatorId:d.creatorId,currency:t.currency,grossMinor:t.grossMinor,feeMinor:t.feeMinor,netMinor:t.netMinor,ledgerFingerprint:t.ledgerFingerprint,approvalFingerprint:a.approvalFingerprint,reviewId:a.reviewId,reviewerId:a.reviewerId,reviewValidUntilMs:a.expiresAtMs,transferAuthorized:false,paymentAuthorized:false,executionAllowed:false};
 }
 export function creatorPayoutReadiness(input){try{return unsafe(input)}catch{return blocked("UNSAFE_INPUT")}}
