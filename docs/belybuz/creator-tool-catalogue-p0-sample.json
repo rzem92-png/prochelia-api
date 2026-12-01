@@ -1,0 +1,752 @@
+{
+  "catalogue_version": "1.0.0",
+  "project": "BELYBUZ",
+  "status": "specification_only",
+  "tools": [
+    {
+      "id": "CB-003",
+      "name": "Tool Search & Launcher",
+      "category": "creator_workspace",
+      "priority": "P0",
+      "status": "spec",
+      "persona": [
+        "all creators"
+      ],
+      "problem": "Creators need to find and open the correct available tool without navigating a confusing catalogue.",
+      "workflow": [
+        "Search by name, need, vertical or tags",
+        "Filter by available status and access",
+        "Open tool card with prerequisites and cost disclosures",
+        "Launch tool"
+      ],
+      "inputs": [
+        "search query",
+        "filters"
+      ],
+      "outputs": [
+        "ranked tool cards",
+        "tool launch"
+      ],
+      "permissions": [
+        "catalogue read",
+        "launch tool if entitled"
+      ],
+      "data_classes": [
+        "telemetry"
+      ],
+      "risk": "low",
+      "dependencies": [],
+      "cost_profile": {
+        "estimate": "Low; catalogue search and metadata",
+        "cost_controls": [
+          "Cache catalogue",
+          "Rate-limit search"
+        ]
+      },
+      "success_metrics": [
+        "Search-to-launch rate",
+        "Time to find a tool",
+        "Search abandonment"
+      ],
+      "abuse_cases": [
+        "Search spam",
+        "Manipulated ranking"
+      ],
+      "acceptance_tests": [
+        "Unauthenticated visibility rules are respected",
+        "Only tools marked available can launch",
+        "Search results never imply unavailable tools are operational"
+      ],
+      "accessibility": [
+        "Keyboard navigation",
+        "Screen reader labels",
+        "Voice search optional"
+      ],
+      "localization": [
+        "Localized names and descriptions"
+      ],
+      "version": "1.0.0",
+      "notes": "Catalogue must distinguish specification, prototype and available.",
+      "visibility": "internal"
+    },
+    {
+      "id": "CB-004",
+      "name": "Tool Request Inbox",
+      "category": "creator_workspace",
+      "priority": "P0",
+      "status": "spec",
+      "persona": [
+        "all creators"
+      ],
+      "problem": "Creators need to describe a missing capability in ordinary language and track what happens next.",
+      "workflow": [
+        "Submit text or voice transcript",
+        "ORBIT searches existing tools and workflow compositions",
+        "Request is triaged and assigned a transparent status",
+        "Creator can review, add context, withdraw and give feedback"
+      ],
+      "inputs": [
+        "request text",
+        "optional context",
+        "reuse consent"
+      ],
+      "outputs": [
+        "request ID",
+        "status",
+        "existing-tool suggestion or candidate gap",
+        "status history"
+      ],
+      "permissions": [
+        "create own request",
+        "read/update/withdraw own request"
+      ],
+      "data_classes": [
+        "user_content",
+        "personal_data"
+      ],
+      "risk": "medium",
+      "dependencies": [
+        "CB-003"
+      ],
+      "cost_profile": {
+        "estimate": "Moderate depending on AI triage",
+        "cost_controls": [
+          "Request quotas",
+          "Token caps",
+          "Deduplication",
+          "No automatic build on submission"
+        ]
+      },
+      "success_metrics": [
+        "Resolution rate",
+        "Time to resolution",
+        "User usefulness rating",
+        "Cost per request"
+      ],
+      "abuse_cases": [
+        "Prompt injection",
+        "Spam",
+        "Requests for unsafe tools",
+        "Sensitive content uploads"
+      ],
+      "acceptance_tests": [
+        "Owner isolation",
+        "Input validation",
+        "Prompt injection treated as untrusted",
+        "No build/deploy triggered directly",
+        "Withdraw stops processing"
+      ],
+      "accessibility": [
+        "Text and voice input",
+        "Status announced to screen readers"
+      ],
+      "localization": [
+        "Localized request UI"
+      ],
+      "version": "1.0.0",
+      "notes": "API contract is documented separately; implementation not yet verified.",
+      "visibility": "internal"
+    },
+    {
+      "id": "CB-012",
+      "name": "Caption & Subtitle Assistant",
+      "category": "media",
+      "priority": "P0",
+      "status": "spec",
+      "persona": [
+        "video creators",
+        "live creators",
+        "educators"
+      ],
+      "problem": "Creators need editable captions and subtitles to improve accessibility and reduce manual transcription effort.",
+      "workflow": [
+        "Upload authorized audio/video or select eligible recording",
+        "Transcribe",
+        "Review uncertainty and timestamps",
+        "Edit captions",
+        "Export or attach after creator approval"
+      ],
+      "inputs": [
+        "authorized audio/video",
+        "language choice"
+      ],
+      "outputs": [
+        "editable transcript",
+        "caption file",
+        "subtitle overlay"
+      ],
+      "permissions": [
+        "media access to selected asset",
+        "export"
+      ],
+      "data_classes": [
+        "user_content"
+      ],
+      "risk": "medium",
+      "dependencies": [
+        "CB-010"
+      ],
+      "cost_profile": {
+        "estimate": "Variable by audio duration and model",
+        "cost_controls": [
+          "Duration quota",
+          "Preview before processing",
+          "Usage budget",
+          "Delete source/transcript controls"
+        ]
+      },
+      "success_metrics": [
+        "Editing time saved",
+        "Caption correction rate",
+        "Successful export"
+      ],
+      "abuse_cases": [
+        "Unauthorized recording",
+        "Sensitive transcript exposure",
+        "Mis-transcription"
+      ],
+      "acceptance_tests": [
+        "Asset ownership/authorization checked",
+        "Transcript private by default",
+        "Creator can correct and delete",
+        "Cost cap enforced"
+      ],
+      "accessibility": [
+        "Keyboard-editable timeline",
+        "Caption preview"
+      ],
+      "localization": [
+        "Language selector",
+        "Uncertainty markers"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "CB-020",
+      "name": "Live Studio",
+      "category": "live",
+      "priority": "P0",
+      "status": "spec",
+      "persona": [
+        "live creators",
+        "hosts"
+      ],
+      "problem": "Creators need reliable, understandable LIVE setup and controls before going on air.",
+      "workflow": [
+        "Check device/network",
+        "Configure stream and scenes",
+        "Preview",
+        "Start only after explicit user action",
+        "Monitor health",
+        "End and review"
+      ],
+      "inputs": [
+        "device",
+        "network",
+        "scene settings"
+      ],
+      "outputs": [
+        "setup checklist",
+        "preview",
+        "stream health",
+        "session summary"
+      ],
+      "permissions": [
+        "camera/mic only with explicit OS/app consent",
+        "live session control"
+      ],
+      "data_classes": [
+        "user_content",
+        "telemetry"
+      ],
+      "risk": "high",
+      "dependencies": [],
+      "cost_profile": {
+        "estimate": "High and variable with streaming duration/bandwidth",
+        "cost_controls": [
+          "Duration controls",
+          "Stream quality presets",
+          "Usage warnings",
+          "Infrastructure budget alarms"
+        ]
+      },
+      "success_metrics": [
+        "Start success rate",
+        "Drop/reconnect rate",
+        "Creator-reported quality",
+        "Cost per live minute"
+      ],
+      "abuse_cases": [
+        "Privacy exposure",
+        "Stream hijacking",
+        "Harassment",
+        "Unauthorized capture"
+      ],
+      "acceptance_tests": [
+        "Camera/mic consent",
+        "Explicit start/end",
+        "Host controls",
+        "Moderation controls available",
+        "Failure recovery tested"
+      ],
+      "accessibility": [
+        "Keyboard controls",
+        "Captions",
+        "Readable UI"
+      ],
+      "localization": [
+        "Localized live setup and safety guidance"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "CB-026",
+      "name": "Live Safety Console",
+      "category": "live_safety",
+      "priority": "P0",
+      "status": "spec",
+      "persona": [
+        "hosts",
+        "moderators"
+      ],
+      "problem": "Hosts need fast, reliable controls to manage abuse during a live session.",
+      "workflow": [
+        "Assign trusted moderator roles",
+        "Review queue",
+        "Mute/block/report or slow mode",
+        "Record action reason",
+        "Escalate or appeal"
+      ],
+      "inputs": [
+        "live events",
+        "reports",
+        "moderator actions"
+      ],
+      "outputs": [
+        "safety actions",
+        "audit events",
+        "escalation status"
+      ],
+      "permissions": [
+        "host/moderator scoped actions"
+      ],
+      "data_classes": [
+        "user_content",
+        "personal_data",
+        "telemetry"
+      ],
+      "risk": "high",
+      "dependencies": [
+        "CB-020"
+      ],
+      "cost_profile": {
+        "estimate": "Moderate",
+        "cost_controls": [
+          "Rate limits",
+          "Action quotas",
+          "Human review for severe decisions"
+        ]
+      },
+      "success_metrics": [
+        "Time to resolve reports",
+        "Abuse recurrence",
+        "False positive review rate"
+      ],
+      "abuse_cases": [
+        "Moderator abuse",
+        "Mass reporting",
+        "False positives"
+      ],
+      "acceptance_tests": [
+        "Only authorized moderators can act",
+        "Actions are auditable",
+        "Appeals available",
+        "AI does not apply severe sanctions alone"
+      ],
+      "accessibility": [
+        "Keyboard-accessible controls",
+        "Action confirmation"
+      ],
+      "localization": [
+        "Localized reason codes and appeals"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "OR-004",
+      "name": "Opportunity Match",
+      "category": "orbit_opportunity",
+      "priority": "P1",
+      "status": "spec",
+      "persona": [
+        "creators",
+        "small businesses",
+        "service providers"
+      ],
+      "problem": "Users need relevant opportunities with clear fit, requirements, time, cost and uncertainty.",
+      "workflow": [
+        "User chooses goals and constraints",
+        "Search eligible opportunities",
+        "Explain match factors",
+        "Display terms and source",
+        "User chooses whether to apply"
+      ],
+      "inputs": [
+        "opt-in skills",
+        "goals",
+        "availability",
+        "opportunity criteria"
+      ],
+      "outputs": [
+        "opportunity cards",
+        "explanation",
+        "application steps"
+      ],
+      "permissions": [
+        "opt-in profile data",
+        "opportunity catalogue read"
+      ],
+      "data_classes": [
+        "profile",
+        "business_data"
+      ],
+      "risk": "medium",
+      "dependencies": [
+        "OR-001",
+        "OR-002"
+      ],
+      "cost_profile": {
+        "estimate": "Moderate",
+        "cost_controls": [
+          "Candidate caps",
+          "Caching",
+          "User-controlled profile inputs"
+        ]
+      },
+      "success_metrics": [
+        "Relevant match rating",
+        "Application completion",
+        "Verified outcome",
+        "User time saved"
+      ],
+      "abuse_cases": [
+        "Scams",
+        "Discrimination",
+        "Manipulated listings"
+      ],
+      "acceptance_tests": [
+        "No earnings guarantee",
+        "Match explanation visible",
+        "Source/terms verified",
+        "Sensitive traits excluded"
+      ],
+      "accessibility": [
+        "Filter controls accessible"
+      ],
+      "localization": [
+        "Local currency and locale"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "CO-001",
+      "name": "Mini-Shop Setup",
+      "category": "commerce",
+      "priority": "P1",
+      "status": "spec",
+      "persona": [
+        "small sellers",
+        "independent merchants"
+      ],
+      "problem": "Small sellers need a simple storefront without expensive setup or technical expertise.",
+      "workflow": [
+        "Enter seller/product details",
+        "Preview shop",
+        "Set policies and shipping",
+        "Review eligibility and fees",
+        "Publish only after required checks"
+      ],
+      "inputs": [
+        "seller profile",
+        "products",
+        "policies",
+        "shipping rules"
+      ],
+      "outputs": [
+        "storefront draft",
+        "product catalogue",
+        "setup checklist"
+      ],
+      "permissions": [
+        "seller owns shop",
+        "commerce entitlement"
+      ],
+      "data_classes": [
+        "personal_data",
+        "business_data"
+      ],
+      "risk": "high",
+      "dependencies": [
+        "identity",
+        "payments",
+        "CO-002"
+      ],
+      "cost_profile": {
+        "estimate": "Moderate plus payment/commerce costs",
+        "cost_controls": [
+          "Merchant limits",
+          "Storage quotas",
+          "Fee transparency"
+        ]
+      },
+      "success_metrics": [
+        "Setup completion",
+        "Product listing completion",
+        "Order conversion",
+        "Support rate"
+      ],
+      "abuse_cases": [
+        "Counterfeit goods",
+        "Misrepresentation",
+        "Fraud",
+        "Unsafe products"
+      ],
+      "acceptance_tests": [
+        "Merchant ownership verified",
+        "Fees disclosed",
+        "Policies displayed",
+        "Payment provider compliance validated"
+      ],
+      "accessibility": [
+        "Accessible storefront templates"
+      ],
+      "localization": [
+        "Locale/currency/tax settings subject to validated rules"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "MU-005",
+      "name": "Lyric-to-Video Alignment",
+      "category": "music_audio",
+      "priority": "P2",
+      "status": "spec",
+      "persona": [
+        "singers",
+        "musicians",
+        "video creators"
+      ],
+      "problem": "Artists need to align editable lyric lines with a video without manually timing every line.",
+      "workflow": [
+        "Select authorized audio/video and lyric text",
+        "Generate suggested timestamps",
+        "Review timing",
+        "Edit",
+        "Preview and export"
+      ],
+      "inputs": [
+        "authorized audio/video",
+        "lyrics"
+      ],
+      "outputs": [
+        "timed lyric track",
+        "caption overlay",
+        "export"
+      ],
+      "permissions": [
+        "asset owner access"
+      ],
+      "data_classes": [
+        "user_content"
+      ],
+      "risk": "medium",
+      "dependencies": [
+        "CB-012",
+        "VD-001"
+      ],
+      "cost_profile": {
+        "estimate": "Variable by media length",
+        "cost_controls": [
+          "Duration caps",
+          "Preview before full render"
+        ]
+      },
+      "success_metrics": [
+        "Timing correction effort",
+        "Export success",
+        "Creator satisfaction"
+      ],
+      "abuse_cases": [
+        "Copyright infringement",
+        "Unauthorized media"
+      ],
+      "acceptance_tests": [
+        "Rights/authorization reminder",
+        "Manual timing edits",
+        "No public publishing without approval"
+      ],
+      "accessibility": [
+        "Keyboard timeline editing"
+      ],
+      "localization": [
+        "Multilingual lyrics and direction"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "RE-003",
+      "name": "Fee & Net Calculator",
+      "category": "creator_revenue",
+      "priority": "P1",
+      "status": "spec",
+      "persona": [
+        "creators",
+        "sellers",
+        "service providers"
+      ],
+      "problem": "Users need transparent estimates of gross revenue, fees, payment costs and net proceeds.",
+      "workflow": [
+        "Enter/select revenue scenario",
+        "Display applicable known fees",
+        "Show assumptions and uncertain costs",
+        "Export estimate"
+      ],
+      "inputs": [
+        "gross amount",
+        "fee schedule",
+        "cost assumptions"
+      ],
+      "outputs": [
+        "fee breakdown",
+        "net estimate",
+        "assumptions"
+      ],
+      "permissions": [
+        "read fee schedule",
+        "user-entered scenario"
+      ],
+      "data_classes": [
+        "financial"
+      ],
+      "risk": "medium",
+      "dependencies": [
+        "RE-001"
+      ],
+      "cost_profile": {
+        "estimate": "Low",
+        "cost_controls": [
+          "Versioned fee tables",
+          "Calculation validation"
+        ]
+      },
+      "success_metrics": [
+        "Calculation accuracy",
+        "Fee comprehension",
+        "Support queries"
+      ],
+      "abuse_cases": [
+        "Misleading projections",
+        "Outdated fee tables"
+      ],
+      "acceptance_tests": [
+        "Formula tests",
+        "Version/date visible",
+        "Taxes not asserted unless supported",
+        "No guaranteed earnings"
+      ],
+      "accessibility": [
+        "Readable tables and text summary"
+      ],
+      "localization": [
+        "Currency and number formats"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    },
+    {
+      "id": "IN-004",
+      "name": "Tool Prototype Lab",
+      "category": "innovation",
+      "priority": "P2",
+      "status": "spec",
+      "persona": [
+        "internal product testers",
+        "opt-in creator pilots"
+      ],
+      "problem": "New tools need isolated previews so usefulness can be tested without exposing production or sensitive data.",
+      "workflow": [
+        "Receive approved spec",
+        "Create sandbox environment",
+        "Use synthetic/consented data",
+        "Run tests",
+        "Invite opt-in pilot",
+        "Collect feedback",
+        "Destroy sandbox or archive evidence"
+      ],
+      "inputs": [
+        "approved tool spec",
+        "synthetic/consented data"
+      ],
+      "outputs": [
+        "prototype preview",
+        "test report",
+        "feedback summary"
+      ],
+      "permissions": [
+        "sandbox only",
+        "temporary scoped credentials"
+      ],
+      "data_classes": [
+        "user_content",
+        "telemetry"
+      ],
+      "risk": "critical",
+      "dependencies": [
+        "IN-003",
+        "CB-004"
+      ],
+      "cost_profile": {
+        "estimate": "Variable; strict per-build budget",
+        "cost_controls": [
+          "Budget/time caps",
+          "Expiry",
+          "Network restrictions",
+          "Kill switch"
+        ]
+      },
+      "success_metrics": [
+        "Prototype usefulness",
+        "Test pass rate",
+        "Cost per prototype",
+        "Time to validate"
+      ],
+      "abuse_cases": [
+        "Sandbox escape",
+        "Secret exfiltration",
+        "Malicious code",
+        "Runaway spend"
+      ],
+      "acceptance_tests": [
+        "No production credentials",
+        "Sandbox network denied by default",
+        "Resource cap",
+        "Kill/cleanup works",
+        "Independent security review"
+      ],
+      "accessibility": [
+        "Preview feedback interface accessible"
+      ],
+      "localization": [
+        "Pilot instructions localized"
+      ],
+      "version": "1.0.0",
+      "visibility": "internal"
+    }
+  ]
+}
