@@ -1,0 +1,14 @@
+/** Manual retry approval quorum metadata gate; no authority or retry is granted. */
+const INPUT=["scope","request","nowMs"],SCOPE=["tenantId","eventId","consumer","purpose"],REQ=["deadLetterFingerprint","requestedAction","requestedAtMs","expiresAtMs","approvals","requiredQuorum","requesterId"];
+const ID=/^[A-Za-z0-9._:-]{1,128}$/;const HASH=/^[a-f0-9]{64}$/;const blocked=code=>({outcome:"blocked",code,quorumCandidate:false,authorityGranted:false,retryScheduled:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false});
+function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
+const id=v=>typeof v==="string"&&ID.test(v),tm=v=>Number.isSafeInteger(v)&&v>=0;
+function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const {scope:s,request:r,nowMs}=x;if(!exact(s,SCOPE)||!exact(r,REQ))return blocked("SHAPE_INVALID");
+ if(![s.tenantId,s.eventId,s.consumer,s.purpose,r.requesterId].every(id)||!tm(nowMs)||!tm(r.requestedAtMs)||!tm(r.expiresAtMs)||!HASH.test(r.deadLetterFingerprint)||r.requestedAction!=="manual_retry_review"||!Array.isArray(r.approvals)||r.approvals.length>20||!Number.isInteger(r.requiredQuorum)||r.requiredQuorum<2||r.requiredQuorum>5)return blocked("VALUE_INVALID");
+ if(s.purpose!=="creator_data_rights_outbox_manual_retry_approval_quorum_preflight")return blocked("PURPOSE_INVALID");
+ if(r.requestedAtMs>nowMs+30000||r.expiresAtMs<=nowMs||r.expiresAtMs<=r.requestedAtMs||r.expiresAtMs-r.requestedAtMs>3600000)return blocked("REQUEST_TIME_INVALID");
+ const seen=new Set();for(const a of r.approvals){if(!exact(a,["reviewerId","deadLetterFingerprint","decision","approvedAtMs"])||!id(a.reviewerId)||!HASH.test(a.deadLetterFingerprint)||a.decision!=="approve"||!tm(a.approvedAtMs)||a.approvedAtMs>nowMs+30000||a.approvedAtMs<r.requestedAtMs||a.deadLetterFingerprint!==r.deadLetterFingerprint||seen.has(a.reviewerId)||a.reviewerId===r.requesterId)return blocked("APPROVAL_INVALID");seen.add(a.reviewerId)}
+ if(seen.size<r.requiredQuorum)return blocked("QUORUM_NOT_MET");
+ return {outcome:"manual_retry_quorum_candidate",scopeBound:true,requestBound:true,uniqueApprovers:seen.size,requiredQuorum:r.requiredQuorum,quorumCandidate:true,approvalsReturned:false,authorityGranted:false,retryScheduled:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false};
+}
+export function creatorDataRightsOutboxManualRetryApprovalQuorumPreflight(input){try{return evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
