@@ -12,10 +12,10 @@ test("support cases, global dashboard and manager resolve fail closed before D1 
   const cases=[
     ["GET","/api/support/cases","SUPPORT_TENANT_SCOPE_NOT_READY"],
     ["GET","/api/support/cases?status=OPEN","SUPPORT_TENANT_SCOPE_NOT_READY"],
-    ["POST","/api/support/cases"],
+    ["POST","/api/support/cases","SUPPORT_TENANT_SCOPE_NOT_READY"],
     ["POST","/api/complaints","COMPLAINT_SCOPE_NOT_READY"],
     ["POST","/api/%63omplaints?retry=ignored","COMPLAINT_SCOPE_NOT_READY"],
-    ["POST","/api/support/cases/resolve"],
+    ["POST","/api/support/cases/resolve","SUPPORT_TENANT_SCOPE_NOT_READY"],
     ["GET","/api/support/dashboard","SUPPORT_TENANT_SCOPE_NOT_READY"]
   ];
   for(const [method,path,error] of cases){
