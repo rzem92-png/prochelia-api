@@ -17,7 +17,6 @@ function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const {sco
  if(r.deliveredAtMs!==null)return blocked("STATUS_TIMESTAMP_CONFLICT");
  if(r.status==="dead")return {outcome:"dead_letter_candidate",eligible:false,manualReviewRequired:true,mutationPerformed:false,deliveryAttempted:false,executionAllowed:false};
  if(r.status==="attempting")return {outcome:"attempt_in_progress_candidate",eligible:false,leaseVerified:false,deliveryAttempted:false,mutationPerformed:false,executionAllowed:false,code:"ATTEMPT_ALREADY_IN_PROGRESS"};
- if(r.attemptCount>=100)return {outcome:"retry_limit_review_candidate",eligible:false,manualReviewRequired:true,deliveryAttempted:false,mutationPerformed:false,executionAllowed:false,code:"RETRY_LIMIT_REVIEW"};
  return {outcome:"dispatch_eligibility_candidate",eligibleCandidate:true,tenantBound:true,eventBound:true,consumerBound:true,payloadFingerprintPresent:true,dispatchEligibilityVerified:false,attemptCount:r.attemptCount,createdAtMs:r.createdAtMs,mutationPerformed:false,deliveryAttempted:false,outboxUpdated:false,externalSideEffectPerformed:false,executionAllowed:false};
 }
 export function creatorDataRightsOutboxDispatchPreflight(input){try{return evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
