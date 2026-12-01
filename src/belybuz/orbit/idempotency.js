@@ -8,14 +8,36 @@ const FINGERPRINT_PATTERN = /^[a-f0-9]{64}$/;
 
 function isPlainRecord(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  } catch {
+    return false;
+  }
+}
+
+function boundedIdentifier(value) {
+  return typeof value === "string" && value.trim().length > 0 &&
+    value.length <= 128 && value === value.trim();
 }
 
 function boundedScope(scope) {
   try {
     return Boolean(isPlainRecord(scope) &&
       boundedIdentifier(scope.ownerId) && boundedIdentifier(scope.tenantId));
+  } catch {
+    return false;
+  }
+}
+
+function validStoredRecord(existing) {
+  try {
+    return isPlainRecord(existing) &&
+      boundedIdentifier(existing.owner_id) &&
+      boundedIdentifier(existing.tenant_id) &&
+      typeof existing.idempotency_key === "string" && KEY_PATTERN.test(existing.idempotency_key) &&
+      typeof existing.payload_fingerprint === "string" && FINGERPRINT_PATTERN.test(existing.payload_fingerprint) &&
+      boundedIdentifier(existing.request_id);
   } catch {
     return false;
   }
