@@ -205,7 +205,9 @@
       "type": "array",
       "items": {
         "type": "string",
-        "maxLength": 500
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "minItems": 1
     },
