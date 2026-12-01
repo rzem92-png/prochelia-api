@@ -18,20 +18,26 @@ function unsafe(input){
  if((!plain(r,RECORD)&&!plain(r,CONSUMED))||!plain(s,SCOPE)||!plain(a,ACTOR))return invalid("SHAPE_INVALID");
  if(![r.reservationId,r.idempotencyKey,r.tenantId,r.ownerId,a.actorId,a.tenantId].every(id)||!HASH.test(r.fingerprint)||!amount(r.estimate)||!n(r.expiresAtMs)||!n(r.version))return invalid("RECORD_INVALID");
  if(a.userId!==null&&!id(a.userId))return invalid("ACTOR_USER_INVALID");
- if(r.status==="consumed"&&(!Object.hasOwn(r,"actual")||!amount(r.actual)))return invalid("RECORD_ACTUAL_INVALID");
+ if(r.status==="consumed"&&(!Object.hasOwn(r,"actual")||!amount(r.actual)||r.actual.currency!==r.estimate.currency))return invalid("RECORD_ACTUAL_INVALID");
  if(r.status!=="consumed"&&Object.hasOwn(r,"actual"))return invalid("RECORD_ACTUAL_INVALID");
  if(![s.tenantId,s.ownerId].every(id)||!n(expectedVersion)||!n(nowMs))return invalid("SCOPE_VERSION_TIME_INVALID");
  if(s.tenantId!==r.tenantId||s.ownerId!==r.ownerId||a.tenantId!==s.tenantId)return {outcome:"scope_conflict"};
  if(["consumed","released","expired"].includes(r.status)){
-  if(action===r.status&&(r.status!=="consumed"||amount(actual)&&AMOUNTS.every(k=>actual[k]===r.actual[k])))return {outcome:"replay",status:r.status,reservationId:r.reservationId,version:r.version};
-  return {outcome:"conflict",code:"TERMINAL_STATE"};
+  if(action!==r.status)return {outcome:"conflict",code:"TERMINAL_STATE"};
+  const authorizedReplay=r.status==="consumed"
+   ? a.role==="usage_meter"&&amount(actual)&&actual.currency===r.estimate.currency&&AMOUNTS.every(k=>actual[k]===r.actual[k])
+   : r.status==="released"
+    ? a.role==="owner"&&a.actorId===s.ownerId&&a.userId===s.ownerId&&actual===null
+    : a.role==="system_expiry"&&actual===null;
+  if(!authorizedReplay)return {outcome:"unauthorized_or_replay_invalid"};
+  return {outcome:"replay",status:r.status,reservationId:r.reservationId,version:r.version};
  }
  if(r.version!==expectedVersion)return {outcome:"version_conflict",expectedVersion,actualVersion:r.version};
  if(r.status!=="reserved"||!["consumed","released","expired"].includes(action))return invalid("STATUS_OR_ACTION_INVALID");
  if(action==="consumed"){
   if(a.role!=="usage_meter"||!amount(actual)||actual.currency!==r.estimate.currency)return {outcome:"unauthorized_or_actual_invalid"};
  }else if(action==="released"){
-  if(a.role!=="owner"||a.userId!==s.ownerId)return {outcome:"unauthorized"};
+  if(a.role!=="owner"||a.actorId!==s.ownerId||a.userId!==s.ownerId)return {outcome:"unauthorized"};
   if(actual!==null)return invalid("RELEASE_ACTUAL_MUST_BE_NULL");
  }else{
   if(a.role!=="system_expiry"||nowMs<r.expiresAtMs)return {outcome:"unauthorized_or_not_expired"};
