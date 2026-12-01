@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { creatorDataRightsReviewRecommendationPreflight as rightsReviewRecommendationPreflight } from "../src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js";
 const rightsReviewRecommendationBase=()=>{
- const now=1000000, f=n=>String.fromCharCode(96+n).repeat(64);
+ const now=1000000, f=n=>n.toString(16).padStart(64,"0");
  const request={requestId:"rights-req-1",subjectId:"subject-1",tenantId:"tenant-1",subjectType:"individual",actorId:"actor-1",verifierId:"verifier-1",rightType:"access",status:"review_pending",requestFingerprint:f(1),identityProofFingerprint:f(2),policyId:"policy-1",policyFingerprint:f(3),jurisdiction:"FR",receivedAtMs:1000,deadlineAtMs:1000+30*24*60*60*1000,inventorySummaryFingerprint:f(4),inventoryCount:2,reviewRequired:true,policyVersion:"v1",purpose:"creator_data_rights_request_preflight"};
  const identity={subjectId:request.subjectId,tenantId:request.tenantId,actorId:request.actorId,verifierId:request.verifierId,verifierRole:"privacy_officer",verificationStatus:"verified",method:"reauthenticated_session",proofFingerprint:f(2),verifiedAtMs:2000,expiresAtMs:4000000,representativeAuthorized:false,representativeFingerprint:null,conflictFree:true};
  const policy={policyId:"policy-1",version:"v1",fingerprint:f(3),jurisdiction:"FR",active:true,reviewRequired:true,allowedRights:["access"],maxResponseDays:30,dataClassAllowlist:["account","profile"],expiresAtMs:4000000};
