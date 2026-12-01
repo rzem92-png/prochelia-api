@@ -7,10 +7,10 @@ Pure candidate gate for a proposed retirement of the previous outbox issuer key 
 - Binding to the preceding overlap candidate and recomputed rotation/cutover fingerprints.
 - Current key must remain active; previous key status must be caller-supplied retired.
 - Cutover is chronologically after overlap end and no later than planned retirement; key validity and retirement bounds enforced.
-- Two distinct approvers with roles issuer owner and security reviewer, explicit approval, conflict-free candidate, scope/rotation binding and freshness/expiry bounds.
+- Two distinct approvers with roles issuer owner and security reviewer, explicit approval, conflict-free candidate, issuer + policy fingerprint + scope/rotation binding and freshness/expiry bounds.
 - Snapshot freshness capped at 120 seconds.
 
 ## Candidate-only boundary
 Approval identities, roles, conflict claims, key statuses and rotation/cutover snapshots are caller-supplied. The module does not authenticate authority, issuer authorization, key trust or revocation; it does not retire/revoke a key, mutate storage, retry, dispatch or execute. All authority/execution flags remain false.
 
-Draft/sandbox only. No route wiring, key management, Production write or external side effect.
+Draft/sandbox only. No route wiring, key management, Production write or external side effect. Approval issuer/policy binding is a consistency check only, not authenticated authority.
