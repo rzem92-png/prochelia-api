@@ -11,9 +11,6 @@ on:
       - "src/belybuz/orbit/creator-data-rights-ledger-atomic-append-plan-preflight.js"
       - "tests/belybuz-rights-ledger-atomic-append-plan-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-ledger-atomic-append-plan-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-ledger-atomic-append-plan-preflight.js"
-      - "tests/belybuz-rights-ledger-atomic-append-plan-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-ledger-atomic-append-plan-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-ledger-idempotency-preflight.js"
       - "tests/belybuz-rights-ledger-idempotency-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
@@ -25,9 +22,6 @@ on:
       - "tests/belybuz-rights-decision.test.mjs"
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
-      - "docs/belybuz/creator-data-rights-decision-ledger-contract-v0.1.json"
-      - "docs/belybuz/creator-data-rights-decision-ledger-adr-v0.1.md"
-      - "tests/belybuz-rights-decision-ledger-contract.test.mjs"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
@@ -49,6 +43,9 @@ on:
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
 
+      - "src/belybuz/orbit/creator-data-rights-ledger-atomic-append-plan-preflight.js"
+      - "tests/belybuz-rights-ledger-atomic-append-plan-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-ledger-atomic-append-plan-preflight-v0.1.md"
 permissions:
   contents: read
 
