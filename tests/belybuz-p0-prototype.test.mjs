@@ -220,3 +220,62 @@ test("ORBIT discovery never recommends retired tools", () => {
   assert.equal(result.outcome, "candidate_gap");
   assert.deepEqual(result.matches, []);
 });
+
+
+import { validateIdempotencyInput, resolveIdempotency } from "../src/belybuz/orbit/idempotency.js";
+
+test("idempotency validation requires trusted scope, bounded key and SHA-256 fingerprint", () => {
+  assert.equal(validateIdempotencyInput({ ownerId: "u1", tenantId: "t1" }, "key-123456", "a".repeat(64)).ok, true);
+  assert.equal(validateIdempotencyInput({}, "key-123456", "a".repeat(64)).ok, false);
+  assert.equal(validateIdempotencyInput({ ownerId: "u1", tenantId: "t1" }, "short", "a".repeat(64)).ok, false);
+  assert.equal(validateIdempotencyInput({ ownerId: "u1", tenantId: "t1" }, "key-123456", "not-hash").ok, false);
+});
+
+test("idempotency decision distinguishes create, replay and payload conflict", () => {
+  const scope = { ownerId: "u1", tenantId: "t1" };
+  const key = "request-123456";
+  const fingerprint = "b".repeat(64);
+  assert.equal(resolveIdempotency(null, scope, key, fingerprint).outcome, "create");
+  const record = { owner_id: "u1", tenant_id: "t1", idempotency_key: key, payload_fingerprint: fingerprint, request_id: "req-1" };
+  assert.deepEqual(resolveIdempotency(record, scope, key, fingerprint), { outcome: "replay", request_id: "req-1" });
+  assert.equal(resolveIdempotency(record, scope, key, "c".repeat(64)).outcome, "conflict");
+});
+
+test("idempotency scope mismatch fails without revealing stored request ID", () => {
+  const existing = { owner_id: "u2", tenant_id: "t1", idempotency_key: "request-123456", payload_fingerprint: "d".repeat(64), request_id: "private-id" };
+  const result = resolveIdempotency(existing, { ownerId: "u1", tenantId: "t1" }, "request-123456", "d".repeat(64));
+  assert.deepEqual(result, { outcome: "scope_conflict" });
+  assert.ok(!JSON.stringify(result).includes("private-id"));
+});
+
+
+test("idempotency rejects non-plain scope and malformed stored record", () => {
+  const scope = { ownerId: "u1", tenantId: "t1" };
+  const key = "request-123456";
+  const fingerprint = "b".repeat(64);
+  assert.equal(resolveIdempotency(null, Object.create(scope), key, fingerprint).outcome, "invalid");
+  assert.equal(resolveIdempotency({ ...scope, idempotency_key: key }, scope, key, fingerprint).outcome, "invalid_existing_record");
+});
+
+
+test("idempotency rejects malformed or oversized persisted identifiers", () => {
+  const scope = { ownerId: "u1", tenantId: "t1" };
+  const key = "request-123456";
+  const fingerprint = "b".repeat(64);
+  const base = { owner_id: "u1", tenant_id: "t1", idempotency_key: key, payload_fingerprint: fingerprint, request_id: "req-1" };
+  assert.equal(resolveIdempotency({ ...base, request_id: "x".repeat(129) }, scope, key, fingerprint).outcome, "invalid_existing_record");
+  assert.equal(resolveIdempotency({ ...base, idempotency_key: "bad key" }, scope, key, fingerprint).outcome, "invalid_existing_record");
+  assert.equal(resolveIdempotency({ ...base, tenant_id: " t1 " }, scope, key, fingerprint).outcome, "invalid_existing_record");
+});
+
+test("idempotency fails closed on throwing getters in scope and persisted records", () => {
+  const key = "request-123456";
+  const fingerprint = "b".repeat(64);
+  const hostileScope = Object.defineProperty({}, "ownerId", { get() { throw new Error("blocked"); } });
+  assert.equal(resolveIdempotency(null, hostileScope, key, fingerprint).outcome, "invalid");
+  const hostileRecord = Object.defineProperty({
+    owner_id: "u1", tenant_id: "t1", idempotency_key: key,
+    payload_fingerprint: fingerprint, request_id: "req-1"
+  }, "request_id", { get() { throw new Error("blocked"); } });
+  assert.equal(resolveIdempotency(hostileRecord, { ownerId: "u1", tenantId: "t1" }, key, fingerprint).outcome, "invalid_existing_record");
+});
