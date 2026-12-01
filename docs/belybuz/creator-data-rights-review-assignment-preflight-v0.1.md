@@ -1,21 +1,27 @@
-# CB-007 Creator data-rights review assignment preflight v0.1
+# CB-007 Creator Data & Permissions Center — human review assignment preflight v0.1
 
 **Status: isolated metadata-only prototype. Draft / NO-GO integration.**
 
 ## Scope
-Validate a human reviewer assignment snapshot for a creator data-rights request. No review is started and no data rights are fulfilled.
+Validate a metadata-only assignment of a pending individual data-rights request to an eligible reviewer. It does not start a review, decide a right, fulfil a request, disclose data, change or delete records, or notify the subject.
 
 ## Checks
-- request, subject, tenant, actor, identity and policy fingerprint binding
-- review-pending request with a current policy and human-review requirement
-- inventory summary fingerprint/count only (no inventory records)
-- reviewer role, active authorization, tenant and conflict-free snapshot
-- reviewer separated from subject, actor and identity verifier
-- assignment deadline, chronology and short expiry
-- strict schema and hostile-input defenses
+- exact request/subject/tenant/actor/verifier and request-fingerprint binding
+- identity verification and representative-authority metadata binding
+- active policy/version/fingerprint and response deadline within policy window
+- inventory-summary fingerprint and bounded record count
+- assignment status, chronology and expiry
+- assignment expiry bounded by request deadline, identity snapshot, policy snapshot and reviewer authorization
+- active reviewer role, tenant, conflict-free snapshot and separation from subject/request actor/verifier
+- reviewer authorization snapshot freshness (15 minutes) and maximum validity (8 hours)
+- conflict fingerprint binds assignment and reviewer snapshot
+- assignment duration <=24 hours
+- strict plain-object schemas, fingerprints, safe integers and hostile-input defenses
 
 ## Explicit limits
-Reviewer identity, authorization, conflicts and policy claims are not independently verified. No data read, export, rectification, erasure, restriction, objection handling, decision, notification, audit write or execution occurs.
+Identity, policy, inventory, authorization and conflict snapshots are not independently authenticated. Assignment authority is not verified. No review starts or completes; no rights decision or fulfilment occurs; no data is exported, changed or deleted; no audit write or notification; `executionAllowed=false`.
 
 ## Integration blockers
-Authenticated reviewer identity, durable assignment/revocation, conflict checks, secure inventory access, legal/policy verification, privacy-reviewed workflow, audit and end-to-end testing remain required.
+Authenticated reviewer ACL and recusal workflow; authoritative conflict check; atomic assignment/reassignment; durable queue and deadline/extension logic; tenant isolation; privacy-safe immutable audit; human review UI and accessibility; end-to-end testing.
+
+**Draft only; no route, DB, storage, deployment or Production write.**
