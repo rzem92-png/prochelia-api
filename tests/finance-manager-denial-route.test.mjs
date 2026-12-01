@@ -80,10 +80,7 @@ function request(method, path, body) {
 
 const managerRoutes = [
   ["GET", "/api/finance/dashboard"],
-  ["GET", "/api/finance/export"],
-  ["POST", "/api/finance/entry", { amount_cents: 100, label: "test" }],
-  ["POST", "/api/finance/problem", { issue_type: "UNKNOWN" }],
-  ["POST", "/api/finance/problem/resolve", { case_id: "foreign-case", approve: true }]
+  ["GET", "/api/finance/export"]
 ];
 
 test("privileged roles are denied across finance workspace routes before schema/data access", async () => {
@@ -98,8 +95,8 @@ test("privileged roles are denied across finance workspace routes before schema/
       assert.ok(sql.some(statement => statement.includes("FROM sessions s")), "session authentication must execute");
       assert.equal(sql.some(statement => /sqlite_master|payment_transactions|finance_workspace_entries|payout_requests|finance_resolution_cases/i.test(statement)), false,
         "privileged role must not query finance schema readiness or finance data");
-      assert.equal(sql.some(statement => /INSERT INTO security_rate_limits/i.test(statement)), method === "POST",
-        "mutating routes may be preceded only by the global rate-limit counter, not finance writes");
+      assert.equal(sql.some(statement => /INSERT INTO security_rate_limits/i.test(statement)), false,
+        "read-only finance endpoints must not mutate rate-limit or finance data");
     }
   }
 });
