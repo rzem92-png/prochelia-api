@@ -153,6 +153,7 @@ on:
       - "belybuz/integrated-signature-policy-plan-reconciliation-preflight-20261201"
       - "belybuz/trust-anchor-pin-provenance-descriptor-snapshot-hardening-20261201"
       - "belybuz/trust-anchor-revocation-bundle-descriptor-snapshot-hardening-20261201"
+      - "belybuz/source-attestation-root-chain-descriptor-snapshot-hardening-20261201"
     paths:
 
 permissions:
