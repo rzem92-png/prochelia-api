@@ -1,0 +1,15 @@
+/** Retry request idempotency/replay metadata preflight; no persistence or retry. */
+const INPUT=["scope","request","prior","nowMs"],SCOPE=["tenantId","eventId","consumer","purpose"],REQ=["idempotencyKey","deadLetterFingerprint","approvalFingerprint","requestedAction","requestedAtMs","expiresAtMs","requesterId"],PRIOR=["keyFingerprint","requestFingerprint","status","createdAtMs","expiresAtMs"];
+const ID=/^[A-Za-z0-9._:-]{1,128}$/;const HASH=/^[a-f0-9]{64}$/;const blocked=code=>({outcome:"blocked",code,idempotencyCandidate:false,replayAllowed:false,persisted:false,retryScheduled:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false});
+function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
+const id=v=>typeof v==="string"&&ID.test(v),tm=v=>Number.isSafeInteger(v)&&v>=0;
+function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const {scope:s,request:r,prior:p,nowMs}=x;if(!exact(s,SCOPE)||!exact(r,REQ)||!(p===null||exact(p,PRIOR)))return blocked("SHAPE_INVALID");
+ if(![s.tenantId,s.eventId,s.consumer,s.purpose,r.requesterId].every(id)||!tm(nowMs)||!HASH.test(r.idempotencyKey)||!HASH.test(r.deadLetterFingerprint)||!HASH.test(r.approvalFingerprint)||!tm(r.requestedAtMs)||!tm(r.expiresAtMs)||r.requestedAction!=="manual_retry_review")return blocked("VALUE_INVALID");
+ if(s.purpose!=="creator_data_rights_outbox_manual_retry_idempotency_replay_preflight")return blocked("PURPOSE_INVALID");
+ if(r.requestedAtMs>nowMs+30000||r.expiresAtMs<=nowMs||r.expiresAtMs-r.requestedAtMs>3600000)return blocked("REQUEST_TIME_INVALID");
+ const requestFingerprint=stable([s.tenantId,s.eventId,s.consumer,r.deadLetterFingerprint,r.approvalFingerprint,r.requestedAction,r.requesterId,r.requestedAtMs,r.expiresAtMs]);
+ if(p){if(!HASH.test(p.keyFingerprint)||!HASH.test(p.requestFingerprint)||!tm(p.createdAtMs)||!tm(p.expiresAtMs)||!["pending","accepted","completed","rejected"].includes(p.status))return blocked("PRIOR_INVALID");if(p.keyFingerprint===r.idempotencyKey&&p.requestFingerprint!==requestFingerprint)return blocked("IDEMPOTENCY_CONFLICT");if(p.keyFingerprint===r.idempotencyKey&&p.status==="completed")return blocked("REPLAY_BLOCKED");if(p.keyFingerprint===r.idempotencyKey&&p.expiresAtMs>nowMs)return blocked("DUPLICATE_REQUEST");}
+ return {outcome:"retry_request_idempotency_candidate",scopeBound:true,requestFingerprint,priorRecordChecked:p!==null,idempotencyCandidate:true,replayAllowed:false,persisted:false,retryScheduled:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false};
+}
+function stable(a){return JSON.stringify(a)}
+export function creatorDataRightsOutboxManualRetryIdempotencyReplayPreflight(input){try{return evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
