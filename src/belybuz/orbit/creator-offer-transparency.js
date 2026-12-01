@@ -5,7 +5,8 @@
 const INPUT=["offer","policy","nowMs"];
 const OFFER=["offerId","grossMinor","platformFeeMinor","creatorCostMinor","currency","durationMinutes","deadlineMs","postedAtMs","requiredSkills","deliverableCount","paymentTerms","riskDisclosure","earningsGuaranteed","manipulativeUrgency"];
 const POLICY=["allowedCurrencies","maxFeeBps","minNetMinor","maxDurationMinutes","maxDeliverables","maxSkillCount","maxAgeMs"];
-const ID=/^[A-Za-z0-9._:-]{1,128}$/, CUR=/^[A-Z]{3}$/, SKILL=/^[a-z][a-z0-9_]{0,40}$/;\nconst MAX_SKILLS=12, MAX_CURRENCIES=10;
+const ID=/^[A-Za-z0-9._:-]{1,128}$/, CUR=/^[A-Z]{3}$/, SKILL=/^[a-z][a-z0-9_]{0,40}$/;
+const MAX_SKILLS=12, MAX_CURRENCIES=10;
 const invalid=code=>({outcome:"invalid",code});
 function plain(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);return own.length===keys.length&&own.every(k=>typeof k==="string"&&keys.includes(k))&&keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
 const id=v=>typeof v==="string"&&ID.test(v), n=v=>Number.isSafeInteger(v)&&v>=0;
