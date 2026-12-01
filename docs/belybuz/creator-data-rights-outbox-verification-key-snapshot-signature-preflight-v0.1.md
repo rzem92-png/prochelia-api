@@ -4,7 +4,7 @@ Pure sandbox check for a signed verification-key snapshot.
 
 ## Controls
 - Exact descriptor snapshots for the input, snapshot envelope and trust anchor; no getters or Proxy `get` traps.
-- Canonical base64url round-trip checks.
+- Canonical base64url round-trip checks, with exact encoded lengths (43 chars for 32-byte Ed25519 keys; 86 chars for 64-byte signatures) enforced before decoding to bound attacker-controlled input.
 - Tenant/event/consumer binding and signer-key ID binding.
 - Expected anchor pin and raw anchor/key SHA-256 recomputation.
 - Snapshot fingerprint recomputation and Ed25519 signature verification.
