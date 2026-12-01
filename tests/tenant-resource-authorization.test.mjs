@@ -133,6 +133,18 @@ test("required role policy is bound in SQL before list cursor and LIMIT", async 
   assert.ok(statements[0].sql.indexOf("m.role IN") < statements[0].sql.indexOf("cursor_r.id"));
   assert.deepEqual(statements[0].params, ["s1", "u1", "", "OWNER", "", "", 2]);
 
+  statements.length = 0;
+  const singleResource = await readTenantResource(recordingD1, { ...base, resourceId: "a1", requiredRoles: ["OWNER", "ADMIN"] });
+  assert.deepEqual(singleResource, { id: "a1", tenant_id: "t1", title: "A-1" });
+  assert.match(statements[0].sql, /m\\.role IN \\(\\?, \\?\\)/);
+  assert.deepEqual(statements[0].params, ["s1", "u1", "a1", "OWNER", "ADMIN"]);
+
+  statements.length = 0;
+  const singleChild = await readTenantChildResource(recordingD1, { ...childBase, resourceId: "child-a1", requiredRoles: ["OWNER"] });
+  assert.deepEqual(singleChild, { id: "child-a1", parent_resource_id: "a1", label: "Child A1" });
+  assert.match(statements[0].sql, /m\\.role IN \\(\\?\\)/);
+  assert.deepEqual(statements[0].params, ["s1", "u1", "child-a1", "OWNER"]);
+
   sqlite.prepare("UPDATE tenant_memberships SET role='MEMBER' WHERE id='m1'").run();
   const denied = await listTenantResources(recordingD1, { ...base, requiredRoles: ["OWNER"], limit: 1 });
   assert.deepEqual(denied, { items: [], nextCursor: null }, "role-denied list should return no page");
