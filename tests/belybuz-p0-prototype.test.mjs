@@ -388,12 +388,16 @@ test("same idempotency key with changed fingerprint or estimate conflicts", () =
   const changed = evaluateReservation(reservationFixture({ candidate: { ...reservationFixture().candidate, fingerprint: "c".repeat(64) }, ledger: { version: 4, reservations: [old] } }));
   assert.equal(changed.outcome, "conflict");
   assert.equal(changed.code, "IDEMPOTENCY_CONTENT_MISMATCH");
+  const changedEstimate = evaluateReservation(reservationFixture({ candidate: { ...reservationFixture().candidate, estimate: { costMinor: 11, units: 2, durationSeconds: 30, currency: "EUR" } }, ledger: { version: 4, reservations: [old] } }));
+  assert.equal(changedEstimate.outcome, "conflict");
+  assert.equal(changedEstimate.code, "IDEMPOTENCY_CONTENT_MISMATCH");
 });
 
-test("idempotency key found in another owner or tenant fails with scope conflict", () => {
+test("same idempotency key in another tenant is isolated and does not block or reveal the foreign record", () => {
   const old = existingReservation({ idempotencyKey: "key-1", tenantId: "tenant-other", fingerprint: "a".repeat(64), estimate: reservationFixture().candidate.estimate });
   const result = evaluateReservation(reservationFixture({ ledger: { version: 4, reservations: [old] } }));
-  assert.equal(result.outcome, "scope_conflict");
+  assert.equal(result.outcome, "eligible");
+  assert.equal("reservationId" in result, false);
 });
 
 test("stale ledger version is rejected before eligibility is returned", () => {
@@ -417,11 +421,19 @@ test("expired same-key record remains replay-protected and is not recreated", ()
   assert.equal(result.status, "expired");
 });
 
-test("reservation identifier collision is rejected", () => {
+test("reservation identifier collision is rejected within scope", () => {
   const old = existingReservation({ reservationId: "res-1", idempotencyKey: "other-key" });
   const result = evaluateReservation(reservationFixture({ ledger: { version: 4, reservations: [old] } }));
   assert.equal(result.outcome, "conflict");
   assert.equal(result.code, "RESERVATION_ID_COLLISION");
+});
+
+test("reservation identifier collision across scopes returns opaque scope conflict", () => {
+  const old = existingReservation({ reservationId: "res-1", tenantId: "tenant-other", idempotencyKey: "other-key" });
+  const result = evaluateReservation(reservationFixture({ ledger: { version: 4, reservations: [old] } }));
+  assert.equal(result.outcome, "scope_conflict");
+  assert.equal(result.code, "RESERVATION_ID_SCOPE_MISMATCH");
+  assert.equal("tenantId" in result, false);
 });
 
 test("duplicate ledger idempotency keys and duplicate reservation IDs fail closed", () => {
