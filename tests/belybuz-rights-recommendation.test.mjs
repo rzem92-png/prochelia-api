@@ -1,3 +1,5 @@
+import test from "node:test";
+import assert from "node:assert/strict";
 import { creatorDataRightsReviewRecommendationPreflight as rightsReviewRecommendationPreflight } from "../src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js";
 const rightsReviewRecommendationBase=()=>{
  const now=1000000, f=n=>String.fromCharCode(96+n).repeat(64);
