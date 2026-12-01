@@ -4,7 +4,7 @@
 A pure candidate validator binds the preceding transaction-receipt signature candidate to a caller-supplied policy snapshot, expected signer/key pins, key snapshot fingerprint, policy fingerprint and revocation snapshot fingerprint/version.
 
 ## Integration binding
-The upstream receipt-signature verifier exposes `signedAtMs` from the exact signature envelope it verified. This preflight binds freshness to that verified timestamp; callers must not synthesize or override it.
+The upstream receipt-signature verifier exposes `signedAtMs` plus the exact tenant/event/consumer, issuer, key ID, algorithm, signer-key fingerprint, key-snapshot fingerprint and revocation policy/fingerprint it validated. This preflight binds all these values to the supplied snapshots and policy; callers must not synthesize or override them.
 
 ## Controls
 - Exact schemas and scope (tenant/event/consumer/purpose).
