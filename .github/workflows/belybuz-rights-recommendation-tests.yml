@@ -34,6 +34,12 @@ on:
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "tests/belybuz-rights-recommendation.test.mjs"
+      - "src/belybuz/orbit/creator-data-rights-ledger-append-envelope-preflight.js"
+      - "tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs"
+      - "src/belybuz/orbit/creator-data-rights-ledger-idempotency-preflight.js"
+      - "tests/belybuz-rights-ledger-idempotency-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
+      - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
 
 permissions:
