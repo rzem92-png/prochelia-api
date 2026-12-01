@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { listPublicTools, getPublicTool, normalizeCatalogueQuery, validateCatalogue } from "../src/belybuz/catalogue/service.js";
 import { createToolRequest, transitionToolRequest, canUserEditRequest, userEditableFields } from "../src/belybuz/orbit/request-lifecycle.js";
+import { discoverTools } from "../src/belybuz/orbit/discovery-service.js";
 
 const actor = (role, actorId = role, userId = undefined, tenantId = "t1") => ({ role, actorId, userId, tenantId });
 const manifest = { tools: [
@@ -112,4 +113,30 @@ test("request rejects unknown fields instead of silently accepting them", () => 
   assert.equal(r.ok, false);
   assert.ok(r.errors.some((e) => e.includes("unexpected fields")));
   assert.ok(r.errors.some((e) => e.includes("unexpected context fields")));
+});
+
+test("ORBIT creator discovery only returns approved public available tools", () => {
+  const r = discoverTools(manifest, "search");
+  assert.equal(r.outcome, "tool_found");
+  assert.deepEqual(r.matches.map((m) => m.id), ["CB-003"]);
+  assert.ok(r.matches.every((m) => m.status === "available" && m.visibility === "public"));
+});
+
+test("ORBIT internal discovery can identify related planned tools without exposing them to creators", () => {
+  const r = discoverTools(manifest, "live studio", { audience: "orbit" });
+  assert.equal(r.outcome, "candidate_gap_with_related_specs");
+  assert.ok(r.matches.some((m) => m.id === "CB-020" && m.status === "prototype"));
+  assert.equal(discoverTools(manifest, "live studio").outcome, "candidate_gap");
+});
+
+test("discovery is bounded, deterministic and does not execute workflow actions", () => {
+  const a = discoverTools(manifest, "tool search", { audience: "orbit", limit: 50 });
+  const b = discoverTools(manifest, "tool search", { audience: "orbit", limit: 10 });
+  assert.deepEqual(a.matches, b.matches);
+  assert.ok(a.matches.length <= 10);
+  assert.ok(a.matches.every((m) => !("notes" in m)));
+});
+
+test("empty discovery query asks for clarification instead of scanning", () => {
+  assert.equal(discoverTools(manifest, "   ").outcome, "clarification_needed");
 });
