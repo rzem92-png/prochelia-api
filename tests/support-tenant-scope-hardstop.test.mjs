@@ -13,6 +13,8 @@ test("support cases, global dashboard and manager resolve fail closed before D1 
     ["GET","/api/support/cases"],
     ["GET","/api/support/cases?status=OPEN"],
     ["POST","/api/support/cases"],
+    ["POST","/api/complaints"],
+    ["POST","/api/%63omplaints?retry=ignored"],
     ["POST","/api/support/cases/resolve"],
     ["GET","/api/support/dashboard"]
   ];
@@ -20,7 +22,7 @@ test("support cases, global dashboard and manager resolve fail closed before D1 
     const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
     assert.equal(response.status,503,method+" "+path);
     const payload=await response.json();
-    assert.equal(payload.error,"SUPPORT_TENANT_SCOPE_NOT_READY",method+" "+path);
+    assert.equal(payload.error,path.toLowerCase().includes("complaints")?"COMPLAINT_SCOPE_NOT_READY":"SUPPORT_TENANT_SCOPE_NOT_READY",method+" "+path);
     assert.equal(payload.read_enabled,false);
     assert.equal(payload.write_enabled,false);
     assert.equal(payload.tenant_scoped,false);
@@ -36,13 +38,14 @@ test("normalized path aliases cannot bypass support containment",async()=>{
     ["GET","/api/%2573upport/cases"],
     ["GET","/api/support/./cases"],
     ["GET","/api/unsafe/../support/cases"],
+    ["POST","/api/%2563omplaints"],
     ["POST","/api/support/cases/resolve/"],
     ["GET","/api/%73upport/dashboard?filter=ignored"]
   ];
   for(const [method,path] of cases){
     const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
     assert.equal(response.status,503,path+" "+method);
-    assert.equal((await response.json()).error,"SUPPORT_TENANT_SCOPE_NOT_READY",path);
+    assert.equal((await response.json()).error,path.toLowerCase().includes("complaints")?"COMPLAINT_SCOPE_NOT_READY":"SUPPORT_TENANT_SCOPE_NOT_READY",path);
   }
   assert.equal(statements.length,0,"encoded, repeated-slash and dot-segment aliases must remain blocked without SQL");
 });
@@ -52,7 +55,8 @@ test("unsupported methods return 405 with the route's allowed methods before D1"
   const checks=[
     ["/api/support/cases","PUT","GET, POST"],
     ["/api/support/cases/resolve","DELETE","POST"],
-    ["/api/support/dashboard","PATCH","GET"]
+    ["/api/support/dashboard","PATCH","GET"],
+    ["/api/complaints","PUT","POST"]
   ];
   for(const [path,method,allow] of checks){
     const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
