@@ -23,7 +23,7 @@ const jurisdiction=v=>typeof v==="string"&&/^(EU|[A-Z]{2})$/.test(v);
 function evaluate(x){
  if(!exact(x,INPUT))return blocked("INPUT_SHAPE");
  const {request:r,identity:i,policy:p,inventory:a,scope:s,nowMs}=x;
- if(!exact(r,REQUEST)||!exact(i,IDENTITY)||!exact(p,POLICY)||!exact(s,SCOPE)||!safeArray(a,0,50))return blocked("SHAPE_INVALID");
+ if(!exact(r,REQUEST)||!exact(i,IDENTITY)||!exact(p,POLICY)||!exact(s,SCOPE)||!safeArray(a,0,50)||!safeArray(p.allowedRights,1,6)||!safeArray(p.dataClassAllowlist,1,30))return blocked("SHAPE_INVALID");
  const ids=[r.requestId,r.subjectId,r.tenantId,r.subjectType,r.rightType,r.status,r.policyId,r.policyVersion,r.purpose,i.subjectId,i.tenantId,i.actorId,i.verifierId,i.verifierRole,i.verificationStatus,i.method,p.policyId,p.version,p.jurisdiction,s.requestId,s.subjectId,s.tenantId,s.actorId,s.purpose];
  if(!ids.every(id)||!jurisdiction(r.jurisdiction)||!jurisdiction(p.jurisdiction)||!hashesValid([r.requestFingerprint,r.identityProofFingerprint,r.policyFingerprint,i.proofFingerprint,p.fingerprint])||!timesValid([r.receivedAtMs,r.deadlineAtMs,i.verifiedAtMs,i.expiresAtMs,p.expiresAtMs,nowMs]))return blocked("IDENTITY_TIME_OR_FINGERPRINT_INVALID");
  if(r.subjectType!=="individual"||!RIGHTS.has(r.rightType)||!["received","submitted"].includes(r.status)||r.receivedAtMs>nowMs||r.deadlineAtMs<=nowMs||r.deadlineAtMs<=r.receivedAtMs||r.purpose!=="creator_data_rights_request_preflight")return blocked("REQUEST_INVALID_OR_EXPIRED");
