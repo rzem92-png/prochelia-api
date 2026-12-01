@@ -34,7 +34,7 @@ test("catalogue validation rejects duplicate IDs and available tools without evi
   assert.equal(r.ok, false);
   assert.ok(r.errors.some((e) => e.includes("duplicate id")));
   assert.ok(r.errors.some((e) => e.includes("requires valid evidence")));
-  assert.ok(r.errors.some((e) => e.includes("requires explicit visibility")));
+  assert.ok(r.errors.some((e) => e.includes("visibility invalid")));
   assert.deepEqual(listPublicTools({ tools: [{ id: "CB-003", name: "A", status: "available" }, { id: "CB-003", name: "B", status: "spec" }] }), []);
 });
 
