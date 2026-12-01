@@ -8,15 +8,15 @@ const HASH=/^[a-f0-9]{64}$/;
 const SOURCES=["tenant_policy_registry","external_key_registry","manual_pin_record"];
 const tm=v=>Number.isSafeInteger(v)&&v>=0;
 const blocked=code=>({outcome:"blocked",code,pinSnapshotFingerprintConsistent:false,anchorPublicKeyFingerprintConsistent:false,expectedAnchorPinMatched:false,scopeBound:false,trustAnchorProvenanceVerified:false,rootTrustVerified:false,authorityVerified:false,keyTrustVerified:false,revocationVerified:false,sourceAuthorized:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false});
-function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
+function snapshotExact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return null;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return null;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return null;const out=Object.create(null);for(const k of keys){const d=Object.getOwnPropertyDescriptor(v,k);if(!d||!Object.hasOwn(d,"value")||!d.enumerable)return null;out[k]=d.value}return out}catch{return null}}
 const id=v=>typeof v==="string"&&ID.test(v),hash=v=>typeof v==="string"&&HASH.test(v);
 function decode(v){try{if(typeof v!=="string"||!/^[A-Za-z0-9_-]+$/.test(v))return null;const padded=v.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(v.length/4)*4,"=");const bin=atob(padded),out=Uint8Array.from(bin,c=>c.charCodeAt(0));const canonical=btoa(String.fromCharCode(...out)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");return canonical===v?out:null}catch{return null}}
 function canonicalPin(p){return JSON.stringify({policyId:p.policyId,policyVersion:p.policyVersion,tenantId:p.tenantId,eventId:p.eventId,consumer:p.consumer,issuer:p.issuer,anchorId:p.anchorId,anchorKeyId:p.anchorKeyId,anchorFingerprint:p.anchorFingerprint,source:p.source,status:p.status,approvedAtMs:p.approvedAtMs,expiresAtMs:p.expiresAtMs,observedAtMs:p.observedAtMs,snapshotExpiresAtMs:p.snapshotExpiresAtMs})}
 async function sha256(bytes){const d=await globalThis.crypto.subtle.digest("SHA-256",bytes);return [...new Uint8Array(d)].map(v=>v.toString(16).padStart(2,"0")).join("")}
 async function evaluate(x){
- if(!exact(x,INPUT))return blocked("INPUT_SHAPE");
- const{scope,anchor:a,pinSnapshot:p,expectedAnchorFingerprint:expectedAnchor,expectedPinFingerprint:expectedPin,nowMs}=x;
- if(!exact(scope,SCOPE)||!exact(a,ANCHOR)||!exact(p,PIN))return blocked("SHAPE_INVALID");
+ const root=snapshotExact(x,INPUT);if(!root)return blocked("INPUT_SHAPE");
+ const scope=snapshotExact(root.scope,SCOPE),a=snapshotExact(root.anchor,ANCHOR),p=snapshotExact(root.pinSnapshot,PIN),expectedAnchor=root.expectedAnchorFingerprint,expectedPin=root.expectedPinFingerprint,nowMs=root.nowMs;
+ if(!scope||!a||!p)return blocked("SHAPE_INVALID");
  const ids=[scope.tenantId,scope.eventId,scope.consumer,scope.purpose,a.anchorId,a.issuer,a.keyId,a.tenantId,a.eventId,a.consumer,a.algorithm,a.status,a.purpose,p.policyId,p.policyVersion,p.tenantId,p.eventId,p.consumer,p.issuer,p.anchorId,p.anchorKeyId,p.source,p.status];
  const hashes=[a.fingerprint,p.anchorFingerprint,p.policyFingerprint,expectedAnchor,expectedPin];
  const times=[a.issuedAtMs,a.expiresAtMs,a.observedAtMs,a.snapshotExpiresAtMs,p.approvedAtMs,p.expiresAtMs,p.observedAtMs,p.snapshotExpiresAtMs,nowMs];
