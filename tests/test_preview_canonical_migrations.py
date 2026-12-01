@@ -94,6 +94,7 @@ for sql, params in [
     ("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'", ()),
     ("DELETE FROM tenant_memberships WHERE id='m1'", ()),
     ("UPDATE tenant_memberships SET tenant_id='t-owner-move' WHERE id='m1'", ()),
+    ("UPDATE tenant_memberships SET user_id='u2' WHERE id='m1'", ()),
 ]:
     try:
         db.execute(sql, params)
