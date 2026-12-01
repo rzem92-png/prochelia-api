@@ -4,13 +4,14 @@
 -- This guard does not replace server-side authorization or an audited transfer workflow.
 
 CREATE TRIGGER IF NOT EXISTS trg_tenant_membership_preserve_last_owner_update
-BEFORE UPDATE OF tenant_id, role, status ON tenant_memberships
+BEFORE UPDATE OF tenant_id, role, status, user_id ON tenant_memberships
 WHEN OLD.role = 'OWNER'
   AND OLD.status = 'ACTIVE'
   AND (
     NEW.tenant_id <> OLD.tenant_id
     OR NEW.role <> 'OWNER'
     OR NEW.status <> 'ACTIVE'
+    OR NEW.user_id <> OLD.user_id
   )
   AND (
     SELECT COUNT(*)
