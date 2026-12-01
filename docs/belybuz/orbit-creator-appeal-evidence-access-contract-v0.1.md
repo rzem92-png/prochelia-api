@@ -6,7 +6,7 @@
 Prevent a proposed appeal-review evidence request from widening into full-content access, cross-tenant access, unredacted disclosure, stale reviewer authorization, or evidence outside the appealed decision.
 
 ## Preconditions checked (metadata only)
-- The appeal is in review_in_progress, assigned to the reviewer, and its review window is current.
+- The appeal is in review_in_progress, assigned to the reviewer, and its review window is current. Submission follows the finalized decision; review starts no earlier than submission and neither timestamp is in the future.
 - The decision is finalized and bound to appeal ID, creator, tenant, decision version and fingerprint.
 - Reviewer/actor/user/tenant IDs agree and the reviewer snapshot is active with an authorization fingerprint and expiry.
 - Request purpose is exactly creator_appeal_evidence_access_preflight; request expiry is future, at most 15 minutes after request time.
