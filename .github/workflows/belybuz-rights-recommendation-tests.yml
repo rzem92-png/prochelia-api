@@ -1,3 +1,6 @@
+name: BELYBUZ rights recommendation isolated tests
+
+on:
   pull_request:
     paths:
       - "docs/belybuz/creator-data-rights-decision-ledger-contract-v0.1.json"
