@@ -22,10 +22,11 @@ function deniedDb(role) {
               status: "active", created_at: null, updated_at: null, session_id: "manager-session"
             };
           }
+          if (sql.includes("FROM security_rate_limits")) return null;
           throw new Error("UNEXPECTED_FINANCE_QUERY");
         },
         async all() { throw new Error("UNEXPECTED_FINANCE_READ"); },
-        async run() { throw new Error("UNEXPECTED_FINANCE_WRITE"); }
+        async run() { return { success: true, meta: { changes: 1 } }; }
       };
     }
   };
@@ -93,8 +94,12 @@ test("privileged roles are denied across finance workspace routes before schema/
       const payload = await response.json();
       assert.equal(response.status, 403, `${role} ${method} ${path} got ${response.status}: ${JSON.stringify(payload)}`);
       assert.equal(payload.error, "FORBIDDEN", `${role} ${method} ${path}`);
-      assert.equal(db.statements.length, 1, "only authentication's session lookup may touch D1");
-      assert.ok(db.statements[0].sql.includes("FROM sessions s"), "no schema readiness or finance data query is allowed");
+      const sql = db.statements.map(call => call.sql);
+      assert.ok(sql.some(statement => statement.includes("FROM sessions s")), "session authentication must execute");
+      assert.equal(sql.some(statement => /sqlite_master|payment_transactions|finance_workspace_entries|payout_requests|finance_resolution_cases/i.test(statement)), false,
+        "privileged role must not query finance schema readiness or finance data");
+      assert.equal(sql.some(statement => /INSERT INTO security_rate_limits/i.test(statement)), method === "POST",
+        "mutating routes may be preceded only by the global rate-limit counter, not finance writes");
     }
   }
 });
