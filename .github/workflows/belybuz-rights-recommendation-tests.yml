@@ -70,7 +70,10 @@ on:
       - "tests/belybuz-rights-decision.test.mjs"
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"\n      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"\n      - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"\n      - ".github/workflows/belybuz-rights-recommendation-tests.yml"
+      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
+      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
+      - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
