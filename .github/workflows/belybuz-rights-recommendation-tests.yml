@@ -158,6 +158,7 @@ on:
       - "belybuz/source-attestation-root-chain-descriptor-snapshot-hardening-20261201"
       - "belybuz/root-signature-preflight-descriptor-snapshot-hardening-20261201"
       - "belybuz/combined-trust-policy-reconciliation-stack-20261201"
+      - "belybuz/combined-root-trust-revocation-reconciliation-clean-20261201"
     paths:
       - "src/belybuz/orbit/creator-data-rights-outbox-source-attestation-signature-verification-preflight.js"
       - "tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs"
