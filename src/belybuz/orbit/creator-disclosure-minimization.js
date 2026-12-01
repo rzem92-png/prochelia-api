@@ -31,6 +31,6 @@ function evaluate(input){
   if(f.value.trim().length===0)return blocked("FIELD_EMPTY");
   approved.push({field:f.field,valueFingerprint:f.valueFingerprint});
  }
- return {outcome:"disclosure_preflight_eligible",creatorId:s.creatorId,tenantId:s.tenantId,approvedFields:approved,approvedFieldCount:approved.length,rawValuesReturned:false,contactDataDisclosure:false,protectedDataDisclosure:false,profileDisclosed:false,consentVerified:false,consentProofRequired:true,rankingAllowed:false,executionAllowed:false};
+ return {outcome:"disclosure_preflight_valid",preflightValid:true,disclosureReady:false,creatorId:s.creatorId,tenantId:s.tenantId,approvedFields:approved,approvedFieldCount:approved.length,rawValuesReturned:false,contactDataDisclosure:false,protectedDataDisclosure:false,profileDisclosed:false,consentVerified:false,consentProofVerified:false,consentProofRequired:true,publicationAllowed:false,matchingAllowed:false,rankingAllowed:false,executionAllowed:false};
 }
 export function creatorDisclosureMinimization(input){try{return evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
