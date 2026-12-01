@@ -72,7 +72,13 @@ export function createToolRequest(input, trustedContext, now = new Date()) {
   const requestText = boundedText(input?.request_text, 2000);
   const inputMode = input?.input_mode ?? "text";
   const consent = input?.reuse_consent ?? "ask_before_reusing";
+  const allowedTopLevel = new Set(["request_text", "input_mode", "context", "reuse_consent"]);
+  const unexpectedTopLevel = Object.keys(input || {}).filter((key) => !allowedTopLevel.has(key));
+  const allowedContext = new Set(["creator_vertical", "desired_outcome", "constraints", "availability_minutes_per_week"]);
+  const unexpectedContext = Object.keys(input?.context || {}).filter((key) => !allowedContext.has(key));
 
+  if (unexpectedTopLevel.length) errors.push(`unexpected fields: ${unexpectedTopLevel.join(",")}`);
+  if (unexpectedContext.length) errors.push(`unexpected context fields: ${unexpectedContext.join(",")}`);
   if (!requestText || typeof input?.request_text !== "string" || input.request_text.length > 2000) errors.push("request_text must be 1..2000 characters");
   if (!ALLOWED_INPUT_MODES.has(inputMode)) errors.push("input_mode invalid");
   if (!ALLOWED_REUSE_CONSENT.has(consent)) errors.push("reuse_consent invalid");
