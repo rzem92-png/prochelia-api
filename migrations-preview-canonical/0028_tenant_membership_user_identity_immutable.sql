@@ -6,7 +6,7 @@
 
 CREATE TRIGGER IF NOT EXISTS trg_tenant_membership_user_identity_immutable
 BEFORE UPDATE OF user_id ON tenant_memberships
-WHEN NEW.user_id <> OLD.user_id
+WHEN NEW.user_id IS NOT OLD.user_id
 BEGIN
   SELECT RAISE(ABORT, 'IMMUTABLE_TENANT_MEMBERSHIP_USER_ID');
 END;
