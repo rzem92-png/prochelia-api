@@ -4,7 +4,9 @@
  * Creator-facing results are restricted to published Available tools.
  * The audience must be derived by a future route from verified server auth; never trust a client flag.
  */
-import { validateCatalogue } from "../catalogue/service.js";\n\nconst STOP_WORDS = new Set(["the", "and", "for", "with", "need", "want", "tool", "make", "help", "create", "from", "that", "this", "une", "des", "pour", "avec", "les", "qui", "quoi", "mon", "ma"]);
+import { validateCatalogue } from "../catalogue/service.js";
+
+const STOP_WORDS = new Set(["the", "and", "for", "with", "need", "want", "tool", "make", "help", "create", "from", "that", "this", "une", "des", "pour", "avec", "les", "qui", "quoi", "mon", "ma"]);
 const MIN_SCORE = 2;
 const VALID_STATUSES = new Set(["idea", "spec", "prototype", "development", "tests", "security_review", "staging", "available", "iteration", "retired"]);
 const ID_PATTERN = /^[A-Z]{2,4}-\d{3}$/;
