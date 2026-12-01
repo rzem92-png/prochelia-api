@@ -100,6 +100,7 @@ export function transitionToolRequest(request, nextStatus, actor, options = {}, 
   if (nextStatus === "withdrawn" && (typeof actor.userId !== "string" || !actor.userId.trim() || actor.userId.trim() !== request.owner_id.trim())) return { ok: false, reason: "OWNER_ONLY_WITHDRAWAL" };
   if (nextStatus === "available") {
     const evidence = options?.releaseEvidence;
+    if (evidence === undefined) return { ok: false, reason: "RELEASE_EVIDENCE_INCOMPLETE" };
     if (!isRecord(evidence) || Object.keys(evidence).some((key) => !RELEASE_EVIDENCE_KEYS.includes(key)) || Object.values(evidence).some((value) => typeof value !== "boolean")) return { ok: false, reason: "RELEASE_EVIDENCE_INVALID" };
     if (RELEASE_EVIDENCE_KEYS.some((key) => evidence[key] !== true)) return { ok: false, reason: "RELEASE_EVIDENCE_INCOMPLETE" };
   }
