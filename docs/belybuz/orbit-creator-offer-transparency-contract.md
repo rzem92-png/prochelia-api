@@ -3,7 +3,7 @@
 Pure calculator/eligibility guard. It does not rank, recommend, promise earnings, reserve work, pay, or execute.
 
 ## Values shown
-Gross offer, platform fee, creator-estimated costs, net estimate, fee basis points, estimated net hourly value, currency, duration, deliverable count, required skills, payment terms and risk disclosure.
+Gross offer, platform fee, creator-estimated costs, net estimate, fee basis points rounded upward to avoid understating fees, estimated net hourly value, currency, duration, deliverable count, required skills, payment terms and risk disclosure.
 
 ## Fail-closed policy
 Reject malformed/non-safe numbers, unknown fields, duplicate or invalid skills, unsupported or duplicate currency allowlist entries, invalid fee policy, fee above policy cap, nonpositive net, net below minimum, excessive duration/deliverables, expired/stale postings and future post dates.
