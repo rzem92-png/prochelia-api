@@ -532,3 +532,5 @@ test("Creator offer rejects hourly value overflow",()=>{const x=creatorOfferFixt
 test("Creator offer guard fails closed on accessor and proxy input",()=>{const x=creatorOfferFixture();Object.defineProperty(x.offer,"grossMinor",{enumerable:true,get(){throw Error("blocked")}});assert.equal(evaluateCreatorOfferTransparency(x).outcome,"invalid");const y=new Proxy(creatorOfferFixture(),{ownKeys(){throw Error("hostile")}});assert.deepEqual(evaluateCreatorOfferTransparency(y),{outcome:"invalid",code:"INPUT_SHAPE"})});
 
 test("Creator offer fee cap exact boundary passes and one minor unit over fails",()=>{const x=creatorOfferFixture();x.policy.maxFeeBps=500;assert.equal(evaluateCreatorOfferTransparency(x).outcome,"discovery_eligible");x.offer.platformFeeMinor=501;assert.ok(evaluateCreatorOfferTransparency(x).codes.includes("FEE_CAP_EXCEEDED"))});
+
+test("Creator offer policy rejects duplicate currency allowlist entries",()=>{const x=creatorOfferFixture();x.policy.allowedCurrencies=["EUR","EUR"];assert.equal(evaluateCreatorOfferTransparency(x).code,"POLICY_INVALID")});
