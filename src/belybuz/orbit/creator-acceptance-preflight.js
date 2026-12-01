@@ -27,6 +27,8 @@ function unsafe(input){
  if(!CONSENT.every(k=>c[k]===true))return blocked("CONSENT_INCOMPLETE");
  const fee=o.grossMinor-o.netMinor;
  if(fee<0)return blocked("NET_VALUE_INVALID");
+ const disclosedBps=fee===0?0:Number((BigInt(fee)*10000n+BigInt(o.grossMinor)-1n)/BigInt(o.grossMinor));
+ if(disclosedBps!==o.feeBps)return blocked("FEE_DISCLOSURE_MISMATCH");
  return {outcome:"eligible_for_separate_acceptance",offerId:o.offerId,creatorId:o.creatorId,tenantId:o.tenantId,requesterId:s.requesterId,offerVersion:o.version,termsFingerprint:o.termsFingerprint,requestKey,acceptedSnapshot:{currency:o.currency,grossMinor:o.grossMinor,feeMinor:fee,netMinor:o.netMinor,feeBps:o.feeBps},executionAllowed:false,contractFinalized:false,paymentAuthorized:false};
 }
 export function creatorAcceptancePreflight(input){try{return unsafe(input)}catch{return blocked("UNSAFE_INPUT")}}
