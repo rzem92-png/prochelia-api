@@ -3684,6 +3684,7 @@ handle = async function(request,env){
       return json({ok:false,error:'INVALID_PATH_ENCODING',version:VERSION},400);
     }
     const blockedSupportMethods={
+      '/api/complaints':['POST'],
       '/api/support/cases':['GET','POST'],
       '/api/support/cases/resolve':['POST'],
       '/api/support/dashboard':['GET']
@@ -3693,7 +3694,7 @@ handle = async function(request,env){
       if(!allowed.includes(preflightMethod)){
         return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
       }
-      return json({ok:false,error:'SUPPORT_TENANT_SCOPE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
+      return json({ok:false,error:supportContainmentPath==='/api/complaints'?'COMPLAINT_SCOPE_NOT_READY':'SUPPORT_TENANT_SCOPE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
     }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
