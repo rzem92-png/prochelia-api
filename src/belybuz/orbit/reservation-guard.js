@@ -59,7 +59,7 @@ function sameEstimate(a, b) {
  * Records are snapshot data. Only status=reserved with expiresAtMs>nowMs
  * counts against caps. Replays never create a second reservation.
  */
-export function evaluateReservation(input) {
+function evaluateReservationUnsafe(input) {
   const codes = [];
   if (!exactRecord(input, INPUT_KEYS)) return invalid(["INPUT_SHAPE"]);
   if (!exactRecord(input.scope, SCOPE_KEYS)) codes.push("SCOPE_SHAPE");
@@ -155,4 +155,13 @@ export function evaluateReservation(input) {
     totals: Object.freeze(totals),
     remaining: Object.freeze(remaining),
   };
+}
+
+
+export function evaluateReservation(input) {
+  try {
+    return evaluateReservationUnsafe(input);
+  } catch {
+    return invalid(["UNSAFE_INPUT"]);
+  }
 }
