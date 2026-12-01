@@ -101,6 +101,43 @@ test("inactive tenant or membership cannot read even if context is stale", async
   assert.equal(await readTenantResource(d1, { ...base, resourceId: "a1" }), null);
 });
 
+test("required role policy is bound in SQL before list cursor and LIMIT", async () => {
+  const { d1, sqlite } = makeD1();
+  const statements = [];
+  const recordingD1 = {
+    prepare(sql) {
+      const statement = d1.prepare(sql);
+      return {
+        bind(...params) {
+          statements.push({ sql, params });
+          const bound = statement.bind(...params);
+          return { all() { return bound.all(); } };
+        }
+      };
+    }
+  };
+
+  const resourcePage = await listTenantResources(recordingD1, { ...base, requiredRoles: ["OWNER"], limit: 1 });
+  assert.deepEqual(resourcePage.items.map(row => row.id), ["a1"]);
+  assert.equal(resourcePage.nextCursor, "a1");
+  assert.match(statements[0].sql, /m\\.role IN \\(\\?\\)/);
+  assert.ok(statements[0].sql.indexOf("m.role IN") < statements[0].sql.indexOf("cursor_r.id"),
+    "role filtering must occur before cursor validation and LIMIT");
+  assert.deepEqual(statements[0].params, ["s1", "u1", "", "OWNER", "", "", 2]);
+
+  statements.length = 0;
+  const childPage = await listTenantChildResources(recordingD1, { ...childBase, requiredRoles: ["OWNER"], limit: 1 });
+  assert.deepEqual(childPage.items.map(row => row.id), ["child-a1"]);
+  assert.equal(childPage.nextCursor, "child-a1");
+  assert.match(statements[0].sql, /m\\.role IN \\(\\?\\)/);
+  assert.ok(statements[0].sql.indexOf("m.role IN") < statements[0].sql.indexOf("cursor_r.id"));
+  assert.deepEqual(statements[0].params, ["s1", "u1", "", "OWNER", "", "", 2]);
+
+  sqlite.prepare("UPDATE tenant_memberships SET role='MEMBER' WHERE id='m1'").run();
+  const denied = await listTenantResources(recordingD1, { ...base, requiredRoles: ["OWNER"], limit: 1 });
+  assert.deepEqual(denied, { items: [], nextCursor: null }, "role-denied list should return no page");
+});
+
 test("route-level role allowlist is enforced inside the same scoped query", async () => {
   const { d1, sqlite } = makeD1();
   assert.deepEqual(await readTenantResource(d1, { ...base, resourceId: "a1", requiredRoles: ["OWNER"] }), { id: "a1", tenant_id: "t1", title: "A-1" });
