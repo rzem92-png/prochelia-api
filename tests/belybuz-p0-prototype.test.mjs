@@ -4,10 +4,10 @@ import { listPublicTools, getPublicTool, normalizeCatalogueQuery, validateCatalo
 import { createToolRequest, transitionToolRequest, canUserEditRequest, userEditableFields } from "../src/belybuz/orbit/request-lifecycle.js";
 
 const manifest = { tools: [
-  { id: "CB-003", name: "Tool Search", category: "creator", status: "available", summary: "Find tools", version: "1.0", access: "free", tags: ["search"], availability_evidence: ["tests", "review"] },
+  { id: "CB-003", name: "Tool Search", category: "creator", status: "available", visibility: "public", summary: "Find tools", version: "1.0", access: "free", tags: ["search"], availability_evidence: ["tests", "review"] },
   { id: "CB-004", name: "Tool Request", category: "creator", status: "spec", summary: "Request a tool", notes: "internal notes" },
   { id: "CB-020", name: "Live Studio", category: "live", status: "prototype", summary: "Live setup" },
-  { id: "CB-099", name: "Draft Secret", category: "internal", status: "available", summary: "Internal-only", availability_evidence: ["review"] }
+  { id: "CB-099", name: "Draft Secret", category: "internal", status: "available", visibility: "internal", summary: "Internal-only", availability_evidence: ["review"] }
 ] };
 
 test("public catalogue fails closed: only available items with evidence", () => {
@@ -31,6 +31,7 @@ test("catalogue validation rejects duplicate IDs and available tools without evi
   assert.equal(r.ok, false);
   assert.ok(r.errors.some((e) => e.includes("duplicate id")));
   assert.ok(r.errors.some((e) => e.includes("requires evidence")));
+  assert.ok(r.errors.some((e) => e.includes("requires explicit visibility")));
 });
 
 test("request requires server-trusted owner and tenant and validates payload", () => {
@@ -63,8 +64,8 @@ test("no agent can move directly from received to sandbox build", () => {
 });
 
 test("prototype and release states require their gates", () => {
-  assert.equal(transitionToolRequest({ status: "candidate_gap" }, "product_spec", "orbit").reason, "PRODUCT_REVIEW_REQUIRED");
-  assert.equal(transitionToolRequest({ status: "product_spec" }, "approved_prototype", "product_agent").reason, "PROTOTYPE_APPROVAL_REQUIRED");
+  assert.equal(transitionToolRequest({ status: "candidate_gap" }, "product_spec", "orbit").reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ status: "product_spec" }, "approved_prototype", "product_agent").reason, "ACTOR_NOT_AUTHORIZED");
   const r = transitionToolRequest({ status: "release_review" }, "available", "release_approver");
   assert.equal(r.reason, "RELEASE_EVIDENCE_INCOMPLETE");
   const evidence = Object.fromEntries(["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"].map((k) => [k, true]));
