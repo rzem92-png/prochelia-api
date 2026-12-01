@@ -21,7 +21,7 @@ function unsafe(input){
  if(!p.allowedCurrencies.includes(o.currency))return {outcome:"blocked",codes:["CURRENCY_NOT_ALLOWED"]};
  if(o.platformFeeMinor>o.grossMinor||o.creatorCostMinor>=o.grossMinor-o.platformFeeMinor)return {outcome:"blocked",codes:["NET_VALUE_NONPOSITIVE"]};
  const net=o.grossMinor-o.platformFeeMinor-o.creatorCostMinor;
- const feeBpsCeiling=Number((BigInt(o.platformFeeMinor)*10000n+BigInt(o.grossMinor)-1n)/BigInt(o.grossMinor);
+ const feeBpsCeiling=Number((BigInt(o.platformFeeMinor)*10000n+BigInt(o.grossMinor)-1n)/BigInt(o.grossMinor));
  const hourlyBig=BigInt(net)*60n/BigInt(o.durationMinutes);
  if(hourlyBig>BigInt(Number.MAX_SAFE_INTEGER))return invalid("HOURLY_VALUE_OVERFLOW");
  const codes=[];
