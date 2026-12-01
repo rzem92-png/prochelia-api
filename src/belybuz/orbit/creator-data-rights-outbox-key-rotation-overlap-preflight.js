@@ -14,7 +14,7 @@ async function sha256(bytes){const d=await globalThis.crypto.subtle.digest("SHA-
 async function evaluate(input){const x=snapshotExact(input,INPUT);if(!x)return blocked("INPUT_SHAPE");const s=snapshotExact(x.scope,SCOPE),r=snapshotExact(x.rotationSnapshot,ROTATION),c=r&&snapshotExact(r.currentKey,KEY),p=r&&snapshotExact(r.previousKey,KEY);if(!s||!r||!c||!p)return blocked("SHAPE_INVALID");
  if(![s.tenantId,s.eventId,s.consumer,s.purpose,r.issuer,r.tenantId,r.eventId,r.consumer,r.purpose,r.rotationId,c.keyId,p.keyId].every(id)||![r.policyFingerprint,c.keyFingerprint,p.keyFingerprint,x.expectedRotationFingerprint].every(hash)||!tm(x.nowMs)||r.schemaVersion!==1||!HASH.test(r.rotationFingerprint))return blocked("VALUE_INVALID");
  if(s.purpose!=="creator_data_rights_outbox_key_rotation_overlap_preflight"||r.purpose!==s.purpose)return blocked("PURPOSE_INVALID");
- if([s.tenantId,s.eventId,s.consumer].some(k=>s[k]!==r[k]))return blocked("SCOPE_BINDING_INVALID");
+ if(["tenantId","eventId","consumer"].some(k=>s[k]!==r[k]))return blocked("SCOPE_BINDING_INVALID");
  if(!["approved","active"].includes(r.status)||c.status!=="active"||p.status!=="active")return blocked("ROTATION_OR_KEY_STATUS_INVALID");
  if(c.keyId===p.keyId||c.keyFingerprint===p.keyFingerprint)return blocked("KEYS_NOT_DISTINCT");
  const now=x.nowMs;
