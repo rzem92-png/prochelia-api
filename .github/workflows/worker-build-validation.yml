@@ -7,6 +7,10 @@ on:
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
+      - "src/belybuz/orbit/**"
+      - "tests/belybuz-*.test.mjs"
+      - "docs/belybuz/**"
+      - ".github/workflows/belybuz-rights-recommendation-tests.yml"
       - ".github/workflows/worker-build-validation.yml"
   push:
     branches: [main]
