@@ -10,4 +10,4 @@ Pure composition preflight binding root-chain verification candidate, key snapsh
 - Freshness and maximum 2-minute TTL.
 
 ## Non-claims
-Root/key trust, revocation authority and source authorization remain unverified. Revoked status is a structurally bound candidate but downstream must fail closed; this bundle does not authorize actions. No mutation, retry, dispatch or side effect.
+Root/key trust, revocation authority and source authorization remain unverified. Revoked status is blocked; this bundle does not authorize actions. No mutation, retry, dispatch or side effect.
