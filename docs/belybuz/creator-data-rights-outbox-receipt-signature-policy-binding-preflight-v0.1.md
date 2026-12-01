@@ -11,7 +11,7 @@ The upstream receipt-signature verifier exposes `signedAtMs` from the exact sign
 - Expected issuer, key ID, algorithm, key and snapshot fingerprints.
 - Expected key-policy fingerprint and revocation policy version/fingerprint.
 - Recomputed canonical SHA-256 policy fingerprint.
-- Bounded policy validity and evidence freshness.
+- Bounded policy validity and evidence freshness; future-dated or expired key/revocation evidence is rejected.
 - Strict Ed25519/active/not-revoked candidate requirements.
 - Candidate must have all non-authorizing flags false.
 
