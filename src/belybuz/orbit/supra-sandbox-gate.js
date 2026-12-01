@@ -25,7 +25,8 @@ function unsafe(input){
  if(!caps(r.capabilities)||!caps(p.allowedCapabilities)||!n(p.maxCostMinor)||!n(p.maxUnits)||!n(p.maxDurationSeconds)||!n(p.reviewMaxAgeMs)||p.reviewMaxAgeMs===0||!CUR.test(p.currency)||!n(nowMs)||!n(e.reviewedAtMs))return invalid("POLICY_OR_EVIDENCE_SHAPE_INVALID");
  if(s.tenantId!==r.tenantId||s.ownerId!==r.ownerId||a.tenantId!==s.tenantId)return {outcome:"scope_conflict"};
  if(a.role!=="tool_reviewer"||a.userId!==e.reviewerId)return {outcome:"unauthorized"};
- if(p.mode!=="sandbox"||r.mode!=="sandbox"||r.status!=="approved_for_sandbox"||e.approval!=="SANDBOX_ONLY")return {outcome:"blocked",codes:["SANDBOX_APPROVAL_REQUIRED"]};\n if(e.specFingerprint!==r.specFingerprint)return {outcome:"blocked",codes:["SPEC_FINGERPRINT_MISMATCH"]};
+ if(p.mode!=="sandbox"||r.mode!=="sandbox"||r.status!=="approved_for_sandbox"||e.approval!=="SANDBOX_ONLY")return {outcome:"blocked",codes:["SANDBOX_APPROVAL_REQUIRED"]};
+ if(e.specFingerprint!==r.specFingerprint)return {outcome:"blocked",codes:["SPEC_FINGERPRINT_MISMATCH"]};
  if(e.reviewedAtMs>nowMs)return invalid("REVIEW_TIME_IN_FUTURE");
  if(nowMs-e.reviewedAtMs>p.reviewMaxAgeMs)return {outcome:"blocked",codes:["REVIEW_STALE"]};
  if(r.estimate.currency!==p.currency)return invalid("CURRENCY_MISMATCH");
