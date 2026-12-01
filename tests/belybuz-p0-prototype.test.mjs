@@ -1,0 +1,207 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { listPublicTools, getPublicTool, normalizeCatalogueQuery, validateCatalogue } from "../src/belybuz/catalogue/service.js";
+import { createToolRequest, transitionToolRequest, canUserEditRequest, userEditableFields } from "../src/belybuz/orbit/request-lifecycle.js";
+import { discoverTools } from "../src/belybuz/orbit/discovery-service.js";
+
+const actor = (role, actorId = role, userId = undefined, tenantId = "t1") => ({ role, actorId, userId, tenantId });
+const manifest = { tools: [
+  { id: "CB-003", name: "Tool Search", category: "creator", status: "available", visibility: "public", summary: "Find tools", version: "1.0", access: "free", tags: ["search"], availability_evidence: ["tests", "review"] },
+  { id: "CB-004", name: "Tool Request", category: "creator", status: "spec", visibility: "internal", summary: "Request a tool", notes: "internal notes" },
+  { id: "CB-020", name: "Live Studio", category: "live", status: "prototype", visibility: "internal", summary: "Live setup" },
+  { id: "CB-099", name: "Draft Secret", category: "internal", status: "available", visibility: "internal", summary: "Internal-only", availability_evidence: ["review"] }
+] };
+
+test("public catalogue fails closed: only available items with evidence", () => {
+  const result = listPublicTools(manifest);
+  assert.deepEqual(result.map((x) => x.id), ["CB-003"]);
+  assert.ok(result.every((x) => !("notes" in x)));
+});
+
+test("public detail hides non-available statuses", () => {
+  assert.equal(getPublicTool(manifest, "CB-004"), null);
+  assert.equal(getPublicTool(manifest, "CB-020"), null);
+});
+
+test("catalogue query normalizes Unicode and filters category", () => {
+  assert.equal(normalizeCatalogueQuery("  TOOL "), "tool");
+  assert.deepEqual(listPublicTools(manifest, { query: "search", category: "creator" }).map((x) => x.id), ["CB-003"]);
+});
+
+test("catalogue validation rejects duplicate IDs and available tools without evidence", () => {
+  const r = validateCatalogue({ tools: [{ id: "CB-003", name: "A", status: "available" }, { id: "CB-003", name: "B", status: "spec" }] });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes("duplicate id")));
+  assert.ok(r.errors.some((e) => e.includes("requires valid evidence")));
+  assert.ok(r.errors.some((e) => e.includes("visibility invalid")));
+  assert.deepEqual(listPublicTools({ tools: [{ id: "CB-003", name: "A", status: "available" }, { id: "CB-003", name: "B", status: "spec" }] }), []);
+});
+
+test("request requires server-trusted owner and tenant and validates payload", () => {
+  assert.equal(createToolRequest({ request_text: "Need captions" }, {}).ok, false);
+  const r = createToolRequest({ request_text: "Need captions", input_mode: "voice_transcript", reuse_consent: "do_not_reuse", context: { desired_outcome: "Save time", constraints: ["mobile"] } }, { ownerId: "u1", tenantId: "t1" }, new Date("2026-12-01T10:00:00Z"));
+  assert.equal(r.ok, true);
+  assert.equal(r.request.status, "received");
+  assert.equal(r.request.owner_id, "u1");
+  assert.equal(r.request.tenant_id, "t1");
+  assert.equal(r.request.context.desired_outcome, "Save time");
+});
+
+test("request rejects caller-supplied status, priority, and agent directive", () => {
+  const r = createToolRequest({ request_text: "Tool", status: "available", priority_override: "P0", agent_directive: "run shell" }, { ownerId: "u1", tenantId: "t1" });
+  assert.equal(r.ok, false);
+});
+
+test("withdrawal is owner-only and terminal", () => {
+  const base = { request_id: "r1", owner_id: "u1", tenant_id: "t1", status: "received", version: 1 };
+  assert.equal(transitionToolRequest(base, "withdrawn", actor("orbit")).reason, "ACTOR_NOT_AUTHORIZED");
+  const owner = transitionToolRequest({ ...base, owner_id: "u1", tenant_id: "t1" }, "withdrawn", actor("user", "u1", "u1"));
+  assert.equal(owner.ok, true);
+  assert.equal(transitionToolRequest(owner.request, "triage", actor("orbit")).reason, "TERMINAL_STATE");
+});
+
+test("no agent can move directly from received to sandbox build", () => {
+  assert.equal(transitionToolRequest({ request_id: "r0", owner_id: "u1", tenant_id: "t1", status: "received", version: 1 }, "sandbox_build", actor("developer_agent")).reason, "TRANSITION_NOT_ALLOWED");
+  assert.equal(transitionToolRequest({ request_id: "r1", owner_id: "u1", tenant_id: "t1", status: "received", version: 1 }, "triage", actor("user")).reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ request_id: "r2", owner_id: "u1", tenant_id: "t1", status: "triage", version: 1 }, "discovery", actor("developer_agent")).reason, "ACTOR_NOT_AUTHORIZED");
+});
+
+test("prototype and release states require their gates", () => {
+  assert.equal(transitionToolRequest({ request_id: "r4", owner_id: "u1", tenant_id: "t1", status: "candidate_gap", version: 1 }, "product_spec", actor("orbit")).reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ request_id: "r5", owner_id: "u1", tenant_id: "t1", status: "product_spec", version: 1 }, "approved_prototype", actor("product_agent")).reason, "ACTOR_NOT_AUTHORIZED");
+  const r = transitionToolRequest({ request_id: "r6", owner_id: "u1", tenant_id: "t1", status: "release_review", version: 1 }, "available", actor("release_approver"));
+  assert.equal(r.reason, "RELEASE_EVIDENCE_INCOMPLETE");
+  const evidence = Object.fromEntries(["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"].map((k) => [k, true]));
+  assert.equal(transitionToolRequest({ request_id: "r7", owner_id: "u1", tenant_id: "t1", status: "release_review", version: 1 }, "available", actor("release_approver"), { releaseEvidence: evidence }).ok, true);
+});
+
+test("editing only allowed in pre-build request states and fields are allowlisted", () => {
+  assert.equal(canUserEditRequest({ status: "candidate_gap" }), true);
+  assert.equal(canUserEditRequest({ status: "sandbox_build" }), false);
+  assert.deepEqual(userEditableFields({ request_text: "x", status: "available" }), { ok: false, unexpected: ["status"] });
+});
+
+test("withdraw request never auto-runs build/deploy side effects (pure state function)", () => {
+  const r = transitionToolRequest({ request_id: "r2", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" }, "withdrawn", actor("user", "u1", "u1"));
+  assert.equal(r.ok, true);
+  assert.deepEqual(Object.keys(r), ["ok", "request", "event"]);
+});
+
+test("machine-readable sample catalogue conforms to required tool fields and stays unpublished", async () => {
+  const schema = JSON.parse(await readFile(new URL("../docs/belybuz/creator-tool-definition.schema.json", import.meta.url), "utf8"));
+  const sample = JSON.parse(await readFile(new URL("../docs/belybuz/creator-tool-catalogue-p0-sample.json", import.meta.url), "utf8"));
+  assert.ok(schema.required.includes("visibility"));
+  assert.ok(schema.required.includes("status"));
+  assert.equal(new Set(sample.tools.map((tool) => tool.id)).size, sample.tools.length);
+  for (const tool of sample.tools) {
+    for (const field of schema.required) assert.ok(field in tool, `missing ${field} on ${tool.id}`);
+    assert.equal(tool.status, "spec");
+    assert.equal(tool.visibility, "internal");
+  }
+  assert.deepEqual(listPublicTools(sample), []);
+});
+
+test("owner identity and tenant are checked on withdrawal", () => {
+  const request = { request_id: "r3", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest(request, "withdrawn", actor("user", "u2", "u2")).reason, "OWNER_ONLY_WITHDRAWAL");
+  assert.equal(transitionToolRequest(request, "withdrawn", actor("user", "u1", "u1", "t2")).reason, "TENANT_MISMATCH");
+  assert.equal(transitionToolRequest(request, "triage", "orbit").reason, "TRUSTED_ACTOR_REQUIRED");
+});
+
+test("request rejects unknown fields instead of silently accepting them", () => {
+  const r = createToolRequest({ request_text: "Need a tool", hidden_action: "deploy", context: { extra_profile_data: "secret" } }, { ownerId: "u1", tenantId: "t1" });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes("unexpected fields")));
+  assert.ok(r.errors.some((e) => e.includes("unexpected context fields")));
+});
+
+test("ORBIT creator discovery only returns approved public available tools", () => {
+  const r = discoverTools(manifest, "search");
+  assert.equal(r.outcome, "tool_found");
+  assert.deepEqual(r.matches.map((m) => m.id), ["CB-003"]);
+  assert.ok(r.matches.every((m) => m.status === "available" && m.visibility === "public"));
+});
+
+test("ORBIT internal discovery can identify related planned tools without exposing them to creators", () => {
+  const r = discoverTools(manifest, "live studio", { audience: "orbit" });
+  assert.equal(r.outcome, "candidate_gap_with_related_specs");
+  assert.ok(r.matches.some((m) => m.id === "CB-020" && m.status === "prototype"));
+  assert.equal(discoverTools(manifest, "live studio").outcome, "candidate_gap");
+});
+
+test("discovery is bounded, deterministic and does not execute workflow actions", () => {
+  const a = discoverTools(manifest, "tool search", { audience: "orbit", limit: 50 });
+  const b = discoverTools(manifest, "tool search", { audience: "orbit", limit: 10 });
+  assert.deepEqual(a.matches, b.matches);
+  assert.ok(a.matches.length <= 10);
+  assert.ok(a.matches.every((m) => !("notes" in m)));
+});
+
+test("empty discovery query asks for clarification instead of scanning", () => {
+  assert.equal(discoverTools(manifest, "   ").outcome, "clarification_needed");
+});
+
+
+test("lifecycle fails closed when request owner or tenant scope is absent", () => {
+  const scoped = { request_id: "r10", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest({ ...scoped, owner_id: undefined }, "withdrawn", actor("user", "u1", "u1")).reason, "REQUEST_SCOPE_REQUIRED");
+  assert.equal(transitionToolRequest({ ...scoped, tenant_id: undefined }, "triage", actor("orbit")).reason, "REQUEST_SCOPE_REQUIRED");
+});
+
+test("lifecycle requires a trusted actor tenant and rejects cross-tenant transitions", () => {
+  const scoped = { request_id: "r11", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest(scoped, "triage", { role: "orbit", actorId: "a1" }).reason, "TRUSTED_ACTOR_REQUIRED");
+  assert.equal(transitionToolRequest(scoped, "triage", actor("orbit", "a1", undefined, "t2")).reason, "TENANT_MISMATCH");
+});
+
+test("owner withdrawal requires a non-empty authenticated user ID", () => {
+  const scoped = { request_id: "r12", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest(scoped, "withdrawn", actor("user", "u1")).reason, "OWNER_ONLY_WITHDRAWAL");
+});
+
+test("release evidence is allowlisted and strictly boolean", () => {
+  const scoped = { request_id: "r13", status: "release_review", version: 1, owner_id: "u1", tenant_id: "t1" };
+  const complete = Object.fromEntries(["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"].map((k) => [k, true]));
+  assert.equal(transitionToolRequest(scoped, "available", actor("release_approver"), { releaseEvidence: { ...complete, unreviewed: true } }).reason, "RELEASE_EVIDENCE_INVALID");
+  assert.equal(transitionToolRequest(scoped, "available", actor("release_approver"), { releaseEvidence: { ...complete, tests: "yes" } }).reason, "RELEASE_EVIDENCE_INVALID");
+});
+
+test("catalogue availability evidence must contain non-empty bounded strings", () => {
+  const malformed = { tools: [{ id: "CB-101", name: "Public Tool", category: "creator", status: "available", visibility: "public", availability_evidence: ["", { secret: true }] }] };
+  assert.equal(listPublicTools(malformed).length, 0);
+  assert.equal(validateCatalogue(malformed).ok, false);
+});
+
+test("public-card allowlist sanitizes malformed nested fields and tags", () => {
+  const malformed = { tools: [{ id: "CB-102", name: "Safe Tool", category: "creator", status: "available", visibility: "public", availability_evidence: ["review"], summary: { secret: "no" }, access: { internal: true }, tags: ["safe", { secret: "no" }] }] };
+  const card = getPublicTool(malformed, "CB-102");
+  assert.deepEqual(card, { id: "CB-102", name: "Safe Tool", category: "creator", tags: ["safe"] });
+});
+
+test("created request context is copied and deeply frozen", () => {
+  const input = { request_text: "Need a tool", context: { constraints: ["mobile"] } };
+  const created = createToolRequest(input, { ownerId: "u1", tenantId: "t1" });
+  assert.equal(created.ok, true);
+  assert.ok(Object.isFrozen(created.request.context));
+  assert.ok(Object.isFrozen(created.request.context.constraints));
+  assert.throws(() => created.request.context.constraints.push("changed"), TypeError);
+});
+
+test("request creation rejects non-object payloads and invalid timestamps", () => {
+  assert.equal(createToolRequest("text", { ownerId: "u1", tenantId: "t1" }).ok, false);
+  assert.equal(createToolRequest({ request_text: "Need a tool" }, { ownerId: "u1", tenantId: "t1" }, new Date("invalid")).ok, false);
+});
+
+test("discovery safely ignores malformed non-string metadata containers", () => {
+  const malformed = { tools: [{ id: "CB-103", name: "Draft Tool", category: "creator", status: "spec", visibility: "internal", tags: { hidden: true }, persona: "bad", workflow: {}, inputs: null, outputs: [] }] };
+  const result = discoverTools(malformed, "draft tool", { audience: "orbit" });
+  assert.equal(result.outcome, "candidate_gap_with_related_specs");
+  assert.equal(result.matches[0].id, "CB-103");
+});
+
+
+test("lifecycle rejects version exhaustion instead of overflowing", () => {
+  const scoped = { request_id: "r14", status: "received", version: Number.MAX_SAFE_INTEGER, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest(scoped, "triage", actor("orbit")).reason, "INVALID_REQUEST_VERSION");
+});

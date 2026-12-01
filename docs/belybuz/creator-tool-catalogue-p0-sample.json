@@ -66,7 +66,8 @@
         "Localized names and descriptions"
       ],
       "version": "1.0.0",
-      "notes": "Catalogue must distinguish specification, prototype and available."
+      "notes": "Catalogue must distinguish specification, prototype and available.",
+      "visibility": "internal"
     },
     {
       "id": "CB-004",
@@ -143,7 +144,8 @@
         "Localized request UI"
       ],
       "version": "1.0.0",
-      "notes": "API contract is documented separately; implementation not yet verified."
+      "notes": "API contract is documented separately; implementation not yet verified.",
+      "visibility": "internal"
     },
     {
       "id": "CB-012",
@@ -217,7 +219,8 @@
         "Language selector",
         "Uncertainty markers"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "CB-020",
@@ -295,7 +298,8 @@
       "localization": [
         "Localized live setup and safety guidance"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "CB-026",
@@ -368,7 +372,8 @@
       "localization": [
         "Localized reason codes and appeals"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "OR-004",
@@ -444,7 +449,8 @@
       "localization": [
         "Local currency and locale"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "CO-001",
@@ -521,7 +527,8 @@
       "localization": [
         "Locale/currency/tax settings subject to validated rules"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "MU-005",
@@ -589,7 +596,8 @@
       "localization": [
         "Multilingual lyrics and direction"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "RE-003",
@@ -658,7 +666,8 @@
       "localization": [
         "Currency and number formats"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     },
     {
       "id": "IN-004",
@@ -736,7 +745,8 @@
       "localization": [
         "Pilot instructions localized"
       ],
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "visibility": "internal"
     }
   ]
 }
