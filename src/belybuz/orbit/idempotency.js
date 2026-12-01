@@ -13,9 +13,12 @@ function isPlainRecord(value) {
 }
 
 function boundedScope(scope) {
-  return Boolean(isPlainRecord(scope) &&
-    typeof scope.ownerId === "string" && scope.ownerId.trim().length > 0 && scope.ownerId.length <= 128 &&
-    typeof scope.tenantId === "string" && scope.tenantId.trim().length > 0 && scope.tenantId.length <= 128);
+  try {
+    return Boolean(isPlainRecord(scope) &&
+      boundedIdentifier(scope.ownerId) && boundedIdentifier(scope.tenantId));
+  } catch {
+    return false;
+  }
 }
 
 export function validateIdempotencyInput(scope, key, fingerprint) {
