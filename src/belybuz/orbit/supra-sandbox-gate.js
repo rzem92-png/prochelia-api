@@ -20,9 +20,12 @@ function unsafe(input){
  if(!plain(input,INPUT))return invalid("INPUT_SHAPE");
  const {scope:s,request:r,actor:a,policy:p,evidence:e,nowMs}=input;
  if(!plain(s,SCOPE)||!plain(r,REQUEST)||!plain(a,ACTOR)||!plain(p,POLICY)||!plain(e,EVIDENCE))return invalid("SHAPE_INVALID");
- if(![s.tenantId,s.ownerId,r.requestId,r.tenantId,r.ownerId,a.actorId,a.tenantId,e.reviewerId].every(id)||!HASH.test(r.specFingerprint)||!HASH.test(e.specFingerprint)||!amount(r.estimate))return invalid("IDENTITY_OR_ESTIMATE_INVALID");
+ if(![s.tenantId,s.ownerId,r.requestId,r.tenantId,r.ownerId,a.actorId,a.tenantId,e.reviewerId].every(id)||!amount(r.estimate))return invalid("IDENTITY_OR_ESTIMATE_INVALID");
+ if(!HASH.test(r.specFingerprint))return invalid("REQUEST_SPEC_FINGERPRINT_INVALID");
+ if(!HASH.test(e.specFingerprint))return invalid("EVIDENCE_SPEC_FINGERPRINT_INVALID");
  if(a.userId!==null&&!id(a.userId))return invalid("ACTOR_USER_INVALID");
  if(!caps(r.capabilities)||!caps(p.allowedCapabilities)||!n(p.maxCostMinor)||!n(p.maxUnits)||!n(p.maxDurationSeconds)||!n(p.reviewMaxAgeMs)||p.reviewMaxAgeMs===0||!CUR.test(p.currency)||!n(nowMs)||!n(e.reviewedAtMs))return invalid("POLICY_OR_EVIDENCE_SHAPE_INVALID");
+ if(p.allowedCapabilities.some(c=>!SAFE_CAPS.has(c)))return invalid("POLICY_CAPABILITY_INVALID");
  if(s.tenantId!==r.tenantId||s.ownerId!==r.ownerId||a.tenantId!==s.tenantId)return {outcome:"scope_conflict"};
  if(a.role!=="tool_reviewer"||a.userId!==e.reviewerId)return {outcome:"unauthorized"};
  if(p.mode!=="sandbox"||r.mode!=="sandbox"||r.status!=="approved_for_sandbox"||e.approval!=="SANDBOX_ONLY")return {outcome:"blocked",codes:["SANDBOX_APPROVAL_REQUIRED"]};

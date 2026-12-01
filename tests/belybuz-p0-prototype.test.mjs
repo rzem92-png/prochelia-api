@@ -532,3 +532,6 @@ test("Supra gate fails closed on accessor and proxy input",()=>{const x=supraFix
 test("Supra gate returns no build, execute or deployment operation",()=>{const r=evaluateSupraSandboxGate(supraFixture());assert.equal("build" in r,false);assert.equal("execute" in r,false);assert.equal("deploy" in r,false)});
 
 test("Supra sandbox approval must bind to the exact reviewed spec fingerprint",()=>{const x=supraFixture();x.evidence.specFingerprint="b".repeat(64);assert.deepEqual(evaluateSupraSandboxGate(x),{outcome:"blocked",codes:["SPEC_FINGERPRINT_MISMATCH"]})});
+
+test("Supra gate distinguishes invalid request and evidence fingerprint formats",()=>{const x=supraFixture();x.request.specFingerprint="bad";assert.equal(evaluateSupraSandboxGate(x).code,"REQUEST_SPEC_FINGERPRINT_INVALID");const y=supraFixture();y.evidence.specFingerprint="bad";assert.equal(evaluateSupraSandboxGate(y).code,"EVIDENCE_SPEC_FINGERPRINT_INVALID")});
+test("Supra policy cannot allow unsafe capability names",()=>{const x=supraFixture();x.policy.allowedCapabilities=["external_api"];assert.equal(evaluateSupraSandboxGate(x).code,"POLICY_CAPABILITY_INVALID")});
