@@ -15,7 +15,7 @@ function unsafe(input){
  const {offer:o,policy:p,nowMs}=input;
  if(!plain(o,OFFER)||!plain(p,POLICY))return invalid("SHAPE_INVALID");
  if(!id(o.offerId)||!n(o.grossMinor)||o.grossMinor===0||!n(o.platformFeeMinor)||!n(o.creatorCostMinor)||!CUR.test(o.currency)||!n(o.durationMinutes)||o.durationMinutes===0||!n(o.deadlineMs)||!n(o.postedAtMs)||!n(o.deliverableCount)||!n(nowMs)||typeof o.earningsGuaranteed!=="boolean"||typeof o.manipulativeUrgency!=="boolean")return invalid("OFFER_INVALID");
- if(!Array.isArray(p.allowedCurrencies)||p.allowedCurrencies.length===0||p.allowedCurrencies.some(c=>typeof c!=="string"||!CUR.test(c))||!n(p.maxFeeBps)||p.maxFeeBps>10000||!n(p.minNetMinor)||!n(p.maxDurationMinutes)||p.maxDurationMinutes===0||!n(p.maxDeliverables)||p.maxDeliverables===0||!n(p.maxSkillCount)||!n(p.maxAgeMs)||p.maxAgeMs===0)return invalid("POLICY_INVALID");
+ if(!Array.isArray(p.allowedCurrencies)||p.allowedCurrencies.length===0||p.allowedCurrencies.some(c=>typeof c!=="string"||!CUR.test(c))||new Set(p.allowedCurrencies).size!==p.allowedCurrencies.length||!n(p.maxFeeBps)||p.maxFeeBps>10000||!n(p.minNetMinor)||!n(p.maxDurationMinutes)||p.maxDurationMinutes===0||!n(p.maxDeliverables)||p.maxDeliverables===0||!n(p.maxSkillCount)||!n(p.maxAgeMs)||p.maxAgeMs===0)return invalid("POLICY_INVALID");
  if(!skills(o.requiredSkills,p.maxSkillCount))return invalid("SKILLS_INVALID");
  if(typeof o.paymentTerms!=="string"||o.paymentTerms.length>500||typeof o.riskDisclosure!=="string"||o.riskDisclosure.length>500)return invalid("DISCLOSURE_SHAPE_INVALID");
  if(!p.allowedCurrencies.includes(o.currency))return {outcome:"blocked",codes:["CURRENCY_NOT_ALLOWED"]};
