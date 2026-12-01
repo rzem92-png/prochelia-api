@@ -189,6 +189,7 @@ on:
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-outbox-trust-evidence-reconciliation-stack-v0.1.md"
+      - "tests/belybuz-rights-outbox-signed-receipt-transaction-binding-preflight.test.mjs"
 permissions:
   contents: read
 
