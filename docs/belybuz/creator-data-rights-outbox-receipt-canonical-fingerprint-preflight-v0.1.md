@@ -3,7 +3,7 @@
 Pure sandbox integrity check for a receipt's canonical SHA-256 fingerprint.
 
 ## Canonical fields
-Receipt ID, transaction ID, tenant, event, consumer, request fingerprint, idempotency fingerprint, plan fingerprint, outcome, recorded timestamp, commit/rollback markers and issuer ID are serialized in a fixed key order and hashed.
+A protocol-specific domain/version prefix (`prochelia-api:belybuz:receipt-canonical-fingerprint:v0.1`) is prepended before the canonical JSON. Receipt ID, transaction ID, tenant, event, consumer, request fingerprint, idempotency fingerprint, plan fingerprint, outcome, recorded timestamp, commit/rollback markers and issuer ID are serialized in a fixed key order and hashed.
 
 ## Controls
 - Exact schema and canonical field list.
