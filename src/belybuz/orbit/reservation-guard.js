@@ -105,14 +105,16 @@ function evaluateReservationUnsafe(input) {
     records.push(record);
   }
 
-  // Check global reservation ID collision before replay resolution.
-  if (records.some((r) => r.reservationId === candidate.reservationId && (r.tenantId !== scope.tenantId || r.ownerId !== scope.ownerId || r.idempotencyKey !== candidate.idempotencyKey))) {
+  // Reservation IDs are globally collision-checked; idempotency keys are scoped.
+  const idMatch = records.find((r) => r.reservationId === candidate.reservationId);
+  if (idMatch && (idMatch.tenantId !== scope.tenantId || idMatch.ownerId !== scope.ownerId) {
+    return { outcome: "scope_conflict", code: "RESERVATION_ID_SCOPE_MISMATCH" };
+  }
+  if (idMatch && idMatch.idempotencyKey !== candidate.idempotencyKey) {
     return { outcome: "conflict", code: "RESERVATION_ID_COLLISION" };
   }
-  const keyMatches = records.filter((r) => r.idempotencyKey === candidate.idempotencyKey);
-  const foreign = keyMatches.find((r) => r.tenantId !== scope.tenantId || r.ownerId !== scope.ownerId);
-  if (foreign) return { outcome: "scope_conflict", code: "IDEMPOTENCY_KEY_SCOPE_MISMATCH" };
-  const existing = keyMatches.find((r) => r.tenantId === scope.tenantId && r.ownerId === scope.ownerId);
+  const keyMatches = records.filter((r) => r.tenantId === scope.tenantId && r.ownerId === scope.ownerId && r.idempotencyKey === candidate.idempotencyKey);
+  const existing = keyMatches[0];
   if (existing) {
     if (existing.fingerprint !== candidate.fingerprint || !sameEstimate(existing.estimate, candidate.estimate)) return { outcome: "conflict", code: "IDEMPOTENCY_CONTENT_MISMATCH" };
     const effectiveStatus = existing.status === "reserved" && existing.expiresAtMs <= nowMs ? "expired" : existing.status;
