@@ -15,7 +15,8 @@ export function normalizeCatalogueQuery(value) {
 
 function isPublicTool(tool) {
   return tool && tool.status === PUBLIC_STATUS &&
-    typeof tool.id === "string" && typeof tool.name === "string";
+    typeof tool.id === "string" && typeof tool.name === "string" &&
+    Array.isArray(tool.availability_evidence) && tool.availability_evidence.length > 0;
 }
 
 function publicCard(tool) {
