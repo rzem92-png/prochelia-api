@@ -15,7 +15,7 @@ on:
       - "tests/belybuz-rights-ledger-atomic-append-plan-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-ledger-atomic-append-plan-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-ledger-idempotency-preflight.js"
-      - "tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-ledger-atomic-append-plan-preflight.test.mjs"
+      - "tests/belybuz-rights-ledger-idempotency-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
@@ -68,4 +68,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run isolated recommendation preflight tests
-        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs
+        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-ledger-atomic-append-plan-preflight.test.mjs
