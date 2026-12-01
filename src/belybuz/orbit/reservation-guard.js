@@ -107,7 +107,7 @@ function evaluateReservationUnsafe(input) {
 
   // Reservation IDs are globally collision-checked; idempotency keys are scoped.
   const idMatch = records.find((r) => r.reservationId === candidate.reservationId);
-  if (idMatch && (idMatch.tenantId !== scope.tenantId || idMatch.ownerId !== scope.ownerId) {
+  if (idMatch && (idMatch.tenantId !== scope.tenantId || idMatch.ownerId !== scope.ownerId)) {
     return { outcome: "scope_conflict", code: "RESERVATION_ID_SCOPE_MISMATCH" };
   }
   if (idMatch && idMatch.idempotencyKey !== candidate.idempotencyKey) {
