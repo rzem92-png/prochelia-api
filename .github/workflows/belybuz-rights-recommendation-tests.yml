@@ -157,6 +157,7 @@ on:
       - "belybuz/root-signature-preflight-descriptor-snapshot-hardening-20261201"
       - "belybuz/revocation-snapshot-fingerprint-descriptor-hardening-20261201"
       - "belybuz/root-chain-revocation-digest-bundle-snapshot-hardening-20261201"
+      - "belybuz/source-attestation-signature-descriptor-hardening-20261201"
     paths:
 
 permissions:
