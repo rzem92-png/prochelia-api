@@ -13,16 +13,16 @@ test("support cases, global dashboard and manager resolve fail closed before D1 
     ["GET","/api/support/cases"],
     ["GET","/api/support/cases?status=OPEN"],
     ["POST","/api/support/cases"],
-    ["POST","/api/complaints"],
-    ["POST","/api/%63omplaints?retry=ignored"],
+    ["POST","/api/complaints","COMPLAINT_SCOPE_NOT_READY"],
+    ["POST","/api/%63omplaints?retry=ignored","COMPLAINT_SCOPE_NOT_READY"],
     ["POST","/api/support/cases/resolve"],
     ["GET","/api/support/dashboard"]
   ];
-  for(const [method,path] of cases){
+  for(const [method,path,error] of cases){
     const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
     assert.equal(response.status,503,method+" "+path);
     const payload=await response.json();
-    assert.equal(payload.error,path.toLowerCase().includes("complaints")?"COMPLAINT_SCOPE_NOT_READY":"SUPPORT_TENANT_SCOPE_NOT_READY",method+" "+path);
+    assert.equal(payload.error,error,method+" "+path);
     assert.equal(payload.read_enabled,false);
     assert.equal(payload.write_enabled,false);
     assert.equal(payload.tenant_scoped,false);
@@ -38,14 +38,14 @@ test("normalized path aliases cannot bypass support containment",async()=>{
     ["GET","/api/%2573upport/cases"],
     ["GET","/api/support/./cases"],
     ["GET","/api/unsafe/../support/cases"],
-    ["POST","/api/%2563omplaints"],
-    ["POST","/api/support/cases/resolve/"],
-    ["GET","/api/%73upport/dashboard?filter=ignored"]
+    ["POST","/api/%2563omplaints","COMPLAINT_SCOPE_NOT_READY"],
+    ["POST","/api/support/cases/resolve/","SUPPORT_TENANT_SCOPE_NOT_READY"],
+    ["GET","/api/%73upport/dashboard?filter=ignored","SUPPORT_TENANT_SCOPE_NOT_READY"]
   ];
-  for(const [method,path] of cases){
+  for(const [method,path,error] of cases){
     const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
     assert.equal(response.status,503,path+" "+method);
-    assert.equal((await response.json()).error,path.toLowerCase().includes("complaints")?"COMPLAINT_SCOPE_NOT_READY":"SUPPORT_TENANT_SCOPE_NOT_READY",path);
+    assert.equal((await response.json()).error,error,path);
   }
   assert.equal(statements.length,0,"encoded, repeated-slash and dot-segment aliases must remain blocked without SQL");
 });
