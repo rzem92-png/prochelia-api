@@ -45,7 +45,7 @@ function evaluate(input){
   seenRecord.add(r.recordId);seenSource.add(r.sourceFingerprint);seenContent.add(r.contentFingerprint);
   if(!Object.hasOwn(BASIS,r.sourceKind)||r.accessBasis!==BASIS[r.sourceKind])return blocked("SOURCE_BASIS_MISMATCH");
   if(r.sourceStatus!=="active"||r.rightsStatus!=="verified"||r.verificationStatus!=="verified"||r.verifierId===r.sourceOwnerId)return blocked("SOURCE_NOT_QUALIFIED");
-  if(r.observedAtMs>nowMs+MAX_FUTURE_SKEW_MS||r.publishedAtMs>nowMs+MAX_FUTURE_SKEW_MS||r.publishedAtMs>r.observedAtMs+MAX_FUTURE_SKEW_MS||nowMs-r.observedAtMs>MAX_AGE_MS||r.expiresAtMs<=nowMs||r.expiresAtMs>r.publishedAtMs+MAX_SOURCE_LIFETIME_MS)return blocked("SOURCE_TIME_INVALID");
+  if(r.observedAtMs>nowMs+MAX_FUTURE_SKEW_MS||r.publishedAtMs>nowMs+MAX_FUTURE_SKEW_MS||r.publishedAtMs>r.observedAtMs+MAX_FUTURE_SKEW_MS||nowMs-r.observedAtMs>MAX_AGE_MS||r.expiresAtMs<=nowMs||r.expiresAtMs<=r.publishedAtMs||r.expiresAtMs>r.publishedAtMs+MAX_SOURCE_LIFETIME_MS)return blocked("SOURCE_TIME_INVALID");
   eligible.push({recordId:r.recordId,opportunityId:r.opportunityId,sourceKind:r.sourceKind,sourceFingerprint:r.sourceFingerprint,contentFingerprint:r.contentFingerprint,attributionFingerprint:r.attributionFingerprint,expiresAtMs:r.expiresAtMs});
  }
  return {outcome:"source_provenance_preflight_valid",tenantId:scope.tenantId,eligibleRecords:eligible,eligibleCount:eligible.length,sourceProofRequired:true,externalFetchPerformed:false,opportunityCreated:false,matchingAllowed:false,rankingAllowed:false,creatorProfileDisclosure:false,sourceDisclosure:false,executionAllowed:false};
