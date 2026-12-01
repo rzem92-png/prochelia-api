@@ -74,7 +74,10 @@ on:
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
-  push:
+
+      - "src/belybuz/orbit/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight.js"
+      - "tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"  push:
     branches:
       - "belybuz/receipt-canonical-fingerprint-clean-stack-20261201"
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
