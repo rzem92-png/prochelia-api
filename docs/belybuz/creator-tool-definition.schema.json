@@ -205,11 +205,18 @@
       "items": {
         "type": "string",
         "maxLength": 500
-      }
+      },
+      "minItems": 1
     },
     "notes": {
       "type": "string",
       "maxLength": 2000
+    },
+    "visibility": {
+      "enum": [
+        "public",
+        "internal"
+      ]
     }
   }
 }
