@@ -73,9 +73,6 @@ on:
       - "tests/belybuz-rights-decision.test.mjs"
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
-      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
