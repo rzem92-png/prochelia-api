@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { listPublicTools, getPublicTool, normalizeCatalogueQuery, validateCatalogue } from "../src/belybuz/catalogue/service.js";
 import { createToolRequest, transitionToolRequest, canUserEditRequest, userEditableFields } from "../src/belybuz/orbit/request-lifecycle.js";
 
+const actor = (role, actorId = role, userId = undefined, tenantId = "t1") => ({ role, actorId, userId, tenantId });
 const manifest = { tools: [
   { id: "CB-003", name: "Tool Search", category: "creator", status: "available", visibility: "public", summary: "Find tools", version: "1.0", access: "free", tags: ["search"], availability_evidence: ["tests", "review"] },
   { id: "CB-004", name: "Tool Request", category: "creator", status: "spec", summary: "Request a tool", notes: "internal notes" },
@@ -52,25 +53,25 @@ test("request rejects caller-supplied status, priority, and agent directive", ()
 
 test("withdrawal is owner-only and terminal", () => {
   const base = { request_id: "r1", status: "received", version: 1 };
-  assert.equal(transitionToolRequest(base, "withdrawn", "orbit").reason, "ACTOR_NOT_AUTHORIZED");
-  const owner = transitionToolRequest(base, "withdrawn", "owner");
+  assert.equal(transitionToolRequest(base, "withdrawn", actor("orbit")).reason, "ACTOR_NOT_AUTHORIZED");
+  const owner = transitionToolRequest({ ...base, owner_id: "u1", tenant_id: "t1" }, "withdrawn", actor("user", "u1", "u1"));
   assert.equal(owner.ok, true);
-  assert.equal(transitionToolRequest(owner.request, "triage", "orbit").reason, "TERMINAL_STATE");
+  assert.equal(transitionToolRequest(owner.request, "triage", actor("orbit")).reason, "TERMINAL_STATE");
 });
 
 test("no agent can move directly from received to sandbox build", () => {
-  assert.equal(transitionToolRequest({ status: "received" }, "sandbox_build", "developer_agent").reason, "TRANSITION_NOT_ALLOWED");
-  assert.equal(transitionToolRequest({ status: "received" }, "triage", "owner").reason, "ACTOR_NOT_AUTHORIZED");
-  assert.equal(transitionToolRequest({ status: "triage" }, "discovery", "developer_agent").reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ status: "received", tenant_id: "t1" }, "sandbox_build", actor("developer_agent")).reason, "TRANSITION_NOT_ALLOWED");
+  assert.equal(transitionToolRequest({ status: "received", tenant_id: "t1" }, "triage", actor("user")).reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ status: "triage", tenant_id: "t1" }, "discovery", actor("developer_agent")).reason, "ACTOR_NOT_AUTHORIZED");
 });
 
 test("prototype and release states require their gates", () => {
-  assert.equal(transitionToolRequest({ status: "candidate_gap" }, "product_spec", "orbit").reason, "ACTOR_NOT_AUTHORIZED");
-  assert.equal(transitionToolRequest({ status: "product_spec" }, "approved_prototype", "product_agent").reason, "ACTOR_NOT_AUTHORIZED");
-  const r = transitionToolRequest({ status: "release_review" }, "available", "release_approver");
+  assert.equal(transitionToolRequest({ status: "candidate_gap", tenant_id: "t1" }, "product_spec", actor("orbit")).reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ status: "product_spec", tenant_id: "t1" }, "approved_prototype", actor("product_agent")).reason, "ACTOR_NOT_AUTHORIZED");
+  const r = transitionToolRequest({ status: "release_review", tenant_id: "t1" }, "available", actor("release_approver"));
   assert.equal(r.reason, "RELEASE_EVIDENCE_INCOMPLETE");
   const evidence = Object.fromEntries(["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"].map((k) => [k, true]));
-  assert.equal(transitionToolRequest({ status: "release_review" }, "available", "release_approver", { releaseEvidence: evidence }).ok, true);
+  assert.equal(transitionToolRequest({ status: "release_review", tenant_id: "t1" }, "available", actor("release_approver"), { releaseEvidence: evidence }).ok, true);
 });
 
 test("editing only allowed in pre-build request states and fields are allowlisted", () => {
@@ -80,7 +81,7 @@ test("editing only allowed in pre-build request states and fields are allowliste
 });
 
 test("withdraw request never auto-runs build/deploy side effects (pure state function)", () => {
-  const r = transitionToolRequest({ request_id: "r2", status: "received", version: 1 }, "withdrawn", "owner");
+  const r = transitionToolRequest({ request_id: "r2", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" }, "withdrawn", actor("user", "u1", "u1"));
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r), ["ok", "request", "event"]);
 });
@@ -97,4 +98,11 @@ test("machine-readable sample catalogue conforms to required tool fields and sta
     assert.equal(tool.visibility, "internal");
   }
   assert.deepEqual(listPublicTools(sample), []);
+});
+
+test("owner identity and tenant are checked on withdrawal", () => {
+  const request = { request_id: "r3", status: "received", version: 1, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest(request, "withdrawn", actor("user", "u2", "u2")).reason, "OWNER_ONLY_WITHDRAWAL");
+  assert.equal(transitionToolRequest(request, "withdrawn", actor("user", "u1", "u1", "t2")).reason, "TENANT_MISMATCH");
+  assert.equal(transitionToolRequest(request, "triage", "orbit").reason, "TRUSTED_ACTOR_REQUIRED");
 });
