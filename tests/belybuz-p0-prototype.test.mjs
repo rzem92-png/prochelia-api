@@ -33,8 +33,8 @@ test("catalogue validation rejects duplicate IDs and available tools without evi
   const r = validateCatalogue({ tools: [{ id: "CB-003", name: "A", status: "available" }, { id: "CB-003", name: "B", status: "spec" }] });
   assert.equal(r.ok, false);
   assert.ok(r.errors.some((e) => e.includes("duplicate id")));
-  assert.ok(r.errors.some((e) => e.includes("requires evidence")));
-  assert.ok(r.errors.some((e) => e.includes("requires explicit visibility")));
+  assert.ok(r.errors.some((e) => e.includes("requires valid evidence")));
+  assert.ok(r.errors.some((e) => e.includes("requires explicit visibility")));\n  assert.deepEqual(listPublicTools({ tools: [{ id: "CB-003", name: "A", status: "available" }, { id: "CB-003", name: "B", status: "spec" }] }), []);
 });
 
 test("request requires server-trusted owner and tenant and validates payload", () => {
@@ -62,8 +62,8 @@ test("withdrawal is owner-only and terminal", () => {
 
 test("no agent can move directly from received to sandbox build", () => {
   assert.equal(transitionToolRequest({ request_id: "r0", owner_id: "u1", tenant_id: "t1", status: "received", version: 1 }, "sandbox_build", actor("developer_agent")).reason, "TRANSITION_NOT_ALLOWED");
-  assert.equal(transitionToolRequest({ status: "received", tenant_id: "t1" }, "triage", actor("user")).reason, "ACTOR_NOT_AUTHORIZED");
-  assert.equal(transitionToolRequest({ status: "triage", tenant_id: "t1" }, "discovery", actor("developer_agent")).reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ request_id: "r1", owner_id: "u1", tenant_id: "t1", status: "received", version: 1 }, "triage", actor("user")).reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ request_id: "r2", owner_id: "u1", tenant_id: "t1", status: "triage", version: 1 }, "discovery", actor("developer_agent")).reason, "ACTOR_NOT_AUTHORIZED");
 });
 
 test("prototype and release states require their gates", () => {
@@ -72,7 +72,7 @@ test("prototype and release states require their gates", () => {
   const r = transitionToolRequest({ request_id: "r6", owner_id: "u1", tenant_id: "t1", status: "release_review", version: 1 }, "available", actor("release_approver"));
   assert.equal(r.reason, "RELEASE_EVIDENCE_INCOMPLETE");
   const evidence = Object.fromEntries(["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"].map((k) => [k, true]));
-  assert.equal(transitionToolRequest({ status: "release_review", tenant_id: "t1" }, "available", actor("release_approver"), { releaseEvidence: evidence }).ok, true);
+  assert.equal(transitionToolRequest({ request_id: "r7", owner_id: "u1", tenant_id: "t1", status: "release_review", version: 1 }, "available", actor("release_approver"), { releaseEvidence: evidence }).ok, true);
 });
 
 test("editing only allowed in pre-build request states and fields are allowlisted", () => {
@@ -197,4 +197,10 @@ test("discovery safely ignores malformed non-string metadata containers", () => 
   const result = discoverTools(malformed, "draft tool", { audience: "orbit" });
   assert.equal(result.outcome, "candidate_gap_with_related_specs");
   assert.equal(result.matches[0].id, "CB-103");
+});
+
+
+test("lifecycle rejects version exhaustion instead of overflowing", () => {
+  const scoped = { request_id: "r14", status: "received", version: Number.MAX_SAFE_INTEGER, owner_id: "u1", tenant_id: "t1" };
+  assert.equal(transitionToolRequest(scoped, "triage", actor("orbit")).reason, "INVALID_REQUEST_VERSION");
 });
