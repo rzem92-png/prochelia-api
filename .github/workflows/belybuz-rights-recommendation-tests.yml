@@ -22,6 +22,9 @@ on:
       - "docs/belybuz/creator-data-rights-decision-ledger-contract-v0.1.json"
       - "docs/belybuz/creator-data-rights-decision-ledger-adr-v0.1.md"
       - "tests/belybuz-rights-decision-ledger-contract.test.mjs"
+      - "src/belybuz/catalogue/tool-launch-eligibility-preflight.js"
+      - "tests/belybuz-tool-launch-eligibility-preflight.test.mjs"
+      - "docs/belybuz/tool-launch-eligibility-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
@@ -30,6 +33,7 @@ on:
       - "belybuz/creator-data-rights-authority-snapshot-preflight-20261201"
       - "belybuz/creator-data-rights-ledger-contract-20261201"
       - "belybuz/creator-data-rights-ledger-append-envelope-preflight-20261201"
+      - "belybuz/tool-launch-eligibility-preflight-20261201"
       - "belybuz/creator-data-rights-ledger-idempotency-preflight-20261201"
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
@@ -41,6 +45,9 @@ on:
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
+      - "src/belybuz/catalogue/tool-launch-eligibility-preflight.js"
+      - "tests/belybuz-tool-launch-eligibility-preflight.test.mjs"
+      - "docs/belybuz/tool-launch-eligibility-preflight-v0.1.md"
 
 permissions:
   contents: read
