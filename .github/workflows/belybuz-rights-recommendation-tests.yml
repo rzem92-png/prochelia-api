@@ -18,7 +18,6 @@ on:
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-manual-retry-atomic-transaction-plan-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
-      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight.js"
       - "tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs"
@@ -50,9 +49,6 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight.js"
       - "tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight.js"
-      - "tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-manual-retry-state-transition-preflight.js"
       - "tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-manual-retry-state-transition-preflight-v0.1.md"
@@ -80,15 +76,6 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-source-attestation-preflight.js"
       - "tests/belybuz-rights-outbox-source-attestation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-source-attestation-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-dead-letter-disposition-preflight.js"
-      - "tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-dead-letter-disposition-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-manual-retry-approval-quorum-preflight.js"
-      - "tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-manual-retry-approval-quorum-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
-      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-payload-minimization-preflight.js"
       - "tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-payload-minimization-preflight-v0.1.md"
@@ -105,15 +92,9 @@ on:
       - "src/belybuz/orbit/creator-data-rights-retention-review-preflight.js"
       - "tests/belybuz-rights-retention-review-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-retention-review-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-dispatch-preflight.js"
-      - "tests/belybuz-rights-outbox-dispatch-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-dispatch-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-idempotent-replay-disclosure-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-trust-anchor-pin-provenance-preflight.js"
-      - "tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-trust-anchor-pin-provenance-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "src/belybuz/orbit/creator-data-rights-decision-preflight.js"
       - "src/belybuz/orbit/creator-data-rights-authority-snapshot-preflight.js"
@@ -121,10 +102,10 @@ on:
       - "tests/belybuz-rights-decision.test.mjs"
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
-      - "docs/belybuz/creator-data-rights-decision-ledger-contract-v0.1.json"
-      - "docs/belybuz/creator-data-rights-decision-ledger-adr-v0.1.md"
-      - "tests/belybuz-rights-decision-ledger-contract.test.mjs"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
+      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-signature-preflight.js"
+      - "tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-signature-preflight-v0.1.md"
   push:
     branches:
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
@@ -161,6 +142,7 @@ on:
       - "belybuz/outbox-root-chain-revocation-digest-bundle-preflight-20261201"
       - "belybuz/outbox-trust-anchor-pin-provenance-preflight-20261201"
       - "belybuz/outbox-trust-anchor-revocation-bundle-preflight-20261201"
+      - "belybuz/outbox-transaction-receipt-signature-preflight-20261201"
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "tests/belybuz-rights-recommendation.test.mjs"
@@ -174,6 +156,9 @@ on:
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
+      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-signature-preflight.js"
+      - "tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-signature-preflight-v0.1.md"
 
 permissions:
   contents: read
@@ -194,4 +179,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run isolated recommendation preflight tests
-        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-idempotent-replay-disclosure-preflight.test.mjs tests/belybuz-rights-replay-legal-hold-preflight.test.mjs tests/belybuz-rights-retention-review-preflight.test.mjs tests/belybuz-rights-outbox-dispatch-preflight.test.mjs tests/belybuz-rights-outbox-lease-snapshot-preflight.test.mjs tests/belybuz-rights-outbox-claim-cas-plan-preflight.test.mjs tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-preflight.test.mjs tests/belybuz-rights-outbox-retry-backoff-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs tests/belybuz-rights-outbox-reviewer-authority-policy-preflight.test.mjs tests/belybuz-rights-outbox-retention-legal-hold-retry-guard-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-idempotency-replay-preflight.test.mjs tests/belybuz-rights-outbox-approval-freshness-revocation-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-root-signature-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-root-chain-bundle-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs
+        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-idempotent-replay-disclosure-preflight.test.mjs tests/belybuz-rights-replay-legal-hold-preflight.test.mjs tests/belybuz-rights-retention-review-preflight.test.mjs tests/belybuz-rights-outbox-dispatch-preflight.test.mjs tests/belybuz-rights-outbox-lease-snapshot-preflight.test.mjs tests/belybuz-rights-outbox-claim-cas-plan-preflight.test.mjs tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-preflight.test.mjs tests/belybuz-rights-outbox-retry-backoff-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs tests/belybuz-rights-outbox-reviewer-authority-policy-preflight.test.mjs tests/belybuz-rights-outbox-retention-legal-hold-retry-guard-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-idempotency-replay-preflight.test.mjs tests/belybuz-rights-outbox-approval-freshness-revocation-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-root-signature-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-root-chain-bundle-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs
