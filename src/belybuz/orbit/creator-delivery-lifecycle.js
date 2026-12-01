@@ -3,7 +3,7 @@
  * Integration must persist event+deal atomically with CAS and re-verify auth/tenant scope.
  */
 const INPUT=["deal","scope","actor","action","payload","expectedVersion","nowMs"];
-const DEAL=["dealId","offerId","tenantId","creatorId","requesterId","status","version","revisionCount","deadlineMs","termsFingerprint","acceptedSnapshot"];
+const DEAL=["dealId","offerId","tenantId","creatorId","requesterId","status","version","revisionCount","deadlineMs","termsFingerprint","acceptedSnapshot"];\nconst DEAL_DELIVERY=[...DEAL,"latestDelivery"];\nconst DELIVERY=["deliverableFingerprint","summaryFingerprint","submittedAtMs"];
 const SCOPE=["tenantId","dealId"];
 const ACTOR=["role","actorId","userId","tenantId"];
 const SNAP=["currency","grossMinor","feeMinor","netMinor","feeBps"];
@@ -19,10 +19,10 @@ const blocked=code=>({outcome:"blocked",code});
 function unsafe(input){
  if(!plain(input,INPUT))return blocked("INPUT_SHAPE");
  const {deal:d,scope:s,actor:a,action,payload,expectedVersion,nowMs}=input;
- if(!plain(d,DEAL)||!plain(s,SCOPE)||!plain(a,ACTOR))return blocked("SHAPE_INVALID");
+ if((!plain(d,DEAL)&&!plain(d,DEAL_DELIVERY))||!plain(s,SCOPE)||!plain(a,ACTOR))return blocked("SHAPE_INVALID");
  if(![d.dealId,d.offerId,d.tenantId,d.creatorId,d.requesterId,s.tenantId,s.dealId,a.actorId,a.userId,a.tenantId].every(id)||!HASH.test(d.termsFingerprint))return blocked("IDENTITY_INVALID");
  if(!n(d.version)||!n(d.revisionCount)||d.revisionCount>3||!n(d.deadlineMs)||!n(expectedVersion)||!n(nowMs))return blocked("NUMERIC_INVALID");
- if(!plain(d.acceptedSnapshot,SNAP)||!CUR.test(d.acceptedSnapshot.currency)||!n(d.acceptedSnapshot.grossMinor)||!n(d.acceptedSnapshot.feeMinor)||!n(d.acceptedSnapshot.netMinor)||!n(d.acceptedSnapshot.feeBps)||d.acceptedSnapshot.feeBps>10000||d.acceptedSnapshot.grossMinor!==d.acceptedSnapshot.feeMinor+d.acceptedSnapshot.netMinor)return blocked("SNAPSHOT_INVALID");
+ if(!plain(d.acceptedSnapshot,SNAP)||!CUR.test(d.acceptedSnapshot.currency)||!n(d.acceptedSnapshot.grossMinor)||!n(d.acceptedSnapshot.feeMinor)||!n(d.acceptedSnapshot.netMinor)||!n(d.acceptedSnapshot.feeBps)||d.acceptedSnapshot.feeBps>10000||!Number.isSafeInteger(d.acceptedSnapshot.feeMinor+d.acceptedSnapshot.netMinor)||d.acceptedSnapshot.grossMinor!==d.acceptedSnapshot.feeMinor+d.acceptedSnapshot.netMinor||d.acceptedSnapshot.grossMinor===0||d.acceptedSnapshot.netMinor===0)return blocked("SNAPSHOT_INVALID");\n if(["submitted","revision_requested"].includes(d.status)&&(!plain(d.latestDelivery,DELIVERY)||!HASH.test(d.latestDelivery.deliverableFingerprint)||!HASH.test(d.latestDelivery.summaryFingerprint)||!n(d.latestDelivery.submittedAtMs)))return blocked("DELIVERY_RECORD_INVALID");\n if(!["submitted","revision_requested"].includes(d.status)&&Object.hasOwn(d,"latestDelivery"))return blocked("DELIVERY_RECORD_INVALID");
  if(s.tenantId!==d.tenantId||s.dealId!==d.dealId||a.tenantId!==s.tenantId)return blocked("SCOPE_MISMATCH");
  const creator=a.role==="creator"&&a.userId===d.creatorId&&a.actorId===d.creatorId;
  const requester=a.role==="requester"&&a.userId===d.requesterId&&a.actorId===d.requesterId;
