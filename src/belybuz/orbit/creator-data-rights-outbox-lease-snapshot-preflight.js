@@ -10,7 +10,7 @@ function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const{leas
  if(!exact(s,SCOPE)||!exact(l,LEASE))return blocked("SHAPE_INVALID");
  if(![s.tenantId,s.eventId,s.consumer,s.purpose,l.tenantId,l.eventId,l.consumer,l.leaseId,l.ownerId].every(v=>typeof v==="string"&&ID.test(v))||!HASH.test(l.outboxFingerprint)||![l.acquiredAtMs,l.heartbeatAtMs,l.expiresAtMs,nowMs].every(time)||!(l.revokedAtMs===null||time(l.revokedAtMs)))return blocked("VALUE_INVALID");
  if(s.purpose!=="creator_data_rights_outbox_lease_snapshot_preflight")return blocked("PURPOSE_INVALID");
- if([s.tenantId,s.eventId,s.consumer].some(k=>s[k]!==l[k]))return blocked("SCOPE_BINDING_INVALID");
+ if(["tenantId","eventId","consumer"].some(k=>s[k]!==l[k]))return blocked("SCOPE_BINDING_INVALID");
  if(l.status!=="active")return blocked("LEASE_STATUS_INVALID");
  if(l.acquiredAtMs>l.heartbeatAtMs||l.heartbeatAtMs>nowMs||l.expiresAtMs<=l.acquiredAtMs)return blocked("LEASE_TIME_INVALID");
  if(l.revokedAtMs!==null)return blocked("LEASE_REVOKED");
