@@ -12,6 +12,6 @@ Pure candidate validator for a proposed overlap between an active current key an
 - Canonical SHA-256 rotation snapshot recomputed and matched to both supplied fingerprints.
 
 ## Candidate-only boundary
-Caller-supplied policy, rotation, key and status snapshots are not authenticated. This does not prove issuer authorization, key trust, authoritative revocation, source authenticity, persistence, key use, retry, dispatch or execution. All authority and execution flags remain false.
+Caller-supplied policy, rotation, key and status snapshots are not authenticated. This does not prove issuer authorization, key trust, authoritative revocation, source authenticity, persistence, key use, retry, dispatch or execution. All authority and execution flags remain false. The suite contains 11 focused adversarial cases.
 
 Draft/sandbox only. No route, database, storage, key management, mutation or deployment.
