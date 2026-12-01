@@ -6,7 +6,7 @@ Pure calculator/eligibility guard. It does not rank, recommend, promise earnings
 Gross offer, platform fee, creator-estimated costs, net estimate, fee basis points, estimated net hourly value, currency, duration, deliverable count, required skills, payment terms and risk disclosure.
 
 ## Fail-closed policy
-Reject malformed/non-safe numbers, unknown fields, duplicate or invalid skills, unsupported currency, invalid fee policy, fee above policy cap, nonpositive net, net below minimum, excessive duration/deliverables, expired/stale postings and future post dates.
+Reject malformed/non-safe numbers, unknown fields, duplicate or invalid skills, unsupported or duplicate currency allowlist entries, invalid fee policy, fee above policy cap, nonpositive net, net below minimum, excessive duration/deliverables, expired/stale postings and future post dates.
 
 ## Ethical discovery
 Offers marked as guaranteed earnings or manipulative urgency are blocked. Explicit payment terms and risk disclosure are required. The result is labeled estimate-only and never guarantees earnings; actual time/costs and taxes may differ. No engagement manipulation or pressure-based ranking is implemented.
