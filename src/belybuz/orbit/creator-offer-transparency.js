@@ -29,7 +29,8 @@ function unsafe(input){
  if(net<p.minNetMinor)codes.push("NET_VALUE_TOO_LOW");
  if(o.durationMinutes>p.maxDurationMinutes)codes.push("DURATION_CAP_EXCEEDED");
  if(o.deliverableCount===0||o.deliverableCount>p.maxDeliverables)codes.push("DELIVERABLE_CAP_EXCEEDED");
- if(o.deadlineMs<=nowMs)codes.push("OFFER_EXPIRED");\n if(o.postedAtMs>nowMs)return invalid("POSTED_TIME_IN_FUTURE");
+ if(o.deadlineMs<=nowMs)codes.push("OFFER_EXPIRED");
+ if(o.postedAtMs>nowMs)return invalid("POSTED_TIME_IN_FUTURE");
  if(nowMs-o.postedAtMs>p.maxAgeMs)codes.push("OFFER_STALE");
  if(o.earningsGuaranteed)codes.push("EARNINGS_PROMISE_FORBIDDEN");
  if(o.manipulativeUrgency)codes.push("MANIPULATIVE_URGENCY_FORBIDDEN");
