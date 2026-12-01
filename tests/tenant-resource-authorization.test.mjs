@@ -120,7 +120,7 @@ test("required role policy is bound in SQL before list cursor and LIMIT", async 
   const resourcePage = await listTenantResources(recordingD1, { ...base, requiredRoles: ["OWNER"], limit: 1 });
   assert.deepEqual(resourcePage.items.map(row => row.id), ["a1"]);
   assert.equal(resourcePage.nextCursor, "a1");
-  assert.match(statements[0].sql, /m\\.role IN \\(\\?\\)/);
+  assert.match(statements[0].sql, /m\.role IN \(\?\)/);
   assert.ok(statements[0].sql.indexOf("m.role IN") < statements[0].sql.indexOf("cursor_r.id"),
     "role filtering must occur before cursor validation and LIMIT");
   assert.deepEqual(statements[0].params, ["s1", "u1", "", "OWNER", "", "", 2]);
@@ -129,7 +129,7 @@ test("required role policy is bound in SQL before list cursor and LIMIT", async 
   const childPage = await listTenantChildResources(recordingD1, { ...childBase, requiredRoles: ["OWNER"], limit: 1 });
   assert.deepEqual(childPage.items.map(row => row.id), ["child-a1"]);
   assert.equal(childPage.nextCursor, "child-a1");
-  assert.match(statements[0].sql, /m\\.role IN \\(\\?\\)/);
+  assert.match(statements[0].sql, /m\.role IN \(\?\)/);
   assert.ok(statements[0].sql.indexOf("m.role IN") < statements[0].sql.indexOf("cursor_r.id"));
   assert.deepEqual(statements[0].params, ["s1", "u1", "", "OWNER", "", "", 2]);
 
