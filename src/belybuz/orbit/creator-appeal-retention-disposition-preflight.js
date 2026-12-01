@@ -13,11 +13,11 @@ const blocked=code=>({outcome:"blocked",code});
 function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
 const id=v=>typeof v==="string"&&ID.test(v);
 const time=v=>Number.isSafeInteger(v)&&v>=0;
-const hash=v=>typeof v==="string"&&HASH.test(v);
+const hash=v=>typeof v==="string"&&HASH.test(v);\nfunction list(v,max){try{if(!Array.isArray(v)||Object.getPrototypeOf(v)!==Array.prototype||v.length<1||v.length>max||Reflect.ownKeys(v).length!==v.length+1)return false;for(let i=0;i<v.length;i++){const d=Object.getOwnPropertyDescriptor(v,String(i));if(!d||!Object.hasOwn(d,"value")||!d.enumerable)return false}return true}catch{return false}}
 function evaluate(x){
  if(!exact(x,INPUT))return blocked("INPUT_SHAPE");
  const {appeal:a,policy:p,hold:h,request:q,scope:s,nowMs}=x;
- if(!exact(a,APPEAL)||!exact(p,POLICY)||!exact(h,HOLD)||!exact(q,REQUEST)||!exact(s,SCOPE)||!Array.isArray(p.dispositionAllowlist)||Object.getPrototypeOf(p.dispositionAllowlist)!==Array.prototype||p.dispositionAllowlist.length>2)return blocked("SHAPE_INVALID");
+ if(!exact(a,APPEAL)||!exact(p,POLICY)||!exact(h,HOLD)||!exact(q,REQUEST)||!exact(s,SCOPE)||!list(p.dispositionAllowlist,2))return blocked("SHAPE_INVALID");
  const ids=[a.appealId,a.creatorId,a.tenantId,a.retentionClass,p.policyId,p.version,p.retentionClass,h.appealId,h.tenantId,q.requestId,q.appealId,q.creatorId,q.tenantId,q.disposition,q.policyId,q.policyVersion,q.reasonCode,s.appealId,s.creatorId,s.tenantId];
  const hashes=[a.decisionFingerprint,p.fingerprint,h.holdFingerprint,q.policyFingerprint,q.decisionFingerprint];
  const times=[a.closedAtMs,h.checkedAtMs,h.expiresAtMs,q.requestedAtMs,q.retainedUntilMs,nowMs];
