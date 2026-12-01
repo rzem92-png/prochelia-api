@@ -9,7 +9,7 @@ const ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const HASH=/^[a-f0-9]{64}$/;
 const blocked=code=>({outcome:"blocked",code});
 function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
-function dense(a,n){try{if(!Array.isArray(a)||Object.getPrototypeOf(a)!==Array.prototype||a.length!==n)return false;const own=Reflect.ownKeys(a);if(own.length!==n+1||!own.includes("length"))return false;for(let i=0;i<n;i++){if(!own.includes(String(i)))return false;const d=Object.getOwnPropertyDescriptor(a,String(i));if(!d||!Object.hasOwn(d,"value")||!d.enumerable)return false}return true}catch{return false}}
+function dense(a,n){try{if(!Array.isArray(a)||Object.getPrototypeOf(a)!==Array.prototype||a.length!==n)return false;const own=Reflect.ownKeys(a);if(own.length!==n+1||!own.includes("length"))return false;for(let i=0;i<n;i++){if(!own.includes(String(i)))return false;const d=Object.getOwnPropertyDescriptor(a,String(i));if(!d||!Object.hasOwn(d,"value")||!d.enumerable||!d.value||typeof d.value!=="object")return false}return true}catch{return false}}
 const id=v=>typeof v==="string"&&ID.test(v);
 const hash=v=>typeof v==="string"&&HASH.test(v);
 const int=v=>Number.isSafeInteger(v)&&v>=0;
