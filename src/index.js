@@ -3660,7 +3660,7 @@ function normalizeSupportContainmentPath(pathname){
     if(decoded===value)break;
     value=decoded;
   }
-  if(/%[0-9a-f]{2}/i.test(value)||value.includes('\\\\')||value.includes('\\0'))return null;
+  if(/%[0-9a-f]{2}/i.test(value)||value.includes(String.fromCharCode(92))||value.includes(String.fromCharCode(0)))return null;
   const segments=[];
   for(const segment of value.split('/')){
     if(!segment||segment==='.')continue;
