@@ -122,3 +122,41 @@ test("personal finance roles only query payments and ledger/payouts by their own
     }
   }
 });
+
+
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+
+test("every finance POST route is explicitly mapped to an authenticated handler", () => {
+  const start = source.indexOf("async function handleFinanceWorkspace");
+  const end = source.indexOf("\n/* ==================== FIN", start);
+  assert.ok(start >= 0 && end > start, "finance router source must be present");
+  const router = source.slice(start, end);
+  const routes = [...router.matchAll(/u\.pathname==='([^']+)'&&request\.method==='POST'\)return (\w+)\(request,env\);/g)]
+    .map(match => [match[1], match[2]])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(routes, [
+    ["/api/finance/entry", "financeEntryCreate"],
+    ["/api/finance/problem", "financeProblemCreate"],
+    ["/api/finance/problem/resolve", "financeProblemResolve"]
+  ].sort((a, b) => a[0].localeCompare(b[0])), "unexpected or unreviewed finance POST route");
+});
+
+test("finance POST handlers authorize before parsing body or touching finance data", () => {
+  for (const name of ["financeEntryCreate", "financeProblemCreate", "financeProblemResolve"]) {
+    const start = source.indexOf(`async function ${name}(`);
+    assert.ok(start >= 0, `${name} must exist`);
+    const next = source.indexOf("\nasync function ", start + 1);
+    const block = source.slice(start, next < 0 ? source.length : next);
+    const auth = block.indexOf("financeAuth(request,env)");
+    assert.ok(auth >= 0, `${name} must call financeAuth`);
+    const body = block.indexOf("readJson(request)");
+    const query = block.indexOf("env.DB.prepare(");
+    const journal = block.indexOf("journal(env,");
+    for (const sideEffect of [body, query, journal].filter(index => index >= 0)) {
+      assert.ok(auth < sideEffect, `${name} must authorize before parsing or side effects`);
+    }
+    assert.match(block, /if\(a\.response\)return a\.response;/, `${name} must return denial immediately`);
+  }
+});
