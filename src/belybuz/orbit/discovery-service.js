@@ -59,8 +59,11 @@ export function discoverTools(manifest, query, options = {}) {
   const limit = Number.isInteger(options.limit) ? Math.min(Math.max(options.limit, 1), 10) : 5;
   const normalized = typeof query === "string" ? query.trim().normalize("NFKC").slice(0, 200) : "";
   if (!normalized) return { outcome: "clarification_needed", query: "", matches: [], reason: "EMPTY_QUERY" };
+  if (!validateCatalogue(manifest).ok) return { outcome: "catalogue_invalid", query: normalized, matches: [], reason: "INVALID_CATALOGUE" };
   const tools = Array.isArray(manifest?.tools) ? manifest.tools : [];
-  const eligible = tools.filter(validCandidate).filter((tool) => audience === "orbit" || isCreatorVisible(tool));
+  const eligible = tools.filter(validCandidate).filter((tool) => tool.status !== "retired")
+    .filter((tool) => tool.status !== "available" || (Array.isArray(tool.availability_evidence) && tool.availability_evidence.length > 0 && tool.availability_evidence.every((v) => typeof v === "string" && v.trim().length > 0 && v.length <= 500)))
+    .filter((tool) => audience === "orbit" || isCreatorVisible(tool));
   const scored = eligible.map((tool) => ({ tool, ...scoreTool(normalized, tool) }))
     .filter((item) => item.score >= MIN_SCORE)
     .sort((a, b) => b.score - a.score || String(a.tool.id).localeCompare(String(b.tool.id)))
