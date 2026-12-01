@@ -23,7 +23,7 @@ function evaluate(x){
  if(p.appealStatus!=="closed"||c.appealStatus!=="closed")return blocked("APPEAL_NOT_FINAL");
  if(p.holdStatus!=="none"||c.holdStatus!=="none")return blocked("LEGAL_HOLD_PRESENT");
  if(p.proposedAtMs>nowMs||nowMs-p.proposedAtMs>5*60*1000||p.holdCheckedAtMs>p.proposedAtMs||p.holdExpiresAtMs<=nowMs||p.holdExpiresAtMs-p.holdCheckedAtMs>60*60*1000)return blocked("PREFLIGHT_SNAPSHOT_EXPIRED");
- if(c.holdCheckedAtMs>c.observedAtMs||c.observedAtMs>nowMs||c.holdExpiresAtMs<=nowMs||c.holdExpiresAtMs-c.holdCheckedAtMs>60*60*1000||nowMs-c.holdCheckedAtMs>5*60*1000)return blocked("CURRENT_SNAPSHOT_STALE_OR_INVALID");
+ if(c.holdCheckedAtMs>c.observedAtMs||c.observedAtMs>nowMs||c.holdExpiresAtMs<=nowMs||c.holdExpiresAtMs-c.holdCheckedAtMs>60*60*1000||nowMs-c.holdCheckedAtMs>5*60*1000||nowMs-c.observedAtMs>5*60*1000)return blocked("CURRENT_SNAPSHOT_STALE_OR_INVALID");
  if(p.appealId!==c.appealId||p.creatorId!==c.creatorId||p.tenantId!==c.tenantId||p.appealVersion!==c.appealVersion||p.decisionFingerprint!==c.decisionFingerprint)return blocked("DECISION_OR_SCOPE_CHANGED");
  if(p.policyId!==c.policyId||p.policyVersion!==c.policyVersion||p.policyFingerprint!==c.policyFingerprint||c.policyActive!==true||p.retentionClass!==c.retentionClass)return blocked("RETENTION_POLICY_CHANGED");
  if(p.requestId!==c.requestId||p.requestFingerprint!==c.requestFingerprint||p.disposition!==c.disposition||p.reasonCode!==c.reasonCode||!MODES.has(p.disposition)||!REASONS.has(p.reasonCode))return blocked("DISPOSITION_REQUEST_CHANGED");
