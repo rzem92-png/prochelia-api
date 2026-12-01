@@ -44,12 +44,6 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-source-attestation-preflight.js"
       - "tests/belybuz-rights-outbox-source-attestation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-source-attestation-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-dead-letter-disposition-preflight.js"
-      - "tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-dead-letter-disposition-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-manual-retry-approval-quorum-preflight.js"
-      - "tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-manual-retry-approval-quorum-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-payload-minimization-preflight.js"
       - "tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-payload-minimization-preflight-v0.1.md"
@@ -66,9 +60,6 @@ on:
       - "src/belybuz/orbit/creator-data-rights-retention-review-preflight.js"
       - "tests/belybuz-rights-retention-review-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-retention-review-preflight-v0.1.md"
-      - "src/belybuz/orbit/creator-data-rights-outbox-dispatch-preflight.js"
-      - "tests/belybuz-rights-outbox-dispatch-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-dispatch-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-idempotent-replay-disclosure-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
@@ -79,9 +70,6 @@ on:
       - "tests/belybuz-rights-decision.test.mjs"
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
-      - "docs/belybuz/creator-data-rights-decision-ledger-contract-v0.1.json"
-      - "docs/belybuz/creator-data-rights-decision-ledger-adr-v0.1.md"
-      - "tests/belybuz-rights-decision-ledger-contract.test.mjs"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
@@ -122,6 +110,12 @@ on:
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
 
+      - "src/belybuz/orbit/creator-data-rights-outbox-manual-retry-state-transition-preflight.js"
+      - "tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-manual-retry-state-transition-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-manual-retry-atomic-transaction-plan-preflight.js"
+      - "tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-manual-retry-atomic-transaction-plan-preflight-v0.1.md"
 permissions:
   contents: read
 
