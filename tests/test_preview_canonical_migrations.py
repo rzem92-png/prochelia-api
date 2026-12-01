@@ -296,6 +296,12 @@ try:
 except sqlite3.IntegrityError as error:
     assert "IMMUTABLE_TENANT_MEMBERSHIP_USER_ID" in str(error)
 assert db.execute("SELECT user_id FROM tenant_memberships WHERE id='m5'").fetchone()[0] == "u3"
+try:
+    db.execute("UPDATE tenant_memberships SET user_id=NULL WHERE id='m5'")
+    raise AssertionError("NULL membership identity rewrite unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "IMMUTABLE_TENANT_MEMBERSHIP_USER_ID" in str(error)
+assert db.execute("SELECT user_id FROM tenant_memberships WHERE id='m5'").fetchone()[0] == "u3"
 db.execute(
     "INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
     ("s3", "u1", "session-hash-3", "2099-01-01"),
