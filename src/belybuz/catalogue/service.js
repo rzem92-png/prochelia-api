@@ -14,7 +14,7 @@ export function normalizeCatalogueQuery(value) {
 }
 
 function isPublicTool(tool) {
-  return tool && tool.status === PUBLIC_STATUS &&
+  return tool && tool.status === PUBLIC_STATUS && tool.visibility === "public" &&
     typeof tool.id === "string" && typeof tool.name === "string" &&
     Array.isArray(tool.availability_evidence) && tool.availability_evidence.length > 0;
 }
@@ -62,6 +62,7 @@ export function validateCatalogue(manifest) {
     if (typeof tool.name !== "string" || tool.name.trim().length < 2) errors.push(`tools[${index}].name invalid`);
     if (!["idea", "spec", "prototype", "development", "tests", "security_review", "staging", "available", "iteration", "retired"].includes(tool.status)) errors.push(`tools[${index}].status invalid`);
     if (tool.status === "available" && (!tool.availability_evidence || !Array.isArray(tool.availability_evidence) || tool.availability_evidence.length === 0)) errors.push(`available tool ${tool.id} requires evidence`);
+    if (tool.status === "available" && !["public", "internal"].includes(tool.visibility)) errors.push(`available tool ${tool.id} requires explicit visibility`);
   }
   return { ok: errors.length === 0, errors };
 }
