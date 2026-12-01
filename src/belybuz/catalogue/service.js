@@ -35,6 +35,7 @@ function publicCard(tool) {
   return card;
 }
 export function listPublicTools(manifest, options = {}) {
+  if (!validateCatalogue(manifest).ok) return [];
   const tools = Array.isArray(manifest?.tools) ? manifest.tools : [];
   const query = normalizeCatalogueQuery(options.query);
   const category = typeof options.category === "string" ? options.category.trim().slice(0, 80) : "";
@@ -50,7 +51,7 @@ export function listPublicTools(manifest, options = {}) {
   return eligible.slice(0, limit).map(publicCard);
 }
 export function getPublicTool(manifest, id) {
-  if (typeof id !== "string" || !id.trim()) return null;
+  if (!validateCatalogue(manifest).ok || typeof id !== "string" || !id.trim()) return null;
   const tool = (Array.isArray(manifest?.tools) ? manifest.tools : []).find((candidate) => candidate.id === id);
   return isPublicTool(tool) ? publicCard(tool) : null;
 }
