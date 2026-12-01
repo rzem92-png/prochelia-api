@@ -75,14 +75,24 @@ on:
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
 
+      - "src/belybuz/orbit/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight.js"
+      - "tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-source-attestation-signature-verification-preflight.js"
+      - "tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-source-attestation-signature-verification-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-verification-key-snapshot-fingerprint-preflight.js"
+      - "tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-verification-key-snapshot-fingerprint-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-source-attestation-verification-bundle-binding-preflight.js"
+      - "tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-source-attestation-verification-bundle-binding-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-verification-key-snapshot-signature-preflight.js"
       - "tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-verification-key-snapshot-signature-preflight-v0.1.md"  push:
+      - "docs/belybuz/creator-data-rights-outbox-verification-key-snapshot-signature-preflight-v0.1.md"
+  push:
     branches:
       - "belybuz/key-snapshot-signature-clean-stack-20261201"
-      - "belybuz/source-attestation-verification-bundle-clean-stack-20261201"
-      - "belybuz/verification-key-snapshot-fingerprint-clean-stack-20261201"
-      - "belybuz/source-attestation-signature-clean-stack-20261201"
       - "belybuz/receipt-canonical-fingerprint-clean-stack-20261201"
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
       - "belybuz/creator-data-rights-decision-preflight-clean-20261201"
