@@ -65,4 +65,4 @@ function evaluate(x){
  if(s.decisionId!==d.decisionId||s.proposalId!==q.proposalId||s.reviewId!==w.reviewId||s.requestId!==r.requestId||s.subjectId!==r.subjectId||s.tenantId!==r.tenantId||s.reviewerId!==v.reviewerId||s.purpose!=="creator_data_rights_decision_preflight")return blocked("SCOPE_MISMATCH");
  return {outcome:"creator_data_rights_decision_preflight_valid",preflightValid:true,decisionId:d.decisionId,outcomeProposed:d.outcome,approvalsRequired:requiredApprovals,approvalsVerified:false,decisionAuthorized:false,decisionFinalized:false,rightsFulfilled:false,dataExported:false,dataChanged:false,dataDeleted:false,auditWritten:false,notificationSent:false,paymentAuthorized:false,executionAllowed:false};
 }
-export function creatorDataRightsDecisionPreflight(input){try{return evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
+export function creatorDataRightsDecisionPreflight(input){try{return evaluate(input)}catch(error){console.error(error);return blocked("UNSAFE_INPUT")}}
