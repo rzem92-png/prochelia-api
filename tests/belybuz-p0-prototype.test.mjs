@@ -478,3 +478,12 @@ test("preflight returns eligibility only and never manufactures a reservation or
   assert.equal("execute" in result, false);
   assert.equal("persist" in result, false);
 });
+
+
+test("reservation preflight catches hostile proxy traps and fails closed", () => {
+  const hostileArray = new Proxy([], { get(target, key) { if (key === "length") throw new Error("hostile proxy"); return Reflect.get(target, key); } });
+  const input = reservationFixture({ ledger: { version: 4, reservations: hostileArray } });
+  assert.deepEqual(evaluateReservation(input), { outcome: "invalid", codes: ["UNSAFE_INPUT"] });
+  const hostileInput = new Proxy(reservationFixture(), { ownKeys() { throw new Error("hostile input"); } });
+  assert.deepEqual(evaluateReservation(hostileInput), { outcome: "invalid", codes: ["INPUT_SHAPE"] });
+});
