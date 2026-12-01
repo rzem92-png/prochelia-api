@@ -78,6 +78,10 @@ db.execute(
     ("m1", "t1", "u1", "OWNER", "ACTIVE"),
 )
 db.execute(
+    "INSERT INTO tenants(id,kind,display_name,created_by_user_id,country_code) VALUES(?,?,?,?,?)",
+    ("t-owner-move", "ORGANIZATION", "Owner move destination", "u2", "FR"),
+)
+db.execute(
     "INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
     ("s1", "u1", "session-hash-1", "2099-01-01"),
 )
@@ -89,6 +93,7 @@ for sql, params in [
     ("UPDATE tenant_memberships SET status='SUSPENDED' WHERE id='m1'", ()),
     ("UPDATE tenant_memberships SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='m1'", ()),
     ("DELETE FROM tenant_memberships WHERE id='m1'", ()),
+    ("UPDATE tenant_memberships SET tenant_id='t-owner-move' WHERE id='m1'", ()),
 ]:
     try:
         db.execute(sql, params)
@@ -96,6 +101,7 @@ for sql, params in [
     except sqlite3.IntegrityError as error:
         assert "TENANT_LAST_ACTIVE_OWNER_REQUIRED" in str(error)
 assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
+assert db.execute("SELECT tenant_id,role,status FROM tenant_memberships WHERE id='m1'").fetchone() == ("t1", "OWNER", "ACTIVE")
 
 # A second active owner permits controlled transfer/removal of the original owner.
 db.execute(
@@ -197,6 +203,16 @@ try:
     raise AssertionError("invitation token hash unexpectedly mutable")
 except sqlite3.IntegrityError:
     pass
+
+# Deleting an active owner is allowed only when another active owner remains.
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-owner3", "t1", "u3", "OWNER", "ACTIVE"),
+)
+db.execute("DELETE FROM tenant_session_context WHERE session_id='s2'")
+db.execute("DELETE FROM tenant_memberships WHERE id='m-owner2'")
+assert db.execute("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == 1
+assert db.execute("SELECT user_id FROM tenant_memberships WHERE tenant_id='t1' AND role='OWNER' AND status='ACTIVE'").fetchone()[0] == "u3"
 
 # Membership move and tenant suspension invalidate only the affected selected contexts.
 db.execute(
