@@ -20,7 +20,8 @@ function evaluate(input){
  if(![r.creatorId,r.tenantId,s.creatorId,s.tenantId,a.actorId,a.userId,a.tenantId].every(id))return blocked("IDENTITY_INVALID");
  if(r.creatorId!==s.creatorId||r.tenantId!==s.tenantId||a.tenantId!==s.tenantId||s.purpose!=="creator_public_disclosure_preflight")return blocked("SCOPE_MISMATCH");
  if(a.role!=="creator"||a.actorId!==a.userId||a.userId!==s.creatorId)return blocked("ACTOR_INVALID");
- if(r.consent!==true)return blocked("CONSENT_NOT_GRANTED");\n if(!n(nowMs)||!id(r.consentVersion)||!HASH.test(r.consentFingerprint)||!n(r.consentedAtMs)||!n(r.expiresAtMs))return blocked("CONSENT_INVALID");
+ if(r.consent!==true)return blocked("CONSENT_NOT_GRANTED");
+ if(!n(nowMs)||!id(r.consentVersion)||!HASH.test(r.consentFingerprint)||!n(r.consentedAtMs)||!n(r.expiresAtMs))return blocked("CONSENT_INVALID");
  if(r.consentedAtMs>nowMs||r.expiresAtMs<=nowMs||r.expiresAtMs<=r.consentedAtMs||r.expiresAtMs-r.consentedAtMs>90*24*60*60*1000)return blocked("CONSENT_TIME_INVALID");
  const seen=new Set(),approved=[];
  for(const f of r.fields){
