@@ -8,7 +8,11 @@ const REVIEWER=["reviewerId","userId","tenantId","role","status","authorizationF
 const SCOPE=["assignmentId","requestId","subjectId","tenantId","actorId","purpose"];
 const ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const HASH=/^[a-f0-9]{64}$/;
-const RIGHTS=new Set(["access","portability","rectification","erasure","restriction","objection"]);\nconst SUBJECT_TYPES=new Set(["individual","representative"]);\nconst METHODS=new Set(["reauthenticated_session","manual_document_check","representative_authority_check"]);\nconst VERIFIER_ROLES=new Set(["privacy_officer","authorized_support"]);\nconst DATA_CLASSES=new Set(["ordinary","account","profile","content","transaction","derived","third_party","sensitive","security"]);
+const RIGHTS=new Set(["access","portability","rectification","erasure","restriction","objection"]);
+const SUBJECT_TYPES=new Set(["individual","representative"]);
+const METHODS=new Set(["reauthenticated_session","manual_document_check","representative_authority_check"]);
+const VERIFIER_ROLES=new Set(["privacy_officer","authorized_support"]);
+const DATA_CLASSES=new Set(["ordinary","account","profile","content","transaction","derived","third_party","sensitive","security"]);
 const ROLES=new Set(["data_rights_reviewer","privacy_officer"]);
 const blocked=code=>({outcome:"blocked",code});
 function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
