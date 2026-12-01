@@ -6,7 +6,8 @@ function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return f
 const id=v=>typeof v==="string"&&ID.test(v),tm=v=>Number.isSafeInteger(v)&&v>=0;
 function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const {scope:s,record:r,policy:p,nowMs}=x;if(!exact(s,SCOPE)||!exact(r,RECORD)||!exact(p,POLICY))return blocked("SHAPE_INVALID");
  if(![s.tenantId,s.eventId,s.consumer,s.purpose,p.policyVersion,p.reviewerId,r.tenantId,r.eventId,r.consumer].every(id)||!tm(nowMs)||!tm(r.attempt)||!tm(r.maxAttempts)||!tm(r.firstFailedAtMs)||!tm(r.lastFailedAtMs)||!tm(p.reviewedAtMs)||!FAIL.includes(r.lastFailureCode)||!REASONS.includes(p.reasonCode)||!HASH.test(r.payloadFingerprint))return blocked("VALUE_INVALID");
- if(s.purpose!=="creator_data_rights_outbox_dead_letter_disposition_preflight")return blocked("PURPOSE_INVALID");\n if(["tenantId","eventId","consumer"].some(k=>s[k]!==r[k]))return blocked("SCOPE_BINDING_INVALID");
+ if(s.purpose!=="creator_data_rights_outbox_dead_letter_disposition_preflight")return blocked("PURPOSE_INVALID");
+ if(["tenantId","eventId","consumer"].some(k=>s[k]!==r[k]))return blocked("SCOPE_BINDING_INVALID");
  if(r.status!=="dead_letter_candidate")return blocked("STATUS_INVALID");
  if(r.attempt<1||r.maxAttempts<1||r.attempt<r.maxAttempts||r.attempt>100||r.maxAttempts>100)return blocked("ATTEMPT_POLICY_INVALID");
  if(r.lastFailedAtMs<r.firstFailedAtMs||r.lastFailedAtMs>nowMs||p.reviewedAtMs>nowMs+30000)return blocked("TIME_INVALID");
