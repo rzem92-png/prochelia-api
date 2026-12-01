@@ -30,23 +30,19 @@ test("support cases, global dashboard and manager resolve fail closed before D1 
 
 test("normalized path aliases cannot bypass support containment",async()=>{
   const {statements,DB}=mockDb();
-  const paths=[
-    "/api//support/cases",
-    "/api/%73upport/cases",
-    "/api/%2573upport/cases",
-    "/api/support/./cases",
-    "/api/unsafe/../support/cases",
-    "/api/support/cases/resolve/",
-    "/api/%73upport/dashboard?filter=ignored"
+  const cases=[
+    ["GET","/api//support/cases"],
+    ["POST","/api/%73upport/cases"],
+    ["GET","/api/%2573upport/cases"],
+    ["GET","/api/support/./cases"],
+    ["GET","/api/unsafe/../support/cases"],
+    ["POST","/api/support/cases/resolve/"],
+    ["GET","/api/%73upport/dashboard?filter=ignored"]
   ];
-  const methods=["GET","POST"];
-  for(const path of paths){
-    for(const method of methods){
-      const target=path.includes("dashboard")||path.includes("resolve")?"GET":"GET";
-      const response=await worker.fetch(new Request("https://example.test"+path,{method:target}),{DB});
-      assert.equal(response.status,503,path+" "+target);
-      assert.equal((await response.json()).error,"SUPPORT_TENANT_SCOPE_NOT_READY",path);
-    }
+  for(const [method,path] of cases){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path+" "+method);
+    assert.equal((await response.json()).error,"SUPPORT_TENANT_SCOPE_NOT_READY",path);
   }
   assert.equal(statements.length,0,"encoded, repeated-slash and dot-segment aliases must remain blocked without SQL");
 });
