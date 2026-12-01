@@ -85,3 +85,30 @@ test("support containment precedes origin and missing-database errors",async()=>
   assert.equal((await response.json()).error,"SUPPORT_TENANT_SCOPE_NOT_READY");
   assert.equal(statements.length,0);
 });
+
+test("encoded path separators and case variants cannot evade support containment",async()=>{
+  const {statements,DB}=mockDb();
+  const cases=[
+    ["GET","/api%2fsupport%2fcases","SUPPORT_TENANT_SCOPE_NOT_READY"],
+    ["POST","/api/support%2fcases","SUPPORT_TENANT_SCOPE_NOT_READY"],
+    ["GET","/api%252fsupport%252fcases","SUPPORT_TENANT_SCOPE_NOT_READY"],
+    ["GET","/API/SUPPORT/CASES","SUPPORT_TENANT_SCOPE_NOT_READY"],
+    ["POST","/api%2fcomplaints","COMPLAINT_SCOPE_NOT_READY"]
+  ];
+  for(const [method,path,error] of cases){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path+" "+method);
+    assert.equal((await response.json()).error,error,path);
+  }
+  assert.equal(statements.length,0,"encoded slash and case aliases must be blocked before D1");
+});
+
+test("encoded backslash and NUL path characters are rejected before D1",async()=>{
+  const {statements,DB}=mockDb();
+  for(const path of ["/api/%5csupport/cases","/api/support%5ccases","/api/%00support/cases"]){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"POST"}),{DB});
+    assert.equal(response.status,400,path);
+    assert.equal((await response.json()).error,"INVALID_PATH_ENCODING",path);
+  }
+  assert.equal(statements.length,0);
+});
