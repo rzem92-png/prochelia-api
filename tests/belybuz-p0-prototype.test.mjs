@@ -106,3 +106,10 @@ test("owner identity and tenant are checked on withdrawal", () => {
   assert.equal(transitionToolRequest(request, "withdrawn", actor("user", "u1", "u1", "t2")).reason, "TENANT_MISMATCH");
   assert.equal(transitionToolRequest(request, "triage", "orbit").reason, "TRUSTED_ACTOR_REQUIRED");
 });
+
+test("request rejects unknown fields instead of silently accepting them", () => {
+  const r = createToolRequest({ request_text: "Need a tool", hidden_action: "deploy", context: { extra_profile_data: "secret" } }, { ownerId: "u1", tenantId: "t1" });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes("unexpected fields")));
+  assert.ok(r.errors.some((e) => e.includes("unexpected context fields")));
+});
