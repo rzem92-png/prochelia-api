@@ -7,14 +7,6 @@ on:
       - "tests/belybuz-rights-outbox-*.test.mjs"
       - "docs/belybuz/**"
       - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
-  push:
-    branches:
-      - "belybuz/**"
-    paths:
-      - "src/belybuz/orbit/creator-data-rights-outbox-*.js"
-      - "tests/belybuz-rights-outbox-*.test.mjs"
-      - "docs/belybuz/**"
-      - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
 permissions:
   contents: read
 
