@@ -21,7 +21,7 @@ function unsafe(input){
  if(!p.allowedCurrencies.includes(o.currency))return {outcome:"blocked",codes:["CURRENCY_NOT_ALLOWED"]};
  if(o.platformFeeMinor>o.grossMinor||o.creatorCostMinor>=o.grossMinor-o.platformFeeMinor)return {outcome:"blocked",codes:["NET_VALUE_NONPOSITIVE"]};
  const net=o.grossMinor-o.platformFeeMinor-o.creatorCostMinor;
- const feeBps=Number(BigInt(o.platformFeeMinor)*10000n/BigInt(o.grossMinor));
+ const feeBpsCeiling=Number((BigInt(o.platformFeeMinor)*10000n+BigInt(o.grossMinor)-1n)/BigInt(o.grossMinor));
  const hourlyBig=BigInt(net)*60n/BigInt(o.durationMinutes);
  if(hourlyBig>BigInt(Number.MAX_SAFE_INTEGER))return invalid("HOURLY_VALUE_OVERFLOW");
  const codes=[];
@@ -37,6 +37,6 @@ function unsafe(input){
  if(o.riskDisclosure.trim().length===0)codes.push("RISK_DISCLOSURE_REQUIRED");
  if(o.paymentTerms.trim().length===0)codes.push("PAYMENT_TERMS_REQUIRED");
  if(codes.length)return {outcome:"blocked",codes:[...new Set(codes)]};
- return {outcome:"discovery_eligible",offerId:o.offerId,estimatedOnly:true,earningsGuaranteed:false,transparentValue:{grossMinor:o.grossMinor,platformFeeMinor:o.platformFeeMinor,creatorCostMinor:o.creatorCostMinor,netMinor:net,feeBps,estimatedNetHourlyMinor:Number(hourlyBig),currency:o.currency,durationMinutes:o.durationMinutes,deliverableCount:o.deliverableCount,requiredSkills:[...o.requiredSkills],paymentTerms:o.paymentTerms.trim(),riskDisclosure:o.riskDisclosure.trim()}};
+ return {outcome:"discovery_eligible",offerId:o.offerId,estimatedOnly:true,earningsGuaranteed:false,transparentValue:{grossMinor:o.grossMinor,platformFeeMinor:o.platformFeeMinor,creatorCostMinor:o.creatorCostMinor,netMinor:net,feeBpsCeiling,estimatedNetHourlyMinor:Number(hourlyBig),currency:o.currency,durationMinutes:o.durationMinutes,deliverableCount:o.deliverableCount,requiredSkills:[...o.requiredSkills],paymentTerms:o.paymentTerms.trim(),riskDisclosure:o.riskDisclosure.trim()}};
 }
 export function evaluateCreatorOfferTransparency(input){try{return unsafe(input)}catch{return invalid("UNSAFE_INPUT")}}
