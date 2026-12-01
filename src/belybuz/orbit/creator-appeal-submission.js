@@ -17,7 +17,7 @@ function arr(v,max,min=1){try{if(!Array.isArray(v)||Object.getPrototypeOf(v)!==A
 const id=v=>typeof v==="string"&&ID.test(v), n=v=>Number.isSafeInteger(v)&&v>=0;
 function evaluate(x){
  if(!exact(x,INPUT))return blocked("INPUT_SHAPE");
- const {decision:d,appeal:p,priorAppeals:prior,s,actor:a,nowMs}=x;
+ const {decision:d,appeal:p,priorAppeals:prior,scope:s,actor:a,nowMs}=x;
  if(!exact(d,DECISION)||!exact(p,APPEAL)||!exact(s,SCOPE)||!exact(a,ACTOR)||!arr(p.evidenceFingerprints,5)||!arr(prior,20,0))return blocked("SHAPE_INVALID");
  if(![d.decisionId,d.creatorId,d.tenantId,d.decisionVersion,p.appealId,p.decisionId,p.creatorId,p.tenantId].every(id)||![d.decisionFingerprint,p.decisionFingerprint,p.appealFingerprint,...p.evidenceFingerprints].every(v=>typeof v==="string"&&HASH.test(v))||![d.decidedAtMs,p.submittedAtMs,nowMs].every(n))return blocked("IDENTITY_OR_TIME_INVALID");
  if(!TYPES.has(d.decisionType)||d.decisionStatus!=="finalized"||d.appealable!==true)return blocked("DECISION_NOT_APPEALABLE");
