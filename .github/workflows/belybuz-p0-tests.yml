@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - "belybuz/p0-catalogue-orbit-prototype-20261201"
+      - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
     paths:
       - "src/belybuz/**"
       - "tests/belybuz-*.test.mjs"
