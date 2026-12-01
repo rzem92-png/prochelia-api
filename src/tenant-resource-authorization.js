@@ -167,7 +167,7 @@ function buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentK
   const parentJoin = `JOIN "${parentTable}" AS p ON p."${parentKeyColumn}" = r."${parentIdColumn}"`;
   const roleGuard = roleCount > 0 ? ` AND m.role IN (${Array(roleCount).fill("?").join(", ")})` : "";
   const cursorGuard = list
-    ? ` AND (? = '' OR EXISTS (SELECT 1 FROM "${table}" AS cursor_r JOIN "${parentTable}" AS cursor_p ON cursor_p."${parentKeyColumn}" = cursor_r."${parentIdColumn}" WHERE cursor_r.id = ? AND cursor_p."${parentTenantColumn}" = p."${parentTenantColumn}))`
+    ? ` AND (? = '' OR EXISTS (SELECT 1 FROM "${table}" AS cursor_r JOIN "${parentTable}" AS cursor_p ON cursor_p."${parentKeyColumn}" = cursor_r."${parentIdColumn}" WHERE cursor_r.id = ? AND cursor_p."${parentTenantColumn}" = p."${parentTenantColumn}"))`
     : "";
   return `SELECT ${projection}, ${internal}
     FROM "${table}" AS r
@@ -198,7 +198,7 @@ export async function readTenantChildResource(db, {
   validateResourceId(resourceId);
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentKeyColumn, parentTenantColumn, columns, false, allowedRoles?.size ?? 0);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId], columns, allowedRoles, 1);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId, ...(allowedRoles ?? [])], columns, allowedRoles, 1);
   return rows[0] ?? null;
 }
 
@@ -223,7 +223,7 @@ export async function listTenantChildResources(db, {
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantChildResourceSql(table, parentTable, parentIdColumn, parentKeyColumn, parentTenantColumn, columns, true, allowedRoles?.size ?? 0);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, ...(allowedRoles ?? []), cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
   if (rows.some(row => row === null)) return { items: [], nextCursor: null };
   const ids = new Set();
   for (const row of rows) {
