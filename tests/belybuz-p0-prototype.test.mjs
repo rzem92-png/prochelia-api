@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { listPublicTools, getPublicTool, normalizeCatalogueQuery, validateCatalogue } from "../src/belybuz/catalogue/service.js";
 import { createToolRequest, transitionToolRequest, canUserEditRequest, userEditableFields } from "../src/belybuz/orbit/request-lifecycle.js";
 
@@ -82,4 +83,18 @@ test("withdraw request never auto-runs build/deploy side effects (pure state fun
   const r = transitionToolRequest({ request_id: "r2", status: "received", version: 1 }, "withdrawn", "owner");
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r), ["ok", "request", "event"]);
+});
+
+test("machine-readable sample catalogue conforms to required tool fields and stays unpublished", async () => {
+  const schema = JSON.parse(await readFile(new URL("../docs/belybuz/creator-tool-definition.schema.json", import.meta.url), "utf8"));
+  const sample = JSON.parse(await readFile(new URL("../docs/belybuz/creator-tool-catalogue-p0-sample.json", import.meta.url), "utf8"));
+  assert.ok(schema.required.includes("visibility"));
+  assert.ok(schema.required.includes("status"));
+  assert.equal(new Set(sample.tools.map((tool) => tool.id)).size, sample.tools.length);
+  for (const tool of sample.tools) {
+    for (const field of schema.required) assert.ok(field in tool, `missing ${field} on ${tool.id}`);
+    assert.equal(tool.status, "spec");
+    assert.equal(tool.visibility, "internal");
+  }
+  assert.deepEqual(listPublicTools(sample), []);
 });
