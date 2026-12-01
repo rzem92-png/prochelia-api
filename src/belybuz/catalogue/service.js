@@ -57,7 +57,7 @@ export function validateCatalogue(manifest) {
   for (const [index, tool] of manifest.tools.entries()) {
     if (!tool || typeof tool !== "object") { errors.push(`tools[${index}] must be an object`); continue; }
     if (typeof tool.id !== "string" || !/^[A-Z]{2,4}-\d{3}$/.test(tool.id)) errors.push(`tools[${index}].id invalid`);
-    if (ids.has(tool.id)) errors.push(`duplicate id: ${tool.id`);
+    if (ids.has(tool.id)) errors.push(`duplicate id: ${tool.id}`);
     ids.add(tool.id);
     if (typeof tool.name !== "string" || tool.name.trim().length < 2) errors.push(`tools[${index}].name invalid`);
     if (!["idea", "spec", "prototype", "development", "tests", "security_review", "staging", "available", "iteration", "retired"].includes(tool.status)) errors.push(`tools[${index}].status invalid`);
