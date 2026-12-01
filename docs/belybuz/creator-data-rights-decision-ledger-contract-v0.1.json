@@ -1,0 +1,337 @@
+{
+  "contract_id": "BELYBUZ-CB007-DECISION-LEDGER",
+  "version": "0.1.0",
+  "status": "design_only",
+  "non_authorizing": true,
+  "scope": "future dedicated backend only; no routes, DB, migration, production wiring, or side effects in this PR",
+  "states": [
+    "proposal_prepared",
+    "approvals_pending",
+    "quorum_ready",
+    "decision_finalized",
+    "fulfilment_pending",
+    "fulfilled",
+    "rejected",
+    "expired",
+    "held",
+    "closed"
+  ],
+  "transitions": [
+    {
+      "from": "proposal_prepared",
+      "to": "approvals_pending",
+      "trigger": "first approval snapshot recorded",
+      "guards": [
+        "server identity and tenant verified",
+        "request/decision/policy fingerprints current",
+        "approval source verified",
+        "approver conflict-free and independent",
+        "not expired"
+      ]
+    },
+    {
+      "from": "approvals_pending",
+      "to": "quorum_ready",
+      "trigger": "required distinct approvals present",
+      "guards": [
+        "roles satisfy quorum",
+        "unique approver IDs and approval IDs",
+        "legal review complete when required",
+        "no legal hold",
+        "fresh authority and revocation"
+      ]
+    },
+    {
+      "from": "quorum_ready",
+      "to": "decision_finalized",
+      "trigger": "authoritative atomic finalize",
+      "guards": [
+        "live authz and revocation recheck",
+        "current expected version",
+        "CAS succeeds",
+        "policy and scope unchanged",
+        "no hold",
+        "append event and idempotency record atomic"
+      ]
+    },
+    {
+      "from": "decision_finalized",
+      "to": "fulfilment_pending",
+      "trigger": "outbox consumer starts separate rights fulfilment",
+      "guards": [
+        "separate fulfilment authorization",
+        "fresh scope and rights proof",
+        "hold recheck",
+        "idempotent consumer"
+      ]
+    },
+    {
+      "from": "fulfilment_pending",
+      "to": "fulfilled",
+      "trigger": "fulfilment receipt committed",
+      "guards": [
+        "receipt verified",
+        "event append atomic",
+        "no duplicate side effect"
+      ]
+    },
+    {
+      "from": "proposal_prepared",
+      "to": "expired",
+      "trigger": "proposal expiry",
+      "guards": [
+        "current version",
+        "append expiration event"
+      ]
+    },
+    {
+      "from": "approvals_pending",
+      "to": "held",
+      "trigger": "legal hold becomes active",
+      "guards": [
+        "hold source verified",
+        "state transition CAS",
+        "append hold event"
+      ]
+    },
+    {
+      "from": "quorum_ready",
+      "to": "held",
+      "trigger": "legal hold becomes active before finalize",
+      "guards": [
+        "hold source verified",
+        "live recheck",
+        "CAS",
+        "append hold event"
+      ]
+    }
+  ],
+  "approval_quorum": {
+    "ordinary_grant_or_partial_grant": {
+      "minimum": 1,
+      "roles": [
+        "privacy_officer"
+      ],
+      "distinct_actor": true
+    },
+    "denial_erasure_or_legal_review": {
+      "minimum": 2,
+      "roles": [
+        "privacy_officer",
+        "legal_reviewer"
+      ],
+      "distinct_actors": true,
+      "legal_review_required": true
+    },
+    "separation": [
+      "requester",
+      "subject",
+      "verifier",
+      "reviewer",
+      "decision_maker",
+      "other_conflicted_principals"
+    ],
+    "recusal_required": true
+  },
+  "entities": {
+    "rights_decision_proposals": {
+      "key": [
+        "tenant_id",
+        "decision_id"
+      ],
+      "fields": [
+        "request_id",
+        "subject_id",
+        "decision_maker_id",
+        "decision_maker_role",
+        "policy_version",
+        "proposal_fingerprint",
+        "decision_fingerprint",
+        "status",
+        "version",
+        "required_roles",
+        "legal_review_required",
+        "hold_status",
+        "expires_at",
+        "created_at",
+        "updated_at"
+      ],
+      "mutable": [
+        "status",
+        "version",
+        "updated_at",
+        "hold_status"
+      ],
+      "immutable_after_create": [
+        "tenant_id",
+        "request_id",
+        "decision_id",
+        "proposal_fingerprint",
+        "policy_version"
+      ]
+    },
+    "rights_decision_approvals": {
+      "key": [
+        "tenant_id",
+        "decision_id",
+        "approval_id"
+      ],
+      "unique": [
+        "tenant_id",
+        "decision_id",
+        "approver_id"
+      ],
+      "append_only": true,
+      "fields": [
+        "approval_id",
+        "request_id",
+        "decision_id",
+        "approver_id",
+        "role",
+        "authority_source_id",
+        "authority_version",
+        "authorization_fingerprint",
+        "conflict_fingerprint",
+        "decision_fingerprint",
+        "policy_fingerprint",
+        "approved_at",
+        "expires_at",
+        "recusal_status"
+      ]
+    },
+    "rights_decision_events": {
+      "key": [
+        "tenant_id",
+        "decision_id",
+        "sequence"
+      ],
+      "append_only": true,
+      "fields": [
+        "event_id",
+        "sequence",
+        "previous_event_hash",
+        "event_hash",
+        "event_type",
+        "actor_id",
+        "scope_fingerprint",
+        "policy_fingerprint",
+        "idempotency_key",
+        "created_at"
+      ],
+      "no_update_or_delete": true
+    },
+    "rights_decision_idempotency": {
+      "key": [
+        "tenant_id",
+        "request_id",
+        "operation",
+        "idempotency_key"
+      ],
+      "fields": [
+        "request_fingerprint",
+        "decision_id",
+        "result_event_id",
+        "result_version",
+        "created_at",
+        "expires_at"
+      ],
+      "mismatch_behavior": "conflict"
+    },
+    "rights_decision_outbox": {
+      "key": [
+        "tenant_id",
+        "event_id",
+        "consumer"
+      ],
+      "append_only_intent": true,
+      "fields": [
+        "event_id",
+        "consumer",
+        "payload_fingerprint",
+        "status",
+        "attempt_count",
+        "created_at",
+        "delivered_at"
+      ],
+      "side_effect_after_commit_only": true
+    }
+  },
+  "atomic_finalize": {
+    "preconditions": [
+      "server-derived identity",
+      "tenant and ownership",
+      "current request and decision versions",
+      "current policy fingerprint",
+      "verified reviewer and approver authority",
+      "live revocation check",
+      "recusal/conflict check",
+      "quorum recomputed from persisted approvals",
+      "legal hold clear",
+      "proposal unexpired"
+    ],
+    "atomic_operations": [
+      "compare-and-swap decision version",
+      "append decision event",
+      "update proposal state/version",
+      "insert idempotency record",
+      "insert outbox intent"
+    ],
+    "rollback_on_any_failure": true,
+    "external_side_effects_inside_transaction": false
+  },
+  "idempotency": {
+    "same_key_same_fingerprint": "return original result/event/version; no duplicate event or side effect",
+    "same_key_different_fingerprint": "conflict; no state mutation",
+    "scope": "tenant + request + operation + key",
+    "event_sequence": "monotonic; unique within decision"
+  },
+  "privacy": {
+    "raw_evidence_in_ledger": false,
+    "fields_allowed": [
+      "IDs",
+      "role",
+      "status",
+      "reason_code",
+      "timestamps",
+      "counts",
+      "policy/version",
+      "cryptographic fingerprints"
+    ],
+    "evidence_storage_separate": true,
+    "retention_and_legal_hold_enforced": true,
+    "access_logs_redacted": true
+  },
+  "forbidden_in_design_pr": [
+    "routes",
+    "D1 schema",
+    "migrations",
+    "production writes",
+    "payment",
+    "export",
+    "erasure execution",
+    "notification send",
+    "authority grant",
+    "decision finalization",
+    "merge",
+    "deployment"
+  ],
+  "acceptance_tests": [
+    "tenant and ownership mismatch denied",
+    "stale decision version CAS denied",
+    "same idempotency key and fingerprint replays prior result without new event",
+    "same idempotency key with different fingerprint conflicts",
+    "duplicate approval ID and duplicate actor denied",
+    "role mismatch and missing quorum denied",
+    "decision maker/requester/subject/verifier/reviewer conflict denied",
+    "expired authority or stale revocation snapshot denied",
+    "revocation changes between approval and finalize denied",
+    "legal hold blocks erasure/finalize",
+    "concurrent finalize permits only one version transition",
+    "append sequence race fails closed",
+    "event hash-chain predecessor mismatch denied",
+    "outbox intent rolls back with failed state transition",
+    "outbox consumer retry produces no duplicate side effect",
+    "raw evidence never enters ledger or logs",
+    "no finalization/fulfilment/production action from preflight"
+  ]
+}
