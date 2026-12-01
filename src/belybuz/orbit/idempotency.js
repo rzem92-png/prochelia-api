@@ -6,8 +6,14 @@
 const KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 const FINGERPRINT_PATTERN = /^[a-f0-9]{64}$/;
 
+function isPlainRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 function boundedScope(scope) {
-  return Boolean(scope && typeof scope === "object" &&
+  return Boolean(isPlainRecord(scope) &&
     typeof scope.ownerId === "string" && scope.ownerId.trim().length > 0 && scope.ownerId.length <= 128 &&
     typeof scope.tenantId === "string" && scope.tenantId.trim().length > 0 && scope.tenantId.length <= 128);
 }
@@ -28,10 +34,10 @@ export function resolveIdempotency(existing, scope, key, fingerprint) {
   const validation = validateIdempotencyInput(scope, key, fingerprint);
   if (!validation.ok) return { outcome: "invalid", errors: validation.errors };
   if (!existing) return { outcome: "create", scope: Object.freeze({ ownerId: scope.ownerId.trim(), tenantId: scope.tenantId.trim() }), key, fingerprint };
+  if (!isPlainRecord(existing) || typeof existing.owner_id !== "string" || typeof existing.tenant_id !== "string" || typeof existing.idempotency_key !== "string" || typeof existing.payload_fingerprint !== "string" || !FINGERPRINT_PATTERN.test(existing.payload_fingerprint) || typeof existing.request_id !== "string" || !existing.request_id.trim()) return { outcome: "invalid_existing_record" };
   if (existing.owner_id !== scope.ownerId.trim() || existing.tenant_id !== scope.tenantId.trim() || existing.idempotency_key !== key) {
     return { outcome: "scope_conflict" };
   }
   if (existing.payload_fingerprint !== fingerprint) return { outcome: "conflict" };
-  if (typeof existing.request_id !== "string" || !existing.request_id.trim()) return { outcome: "invalid_existing_record" };
   return { outcome: "replay", request_id: existing.request_id };
 }
