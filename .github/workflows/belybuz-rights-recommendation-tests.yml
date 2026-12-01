@@ -15,6 +15,9 @@ on:
       - "src/belybuz/orbit/creator-data-rights-replay-legal-hold-preflight.js"
       - "tests/belybuz-rights-replay-legal-hold-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-replay-legal-hold-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-retention-review-preflight.js"
+      - "tests/belybuz-rights-retention-review-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-retention-review-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-idempotent-replay-disclosure-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
@@ -39,6 +42,7 @@ on:
       - "belybuz/creator-data-rights-ledger-idempotency-preflight-20261201"
       - "belybuz/creator-data-rights-idempotent-replay-disclosure-preflight-20261201"
       - "belybuz/creator-data-rights-replay-legal-hold-preflight-20261201"
+      - "belybuz/creator-data-rights-retention-review-preflight-20261201"
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "tests/belybuz-rights-recommendation.test.mjs"
@@ -69,4 +73,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run isolated recommendation preflight tests
-        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-idempotent-replay-disclosure-preflight.test.mjs tests/belybuz-rights-replay-legal-hold-preflight.test.mjs
+        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-idempotent-replay-disclosure-preflight.test.mjs tests/belybuz-rights-replay-legal-hold-preflight.test.mjs tests/belybuz-rights-retention-review-preflight.test.mjs
