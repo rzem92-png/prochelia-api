@@ -13,7 +13,8 @@ const blocked=code=>({outcome:"blocked",code});
 function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
 const id=v=>typeof v==="string"&&ID.test(v);
 const time=v=>Number.isSafeInteger(v)&&v>=0;
-const hash=v=>typeof v==="string"&&HASH.test(v);\nfunction list(v,max){try{if(!Array.isArray(v)||Object.getPrototypeOf(v)!==Array.prototype||v.length<1||v.length>max||Reflect.ownKeys(v).length!==v.length+1)return false;for(let i=0;i<v.length;i++){const d=Object.getOwnPropertyDescriptor(v,String(i));if(!d||!Object.hasOwn(d,"value")||!d.enumerable)return false}return true}catch{return false}}
+const hash=v=>typeof v==="string"&&HASH.test(v);
+function list(v,max){try{if(!Array.isArray(v)||Object.getPrototypeOf(v)!==Array.prototype||v.length<1||v.length>max||Reflect.ownKeys(v).length!==v.length+1)return false;for(let i=0;i<v.length;i++){const d=Object.getOwnPropertyDescriptor(v,String(i));if(!d||!Object.hasOwn(d,"value")||!d.enumerable)return false}return true}catch{return false}}
 function evaluate(x){
  if(!exact(x,INPUT))return blocked("INPUT_SHAPE");
  const {appeal:a,policy:p,hold:h,request:q,scope:s,nowMs}=x;
