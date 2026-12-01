@@ -25,7 +25,8 @@
     "acceptance_tests",
     "accessibility",
     "localization",
-    "version"
+    "version",
+    "visibility"
   ],
   "properties": {
     "id": {
@@ -218,5 +219,30 @@
         "internal"
       ]
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "available"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "availability_evidence"
+        ],
+        "properties": {
+          "availability_evidence": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
 }
