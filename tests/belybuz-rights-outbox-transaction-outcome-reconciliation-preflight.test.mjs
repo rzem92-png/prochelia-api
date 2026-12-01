@@ -10,3 +10,9 @@ test("rejects unsafe values",()=>{assert.equal(preflight(null).code,"INPUT_SHAPE
 test("rejects operation arrays with accessor indexes without invoking them",()=>{const x=b();let invoked=false;Object.defineProperty(x.plan.operations,"0",{get(){invoked=true;return {}}});assert.equal(preflight(x).code,"VALUE_INVALID");assert.equal(invoked,false);});
 test("rejects operation arrays with nonstandard prototype",()=>{const x=b();Object.setPrototypeOf(x.plan.operations,null);assert.equal(preflight(x).code,"VALUE_INVALID");});
 test("rejects sparse or extra-key operation arrays",()=>{let x=b();delete x.plan.operations[1];assert.equal(preflight(x).code,"VALUE_INVALID");x=b();x.plan.operations.extra=true;assert.equal(preflight(x).code,"VALUE_INVALID");});
+
+test("rejects operation object accessors without invoking getter",()=>{const x=b();let called=false;Object.defineProperty(x.plan.operations[1],"tenantId",{get(){called=true;return "t1"},enumerable:true});assert.equal(preflight(x).code,"OPERATION_PLAN_INVALID");assert.equal(called,false);});
+test("rejects operation objects with unexpected prototype",()=>{const x=b();Object.setPrototypeOf(x.plan.operations[2],null);assert.equal(preflight(x).code,"OPERATION_PLAN_INVALID");});
+test("rejects non-enumerable required plan data",()=>{const x=b();Object.defineProperty(x.plan.operations[0],"order",{value:1,enumerable:false});assert.equal(preflight(x).code,"OPERATION_PLAN_INVALID");});
+test("rejects unsafe Proxy traps fail-closed",()=>{const x=b();x.plan.operations=new Proxy(x.plan.operations,{ownKeys(){throw new Error("trap")}});assert.equal(preflight(x).code,"VALUE_INVALID");});
+test("rejects invalid time integer overflow and marker mismatch",()=>{let x=b();x.nowMs=Number.MAX_SAFE_INTEGER+1;assert.equal(preflight(x).code,"VALUE_INVALID");x=b();x.receipt.outcome="rolled_back";assert.equal(preflight(x).code,"ROLLBACK_MARKER_INVALID");});
