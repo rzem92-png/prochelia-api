@@ -180,6 +180,10 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.js"
       - "tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight-v0.1.md"
+      - ".github/workflows/belybuz-rights-recommendation-tests.yml"
+      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
+      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
 permissions:
   contents: read
 
