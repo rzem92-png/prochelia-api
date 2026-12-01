@@ -34,7 +34,7 @@ export function resolveIdempotency(existing, scope, key, fingerprint) {
   const validation = validateIdempotencyInput(scope, key, fingerprint);
   if (!validation.ok) return { outcome: "invalid", errors: validation.errors };
   if (!existing) return { outcome: "create", scope: Object.freeze({ ownerId: scope.ownerId.trim(), tenantId: scope.tenantId.trim() }), key, fingerprint };
-  if (!isPlainRecord(existing) || typeof existing.owner_id !== "string" || typeof existing.tenant_id !== "string" || typeof existing.idempotency_key !== "string" || typeof existing.payload_fingerprint !== "string" || !FINGERPRINT_PATTERN.test(existing.payload_fingerprint) || typeof existing.request_id !== "string" || !existing.request_id.trim()) return { outcome: "invalid_existing_record" };
+  if (!validStoredRecord(existing)) return { outcome: "invalid_existing_record" };
   if (existing.owner_id !== scope.ownerId.trim() || existing.tenant_id !== scope.tenantId.trim() || existing.idempotency_key !== key) {
     return { outcome: "scope_conflict" };
   }
