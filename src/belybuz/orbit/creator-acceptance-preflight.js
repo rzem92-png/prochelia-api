@@ -18,7 +18,7 @@ function unsafe(input){
  if(![o.offerId,o.creatorId,o.tenantId,s.tenantId,s.requesterId,a.actorId,a.tenantId,a.userId,requestKey].every(id)||!HASH.test(o.termsFingerprint)||!HASH.test(termsFingerprint))return blocked("IDENTITY_OR_FINGERPRINT_INVALID");
  if(!n(o.version)||!n(expectedOfferVersion)||!n(o.expiresAtMs)||!n(nowMs)||!n(o.grossMinor)||!n(o.netMinor)||!n(o.feeBps)||o.feeBps>10000)return blocked("NUMERIC_INVALID");
  if(!CUR.test(o.currency)||o.netMinor>o.grossMinor)return blocked("TERMS_INVALID");
- if(a.role!=="requester"||a.actorId!==s.requesterId||a.userId!==s.requesterId||a.tenantId!==s.tenantId||s.tenantId!==o.tenantId)return blocked("SCOPE_OR_ACTOR_DENIED");
+ if(a.role!=="requester"||a.actorId!==s.requesterId||a.userId!==s.requesterId||a.tenantId!==s.tenantId||s.tenantId!==o.tenantId)return blocked("SCOPE_OR_ACTOR_DENIED");\n if(s.requesterId===o.creatorId)return blocked("SELF_ACCEPTANCE_FORBIDDEN");
  if(o.status!=="published")return blocked("OFFER_NOT_PUBLISHED");
  if(o.version!==expectedOfferVersion)return blocked("OFFER_VERSION_CONFLICT");
  if(nowMs>=o.expiresAtMs)return blocked("OFFER_EXPIRED");
