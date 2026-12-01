@@ -13,6 +13,29 @@ export const REQUEST_STATUSES = Object.freeze([
 
 const USER_EDITABLE_STATUSES = new Set(["received", "triage", "discovery", "clarification_needed", "candidate_gap"]);
 const TERMINAL_STATUSES = new Set(["withdrawn", "rejected", "retired"]);
+const ACTOR_POLICY = Object.freeze({
+  triage: ["orbit"],
+  discovery: ["orbit"],
+  existing_solution: ["orbit"],
+  workflow_composition: ["orbit"],
+  clarification_needed: ["orbit"],
+  candidate_gap: ["orbit"],
+  product_spec: ["product_agent", "reviewer"],
+  approved_prototype: ["reviewer"],
+  sandbox_build: ["developer_agent"],
+  tests: ["developer_agent", "test_agent"],
+  security_review: ["security_reviewer"],
+  preview: ["reviewer"],
+  release_review: ["reviewer"],
+  available: ["release_approver"],
+  paused: ["reviewer", "product_agent"],
+  blocked: ["security_reviewer", "reviewer", "developer_agent"],
+  rejected: ["reviewer"],
+  withdrawn: ["owner"],
+  iteration: ["release_approver", "product_agent"],
+  retired: ["release_approver"]
+});
+
 const TRANSITIONS = Object.freeze({
   received: ["triage", "withdrawn"],
   triage: ["discovery", "clarification_needed", "candidate_gap", "rejected", "withdrawn"],
@@ -96,17 +119,15 @@ export function transitionToolRequest(request, nextStatus, actor, options = {}, 
   if (TERMINAL_STATUSES.has(request.status)) return { ok: false, reason: "TERMINAL_STATE" };
   if (!TRANSITIONS[request.status]?.includes(nextStatus)) return { ok: false, reason: "TRANSITION_NOT_ALLOWED" };
 
-  if (nextStatus === "withdrawn" && actor !== "owner") return { ok: false, reason: "OWNER_ONLY_WITHDRAWAL" };
+  const allowedActors = ACTOR_POLICY[nextStatus];
+  if (!allowedActors || !allowedActors.includes(actor)) return { ok: false, reason: "ACTOR_NOT_AUTHORIZED" };
   if (nextStatus === "available") {
     if (actor !== "release_approver") return { ok: false, reason: "RELEASE_APPROVER_REQUIRED" };
     const evidence = options.releaseEvidence || {};
     const required = ["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"];
     if (required.some((key) => evidence[key] !== true)) return { ok: false, reason: "RELEASE_EVIDENCE_INCOMPLETE" };
   }
-  if (nextStatus === "sandbox_build" && actor !== "developer_agent") return { ok: false, reason: "SANDBOX_AGENT_REQUIRED" };
-  if (nextStatus === "product_spec" && !["product_agent", "reviewer"].includes(actor)) return { ok: false, reason: "PRODUCT_REVIEW_REQUIRED" };
-  if (nextStatus === "approved_prototype" && actor !== "reviewer") return { ok: false, reason: "PROTOTYPE_APPROVAL_REQUIRED" };
-  if (nextStatus === "release_review" && actor !== "reviewer") return { ok: false, reason: "REVIEW_REQUIRED" };
+
 
   const updated = Object.freeze({
     ...request,
