@@ -205,4 +205,18 @@ test("lifecycle rejects version exhaustion instead of overflowing", () => {
   const scoped = { request_id: "r14", status: "received", version: Number.MAX_SAFE_INTEGER, owner_id: "u1", tenant_id: "t1" };
   assert.equal(transitionToolRequest(scoped, "triage", actor("orbit")).reason, "INVALID_REQUEST_VERSION");
 });
-\n\ntest("ORBIT discovery fails closed on invalid catalogue and duplicate identifiers", () => {\n  const invalid = { tools: [manifest.tools[0], { ...manifest.tools[0], name: "Duplicate" }] };\n  const result = discoverTools(invalid, "search", { audience: "orbit" });\n  assert.equal(result.outcome, "catalogue_invalid");\n  assert.deepEqual(result.matches, []);\n});\n\ntest("ORBIT discovery never recommends retired tools", () => {\n  const retired = { tools: [{ id: "CB-104", name: "Retired Search", category: "creator", status: "retired", visibility: "internal" }] };\n  const result = discoverTools(retired, "retired search", { audience: "orbit" });\n  assert.equal(result.outcome, "candidate_gap");\n  assert.deepEqual(result.matches, []);\n});\n
+
+
+test("ORBIT discovery fails closed on invalid catalogue and duplicate identifiers", () => {
+  const invalid = { tools: [manifest.tools[0], { ...manifest.tools[0], name: "Duplicate" }] };
+  const result = discoverTools(invalid, "search", { audience: "orbit" });
+  assert.equal(result.outcome, "catalogue_invalid");
+  assert.deepEqual(result.matches, []);
+});
+
+test("ORBIT discovery never recommends retired tools", () => {
+  const retired = { tools: [{ id: "CB-104", name: "Retired Search", category: "creator", status: "retired", visibility: "internal" }] };
+  const result = discoverTools(retired, "retired search", { audience: "orbit" });
+  assert.equal(result.outcome, "candidate_gap");
+  assert.deepEqual(result.matches, []);
+});
