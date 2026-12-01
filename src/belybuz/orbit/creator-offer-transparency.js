@@ -15,9 +15,9 @@ function unsafe(input){
  const {offer:o,policy:p,nowMs}=input;
  if(!plain(o,OFFER)||!plain(p,POLICY))return invalid("SHAPE_INVALID");
  if(!id(o.offerId)||!n(o.grossMinor)||o.grossMinor===0||!n(o.platformFeeMinor)||!n(o.creatorCostMinor)||!CUR.test(o.currency)||!n(o.durationMinutes)||o.durationMinutes===0||!n(o.deadlineMs)||!n(o.postedAtMs)||!n(o.deliverableCount)||!n(nowMs)||typeof o.earningsGuaranteed!=="boolean"||typeof o.manipulativeUrgency!=="boolean")return invalid("OFFER_INVALID");
- if(!Array.isArray(p.allowedCurrencies)||p.allowedCurrencies.length===0||p.allowedCurrencies.some(c=>!CUR.test(c))||!n(p.maxFeeBps)||p.maxFeeBps>10000||!n(p.minNetMinor)||!n(p.maxDurationMinutes)||p.maxDurationMinutes===0||!n(p.maxDeliverables)||p.maxDeliverables===0||!n(p.maxSkillCount)||!n(p.maxAgeMs)||p.maxAgeMs===0)return invalid("POLICY_INVALID");
+ if(!Array.isArray(p.allowedCurrencies)||p.allowedCurrencies.length===0||p.allowedCurrencies.some(c=>typeof c!=="string"||!CUR.test(c))||!n(p.maxFeeBps)||p.maxFeeBps>10000||!n(p.minNetMinor)||!n(p.maxDurationMinutes)||p.maxDurationMinutes===0||!n(p.maxDeliverables)||p.maxDeliverables===0||!n(p.maxSkillCount)||!n(p.maxAgeMs)||p.maxAgeMs===0)return invalid("POLICY_INVALID");
  if(!skills(o.requiredSkills,p.maxSkillCount))return invalid("SKILLS_INVALID");
- if(typeof o.paymentTerms!=="string"||o.paymentTerms.trim().length===0||o.paymentTerms.length>500||typeof o.riskDisclosure!=="string"||o.riskDisclosure.length>500)return invalid("DISCLOSURE_SHAPE_INVALID");
+ if(typeof o.paymentTerms!=="string"||o.paymentTerms.length>500||typeof o.riskDisclosure!=="string"||o.riskDisclosure.length>500)return invalid("DISCLOSURE_SHAPE_INVALID");
  if(!p.allowedCurrencies.includes(o.currency))return {outcome:"blocked",codes:["CURRENCY_NOT_ALLOWED"]};
  if(o.platformFeeMinor>o.grossMinor||o.creatorCostMinor>o.grossMinor-o.platformFeeMinor)return {outcome:"blocked",codes:["NET_VALUE_NONPOSITIVE"]};
  const net=o.grossMinor-o.platformFeeMinor-o.creatorCostMinor;
@@ -29,7 +29,7 @@ function unsafe(input){
  if(net<p.minNetMinor)codes.push("NET_VALUE_TOO_LOW");
  if(o.durationMinutes>p.maxDurationMinutes)codes.push("DURATION_CAP_EXCEEDED");
  if(o.deliverableCount===0||o.deliverableCount>p.maxDeliverables)codes.push("DELIVERABLE_CAP_EXCEEDED");
- if(o.deadlineMs<=nowMs)codes.push("OFFER_EXPIRED");
+ if(o.deadlineMs<=nowMs)codes.push("OFFER_EXPIRED");\n if(o.postedAtMs>nowMs)return invalid("POSTED_TIME_IN_FUTURE");
  if(nowMs-o.postedAtMs>p.maxAgeMs)codes.push("OFFER_STALE");
  if(o.earningsGuaranteed)codes.push("EARNINGS_PROMISE_FORBIDDEN");
  if(o.manipulativeUrgency)codes.push("MANIPULATIVE_URGENCY_FORBIDDEN");
