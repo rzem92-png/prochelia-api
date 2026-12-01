@@ -1,0 +1,9 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { creatorDataRightsOutboxPayloadMinimizationPreflight as preflight } from "../src/belybuz/orbit/creator-data-rights-outbox-payload-minimization-preflight.js";
+const base=()=>({scope:{tenantId:"t-1",eventId:"e-1",consumer:"consumer-1",purpose:"creator_data_rights_outbox_payload_minimization_preflight"},payload:{schemaVersion:1,tenantId:"t-1",eventId:"e-1",consumer:"consumer-1",resourceType:"rights_request",resourceId:"r-1",action:"review_requested",occurredAtMs:900,correlationId:"c-1",requestFingerprint:"a".repeat(64)},nowMs:1000});
+test("valid allowlisted payload yields non-delivery candidate without exposing content",()=>{const r=preflight(base());assert.equal(r.outcome,"minimized_payload_candidate");assert.equal(r.payloadContentReturned,false);assert.equal(r.dispatchAttempted,false);assert.equal(r.executionAllowed,false);assert.equal(Object.hasOwn(r,"payload"),false);});
+test("rejects extra keys including free text or personal data",()=>{const x=base();x.payload.note="sensitive text";assert.equal(preflight(x).code,"SHAPE_INVALID");});
+test("strictly binds tenant, event, and consumer",()=>{for(const key of ["tenantId","eventId","consumer"]){const x=base();x.payload[key]="other";assert.equal(preflight(x).code,"SCOPE_BINDING_INVALID");}});
+test("rejects malformed fingerprints and invalid version/time",()=>{let x=base();x.payload.requestFingerprint="bad";assert.equal(preflight(x).code,"VALUE_INVALID");x=base();x.payload.schemaVersion=2;assert.equal(preflight(x).code,"VALUE_INVALID");x=base();x.payload.occurredAtMs=1001;assert.equal(preflight(x).code,"FUTURE_EVENT");});
+test("rejects wrong purpose and malformed input",()=>{const x=base();x.scope.purpose="wrong";assert.equal(preflight(x).code,"PURPOSE_INVALID");assert.equal(preflight(null).code,"INPUT_SHAPE");});
