@@ -91,7 +91,7 @@ export function transitionToolRequest(request, nextStatus, actor, options = {}, 
   if (!isRecord(actor) || typeof actor.role !== "string" || !actor.role.trim() || typeof actor.actorId !== "string" || !actor.actorId.trim() || typeof actor.tenantId !== "string" || !actor.tenantId.trim()) return { ok: false, reason: "TRUSTED_ACTOR_REQUIRED" };
   if (typeof request.request_id !== "string" || !request.request_id.trim() || typeof request.owner_id !== "string" || !request.owner_id.trim() || typeof request.tenant_id !== "string" || !request.tenant_id.trim()) return { ok: false, reason: "REQUEST_SCOPE_REQUIRED" };
   if (actor.tenantId.trim() !== request.tenant_id.trim()) return { ok: false, reason: "TENANT_MISMATCH" };
-  if (!Number.isSafeInteger(request.version) || request.version < 1) return { ok: false, reason: "INVALID_REQUEST_VERSION" };
+  if (!Number.isSafeInteger(request.version) || request.version < 1 || request.version >= Number.MAX_SAFE_INTEGER) return { ok: false, reason: "INVALID_REQUEST_VERSION" };
   if (!REQUEST_STATUSES.includes(nextStatus)) return { ok: false, reason: "INVALID_NEXT_STATE" };
   if (TERMINAL_STATUSES.has(request.status)) return { ok: false, reason: "TERMINAL_STATE" };
   if (!TRANSITIONS[request.status]?.includes(nextStatus)) return { ok: false, reason: "TRANSITION_NOT_ALLOWED" };
