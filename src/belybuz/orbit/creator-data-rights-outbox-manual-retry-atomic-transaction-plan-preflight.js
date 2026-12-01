@@ -6,7 +6,7 @@ const id=v=>typeof v==="string"&&ID.test(v),tm=v=>Number.isSafeInteger(v)&&v>=0;
 function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");const {scope:s,plan:p,nowMs}=x;if(!exact(s,SCOPE)||!exact(p,PLAN))return blocked("SHAPE_INVALID");
  if(![s.tenantId,s.eventId,s.consumer,s.purpose,p.transactionId].every(id)||!HASH.test(p.requestFingerprint)||!HASH.test(p.idempotencyFingerprint)||!tm(nowMs)||!tm(p.plannedAtMs)||!tm(p.deadlineMs)||!Array.isArray(p.operations)||p.operations.length!==3)return blocked("VALUE_INVALID");
  if(s.purpose!=="creator_data_rights_outbox_manual_retry_atomic_transaction_plan_preflight")return blocked("PURPOSE_INVALID");
- if(p.plannedAtMs>nowMs+30000||p.deadlineMs<=nowMs||p.deadlineMs-p.plannedAtMs>300000)return blocked("PLAN_TIME_INVALID");
+ if(p.plannedAtMs>nowMs+30000||p.deadlineMs<=nowMs||p.deadlineMs<=p.plannedAtMs||p.deadlineMs-p.plannedAtMs>300000)return blocked("PLAN_TIME_INVALID");
  for(let i=0;i<3;i++){const o=p.operations[i];if(!exact(o,["operation","transactionId","tenantId","eventId","consumer","requestFingerprint","idempotencyFingerprint","order"])||o.operation!==OPS[i]||o.transactionId!==p.transactionId||o.tenantId!==s.tenantId||o.eventId!==s.eventId||o.consumer!==s.consumer||o.requestFingerprint!==p.requestFingerprint||o.idempotencyFingerprint!==p.idempotencyFingerprint||o.order!==i+1)return blocked("OPERATION_PLAN_INVALID")}
  return {outcome:"retry_atomic_transaction_candidate",scopeBound:true,requestBound:true,operationOrderValidated:true,uniqueInsertPlanned:true,auditAppendPlanned:true,transactionCandidate:true,transactionExecuted:false,storageAtomicityVerified:false,mutationPerformed:false,retryScheduled:false,dispatchAttempted:false,executionAllowed:false};
 }
