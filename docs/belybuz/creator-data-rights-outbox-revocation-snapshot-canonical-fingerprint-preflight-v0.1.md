@@ -1,17 +1,18 @@
 # Outbox Revocation Snapshot Canonical Fingerprint Preflight v0.1
 
-Pure SHA-256 integrity preflight for a key revocation snapshot.
+Pure integrity candidate for a revocation snapshot.
 
-## Canonical fields
-Issuer, key ID, tenant/event/consumer, key fingerprint, status, check time, expiry and policy version.
+## Bound canonical fields
+Issuer, key ID, tenant/event/consumer, key fingerprint, status, checked timestamp, expiry and policy version.
 
 ## Controls
-- Canonical fixed-order hashing.
-- Expected fingerprint binding.
-- Strict status enum.
-- Scope binding.
-- Freshness and maximum 2-minute TTL.
-- Unknown status fail-closed.
+- Canonical JSON fixed field order.
+- SHA-256 recomputation and expected digest binding.
+- Expected key fingerprint binding.
+- Tenant/event/consumer isolation.
+- Explicit status enum; unknown and revoked block.
+- Snapshot freshness/TTL <= 120 seconds.
+- Descriptor-based snapshots; getter and Proxy `get` traps fail closed without invocation.
 
 ## Non-claims
-Fingerprint consistency does not verify revocation authority or status truth. A revoked status blocks this preflight; it is still not an authoritative revocation proof. No mutation, retry, dispatch or side effect.
+Fingerprint consistency does not authenticate source or authority, prove revocation state, or authorize action. No mutation, retry, dispatch or side effect.
