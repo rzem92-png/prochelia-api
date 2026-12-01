@@ -160,6 +160,7 @@ on:
       - "belybuz/source-attestation-signature-descriptor-hardening-20261201"
       - "belybuz/source-attestation-verification-bundle-descriptor-hardening-20261201"
       - "belybuz/key-snapshot-fingerprint-descriptor-hardening-20261201"
+      - "belybuz/receipt-canonical-fingerprint-descriptor-hardening-20261201"
     paths:
 
 permissions:
