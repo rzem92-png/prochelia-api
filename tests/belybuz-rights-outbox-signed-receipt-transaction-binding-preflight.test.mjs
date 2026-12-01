@@ -37,3 +37,6 @@ test("unknown transaction outcome blocks",async()=>{const {input,kp}=await build
 test("hostile proxy input fails closed",async()=>{const {input}=await build();const proxy=new Proxy(input,{ownKeys(){throw Error("trap")}});assert.equal((await preflight(proxy)).code,"INPUT_SHAPE");});
 
 test("plan canonicalization ignores attacker-overridden array methods",async()=>{const {input}=await build();input.plan.operations.map=()=>[{operation:"tampered"}];const r=await preflight(input);assert.equal(r.outcome,"signed_receipt_transaction_binding_candidate",JSON.stringify(r));assert.equal(r.signedReceiptPlanBound,true);});
+
+test("root Proxy get traps are not invoked by signed-binding preflight",async()=>{const {input}=await build();let called=false;const proxy=new Proxy(input,{get(){called=true;throw Error("get trap")}});const r=await preflight(proxy);assert.equal(r.outcome,"signed_receipt_transaction_binding_candidate",JSON.stringify(r));assert.equal(called,false)});
+test("nested evidence Proxy get traps are not invoked",async()=>{const {input}=await build();let called=false;input.signatureEvidence.signerSnapshot=new Proxy(input.signatureEvidence.signerSnapshot,{get(){called=true;throw Error("nested get trap")}});const r=await preflight(input);assert.equal(r.outcome,"signed_receipt_transaction_binding_candidate",JSON.stringify(r));assert.equal(called,false)});
