@@ -12,7 +12,7 @@ const manifest = { tools: [
 
 test("public catalogue fails closed: only available items with evidence", () => {
   const result = listPublicTools(manifest);
-  assert.deepEqual(result.map((x) => x.id), ["CB-003", "CB-099"]);
+  assert.deepEqual(result.map((x) => x.id), ["CB-003"]);
   assert.ok(result.every((x) => !("notes" in x)));
 });
 
@@ -50,7 +50,7 @@ test("request rejects caller-supplied status, priority, and agent directive", ()
 
 test("withdrawal is owner-only and terminal", () => {
   const base = { request_id: "r1", status: "received", version: 1 };
-  assert.equal(transitionToolRequest(base, "withdrawn", "orbit").reason, "OWNER_ONLY_WITHDRAWAL");
+  assert.equal(transitionToolRequest(base, "withdrawn", "orbit").reason, "ACTOR_NOT_AUTHORIZED");
   const owner = transitionToolRequest(base, "withdrawn", "owner");
   assert.equal(owner.ok, true);
   assert.equal(transitionToolRequest(owner.request, "triage", "orbit").reason, "TERMINAL_STATE");
@@ -58,6 +58,8 @@ test("withdrawal is owner-only and terminal", () => {
 
 test("no agent can move directly from received to sandbox build", () => {
   assert.equal(transitionToolRequest({ status: "received" }, "sandbox_build", "developer_agent").reason, "TRANSITION_NOT_ALLOWED");
+  assert.equal(transitionToolRequest({ status: "received" }, "triage", "owner").reason, "ACTOR_NOT_AUTHORIZED");
+  assert.equal(transitionToolRequest({ status: "triage" }, "discovery", "developer_agent").reason, "ACTOR_NOT_AUTHORIZED");
 });
 
 test("prototype and release states require their gates", () => {
