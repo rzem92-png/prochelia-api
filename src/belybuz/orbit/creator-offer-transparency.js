@@ -19,7 +19,7 @@ function unsafe(input){
  if(!skills(o.requiredSkills,p.maxSkillCount))return invalid("SKILLS_INVALID");
  if(typeof o.paymentTerms!=="string"||o.paymentTerms.length>500||typeof o.riskDisclosure!=="string"||o.riskDisclosure.length>500)return invalid("DISCLOSURE_SHAPE_INVALID");
  if(!p.allowedCurrencies.includes(o.currency))return {outcome:"blocked",codes:["CURRENCY_NOT_ALLOWED"]};
- if(o.platformFeeMinor>o.grossMinor||o.creatorCostMinor>o.grossMinor-o.platformFeeMinor)return {outcome:"blocked",codes:["NET_VALUE_NONPOSITIVE"]};
+ if(o.platformFeeMinor>o.grossMinor||o.creatorCostMinor>=o.grossMinor-o.platformFeeMinor)return {outcome:"blocked",codes:["NET_VALUE_NONPOSITIVE"]};
  const net=o.grossMinor-o.platformFeeMinor-o.creatorCostMinor;
  const feeBps=Number(BigInt(o.platformFeeMinor)*10000n/BigInt(o.grossMinor));
  const hourlyBig=BigInt(net)*60n/BigInt(o.durationMinutes);
