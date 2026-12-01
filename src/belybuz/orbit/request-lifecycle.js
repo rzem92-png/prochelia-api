@@ -31,7 +31,7 @@ const ACTOR_POLICY = Object.freeze({
   paused: ["reviewer", "product_agent"],
   blocked: ["security_reviewer", "reviewer", "developer_agent"],
   rejected: ["reviewer"],
-  withdrawn: ["owner"],
+  withdrawn: ["user"],
   iteration: ["release_approver", "product_agent"],
   retired: ["release_approver"]
 });
@@ -115,14 +115,17 @@ export function canUserEditRequest(request) {
 
 export function transitionToolRequest(request, nextStatus, actor, options = {}, now = new Date()) {
   if (!request || !REQUEST_STATUSES.includes(request.status)) return { ok: false, reason: "INVALID_CURRENT_STATE" };
+  if (!actor || typeof actor !== "object" || typeof actor.role !== "string" || typeof actor.actorId !== "string") return { ok: false, reason: "TRUSTED_ACTOR_REQUIRED" };
+  if (request.tenant_id && actor.tenantId !== request.tenant_id) return { ok: false, reason: "TENANT_MISMATCH" };
   if (!REQUEST_STATUSES.includes(nextStatus)) return { ok: false, reason: "INVALID_NEXT_STATE" };
   if (TERMINAL_STATUSES.has(request.status)) return { ok: false, reason: "TERMINAL_STATE" };
   if (!TRANSITIONS[request.status]?.includes(nextStatus)) return { ok: false, reason: "TRANSITION_NOT_ALLOWED" };
 
   const allowedActors = ACTOR_POLICY[nextStatus];
-  if (!allowedActors || !allowedActors.includes(actor)) return { ok: false, reason: "ACTOR_NOT_AUTHORIZED" };
+  if (!allowedActors || !allowedActors.includes(actor.role)) return { ok: false, reason: "ACTOR_NOT_AUTHORIZED" };
+  if (nextStatus === "withdrawn" && actor.userId !== request.owner_id) return { ok: false, reason: "OWNER_ONLY_WITHDRAWAL" };
   if (nextStatus === "available") {
-    if (actor !== "release_approver") return { ok: false, reason: "RELEASE_APPROVER_REQUIRED" };
+    if (actor.role !== "release_approver") return { ok: false, reason: "RELEASE_APPROVER_REQUIRED" };
     const evidence = options.releaseEvidence || {};
     const required = ["implemented", "tests", "security", "privacy", "accessibility", "cost_review", "documentation", "rollback"];
     if (required.some((key) => evidence[key] !== true)) return { ok: false, reason: "RELEASE_EVIDENCE_INCOMPLETE" };
@@ -135,7 +138,7 @@ export function transitionToolRequest(request, nextStatus, actor, options = {}, 
     updated_at: now.toISOString(),
     version: Number(request.version || 0) + 1
   });
-  const event = Object.freeze({ request_id: request.request_id, from: request.status, to: nextStatus, actor, timestamp: now.toISOString() });
+  const event = Object.freeze({ request_id: request.request_id, from: request.status, to: nextStatus, actor_id: actor.actorId, actor_role: actor.role, timestamp: now.toISOString() });
   return { ok: true, request: updated, event };
 }
 
