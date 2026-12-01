@@ -151,6 +151,7 @@ on:
       - "belybuz/outbox-transaction-receipt-signature-preflight-20261201"
       - "belybuz/outbox-receipt-signature-policy-binding-preflight-20261201"
       - "belybuz/integrated-signature-policy-plan-reconciliation-preflight-20261201"
+      - "belybuz/trust-anchor-pin-provenance-descriptor-snapshot-hardening-20261201"
     paths:
 
 permissions:
