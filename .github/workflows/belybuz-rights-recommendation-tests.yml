@@ -113,7 +113,6 @@ on:
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
-
       - "src/belybuz/orbit/creator-data-rights-outbox-manual-retry-state-transition-preflight.js"
       - "tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-manual-retry-state-transition-preflight-v0.1.md"
@@ -188,8 +187,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-        with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
