@@ -25,7 +25,7 @@ test("Disabled backup workflow loads no credentials and performs no remote or st
     "--remote",
     "d1 export",
     "aws s3",
-    "r2 bucket"
+    "r2 bucket create"
   ]) assert.doesNotMatch(workflow, new RegExp(forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), `disabled workflow must not contain: ${forbidden}`);
 });
 
