@@ -27,9 +27,9 @@ test("GET production audit handlers do not journal or insert check records", () 
   assert.match(body, /GET production-check is read-only/);
 });
 
-test("production traffic gate requires independent release evidence and a real PSP adapter", () => {
+test("production traffic gate requires independent release evidence, PSP adapter and rate-limit HMAC secret", () => {
   const start = source.indexOf("async function strictProductionAudit");
-  const end = source.indexOf("\\nconst __procheliaProductionSafetyHandle", start);
+  const end = source.indexOf("const __procheliaProductionSafetyHandle", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
@@ -40,9 +40,11 @@ test("production traffic gate requires independent release evidence and a real P
     "TENANT_ISOLATION",
     "SECURITY_LEGAL_REVIEW",
     "LOAD_RECOVERY",
-    "HUMAN_RELEASE_APPROVAL"
+    "HUMAN_RELEASE_APPROVAL",
+    "RATE_LIMIT_HASH_KEY"
   ]) assert.ok(body.includes(code), `missing production blocker: ${code}`);
-  assert.match(body, /paymentsConfigured\\(env\\)/);
-  assert.match(body, /releaseEvidence\\.every\\(x=>x\\.status==='OK'\\)/);
-  assert.match(body, /ready_for_real_traffic:overall/);
+  assert.ok(body.includes("finalSecretConfigured(env,'RATE_LIMIT_HASH_SECRET')"));
+  assert.ok(body.includes("'BACKUP_R2','RATE_LIMIT_HASH_KEY','PSP_ADAPTER'"));
+  assert.ok(body.includes("releaseEvidence.every(x=>x.status==='OK')"));
+  assert.ok(body.includes("ready_for_real_traffic:overall"));
 });
