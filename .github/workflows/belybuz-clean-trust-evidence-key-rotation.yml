@@ -10,7 +10,6 @@ on:
       - "tests/test_preview_canonical_migrations.py"
       - "src/tenant-resource-authorization.js"
       - "tests/tenant-resource-authorization.test.mjs"
-      - "src/tenant-resource-authorization.js"
       - "tests/backup-consistent-snapshot-gate.test.js"
       - "tests/finance-tenant-scope-gate.test.js"
       - "tests/finance-manager-denial-route.test.mjs"
