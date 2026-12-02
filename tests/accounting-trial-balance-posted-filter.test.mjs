@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { handleAccountingRoute } from "../src/accounting-api.js";
 
-function makeDb() {
+function makeDb(options = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE accounting_entities (
@@ -51,7 +51,13 @@ function makeDb() {
       let params = [];
       return {
         bind(...values) { params = values; return this; },
-        all() { return { success: true, results: sqlite.prepare(sql).all(...params) }; },
+        all() {
+          if (sql.includes("FROM accounting_accounts a") && sql.includes("LEFT JOIN accounting_journal_lines l")) {
+            if (options.throwTrialBalance) throw new Error("sensitive database driver detail");
+            if (Object.hasOwn(options, "trialBalanceResult")) return options.trialBalanceResult;
+          }
+          return { success: true, results: sqlite.prepare(sql).all(...params) };
+        },
         first() { return sqlite.prepare(sql).get(...params) ?? null; },
         run() { const result = sqlite.prepare(sql).run(...params); return { success: true, meta: { changes: Number(result.changes) } }; }
       };
@@ -59,6 +65,15 @@ function makeDb() {
     batch() { throw new Error("not used by read-only trial balance test"); }
   };
   return { DB, sqlite };
+}
+
+
+async function requestTrialBalance(DB) {
+  return handleAccountingRoute(
+    new Request("https://api.example.test/api/accounting/trial-balance?entity_id=entity-a&as_of=2026-01-31"),
+    { DB },
+    { user: { id: "reader-a" }, tenant: { id: "tenant-a", role: "READ_ONLY" } }
+  );
 }
 
 test("trial balance includes only POSTED journals on or before the requested date", async () => {
@@ -76,6 +91,45 @@ test("trial balance includes only POSTED journals on or before the requested dat
     assert.equal(result.totals.balanced, true);
     assert.equal(result.accounts.find(row => row.account_id === "cash").debit_cents, 1000);
     assert.equal(result.accounts.find(row => row.account_id === "capital").credit_cents, 1000);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("trial balance fails closed when D1 reports an unsuccessful result", async () => {
+  const { DB, sqlite } = makeDb({ trialBalanceResult: { success: false, results: [] } });
+  try {
+    const response = await requestTrialBalance(DB);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" });
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("trial balance fails closed when D1 returns malformed monetary fields", async () => {
+  const { DB, sqlite } = makeDb({ trialBalanceResult: { success: true, results: [{
+    account_id: "cash", account_code: "512", account_name: "Bank",
+    account_type: "ASSET", normal_balance: "DEBIT",
+    debit_cents: "1000", credit_cents: 0
+  }] } });
+  try {
+    const response = await requestTrialBalance(DB);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" });
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("trial balance hides D1 exceptions behind a generic retryable response", async () => {
+  const { DB, sqlite } = makeDb({ throwTrialBalance: true });
+  try {
+    const response = await requestTrialBalance(DB);
+    assert.equal(response.status, 503);
+    const body = await response.text();
+    assert.equal(body.includes("sensitive database driver detail"), false);
+    assert.equal(body.includes("ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE"), true);
   } finally {
     sqlite.close();
   }
