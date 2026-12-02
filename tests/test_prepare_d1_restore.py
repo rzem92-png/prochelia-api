@@ -1,12 +1,18 @@
+import importlib.util
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "prepare-d1-restore.py"
+
+_spec = importlib.util.spec_from_file_location("prepare_d1_restore", SCRIPT)
+restore_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(restore_module)
 
 
 class PrepareD1RestoreTests(unittest.TestCase):
@@ -70,6 +76,24 @@ class PrepareD1RestoreTests(unittest.TestCase):
             restored.execute("INSERT INTO children VALUES ('c2', 'p1', 'child 2')")
             self.assertEqual(restored.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 2)
             restored.close()
+
+    def test_failed_restore_serialization_never_publishes_partial_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE safe (value TEXT NOT NULL)")
+            db.execute("INSERT INTO safe VALUES ('force-serialization-failure')")
+            db.commit()
+            db.close()
+
+            with mock.patch.object(restore_module, "sql_literal", side_effect=TypeError("injected serialization failure")):
+                with self.assertRaisesRegex(TypeError, "injected serialization failure"):
+                    restore_module.prepare(source, output)
+
+            self.assertFalse(output.exists(), "the final restore path must never contain a partial artifact")
+            self.assertEqual(list(root.glob(".restore.sql.*.tmp")), [], "temporary artifacts must be cleaned up")
 
     def test_restore_refuses_source_as_destination_without_modifying_source(self):
         with tempfile.TemporaryDirectory() as temp:
