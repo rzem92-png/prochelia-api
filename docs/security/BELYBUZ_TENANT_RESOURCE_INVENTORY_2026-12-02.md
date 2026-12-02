@@ -126,3 +126,10 @@ La migration Preview candidate 0032 complète les protections d'invitation :
 Les protections d'invitation et de créateur auparavant proposées dans la branche historique #548 sont consolidées dans #739 ; ne pas intégrer séparément la variante #548 de la migration 0023. Les tests de migration couvrent les preuves futures, antérieures, malformées, les modifications terminales, les champs préremplis et le changement de créateur.
 
 Cette migration reste une candidate Preview isolée : aucune migration D1 distante, activation de tenant, écriture Production ou autorisation financière n'est effectuée.
+
+
+## Vérification de montage des fondations tenant — 02 décembre 2026
+
+Une vérification ciblée de la branche candidate confirme que `src/tenant-resource-authorization.js` et `src/accounting-api.js` sont présents mais ne sont pas importés ni appelés par `src/index.js`. Les routes comptables ne sont donc pas exposées par le routeur principal à ce stade. Cette absence de montage est volontaire : le helper tenant ne constitue pas à lui seul une preuve de propriété historique, et le module comptable n'a pas encore passé l'acceptation indépendante du grand livre et des tests IDOR multi-tenant.
+
+Un test anti-régression dédié, exécuté dans les workflows sécurité et build Worker, échoue si l'un de ces modules est raccordé au routeur principal sans révision explicite du périmètre et des preuves. Ce garde-fou ne valide pas les routes elles-mêmes et ne doit pas être interprété comme une preuve globale d'isolation tenant.
