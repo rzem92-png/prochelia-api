@@ -173,3 +173,12 @@ The same migration replaces the posted-only reversal uniqueness rule with a uniq
 `src/belybuz/orbit/tool-request-intake-preflight.js` validates a bounded, normalized request-text candidate, creator/tenant/purpose binding, allowlisted input mode and reuse-consent value, context and constraint bounds, supplied actor freshness, a bounded quota snapshot, cooldown and idempotency-record scope. Context labels and constraints are NFKC-normalized and trimmed; blank values, control characters and normalized duplicate constraints reject.
 
 The request text and voice transcript remain untrusted data and are never treated as agent instructions. A same-key/same-fingerprint record is only a non-disclosing replay candidate; an absent record is not verified. The module does not reserve quota, persist a request, invoke an agent, build code or execute a tool. Server-trusted identity/quota reads, atomic reservation and idempotency, rate limiting, retention, withdrawal/revocation and tenant-isolation E2E remain integration requirements.
+
+
+## Accounting actor authority snapshot audit — 02 décembre 2026
+
+'scripts/audit-accounting-actor-authority.py' is a read-only preflight for an approved local SQLite/D1 snapshot. It checks historical journal creators against an active user and ACTIVE same-tenant OWNER/ADMIN/BILLING membership; posted journals against an active same-tenant OWNER/ADMIN poster; distinct creator/poster separation of duties; valid non-future posting timestamps; DRAFT rows without posting evidence; and known journal states only.
+
+The report emits aggregate counts and boolean gates only; it never emits tenant, user or journal identifiers. It opens the snapshot with SQLite mode=ro, enables PRAGMA query_only=ON, and runs inside a read transaction. Five tests cover a clean snapshot, inactive/unmembered creators, invalid/self/inactive/future posting actors, malformed DRAFT/status evidence, missing schema and unchanged file hash.
+
+The BELYBUZ workflow now path-filters and executes both accounting snapshot audit suites, including the existing reversal-intent audit that had previously been present in the repository but not invoked by this workflow. These scripts operate only on local test/snapshot files; they do not connect to D1, apply migration 0036, enable accounting routes or authorize finance.
