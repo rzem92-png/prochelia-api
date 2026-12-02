@@ -178,7 +178,7 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
             self.make_database(database)
-            payload = json.loads((root / "unused.json").read_text()) if (root / "unused.json").exists() else {"tables": {}}
+            payload = {"tables": {}}
             payload["tables"] = {"projects": {"classification": ["TENANT_OWNED"]}}
             manifest.write_text(json.dumps(payload), encoding="utf-8")
             result = self.run_audit(database, manifest)
