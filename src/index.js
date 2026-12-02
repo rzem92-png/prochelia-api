@@ -2620,7 +2620,10 @@ async function financeProblemResolve(request,env) {
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
+  // Re-check ownership in the write predicate to close the read/update race.
+  const updated=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`)
+    .bind(status,resolution,id,auth.user.id).run();
+  if(!updated.meta?.changes) return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
