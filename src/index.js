@@ -2943,9 +2943,14 @@ async function brandClearanceRecord(request,env){
 }
 
 async function interfaceConfigEndpoint(request,env){
-  const url=new URL(request.url); const requested=supportRoleNormalize(url.searchParams.get('role')||'');
-  if(requested && PROCHELIA_UI[requested]) return json({ok:true,version:VERSION,role:requested,config:PROCHELIA_UI[requested],brand:PROCHELIA_BRAND.visual});
-  return json({ok:true,version:VERSION,interfaces:PROCHELIA_UI,brand:PROCHELIA_BRAND.visual});
+  const gate=await requireAuthRole(request,env,['gerante','entreprise','client','intervenant']);
+  if(gate.error)return gate.error;
+  // Never trust a caller-supplied role selector: derive the UI projection from
+  // the authenticated session so one account cannot enumerate other roles.
+  const role=supportRoleNormalize(gate.auth.user.role);
+  const config=PROCHELIA_UI[role];
+  if(!config) return json({ok:false,error:'UI_CONFIG_FORBIDDEN',version:VERSION},403);
+  return json({ok:true,version:VERSION,role,config,brand:PROCHELIA_BRAND.visual});
 }
 
 async function supportCreate(request,env){
