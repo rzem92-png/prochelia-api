@@ -197,8 +197,25 @@ function requireRole(auth, roles) {
 
 async function getPrestations(env) {
   if (!env.DB) return json({ ok: false, database: false, message: 'D1 non connectée' }, 503);
-  const result = await env.DB.prepare('SELECT * FROM prestations ORDER BY id').all();
-  return json({ ok: true, source: 'D1', total: result.results?.length || 0, prestations: result.results || [] });
+  // Public catalogue: expose active offerings only and keep the projection explicit.
+  const result = await env.DB.prepare(
+    'SELECT id, name, description FROM prestations WHERE active = 1 ORDER BY id'
+  ).all();
+  if (result?.success !== true || !Array.isArray(result.results)) {
+    return json({ ok: false, error: 'PRESTATIONS_CATALOGUE_UNAVAILABLE', retryable: true }, 503);
+  }
+  if (result.results.some(row => !row || typeof row !== 'object' || Array.isArray(row) ||
+      !(typeof row.id === 'string' || typeof row.id === 'number') ||
+      typeof row.name !== 'string' ||
+      (row.description != null && typeof row.description !== 'string'))) {
+    return json({ ok: false, error: 'PRESTATIONS_CATALOGUE_UNAVAILABLE', retryable: true }, 503);
+  }
+  const prestations = result.results.map(row => ({
+    id: row.id,
+    name: row.name,
+    description: row.description ?? null
+  }));
+  return json({ ok: true, source: 'D1', total: prestations.length, prestations });
 }
 
 async function health(env) {
@@ -2863,9 +2880,24 @@ async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
 
 async function brandIdentityEndpoint(request,env){
   if (!await publicBrandSchemaReady(env.DB)) return json({ok:false,error:'BRAND_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
-  const r=await env.DB.prepare(`SELECT * FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
-  const assets=await env.DB.prepare(`SELECT asset_type,asset_name,storage_key,checksum,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
-  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r||null,assets:assets.results||[],visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
+  // Public metadata must not expose internal row IDs, object-storage keys,
+  // checksums, or private JSON columns. Keep the SQL projection explicit.
+  const r=await env.DB.prepare(`SELECT name,status FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
+  const assets=await env.DB.prepare(`SELECT asset_type,asset_name,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
+  if (r && (typeof r.name !== 'string' || typeof r.status !== 'string')) return json({ok:false,error:'BRAND_METADATA_UNAVAILABLE',retryable:true,version:VERSION},503);
+  if (assets?.success !== true || !Array.isArray(assets.results) || assets.results.some(asset =>
+    !asset || typeof asset !== 'object' || Array.isArray(asset) ||
+    typeof asset.asset_type !== 'string' || typeof asset.asset_name !== 'string' ||
+    !((typeof asset.version === 'string') || (typeof asset.version === 'number' && Number.isFinite(asset.version))) ||
+    typeof asset.status !== 'string'
+  )) return json({ok:false,error:'BRAND_METADATA_UNAVAILABLE',retryable:true,version:VERSION},503);
+  const publicAssets=assets.results.map(asset=>({
+    asset_type:asset.asset_type,
+    asset_name:asset.asset_name,
+    version:asset.version,
+    status:asset.status
+  }));
+  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r?{name:r.name,status:r.status}:null,assets:publicAssets,visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
 }
 
 async function brandClearanceRecord(request,env){
@@ -3097,6 +3129,10 @@ handle = async function(request,env){
       '/api/system/final-audit':['GET'],
       '/api/system/production-check':['GET'],
       '/api/consolidated/info':['GET'],
+      // Schema diagnostics expose internal table structure and row counts.
+      // Keep them closed until an authenticated, redacted audit surface exists.
+      '/api/core/schema':['GET'],
+      '/api/missions/schema':['GET'],
     '/api/system/scale':['GET'],
     '/api/system/backups':['GET'],
     '/api/system/backup/run':['POST'],
