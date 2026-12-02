@@ -64,7 +64,7 @@ test("canonical JSON rejects accessors, sparse arrays, extra array keys and cycl
 
 test("post-load intrinsic tampering cannot turn transaction reconciliation into an allowed outcome",async()=>{
  const x=await b();
- const targets=[[Object,"getPrototypeOf"],[Object,"getOwnPropertyDescriptor"],[Object,"hasOwn"],[Object,"create"],[Reflect,"ownKeys"],[Array,"isArray"],[Array.prototype,"every"],[Array.prototype,"includes"],[Array.prototype,"map"],[Array.prototype,"push"],[Number,"isSafeInteger"],[RegExp.prototype,"test"]];
+ const targets=[[Object,"getPrototypeOf"],[Object,"getOwnPropertyDescriptor"],[Object,"hasOwn"],[Object,"create"],[Reflect,"ownKeys"],[Array,"isArray"],[Array.prototype,"every"],[Array.prototype,"includes"],[Array.prototype,"some"],[Array.prototype,"map"],[Array.prototype,"push"],[Number,"isSafeInteger"],[RegExp.prototype,"test"]];
  const saved=targets.map(([object,key])=>[object,key,Object.getOwnPropertyDescriptor(object,key)]);
  let result;
  try{
