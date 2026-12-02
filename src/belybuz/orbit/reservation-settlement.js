@@ -72,6 +72,9 @@ export function settleReservation(input) {
     if (action === "consumed") return { outcome: "unauthorized_or_actual_invalid" };
   }
 
+  if (reservation.status === "consumed" && Object.hasOwn(reservation, "actual") && !validAmounts(reservation.actual, estimate.currency)) return { outcome: "invalid", code: "RECORD_ACTUAL_INVALID" };
+  if (reservation.status !== "consumed" && Object.hasOwn(reservation, "actual")) return { outcome: "invalid", code: "RECORD_ACTUAL_INVALID" };
+
   if (reservation.status !== "reserved") {
     const expectedStatus = action;
     if (reservation.status !== expectedStatus) return { outcome: "conflict" };
