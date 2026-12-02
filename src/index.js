@@ -202,7 +202,16 @@ async function getPrestations(env) {
   const result = await env.DB.prepare(
     'SELECT id, name, description FROM prestations WHERE active = 1 ORDER BY id'
   ).all();
-  const prestations = (result.results || []).map(row => ({
+  if (result?.success !== true || !Array.isArray(result.results)) {
+    return json({ ok: false, error: 'PRESTATIONS_CATALOGUE_UNAVAILABLE', retryable: true }, 503);
+  }
+  if (result.results.some(row => !row || typeof row !== 'object' || Array.isArray(row) ||
+      !(typeof row.id === 'string' || typeof row.id === 'number') ||
+      typeof row.name !== 'string' ||
+      (row.description != null && typeof row.description !== 'string'))) {
+    return json({ ok: false, error: 'PRESTATIONS_CATALOGUE_UNAVAILABLE', retryable: true }, 503);
+  }
+  const prestations = result.results.map(row => ({
     id: row.id,
     name: row.name,
     description: row.description ?? null
