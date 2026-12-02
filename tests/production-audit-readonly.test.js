@@ -22,6 +22,9 @@ test("productionConfigCheck defaults to read-only and guards every persistence o
     assert.ok(position > guard, "write occurs before explicit persistence guard: " + write);
   }
   assert.doesNotMatch(body.slice(0, guard), /\b(?:INSERT|UPDATE|DELETE)\b/i);
+  assert.match(body, /code:'PAYMENT_TENANT_SCOPE',status:await paymentSchemaReady\(env\.DB\)\?'OK':'MISSING'/);
+  assert.match(body, /code:'RATE_LIMIT_HASH_KEY'/);
+  assert.match(body, /'RATE_LIMIT_HASH_KEY'\]/);
 });
 
 test("GET production audit handlers are read-only", () => {
