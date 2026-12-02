@@ -28,6 +28,11 @@ function fixture() {
       journal_id TEXT NOT NULL, account_id TEXT NOT NULL, line_number INTEGER NOT NULL,
       side TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, description TEXT
     );
+    CREATE UNIQUE INDEX test_accounting_tenant_idempotency
+      ON accounting_journals(tenant_id,idempotency_key);
+    CREATE UNIQUE INDEX test_accounting_single_reversal
+      ON accounting_journals(reversal_of_journal_id)
+      WHERE reversal_of_journal_id IS NOT NULL;
     INSERT INTO accounting_entities VALUES
       ('entity-a','tenant-a','Entity A','FR','EUR','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
     INSERT INTO accounting_journals
@@ -118,6 +123,34 @@ test("repeating the same accounting reversal request returns the original draft"
     assert.equal(replayBody.idempotent_replay, true);
     assert.equal(replayBody.reversal_journal_id, firstBody.reversal_journal_id);
     assert.equal(replayBody.status, "DRAFT");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("concurrent retries with the same key converge on one reversal draft", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const payload = { reason: "Concurrent correction", idempotency_key: "reverse-key-concurrent" };
+    const responses = await Promise.all([reverse(DB, payload), reverse(DB, payload)]);
+    const bodies = await Promise.all(responses.map(response => response.json()));
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 201]);
+    assert.equal(bodies[0].reversal_journal_id, bodies[1].reversal_journal_id);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("concurrent different reversal keys cannot create two intents for one posted journal", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const responses = await Promise.all([
+      reverse(DB, { reason: "First correction", idempotency_key: "reverse-key-a" }),
+      reverse(DB, { reason: "Second correction", idempotency_key: "reverse-key-b" })
+    ]);
+    assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
   } finally {
     sqlite.close();
