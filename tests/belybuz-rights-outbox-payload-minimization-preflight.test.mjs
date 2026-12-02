@@ -16,3 +16,13 @@ test("payload workflow uses exact-head checkout and immutable actions", () => {
   assert.ok(workflow.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
   assert.ok(workflow.includes("persist-credentials: false"));
 });
+
+test("V7 and Worker workflows use exact-head checkout and immutable actions", () => {
+  for (const name of ["v7-security-tests.yml", "worker-build-validation.yml"]) {
+    const workflow = readFileSync(new URL("../.github/workflows/" + name, import.meta.url), "utf8");
+    assert.ok(workflow.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"));
+    assert.ok(workflow.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"));
+    assert.ok(workflow.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
+    assert.ok(workflow.includes("persist-credentials: false"));
+  }
+});
