@@ -28,3 +28,10 @@ test("BELYBUZ capabilities remain modular within the PROCHÉLIA product lineage"
   assert.ok(source.length > 0);
   assert.doesNotMatch(source, /from\s*["'][^"']*(?:prochelia|tenant-resource-authorization|accounting-api)[^"']*["']/i);
 });
+
+test("BELYBUZ documents PROCHÉLIA continuity and forbids an unnecessary parallel production stack", async () => {
+  const decision = await readFile(new URL("../docs/architecture/BELYBUZ-PROCHELIA-CONTINUITY.md", import.meta.url), "utf8");
+  assert.match(decision, /BELYBUZ is the new identity and continued evolution of PROCHÉLIA/i);
+  assert.match(decision, /Do not create a parallel BELYBUZ stack/i);
+  assert.match(decision, /NO-GO/i);
+});
