@@ -57,3 +57,29 @@ test("public prestations catalogue fails closed when D1 is unavailable", async (
   assert.equal(response.status, 503);
   assert.equal((await response.json()).database, false);
 });
+
+test("public prestations catalogue fails closed on unsuccessful or malformed D1 results", async () => {
+  for (const result of [
+    { success: false, results: [] },
+    { success: true, results: {} },
+    { success: true, results: [null] },
+    { success: true, results: [{ id: "service-1", name: 7, description: "invalid" }] },
+    { success: true, results: [{ id: "service-1", name: "Service", description: {} }] }
+  ]) {
+    const DB = {
+      prepare() {
+        return { async all() { return result; } };
+      }
+    };
+    const response = await worker.fetch(
+      new Request("https://example.test/api/prestations"),
+      { DB }
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      ok: false,
+      error: "PRESTATIONS_CATALOGUE_UNAVAILABLE",
+      retryable: true
+    });
+  }
+});
