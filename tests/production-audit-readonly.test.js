@@ -11,8 +11,8 @@ test("productionConfigCheck is non-mutating unless persist=true is explicitly re
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
   assert.match(body, /persist = false/);
-  assert.match(body, /if \(persist\) \{/);
-  assert.match(body, /if \(persist\) for\(const c of checks\)/);
+  assert.match(body, /if \(persist && finalHardeningReady\) \{/);
+  assert.match(body, /for\(const c of checks\) await env\.DB\.prepare/);
 });
 
 test("GET final audit handler is read-only", () => {
