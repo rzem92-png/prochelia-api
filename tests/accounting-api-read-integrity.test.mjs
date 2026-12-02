@@ -259,3 +259,69 @@ test("journal list omits tenant IDs, source references and idempotency tokens", 
     }
   } finally { sqlite.close(); }
 });
+
+
+function trialBalanceRows(overrides = {}) {
+  return [
+    { account_id: "cash", account_code: "512", account_name: "Bank", account_type: "ASSET",
+      normal_balance: "DEBIT", debit_cents: 100, credit_cents: 0, ...overrides.cash },
+    { account_id: "capital", account_code: "101", account_name: "Capital", account_type: "EQUITY",
+      normal_balance: "CREDIT", debit_cents: 0, credit_cents: 100, ...overrides.capital }
+  ];
+}
+
+function withTrialBalanceRows(DB, rows) {
+  const originalPrepare = DB.prepare.bind(DB);
+  DB.prepare = sql => {
+    if (sql.includes("FROM accounting_accounts a")) {
+      return { bind() { return this; }, all() { return { success: true, results: rows }; } };
+    }
+    return originalPrepare(sql);
+  };
+}
+
+test("trial balance rejects numeric strings and duplicate account rows", async () => {
+  for (const rows of [
+    trialBalanceRows({ cash: { debit_cents: "100" } }),
+    [trialBalanceRows()[0], { ...trialBalanceRows()[1], account_id: "cash" }]
+  ]) {
+    const { DB, sqlite } = fixture();
+    try {
+      withTrialBalanceRows(DB, rows);
+      const response = await get(DB, "/api/accounting/trial-balance?entity_id=entity-a");
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).error, "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE");
+    } finally { sqlite.close(); }
+  }
+});
+
+test("trial balance fails closed when posted ledger totals do not balance", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    withTrialBalanceRows(DB, trialBalanceRows({ capital: { credit_cents: 99 } }));
+    const response = await get(DB, "/api/accounting/trial-balance?entity_id=entity-a");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_TRIAL_BALANCE_INTEGRITY_FAILED");
+  } finally { sqlite.close(); }
+});
+
+test("trial balance rejects aggregate totals outside the safe integer range", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const max = Number.MAX_SAFE_INTEGER;
+    const rows = [
+      { account_id: "debit-a", account_code: "1", account_name: "Debit A", account_type: "ASSET",
+        normal_balance: "DEBIT", debit_cents: max, credit_cents: 0 },
+      { account_id: "debit-b", account_code: "2", account_name: "Debit B", account_type: "ASSET",
+        normal_balance: "DEBIT", debit_cents: max, credit_cents: 0 },
+      { account_id: "credit-a", account_code: "3", account_name: "Credit A", account_type: "EQUITY",
+        normal_balance: "CREDIT", debit_cents: 0, credit_cents: max },
+      { account_id: "credit-b", account_code: "4", account_name: "Credit B", account_type: "EQUITY",
+        normal_balance: "CREDIT", debit_cents: 0, credit_cents: max }
+    ];
+    withTrialBalanceRows(DB, rows);
+    const response = await get(DB, "/api/accounting/trial-balance?entity_id=entity-a");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE");
+  } finally { sqlite.close(); }
+});
