@@ -40,6 +40,7 @@ EXPECTED = [
     "0032_tenant_invitation_evidence_integrity.sql",
     "0033_tenant_scoped_accounting_ledger.sql",
     "0034_supra_append_only_audit_guards.sql",
+    "0035_accounting_entity_base_currency_guard.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -519,6 +520,29 @@ db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
     ("entity-a", "t1", "Entity A", "FR", "EUR"),
 )
+
+# Journal currency must match the entity base currency even for direct SQL writes.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+           VALUES('journal-fx-insert','t1','entity-a','MANUAL','2026-01-09','USD','MANUAL','fx-source','fx-idem-1','u1')"""
+    )
+    raise AssertionError("foreign-currency journal unexpectedly inserted")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CURRENCY_MUST_MATCH_ENTITY_BASE" in str(error)
+
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-fx-update','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-2','u1')"""
+)
+try:
+    db.execute("UPDATE accounting_journals SET currency='USD' WHERE id='journal-fx-update'")
+    raise AssertionError("draft journal currency changed away from entity base currency")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CURRENCY_MUST_MATCH_ENTITY_BASE" in str(error)
+assert db.execute("SELECT currency FROM accounting_journals WHERE id='journal-fx-update'").fetchone()[0] == "EUR"
 # This tenant deliberately has no membership; the accounting FK alone must still prevent orphaning.
 db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
