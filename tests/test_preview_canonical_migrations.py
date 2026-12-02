@@ -276,6 +276,33 @@ try:
     raise AssertionError("OWNER invitation unexpectedly allowed")
 except sqlite3.IntegrityError:
     pass
+# Direct insertion cannot bypass the pending -> accepted transition guard.
+try:
+    db.execute(
+        """INSERT INTO tenant_invitations
+           (id,tenant_id,invitee_email,token_hash,role,status,invited_by_user_id,
+            accepted_by_user_id,accepted_at,expires_at)
+           VALUES(?,?,?,?,?,'ACCEPTED',?,?,CURRENT_TIMESTAMP,?)""",
+        ("i-accepted-insert", "t2", "b@example.test", "e" * 64, "MEMBER",
+         "u2", "u2", "2099-01-01"),
+    )
+    raise AssertionError("direct ACCEPTED invitation insert unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_INITIAL_STATE_INVALID" in str(error)
+
+try:
+    db.execute(
+        """INSERT INTO tenant_invitations
+           (id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,
+            accepted_by_user_id,expires_at)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("i-pending-accepted-user", "t2", "b@example.test", "f" * 64,
+         "MEMBER", "u2", "u2", "2099-01-01"),
+    )
+    raise AssertionError("pending invitation with pre-populated acceptor unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_INITIAL_STATE_INVALID" in str(error)
+
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
     ("i1", "t2", "b@example.test", "b" * 64, "MEMBER", "u2", "2099-01-01"),
