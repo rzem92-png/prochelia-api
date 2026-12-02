@@ -15,11 +15,13 @@ on:
       - "src/belybuz/orbit/idempotency.js"
       - "src/belybuz/orbit/quota-guard.js"
       - "src/belybuz/orbit/reservation-guard.js"
+      - "src/belybuz/orbit/reservation-settlement.js"
       - "tests/belybuz-tool-request-*.test.mjs"
       - "tests/belybuz-catalogue-request-discovery.test.mjs"
       - "tests/belybuz-idempotency.test.mjs"
       - "tests/belybuz-quota-guard.test.mjs"
       - "tests/belybuz-reservation-guard.test.mjs"
+      - "tests/belybuz-reservation-settlement.test.mjs"
       - "docs/belybuz/**"
       - "tests/belybuz-project-boundary.test.mjs"
       - "migrations-preview-canonical/**"
@@ -97,6 +99,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/belybuz-quota-guard.test.mjs
       - name: Run reservation guard regressions
         run: node --experimental-default-type=module --test tests/belybuz-reservation-guard.test.mjs
+      - name: Run reservation settlement regressions
+        run: node --experimental-default-type=module --test tests/belybuz-reservation-settlement.test.mjs
       - name: Run clean trust-evidence, key-rotation and retry-approval preflight tests
         run: node --experimental-default-type=module --test tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs tests/belybuz-rights-outbox-receipt-signature-policy-binding-preflight.test.mjs tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs tests/belybuz-rights-outbox-signed-receipt-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-root-signature-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-root-chain-bundle-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-overlap-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-cutover-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs tests/belybuz-rights-outbox-approval-freshness-revocation-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-idempotency-replay-preflight.test.mjs tests/belybuz-rights-outbox-retention-legal-hold-retry-guard-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs tests/belybuz-rights-outbox-claim-cas-plan-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-eligibility-preflight.test.mjs tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs tests/belybuz-rights-outbox-retry-backoff-preflight.test.mjs tests/belybuz-rights-outbox-reviewer-authority-policy-preflight.test.mjs tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-idempotent-replay-disclosure-preflight.test.mjs tests/belybuz-rights-replay-legal-hold-preflight.test.mjs tests/belybuz-rights-retention-review-preflight.test.mjs tests/belybuz-rights-outbox-dispatch-preflight.test.mjs tests/belybuz-rights-outbox-lease-snapshot-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-preflight.test.mjs tests/belybuz-tool-request-lifecycle-transition-preflight.test.mjs tests/belybuz-tool-request-intake-preflight.test.mjs
       - name: Run BELYBUZ and PROCHÉLIA runtime boundary regression tests
