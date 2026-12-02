@@ -8,25 +8,30 @@ function mockDb() {
     statements,
     prepare(sql) {
       statements.push(sql);
-      let bound = [];
-      return {
-        bind(...values) { bound = values; return this; },
-        async first() {
-          if (sql.includes("sqlite_master")) return { name: bound[0] };
-          if (sql.includes("FROM brand_identity")) {
+      if (sql.includes("sqlite_master")) {
+        return {
+          bind(name) {
+            return { async first() { return { name }; } };
+          }
+        };
+      }
+      if (sql.includes("FROM brand_identity")) {
+        return {
+          async first() {
             return {
               name: "PROCHÉLIA",
               status: "ACTIVE",
               id: "internal-brand-row-id",
               brand_key: "PROCHELIA",
-              visual_json: "{\"private\":true}",
-              uniqueness_policy_json: "{\"internal\":true}"
+              visual_json: "{\\"private\\":true}",
+              uniqueness_policy_json: "{\\"internal\\":true}"
             };
           }
-          return null;
-        },
-        async all() {
-          if (sql.includes("FROM brand_assets")) {
+        };
+      }
+      if (sql.includes("FROM brand_assets")) {
+        return {
+          async all() {
             return {
               success: true,
               results: [{
@@ -36,13 +41,13 @@ function mockDb() {
                 status: "ACTIVE",
                 storage_key: "private/r2/internal/logo.svg",
                 checksum: "private-checksum",
-                metadata_json: "{\"private\":true}"
+                metadata_json: "{\\"private\\":true}"
               }]
             };
           }
-          return { success: true, results: [] };
-        }
-      };
+        };
+      }
+      throw new Error("UNEXPECTED_SQL: " + sql);
     }
   };
 }
