@@ -2863,9 +2863,18 @@ async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
 
 async function brandIdentityEndpoint(request,env){
   if (!await publicBrandSchemaReady(env.DB)) return json({ok:false,error:'BRAND_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
-  const r=await env.DB.prepare(`SELECT * FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
-  const assets=await env.DB.prepare(`SELECT asset_type,asset_name,storage_key,checksum,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
-  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r||null,assets:assets.results||[],visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
+  // Public brand metadata must never expose internal database identifiers or
+  // private object-storage keys/checksums. Public visual configuration is
+  // already supplied by the immutable application constants below.
+  const r=await env.DB.prepare(`SELECT name,status FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
+  const assets=await env.DB.prepare(`SELECT asset_type,asset_name,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
+  const publicAssets=(assets.results||[]).map(asset=>({
+    asset_type:asset.asset_type,
+    asset_name:asset.asset_name,
+    version:asset.version,
+    status:asset.status
+  }));
+  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r?{name:r.name,status:r.status}:null,assets:publicAssets,visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
 }
 
 async function brandClearanceRecord(request,env){
