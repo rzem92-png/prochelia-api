@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { orbitToolRequestLifecycleTransitionPreflight as preflight } from "../src/belybuz/orbit/tool-request-lifecycle-transition-preflight.js";
@@ -15,3 +16,18 @@ test("idempotent action replay is non-disclosing; conflicts block",()=>{const x=
 test("action replay scope and expiry fail closed",()=>{const x=base();x.existingAction={tenantId:"tenant-other",requestId:x.request.requestId,actorId:x.actor.actorId,actionId:x.transition.actionId,transitionFingerprint:x.transition.transitionFingerprint,fromStatus:x.transition.fromStatus,toStatus:x.transition.toStatus,nextVersion:x.transition.nextVersion,createdAtMs:999000,expiresAtMs:1010000};assert.equal(preflight(x).code,"ACTION_SCOPE_CONFLICT");const y=base();y.existingAction={tenantId:y.request.tenantId,requestId:y.request.requestId,actorId:y.actor.actorId,actionId:y.transition.actionId,transitionFingerprint:y.transition.transitionFingerprint,fromStatus:y.transition.fromStatus,toStatus:y.transition.toStatus,nextVersion:y.transition.nextVersion,createdAtMs:999000,expiresAtMs:999999};assert.equal(preflight(y).code,"ACTION_RECORD_EXPIRED");});
 test("actor authentication freshness and chronology fail closed",()=>{const x=base();x.actor.authenticationStatus="anonymous";assert.equal(preflight(x).code,"ACTOR_AUTH_STALE");const y=base();y.transition.requestedAtMs=1000001;assert.equal(preflight(y).code,"CHRONOLOGY_INVALID");const z=base();z.actor.issuedAtMs=600000;assert.equal(preflight(z).code,"ACTOR_AUTH_STALE");});
 test("unknown fields, malformed fingerprints, accessors and hostile proxies reject",()=>{const x=base();x.transition.extra=true;assert.equal(preflight(x).code,"SHAPE_INVALID");const y=base();y.transition.transitionFingerprint="bad";assert.equal(preflight(y).code,"VALUE_INVALID");const z=base();Object.defineProperty(z.request,"status",{enumerable:true,get(){throw Error("trap")}});assert.equal(preflight(z).code,"SHAPE_INVALID");const p=new Proxy(base(),{ownKeys(){throw Error("trap")}});assert.deepEqual(preflight(p),{outcome:"blocked",code:"INPUT_SHAPE"});});
+
+test("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable actions",()=>{
+  const files=[
+    "../.github/workflows/belybuz-rights-recommendation-tests.yml",
+    "../.github/workflows/v7-security-tests.yml",
+    "../.github/workflows/worker-build-validation.yml"
+  ];
+  for(const path of files){
+    const source=readFileSync(new URL(path,import.meta.url),"utf8");
+    assert.match(source,/actions\\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
+    assert.match(source,/ref: \\$\\{\\{ github\\.event\\.pull_request\\.head\\.sha \\|\\| github\\.sha \\}\\}/);
+    assert.match(source,/persist-credentials: false/);
+    assert.match(source,/actions\\/setup-node@a0853c24544627f65ddf259abe73b1d18a591444/);
+  }
+});
