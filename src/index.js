@@ -3569,7 +3569,11 @@ handle = async function(request,env){
       '/api/copilot/commercial/prospect':['POST'],
       '/api/copilot/commercial/prospect-sheet':['POST'],
       '/api/copilot/recruitment/candidate':['POST'],
-      '/api/copilot/growth-dashboard':['GET']
+      '/api/copilot/growth-dashboard':['GET'],
+      '/api/jobs/process':['POST'],
+      '/api/system/final-audit':['GET'],
+      '/api/system/production-check':['GET'],
+      '/api/consolidated/info':['GET']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
