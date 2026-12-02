@@ -8,7 +8,7 @@ const ROLES=["FINANCE","GERANTE","ADMIN","SUPPORT","OWNER","MANAGER","CLIENT","C
 const routes=[
   ["GET","/api/finance/dashboard"],
   ["GET","/api/finance/export"],
-  ["GET","/api/finance/forecast"],
+  ["POST","/api/finance/forecast",{}],
   ["GET","/api/finance/summary"],
   ["POST","/api/finance/entry",{}],
   ["POST","/api/finance/problem",{}],
@@ -35,6 +35,15 @@ test("all finance workspace routes remain hard-stopped before D1 for every role 
       assert.equal(statements.length,0,"finance route must be stopped before D1");
     }
   }
+});
+
+test("unsupported finance forecast methods return 405 before D1",async()=>{
+  const statements=[];
+  const DB={prepare(sql){statements.push(sql);throw new Error("D1_MUST_NOT_BE_TOUCHED");}};
+  const response=await worker.fetch(new Request("https://api.example.test/api/finance/forecast",{method:"GET"}),{DB});
+  assert.equal(response.status,405);
+  assert.equal(response.headers.get("allow"),"POST");
+  assert.equal(statements.length,0);
 });
 
 const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
