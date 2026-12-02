@@ -197,8 +197,17 @@ function requireRole(auth, roles) {
 
 async function getPrestations(env) {
   if (!env.DB) return json({ ok: false, database: false, message: 'D1 non connectée' }, 503);
-  const result = await env.DB.prepare('SELECT * FROM prestations ORDER BY id').all();
-  return json({ ok: true, source: 'D1', total: result.results?.length || 0, prestations: result.results || [] });
+  // This is a public catalogue: expose active offerings only and keep the
+  // projection explicit so future internal columns cannot leak by default.
+  const result = await env.DB.prepare(
+    'SELECT id, name, description FROM prestations WHERE active = 1 ORDER BY id'
+  ).all();
+  const prestations = (result.results || []).map(row => ({
+    id: row.id,
+    name: row.name,
+    description: row.description ?? null
+  }));
+  return json({ ok: true, source: 'D1', total: prestations.length, prestations });
 }
 
 async function health(env) {
