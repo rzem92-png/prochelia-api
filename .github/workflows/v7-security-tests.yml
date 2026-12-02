@@ -77,6 +77,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
       - name: Run candidate accounting posting-integrity regressions
         run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run accounting reversal idempotency regressions
+        run: node --experimental-default-type=module --test tests/accounting-reversal-idempotency.test.mjs
       - name: Run tenant foundation unmounted guard
         run: node --experimental-default-type=module --test tests/tenant-foundation-unmounted-guard.test.mjs
       - name: Run tenant route-wiring safety guard
