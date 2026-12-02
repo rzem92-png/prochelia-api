@@ -535,6 +535,35 @@ test("entity creation reports ambiguous readback as retryable 503 and reconciles
     const retryBody = await retry.json();
     assert.equal(retryBody.idempotent_replay, true);
     assert.equal(retryBody.entity.legal_name, "New Entity");
+    assert.equal(Object.hasOwn(retryBody.entity, "tenant_id"), false);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_entities WHERE legal_name='New Entity'").get().n, 1);
+  } finally { sqlite.close(); }
+});
+
+
+test("entity creation returns only the public projection and same-key replay does not expose tenant binding", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const first = await handleAccountingRoute(
+      entityCreateRequest("entity-public-projection"),
+      { DB },
+      auth("OWNER")
+    );
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
+    assert.equal(firstBody.entity.legal_name, "New Entity");
+    assert.equal(firstBody.entity.base_currency, "EUR");
+    assert.equal(Object.hasOwn(firstBody.entity, "tenant_id"), false);
+
+    const replay = await handleAccountingRoute(
+      entityCreateRequest("entity-public-projection"),
+      { DB },
+      auth("OWNER")
+    );
+    assert.equal(replay.status, 200);
+    const replayBody = await replay.json();
+    assert.equal(replayBody.idempotent_replay, true);
+    assert.equal(Object.hasOwn(replayBody.entity, "tenant_id"), false);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_entities WHERE legal_name='New Entity'").get().n, 1);
   } finally { sqlite.close(); }
 });
