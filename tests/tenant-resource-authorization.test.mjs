@@ -50,16 +50,20 @@ function makeD1() {
            ('b2','t2','B-2','private-b2'),
            ('c1','t3','C-1','private-c1');
   `);
+  const queries = [];
   const d1 = {
     prepare(sql) {
       let params = [];
       return {
         bind(...values) { params = values; return this; },
-        all() { return { success: true, results: sqlite.prepare(sql).all(...params) }; }
+        all() {
+          queries.push({ sql, params: [...params] });
+          return { success: true, results: sqlite.prepare(sql).all(...params) };
+        }
       };
     }
   };
-  return { sqlite, d1 };
+  return { sqlite, d1, queries };
 }
 
 const base = { table: "tenant_test_resources", columns: ["id", "tenant_id", "title"], sessionId: "s1", userId: "u1" };
@@ -90,17 +94,23 @@ test("inactive tenant or membership cannot read even if context is stale", async
   assert.equal(await readTenantResource(d1, { ...base, resourceId: "a1" }), null);
 });
 
-test("route-level role allowlist is enforced inside the same scoped query", async () => {
-  const { d1, sqlite } = makeD1();
+test("route-level role allowlist is enforced by SQL before resource columns are returned", async () => {
+  const { d1, sqlite, queries } = makeD1();
   assert.deepEqual(await readTenantResource(d1, { ...base, resourceId: "a1", requiredRoles: ["OWNER"] }), { id: "a1", tenant_id: "t1", title: "A-1" });
+  assert.match(queries.at(-1).sql, /m\.role IN \(\?\)/);
+  assert.deepEqual(queries.at(-1).params, ["s1", "u1", "a1", "OWNER"]);
   sqlite.prepare("UPDATE tenant_session_context SET tenant_id='t2' WHERE session_id='s1'").run();
   assert.equal(await readTenantResource(d1, { ...base, resourceId: "b1", requiredRoles: ["OWNER", "ADMIN"] }), null);
+  assert.match(queries.at(-1).sql, /m\.role IN \(\?, \?\)/);
+  assert.deepEqual(queries.at(-1).params, ["s1", "u1", "b1", "OWNER", "ADMIN"]);
   assert.deepEqual(await readTenantResource(d1, { ...base, resourceId: "b1", requiredRoles: ["MEMBER"] }), { id: "b1", tenant_id: "t2", title: "B-1" });
 });
 
 test("list reads are tenant-scoped, bounded and cursor-stable", async () => {
-  const { d1 } = makeD1();
-  const first = await listTenantResources(d1, { ...base, limit: 2 });
+  const { d1, queries } = makeD1();
+  const first = await listTenantResources(d1, { ...base, limit: 2, requiredRoles: ["OWNER"] });
+  assert.match(queries[0].sql, /m\.role IN \(\?\)/);
+  assert.deepEqual(queries[0].params, ["s1", "u1", "", "OWNER", "", "", 3]);
   assert.deepEqual(first.items.map(row => row.id), ["a1", "a2"]);
   assert.equal(first.nextCursor, "a2");
   const second = await listTenantResources(d1, { ...base, limit: 2, cursor: first.nextCursor });
@@ -123,6 +133,9 @@ test("invalid identifiers, columns, role policies and identity fail before any D
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", table: "tenant_test_resources; DROP TABLE users" }), /TENANT_RESOURCE_TABLE_INVALID/);
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", columns: ["id", "tenant_id", "*"] }), /TENANT_RESOURCE_COLUMNS_INVALID/);
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", columns: ["id", "tenant_id", "__tenant_role"] }), /TENANT_RESOURCE_COLUMNS_INVALID/);
+  for (const reserved of ["__proto__", "prototype", "constructor"]) {
+    await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", columns: ["id", "tenant_id", reserved] }), /TENANT_RESOURCE_COLUMNS_INVALID/);
+  }
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", requiredRoles: ["SUPERUSER"] }), /TENANT_RESOURCE_ROLE_POLICY_INVALID/);
   await assert.rejects(listTenantResources(spy, { ...base, limit: 51 }), /TENANT_RESOURCE_LIMIT_INVALID/);
   await assert.rejects(readTenantResource(spy, { ...base, resourceId: "a1", sessionId: "" }), /TENANT_RESOURCE_AUTH_IDENTITY_REQUIRED/);
