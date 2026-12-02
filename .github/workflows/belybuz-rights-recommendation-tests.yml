@@ -5,13 +5,17 @@ on:
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "src/belybuz/orbit/creator-data-rights-decision-preflight.js"
+      - "src/belybuz/orbit/creator-data-rights-authority-snapshot-preflight.js"
       - "tests/belybuz-rights-recommendation.test.mjs"
       - "tests/belybuz-rights-decision.test.mjs"
+      - "tests/belybuz-rights-authority-snapshot.test.mjs"
+      - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
       - "belybuz/creator-data-rights-decision-preflight-clean-20261201"
+      - "belybuz/creator-data-rights-authority-snapshot-preflight-20261201"
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "tests/belybuz-rights-recommendation.test.mjs"
@@ -37,4 +41,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run isolated recommendation preflight tests
-        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs
+        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs
