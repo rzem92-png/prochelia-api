@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { creatorDataRightsLedgerIdempotencyPreflight as preflight } from "../src/belybuz/orbit/creator-data-rights-ledger-idempotency-preflight.js";
@@ -12,3 +13,18 @@ test("allowlisted operation, strict shape and fingerprints required",()=>{const 
 test("record identifiers, result versions and timestamps reject malformed values",()=>{const x=base();x.existingRecord=record();x.existingRecord.resultVersion=-1;assert.equal(preflight(x).code,"RECORD_VALUE_INVALID");const y=base();y.existingRecord=record();y.existingRecord.fingerprint="bad";assert.equal(preflight(y).code,"RECORD_VALUE_INVALID");const z=base();z.existingRecord=record();z.existingRecord.resultEventId="";assert.equal(preflight(z).code,"RECORD_VALUE_INVALID");});
 test("purpose and scope must be exact; malformed input fails closed",()=>{const x=base();x.scope.purpose="wrong";assert.equal(preflight(x).code,"REQUEST_SCOPE_OR_INPUT_INVALID");const y=new Proxy(base(),{ownKeys(){throw Error("trap")}});assert.deepEqual(preflight(y),{outcome:"blocked",code:"INPUT_SHAPE"});const z=base();Object.defineProperty(z.scope,"requestId",{enumerable:true,get(){throw Error("trap")}});assert.equal(preflight(z).code,"REQUEST_SCOPE_OR_INPUT_INVALID");});
 test("record lookup absence is explicitly not verified from storage",()=>{const x=base();const r=preflight(x);assert.equal(r.recordLookupPerformed,false);assert.equal(r.storageVerified,false);assert.equal(r.authorizationVerified,false);assert.equal(r.outboxWritten,false);assert.equal(r.sideEffectPerformed,false);});
+
+test("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable actions",()=>{
+  const files=[
+    "../.github/workflows/belybuz-rights-recommendation-tests.yml",
+    "../.github/workflows/v7-security-tests.yml",
+    "../.github/workflows/worker-build-validation.yml"
+  ];
+  for(const path of files){
+    const source=readFileSync(new URL(path,import.meta.url),"utf8");
+    assert.ok(source.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"));
+    assert.ok(source.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"));
+    assert.ok(source.includes("persist-credentials: false"));
+    assert.ok(source.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
+  }
+});
