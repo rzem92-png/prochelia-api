@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "migrations-preview-canonical/**"
+      - "tests/test_preview_canonical_migrations.py"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
@@ -12,6 +14,8 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "migrations-preview-canonical/**"
+      - "tests/test_preview_canonical_migrations.py"
       - "wrangler.jsonc"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
