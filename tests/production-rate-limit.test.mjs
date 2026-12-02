@@ -26,8 +26,10 @@ class SqliteD1 {
   }
   close(){this.db.close();}
 }
-async function run(req,db,now=120,jsonFn=json) {
-  return productionRateLimit(req,{DB:db},jsonFn,"TEST",now);
+const TEST_HASH_SECRET = "test-only-rate-limit-hash-secret-32-bytes";
+
+async function run(req,db,now=120,jsonFn=json,secret=TEST_HASH_SECRET) {
+  return productionRateLimit(req,{DB:db,RATE_LIMIT_HASH_SECRET:secret},jsonFn,"TEST",now);
 }
 
 test("GET/HEAD bypass the limiter without touching D1", async()=>{
@@ -112,10 +114,10 @@ test("general aggregate counter prevents path rotation",async()=>{
 });
 
 test("missing or failing limiter storage returns 503 and never fails open",async()=>{
-  const missing=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{},json,"TEST",120);
+  const missing=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{RATE_LIMIT_HASH_SECRET:TEST_HASH_SECRET},json,"TEST",120);
   assert.equal(missing.response.status,503);
   const failing={prepare(){throw new Error("database unavailable");}};
-  const result=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{DB:failing},json,"TEST",120);
+  const result=await productionRateLimit(request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),{DB:failing,RATE_LIMIT_HASH_SECRET:TEST_HASH_SECRET},json,"TEST",120);
   assert.equal(result.response.status,503);
   assert.equal((await result.response.json()).error,"RATE_LIMIT_STORAGE_UNAVAILABLE");
 });
@@ -181,5 +183,21 @@ test("unique path flooding cannot create unbounded route bucket rows",async()=>{
   assert.equal(db.db.prepare("SELECT COUNT(DISTINCT bucket) AS n FROM security_rate_limits").get().n,2);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='SENSITIVE:SECURITY'").get().request_count,300);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,300);
+  db.close();
+});
+
+
+test("missing or weak HMAC secret fails closed before D1",async()=>{
+  const db=new SqliteD1();
+  for (const secret of [undefined,"","too-short"]) {
+    const result=await productionRateLimit(
+      request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"}),
+      {DB:db,RATE_LIMIT_HASH_SECRET:secret},json,"TEST",120
+    );
+    assert.equal(result.ok,false);
+    assert.equal(result.response.status,503);
+    assert.equal((await result.response.json()).error,"RATE_LIMIT_HASH_KEY_UNAVAILABLE");
+  }
+  assert.equal(db.statements.length,0);
   db.close();
 });
