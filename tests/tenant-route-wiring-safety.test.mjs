@@ -18,9 +18,9 @@ function extractMap(name) {
 
 test("tenant foundation, bootstrap and resource helpers remain unmounted until ownership reconciliation", () => {
   for (const [index, text] of routeSources.entries()) {
-    assert.doesNotMatch(text, /(?:from\\s+|import\\s*\\(\\s*|require\\s*\\(\\s*)["'][^"']*tenant-(?:resource-authorization|bootstrap|context)(?:\\.js)?["']/,
+    assert.doesNotMatch(text, /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'][^"']*tenant-(?:resource-authorization|bootstrap|context)(?:\.js)?["']/,
       "route source " + index + " must not import candidate tenant authorization/bootstrap/context modules before authenticated ownership proof");
-    assert.doesNotMatch(text, /\\b(?:readTenantResource|listTenantResources|bootstrapPersonalTenant)\\s*\\(/,
+    assert.doesNotMatch(text, /\b(?:readTenantResource|listTenantResources|bootstrapPersonalTenant)\s*\(/,
       "route source " + index + " must not invoke candidate tenant reads or bootstrap writes until authenticated tenant context, historical ownership and IDOR E2E are proven");
   }
 });
