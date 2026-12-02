@@ -18,3 +18,5 @@ test("rejects noncanonical base64url key and signature encodings",async()=>{let 
 
 test("recomputes SHA-256 from the decoded raw public key",async()=>{const x=await make();x.keySnapshot.keyFingerprint="a".repeat(64);const r=await preflight(x);assert.equal(r.code,"KEY_FINGERPRINT_MISMATCH");assert.equal(r.keyFingerprintConsistent,false);assert.equal(r.signatureVerified,false)});
 test("key snapshot freshness cannot outlive its key or postdate the attestation beyond skew",async()=>{let x=await make();x.keySnapshot.snapshotExpiresAtMs=501;assert.equal((await preflight(x)).code,"KEY_SNAPSHOT_TIME_INVALID");x=await make();x.keySnapshot.snapshotObservedAtMs=30101;assert.equal((await preflight(x)).code,"KEY_SNAPSHOT_TIME_INVALID")});
+
+test("key snapshot cannot be observed before the key is issued",async()=>{const x=await make();x.keySnapshot.issuedAtMs=80;x.keySnapshot.snapshotObservedAtMs=70;assert.equal((await preflight(x)).code,"KEY_SNAPSHOT_TIME_INVALID")});
