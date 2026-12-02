@@ -4,10 +4,10 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
-function functionBody(name) {
+function functionBody(name, endMarker = "\nasync function ") {
   const start = source.indexOf("async function " + name);
   assert.notEqual(start, -1, "missing function " + name);
-  const end = source.indexOf("\nasync function ", start + 10);
+  const end = source.indexOf(endMarker, start + 10);
   return source.slice(start, end === -1 ? source.length : end);
 }
 
@@ -26,7 +26,7 @@ test("productionConfigCheck defaults to read-only and guards every persistence o
 
 test("GET production audit handlers are read-only", () => {
   const finalAudit = functionBody("finalProductionAudit");
-  const strictAudit = functionBody("strictProductionAudit");
+  const strictAudit = functionBody("strictProductionAudit", "\n// Normalize fail-closed");
   for (const body of [finalAudit, strictAudit]) {
     assert.doesNotMatch(body, /await journal\(/);
     assert.doesNotMatch(body, /INSERT INTO system_config_checks/);
@@ -37,7 +37,7 @@ test("GET production audit handlers are read-only", () => {
 });
 
 test("production traffic gate requires independent release evidence, PSP adapter and HMAC key", () => {
-  const body = functionBody("strictProductionAudit");
+  const body = functionBody("strictProductionAudit", "\n// Normalize fail-closed");
   for (const code of [
     "RATE_LIMIT_HASH_KEY",
     "PSP_ADAPTER",
