@@ -82,3 +82,26 @@ test("creator cannot accept their own offer", () => {
   input.actor.userId = "creator-1";
   assert.equal(creatorAcceptancePreflight(input).code, "SELF_ACCEPTANCE_FORBIDDEN");
 });
+
+test("acceptance validators do not dispatch through mutable RegExp.prototype.test", () => {
+  const original = RegExp.prototype.test;
+  let valid;
+  let malformedFingerprint;
+  let malformedCurrency;
+  try {
+    RegExp.prototype.test = () => { throw new Error("untrusted RegExp hook"); };
+    valid = creatorAcceptancePreflight(acceptanceBase());
+    const fingerprint = acceptanceBase();
+    fingerprint.offer.termsFingerprint = "x".repeat(64);
+    fingerprint.termsFingerprint = "x".repeat(64);
+    malformedFingerprint = creatorAcceptancePreflight(fingerprint);
+    const currency = acceptanceBase();
+    currency.offer.currency = "eur";
+    malformedCurrency = creatorAcceptancePreflight(currency);
+  } finally {
+    RegExp.prototype.test = original;
+  }
+  assert.equal(valid.outcome, "eligible_for_separate_acceptance");
+  assert.equal(malformedFingerprint.code, "TERMS_INVALID");
+  assert.equal(malformedCurrency.code, "TERMS_INVALID");
+});
