@@ -5,32 +5,45 @@ on:
     paths:
       - "migrations/**"
       - "migrations-preview-canonical/**"
-      - "tests/test_migrations_sqlite.py"
-      - "src/canonical-route-path.js"
-      - "tests/canonical-route-path.test.mjs"
-      - "tests/operational-tenant-scope-hardstop.test.mjs"
-      - "tests/tenant-resource-authorization.test.mjs"
-      - "tests/production-rate-limit.test.mjs"
+      - "src/index.js"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
+      - "src/*-schema-readiness.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/test_migrations_sqlite.py"
+      - "tests/tenant-resource-authorization.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
-      - "scripts/prepare-d1-restore.py"
-      - "tests/test_prepare_d1_restore.py"
       - "scripts/audit-tenant-ownership.py"
+      - "scripts/prepare-d1-restore.py"
       - "tests/test_audit_tenant_ownership.py"
+      - "tests/test_prepare_d1_restore.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
       - ".github/workflows/migration-sql-tests.yml"
   push:
     branches: [main]
     paths:
-      - "migrations/**"
       - "migrations-preview-canonical/**"
-      - "tests/test_migrations_sqlite.py"
-      - "scripts/audit-tenant-ownership.py"
-      - "tests/test_audit_tenant_ownership.py"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
       - "src/canonical-route-path.js"
+      - "src/*-schema-readiness.js"
+      - "tests/production-rate-limit.test.mjs"
       - "tests/canonical-route-path.test.mjs"
-      - "tests/operational-tenant-scope-hardstop.test.mjs"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "scripts/audit-tenant-ownership.py"
+      - "scripts/prepare-d1-restore.py"
+      - "tests/test_audit_tenant_ownership.py"
+      - "tests/test_prepare_d1_restore.py"
+      - "tests/test_migrations_sqlite.py"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
@@ -44,6 +57,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
       - name: Lint isolated production restore workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
@@ -53,9 +70,10 @@ jobs:
         run: |
           python3 tests/test_migrations_sqlite.py
           python3 tests/test_preview_canonical_migrations.py
-          python3 tests/test_prepare_d1_restore.py
           python3 tests/test_audit_tenant_ownership.py
+          python3 tests/test_prepare_d1_restore.py
           node --test tests/tenant-resource-authorization.test.mjs
           node --test tests/production-rate-limit.test.mjs
-          node --test tests/operational-tenant-scope-hardstop.test.mjs
           node --test tests/canonical-route-path.test.mjs
+      - name: Run read-only schema readiness and no-runtime-DDL regressions
+        run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs

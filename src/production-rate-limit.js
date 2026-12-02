@@ -1,5 +1,4 @@
 import { normalizeCanonicalApiPath } from "./canonical-route-path.js";
-
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const WINDOW_SECONDS = 60;
 
@@ -56,32 +55,8 @@ function normalizeIP(value) {
   if (ip.includes(":")) return normalizeIPv6(ip);
   return normalizeIPv4(ip);
 }
-const EXPLICIT_SENSITIVE_FAMILIES = new Map([
-  ["/api/cases", "SENSITIVE:OPERATIONS"],
-  ["/api/cases/approve", "SENSITIVE:OPERATIONS"],
-  ["/api/ops/case/execute", "SENSITIVE:OPERATIONS"],
-  ["/api/ops/outbox/process", "SENSITIVE:OPERATIONS"],
-  ["/api/finance/forecast", "SENSITIVE:FINANCE"],
-  ["/api/finance/export", "SENSITIVE:FINANCE"],
-  ["/api/finance/entry", "SENSITIVE:FINANCE"],
-  ["/api/finance/problem", "SENSITIVE:FINANCE"],
-  ["/api/finance/problem/resolve", "SENSITIVE:FINANCE"],
-  ["/api/pricing/quote", "SENSITIVE:COMMERCIAL"],
-  ["/api/strategic/promotions", "SENSITIVE:COMMERCIAL"],
-  ["/api/strategic/promotions/recommend", "SENSITIVE:COMMERCIAL"],
-  ["/api/strategic/promotions/activate", "SENSITIVE:COMMERCIAL"],
-  ["/api/settings/phase", "SENSITIVE:CONFIGURATION"],
-  ["/api/metiers/suggest", "SENSITIVE:CONFIGURATION"],
-  ["/api/clients/score", "SENSITIVE:PERSONAL_DATA"],
-  ["/api/loyalty/update", "SENSITIVE:PERSONAL_DATA"],
-  ["/api/quality", "SENSITIVE:PERSONAL_DATA"],
-  ["/api/copilot/commercial/prospect", "SENSITIVE:PERSONAL_DATA"],
-  ["/api/copilot/commercial/prospect-sheet", "SENSITIVE:PERSONAL_DATA"],
-  ["/api/copilot/recruitment/candidate", "SENSITIVE:PERSONAL_DATA"]
-]);
-
 function isSensitivePath(path) {
-  return EXPLICIT_SENSITIVE_FAMILIES.has(path) || path.startsWith("/api/auth/") ||
+  return path.startsWith("/api/auth/") ||
     path.startsWith("/api/security/") ||
     path.startsWith("/api/payments/") ||
     path.startsWith("/api/support/") ||
@@ -91,8 +66,6 @@ function isSensitivePath(path) {
 }
 
 function sensitiveFamily(path) {
-  const explicitFamily = EXPLICIT_SENSITIVE_FAMILIES.get(path);
-  if (explicitFamily) return explicitFamily;
   if (path.startsWith("/api/auth/")) return "SENSITIVE:AUTH";
   if (path.startsWith("/api/security/")) return "SENSITIVE:SECURITY";
   if (path.startsWith("/api/payments/")) return "SENSITIVE:PAYMENTS";

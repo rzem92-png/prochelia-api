@@ -11,8 +11,8 @@ test("productionConfigCheck is non-mutating unless persist=true is explicitly re
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
   assert.match(body, /persist = false/);
-  assert.match(body, /if \(persist\) \{/);
-  assert.match(body, /if \(persist\) for\(const c of checks\)/);
+  assert.match(body, /if \(persist && finalHardeningReady\) \{/);
+  assert.match(body, /for\(const c of checks\) await env\.DB\.prepare/);
 });
 
 test("GET final audit handler is read-only", () => {
@@ -41,7 +41,7 @@ test("production traffic gate requires independent release evidence and the boun
     "LOAD_RECOVERY",
     "HUMAN_RELEASE_APPROVAL",
     "RATE_LIMIT_HASH_KEY"
-  ]) assert.ok(body.includes(code), `missing production blocker: ${code}`);
+  ]) assert.ok(body.includes(code), "missing production blocker: " + code);
   assert.ok(body.includes("env.RATE_LIMIT_HASH_SECRET.length>=32"));
   assert.ok(body.includes("env.RATE_LIMIT_HASH_SECRET.length<=512"));
   assert.ok(body.includes("'BACKUP_R2','RATE_LIMIT_HASH_KEY','PSP_ADAPTER'"));

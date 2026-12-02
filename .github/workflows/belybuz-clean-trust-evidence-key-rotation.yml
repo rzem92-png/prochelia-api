@@ -9,6 +9,8 @@ on:
       - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
+      - "scripts/audit-tenant-ownership.py"
+      - "tests/test_audit_tenant_ownership.py"
       - "src/tenant-resource-authorization.js"
       - "tests/tenant-resource-authorization.test.mjs"
       - "src/index.js"
@@ -17,6 +19,11 @@ on:
       - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "tests/production-rate-limit.test.mjs"
       - "tests/canonical-route-path.test.mjs"
+      - "tests/production-audit-readonly.test.js"
+      - "src/*-schema-readiness.js"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
       - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
 permissions:
   contents: read
@@ -32,20 +39,22 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
       - name: Run clean trust-evidence, key-rotation and retry-approval preflight tests
-        run: node --experimental-default-type=module --test tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs tests/belybuz-rights-outbox-receipt-signature-policy-binding-preflight.test.mjs tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs tests/belybuz-rights-outbox-signed-receipt-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-root-signature-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-root-chain-bundle-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-overlap-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-cutover-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs tests/belybuz-rights-outbox-approval-freshness-revocation-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-idempotency-replay-preflight.test.mjs tests/belybuz-rights-outbox-retention-legal-hold-retry-guard-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs
-      - name: Validate canonical Preview migration retention policy
-        run: python3 tests/test_preview_canonical_migrations.py
+        run: node --experimental-default-type=module --test tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs tests/belybuz-rights-outbox-receipt-signature-policy-binding-preflight.test.mjs tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs tests/belybuz-rights-outbox-signed-receipt-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-root-signature-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-root-chain-bundle-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-overlap-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-cutover-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs tests/belybuz-rights-outbox-approval-freshness-revocation-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-idempotency-replay-preflight.test.mjs tests/belybuz-rights-outbox-retention-legal-hold-retry-guard-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs tests/belybuz-rights-outbox-claim-cas-plan-preflight.test.mjs tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs tests/belybuz-rights-outbox-retry-backoff-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-eligibility-preflight.test.mjs tests/belybuz-rights-outbox-reviewer-authority-policy-preflight.test.mjs
+      - name: Run read-only tenant ownership snapshot audit tests
+        run: python3 tests/test_audit_tenant_ownership.py
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
-      - name: Run canonical API path regression tests
-        run: node --test tests/canonical-route-path.test.mjs
+      - name: Run canonical path and production audit read-only tests
+        run: node --experimental-default-type=module --test tests/canonical-route-path.test.mjs tests/production-audit-readonly.test.js
+      - name: Run read-only schema readiness and no-runtime-DDL regressions
+        run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs

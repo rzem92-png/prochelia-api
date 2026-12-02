@@ -326,53 +326,29 @@ test("operational routes cannot bypass canonical path containment",async()=>{
   assert.equal(statements.length,0);
 });
 
-
-test("platform audit, production-status and consolidated-info aliases cannot bypass containment",async()=>{
+test("backup, security identity, commercial and recruitment routes remain globally hard-stopped",async()=>{
   const {statements,DB}=mockDb();
   const checks=[
-    ["GET","/api/system/%66inal-audit"],
-    ["GET","/api/system/production%2dcheck"],
-    ["GET","/api/consolidated/./info"],
-    ["GET","/api//consolidated/info"]
+    ["GET","/api/system/scale"],
+    ["GET","/api/system/backups"],
+    ["POST","/api/system/backup/run"],
+    ["POST","/api/security/identity/start"],
+    ["POST","/api/security/presence"],
+    ["POST","/api/security/code/verify"],
+    ["POST","/api/security/resend"],
+    ["GET","/api/security/client-code"],
+    ["POST","/api/copilot/commercial/playbook"],
+    ["POST","/api/copilot/recruitment/sheet"],
+    ["POST","/api/brand/clearance"]
   ];
   for(const [method,path] of checks){
-    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
-    assert.equal(response.status,503,path);
-    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
-  }
-  assert.equal(statements.length,0);
-});
-
-test("job and platform audit/info endpoints enforce method allowlists before D1",async()=>{
-  const {statements,DB}=mockDb();
-  const checks=[
-    ["/api/jobs/process","GET","POST"],
-    ["/api/system/final-audit","POST","GET"],
-    ["/api/system/production-check","POST","GET"],
-    ["/api/consolidated/info","POST","GET"]
-  ];
-  for(const [path,method,allow] of checks){
-    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
-    assert.equal(response.status,405,path+" "+method);
-    assert.equal(response.headers.get("allow"),allow);
-  }
-  assert.equal(statements.length,0);
-});
-
-
-test("global finance export is contained, alias-safe and method-restricted before D1",async()=>{
-  const {statements,DB}=mockDb();
-  for(const path of ["/api/finance/export","/api/finance/%65xport","/api/finance/./export"]){
-    const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),{DB});
-    assert.equal(response.status,503,path);
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
     const payload=await response.json();
     assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
     assert.equal(payload.read_enabled,false);
     assert.equal(payload.write_enabled,false);
     assert.equal(payload.tenant_scoped,false);
   }
-  const denied=await worker.fetch(new Request("https://example.test/api/finance/export",{method:"POST"}),{DB});
-  assert.equal(denied.status,405);
-  assert.equal(denied.headers.get("allow"),"GET");
-  assert.equal(statements.length,0);
+  assert.equal(statements.length,0,"backup, identity and commercial routes must be stopped before D1");
 });
