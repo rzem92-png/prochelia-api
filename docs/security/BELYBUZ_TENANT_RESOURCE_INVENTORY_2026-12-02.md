@@ -172,3 +172,16 @@ Les modifications de cette passe sont couvertes par des workflows PR qui checkou
 Le contrôle de release `RATE_LIMIT_HASH_KEY` exige que `RATE_LIMIT_HASH_SECRET` soit présent et respecte la plage de longueur runtime 32–512. La longueur n'établit pas l'entropie : la valeur doit être générée cryptographiquement, non réutilisée, jamais journalisée et soumise à une procédure de rotation. Aucun secret n'est créé ou configuré par ce candidat. L'absence ou une longueur invalide maintient le gate de production fermé.
 
 **Décision :** les 44 routes restent en hard-stop jusqu'à validation indépendante de la propriété, de la base légale/finalité, de la minimisation, de la rétention, des droits des personnes, de l'autorité et des tests E2E multi-tenant. Cette matrice n'autorise ni route wiring, ni migration distante, ni activation financière.
+
+
+## Vérification en lecture seule du D1 Preview réel — 02 décembre 2026
+
+**Source :** métadonnées Cloudflare D1 et requêtes `SELECT` limitées à `sqlite_master` sur `prochelia-preview-eu-2026-11-17`. Aucun contenu de ligne métier n'a été lu. Les réponses SQL indiquent `changed_db=false` et `rows_written=0`.
+
+- Métadonnées observées : 93 tables, taille 1 183 744 octets, région `EEUR`, juridiction `eu`, réplication désactivée.
+- Objets absents dans `sqlite_master` : `tenants`, `tenant_memberships`, `tenant_invitations`, `tenant_session_context`, `security_rate_limit_maintenance`, `payment_transactions`, `payout_requests`.
+- `security_rate_limits` est présent avec les colonnes `id`, `bucket`, `subject_hash`, `window_start`, `request_count` et ses index ; aucun trigger n'est attaché à cette table dans le schéma interrogé.
+- Conclusion limitée au schéma : les objets attendus des migrations candidates 0023–0031 ne sont pas présents dans ce D1 Preview. En particulier, la purge 24 h de la migration 0031 n'est pas active dans cette base.
+- La lecture du registre `d1_migrations` a été refusée par le service SQL (`SQLITE_AUTH`) ; aucune conclusion n'est tirée sur son contenu ou sur l'historique exact des migrations. L'absence des objets cibles est néanmoins directement confirmée par `sqlite_master`.
+
+**Décision :** NO-GO migration distante. Ne pas appliquer 0023–0031 en bloc sur cette base avant comparaison exhaustive des 93 tables, vérification des migrations déjà présentes, sauvegarde chiffrée exportable, restauration isolée et rapport d'intégrité. Ne pas activer les routes métier, le rate limiter candidat ou les flux financiers sur la seule base des tests SQLite vierges.
