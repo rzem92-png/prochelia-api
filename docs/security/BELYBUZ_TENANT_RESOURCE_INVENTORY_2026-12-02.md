@@ -145,13 +145,24 @@ Cette chaîne reste une candidate Preview isolée. Le module `src/accounting-api
 
 The Preview candidate migration 0036 adds database-level actor checks to the tenant-scoped accounting journal:
 
-- A journal creator must be an ACTIVE OWNER or ADMIN membership in the same tenant at insertion.
-- Changes to a draft journal's tenant or creator must continue to resolve to an ACTIVE OWNER or ADMIN membership in that tenant.
+- A journal creator must be an ACTIVE OWNER, ADMIN or BILLING membership in the same tenant at insertion.
+- Changes to a draft journal's tenant or creator must continue to resolve to an ACTIVE OWNER, ADMIN or BILLING membership in that tenant.
 - Posting must be performed by a distinct active OWNER or ADMIN membership in the same tenant. The existing segregation-of-duties guard still rejects self-approval.
 - A user row alone, a membership in another tenant, a MEMBER role or a revoked/suspended membership is insufficient.
 
-The accounting API role allowlist now uses the tenant membership vocabulary: OWNER/ADMIN/MANAGER/BILLING for reads and OWNER/ADMIN for writes/posting. FINANCE and READ_ONLY are not tenant membership roles in migration 0023 and are not accepted as substitutes.
+The accounting API role allowlist now matches the canonical tenant membership vocabulary: OWNER/ADMIN/MANAGER/BILLING/VIEWER for reads; OWNER/ADMIN/BILLING for draft writes; OWNER/ADMIN for posting. MEMBER is not granted accounting access, and FINANCE/READ_ONLY are not tenant membership roles in migration 0023 and are rejected.
 
 The candidate accounting module also rejects unsuccessful or malformed D1 `.all()` results rather than representing them as successful empty lists. Database read exceptions are converted to generic retryable 503 responses with read/write disabled. The module remains unmounted; these checks do not authorize route activation or money movement.
 
 Migration 0036 is included in `migrations-preview-canonical/SHA1SUMS` and the isolated SQLite migration suite. No remote D1 migration or Production write has occurred.
+
+
+The same migration replaces the posted-only reversal uniqueness rule with a unique partial index on every non-null `reversal_of_journal_id`, so a second DRAFT or POSTED reversal intent cannot be created for the same original journal. Before applying this index to any non-empty snapshot, run `scripts/audit-accounting-reversal-intents.py` against an approved local read-only snapshot. The preflight emits aggregate counts only, rejects duplicate DRAFT/POSTED intents and orphan/cross-tenant/entity/currency/source mismatches, and never prints row values. It is not a migration or release authorization.
+
+## ORBIT request lifecycle transition preflight — CB-004
+
+`src/belybuz/orbit/tool-request-lifecycle-transition-preflight.js` is a pure, non-mutating transition candidate gate. It validates the server-controlled status graph, expected/current version, tenant and owner binding, actor role and provided authentication/revocation freshness, evidence fingerprints, independent release reviewer/approver identities and release-evidence freshness. Existing action records can only produce a non-disclosing replay candidate. The module explicitly reports that lookup/absence verification, CAS, persistence, cancellation, publication, release approval and execution have not occurred. Atomic CAS, trusted identity resolution, event-ledger persistence, cancellation/revocation and race tests remain integration requirements.
+
+## Creator-data-rights outbox source-attestation metadata preflight — CB-007
+
+`src/belybuz/orbit/creator-data-rights-outbox-source-attestation-preflight.js` accepts only an exact plain-object metadata shape, binds tenant/event/consumer, requires the Ed25519 algorithm label and a canonical unpadded base64url representation of a 64-byte signature (86 characters), and enforces a maximum five-minute validity interval with 30-second future skew. This is **encoding and metadata validation only**: it does not verify the Ed25519 signature, key trust, issuer authorization, source authority or payload/signature binding. It returns no attestation bytes and never mutates, dispatches or authorizes execution.
