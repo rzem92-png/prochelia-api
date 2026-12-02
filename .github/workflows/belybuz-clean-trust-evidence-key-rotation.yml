@@ -18,6 +18,7 @@ on:
       - "tests/finance-manager-denial-route.test.mjs"
       - "tests/accounting-trial-balance-posted-filter.test.mjs"
       - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/accounting-route-unmounted-guard.test.mjs"
       - "src/index.js"
       - "src/production-rate-limit.js"
       - "src/canonical-route-path.js"
@@ -85,3 +86,5 @@ jobs:
         run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
       - name: Run accounting posting integrity regression
         run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run accounting production-route containment guard
+        run: node --experimental-default-type=module --test tests/accounting-route-unmounted-guard.test.mjs
