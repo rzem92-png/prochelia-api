@@ -3,6 +3,7 @@ name: PROCHÉLIA Worker build validation
 on:
   pull_request:
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/**"
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
@@ -26,6 +27,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/**"
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
