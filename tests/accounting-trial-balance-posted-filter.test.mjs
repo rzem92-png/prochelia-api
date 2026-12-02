@@ -182,7 +182,7 @@ test("entity listing does not turn a failed D1 result into an empty success", as
   try {
     const response = await requestAccountingPath(DB, "/api/accounting/entities");
     assert.equal(response.status, 503);
-    assert.equal((await response.json()).error, "ACCOUNTING_DATABASE_UNAVAILABLE");
+    assert.equal((await response.json()).error, "ACCOUNTING_ENTITIES_UNAVAILABLE");
   } finally {
     sqlite.close();
   }
@@ -193,7 +193,7 @@ test("account listing does not turn a failed D1 result into an empty success", a
   try {
     const response = await requestAccountingPath(DB, "/api/accounting/accounts?entity_id=entity-a");
     assert.equal(response.status, 503);
-    assert.equal((await response.json()).error, "ACCOUNTING_DATABASE_UNAVAILABLE");
+    assert.equal((await response.json()).error, "ACCOUNTING_ACCOUNTS_UNAVAILABLE");
   } finally {
     sqlite.close();
   }
@@ -204,7 +204,7 @@ test("journal listing does not turn a failed D1 result into an empty success", a
   try {
     const response = await requestAccountingPath(DB, "/api/accounting/journals?entity_id=entity-a");
     assert.equal(response.status, 503);
-    assert.equal((await response.json()).error, "ACCOUNTING_DATABASE_UNAVAILABLE");
+    assert.equal((await response.json()).error, "ACCOUNTING_JOURNALS_UNAVAILABLE");
   } finally {
     sqlite.close();
   }
