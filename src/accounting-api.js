@@ -5,8 +5,8 @@ const REQUIRED_TABLES = [
   "accounting_journal_lines"
 ];
 
-const READ_ROLES = ["OWNER", "ADMIN", "MANAGER", "FINANCE", "READ_ONLY"];
-const WRITE_ROLES = ["OWNER", "ADMIN", "FINANCE"];
+const READ_ROLES = ["OWNER", "ADMIN", "MANAGER", "BILLING"];
+const WRITE_ROLES = ["OWNER", "ADMIN"];
 const POST_ROLES = ["OWNER", "ADMIN"];
 const ACCOUNT_TYPES = new Set(["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"]);
 const NORMAL_BALANCES = new Set(["DEBIT", "CREDIT"]);
@@ -149,15 +149,28 @@ async function deterministicId(prefix, input) {
   return prefix + hex.slice(0, 32);
 }
 
+async function allRows(env, sql, params = []) {
+  const result = await env.DB.prepare(sql).bind(...params).all();
+  if (result?.success !== true || !Array.isArray(result.results)) {
+    throw new Error("ACCOUNTING_DATABASE_READ_UNAVAILABLE");
+  }
+  return result.results;
+}
+
 async function schemaReadiness(env) {
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     return { ok: false, response: reply({ ok: false, error: "ACCOUNTING_DATABASE_UNAVAILABLE", write_enabled: false }, 503) };
   }
   try {
-    const result = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?)"
-    ).bind(...REQUIRED_TABLES).all();
-    const found = new Set((result?.results || []).map(row => row.name));
+    const rows = await allRows(
+      env,
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?)",
+      REQUIRED_TABLES
+    );
+    if (rows.some(row => !row || typeof row.name !== "string")) {
+      return { ok: false, response: reply({ ok: false, error: "ACCOUNTING_SCHEMA_UNAVAILABLE", write_enabled: false }, 503) };
+    }
+    const found = new Set(rows.map(row => row.name));
     const missing = REQUIRED_TABLES.filter(name => !found.has(name));
     if (missing.length) {
       return { ok: false, response: reply({
@@ -184,10 +197,12 @@ async function requireEntity(env, tenantId, entityId) {
 }
 
 async function listEntities(env, tenantId) {
-  const result = await env.DB.prepare(
-    "SELECT id,legal_name,country_code,base_currency,status,created_at,updated_at FROM accounting_entities WHERE tenant_id=? ORDER BY legal_name,id LIMIT 100"
-  ).bind(tenantId).all();
-  return reply({ ok: true, entities: result.results || [] });
+  const rows = await allRows(
+    env,
+    "SELECT id,legal_name,country_code,base_currency,status,created_at,updated_at FROM accounting_entities WHERE tenant_id=? ORDER BY legal_name,id LIMIT 100",
+    [tenantId]
+  );
+  return reply({ ok: true, entities: rows });
 }
 
 async function createEntity(request, env, auth) {
@@ -213,9 +228,12 @@ async function createEntity(request, env, auth) {
       : reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
   }
   try {
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')"
     ).bind(id, tenantId, legalName, countryCode, baseCurrency).run();
+    if (inserted?.success !== true || Number(inserted?.meta?.changes || 0) !== 1) {
+      return reply({ ok: false, error: "ACCOUNTING_ENTITY_CREATE_UNCONFIRMED", write_enabled: false }, 503);
+    }
     const entity = await getEntity(env, tenantId, id);
     return reply({ ok: true, entity, idempotent_replay: false }, 201);
   } catch {
@@ -230,10 +248,12 @@ async function listAccounts(request, env, auth) {
   if (!entityId) return reply({ ok: false, error: "ENTITY_ID_REQUIRED" }, 400);
   const entity = await requireEntity(env, auth.tenant.id, entityId);
   if (!entity.ok) return entity.response;
-  const result = await env.DB.prepare(
-    "SELECT id,entity_id,account_code,account_name,account_type,normal_balance,is_active,created_at FROM accounting_accounts WHERE tenant_id=? AND entity_id=? ORDER BY account_code,id LIMIT 500"
-  ).bind(auth.tenant.id, entityId).all();
-  return reply({ ok: true, accounts: result.results || [] });
+  const rows = await allRows(
+    env,
+    "SELECT id,entity_id,account_code,account_name,account_type,normal_balance,is_active,created_at FROM accounting_accounts WHERE tenant_id=? AND entity_id=? ORDER BY account_code,id LIMIT 500",
+    [auth.tenant.id, entityId]
+  );
+  return reply({ ok: true, accounts: rows });
 }
 
 async function createAccount(request, env, auth) {
@@ -256,9 +276,12 @@ async function createAccount(request, env, auth) {
       reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
   }
   try {
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       "INSERT INTO accounting_accounts(id,tenant_id,entity_id,account_code,account_name,account_type,normal_balance,is_active) VALUES(?,?,?,?,?,?,?,1)"
     ).bind(id, auth.tenant.id, v.entityId, v.accountCode, v.accountName, v.accountType, v.normalBalance).run();
+    if (inserted?.success !== true || Number(inserted?.meta?.changes || 0) !== 1) {
+      return reply({ ok: false, error: "ACCOUNTING_ACCOUNT_CREATE_UNCONFIRMED", write_enabled: false }, 503);
+    }
     return reply({ ok: true, account: { id, entity_id: v.entityId, account_code: v.accountCode, account_name: v.accountName, account_type: v.accountType, normal_balance: v.normalBalance, is_active: 1 } }, 201);
   } catch {
     return reply({ ok: false, error: "ACCOUNT_CODE_ALREADY_EXISTS_OR_SCOPE_INVALID" }, 409);
@@ -268,11 +291,14 @@ async function createAccount(request, env, auth) {
 async function accountRowsForLines(env, tenantId, entityId, lines) {
   const ids = [...new Set(lines.map(line => line.account_id))];
   const placeholders = ids.map(() => "?").join(",");
-  const result = await env.DB.prepare(
-    `SELECT id,is_active FROM accounting_accounts WHERE tenant_id=? AND entity_id=? AND id IN (${placeholders})`
-  ).bind(tenantId, entityId, ...ids).all();
-  const rows = result.results || [];
-  if (rows.length !== ids.length) return { ok: false, error: "ACCOUNT_NOT_FOUND_OR_TENANT_MISMATCH" };
+  const rows = await allRows(
+    env,
+    `SELECT id,is_active FROM accounting_accounts WHERE tenant_id=? AND entity_id=? AND id IN (${placeholders})`,
+    [tenantId, entityId, ...ids]
+  );
+  if (rows.length !== ids.length || rows.some(row => !row || typeof row.id !== "string" || !ids.includes(row.id))) {
+    return { ok: false, error: "ACCOUNT_NOT_FOUND_OR_TENANT_MISMATCH" };
+  }
   if (rows.some(row => Number(row.is_active) !== 1)) return { ok: false, error: "ACCOUNT_INACTIVE" };
   return { ok: true };
 }
@@ -290,10 +316,11 @@ async function getJournal(env, tenantId, journalId) {
 }
 
 async function getJournalLines(env, tenantId, journalId) {
-  const result = await env.DB.prepare(
-    "SELECT id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
-  ).bind(journalId, tenantId).all();
-  return result.results || [];
+  return allRows(
+    env,
+    "SELECT id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number",
+    [journalId, tenantId]
+  );
 }
 
 async function sameJournalPayload(env, tenantId, existing, value) {
@@ -370,10 +397,11 @@ async function listJournals(request, env, auth) {
   const sql = status
     ? "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? AND status=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?"
     : "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?";
-  const result = status
-    ? await env.DB.prepare(sql).bind(auth.tenant.id, entityId, status, limit, offset).all()
-    : await env.DB.prepare(sql).bind(auth.tenant.id, entityId, limit, offset).all();
-  return reply({ ok: true, journals: result.results || [], limit, offset });
+  const params = status
+    ? [auth.tenant.id, entityId, status, limit, offset]
+    : [auth.tenant.id, entityId, limit, offset];
+  const rows = await allRows(env, sql, params);
+  return reply({ ok: true, journals: rows, limit, offset });
 }
 
 async function readJournal(request, env, auth, journalId) {
@@ -398,13 +426,11 @@ async function postJournal(request, env, auth, journalId) {
   try {
     const entity = await requireEntity(env, auth.tenant.id, journal.entity_id);
     if (!entity.ok) return entity.response;
-    const lineResult = await env.DB.prepare(
-      "SELECT id,tenant_id,entity_id,account_id,side,amount_cents,currency FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
-    ).bind(journalId, auth.tenant.id).all();
-    if (lineResult?.success !== true || !Array.isArray(lineResult.results)) {
-      return reply({ ok: false, error: "JOURNAL_POSTING_VALIDATION_UNAVAILABLE" }, 503);
-    }
-    const lines = lineResult.results;
+    const lines = await allRows(
+      env,
+      "SELECT id,tenant_id,entity_id,account_id,side,amount_cents,currency FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number",
+      [journalId, auth.tenant.id]
+    );
     if (lines.length < 2 || lines.length > 100 ||
         lines.some(line => line.tenant_id !== auth.tenant.id ||
           line.entity_id !== journal.entity_id ||
@@ -521,9 +547,9 @@ async function trialBalance(request, env, auth) {
   if (!validIsoDate(asOf)) return reply({ ok: false, error: "AS_OF_DATE_INVALID" }, 400);
   const entity = await requireEntity(env, auth.tenant.id, entityId);
   if (!entity.ok) return entity.response;
-  let result;
+  let rows;
   try {
-    result = await env.DB.prepare(`
+    rows = await allRows(env, `
       SELECT a.id AS account_id,a.account_code,a.account_name,a.account_type,a.normal_balance,
              COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0) AS debit_cents,
              COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0) AS credit_cents
@@ -536,15 +562,12 @@ async function trialBalance(request, env, auth) {
        WHERE a.tenant_id=? AND a.entity_id=?
        GROUP BY a.id,a.account_code,a.account_name,a.account_type,a.normal_balance
        ORDER BY a.account_code,a.id
-    `).bind(asOf, auth.tenant.id, entityId).all();
+    `, [asOf, auth.tenant.id, entityId]);
   } catch {
     return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
   }
-  if (result?.success !== true || !Array.isArray(result.results)) {
-    return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
-  }
   const accounts = [];
-  for (const row of result.results) {
+  for (const row of rows) {
     if (!row || typeof row !== "object" || Array.isArray(row) ||
         typeof row.account_id !== "string" || !row.account_id ||
         typeof row.account_code !== "string" || !row.account_code ||
@@ -576,6 +599,7 @@ export async function handleAccountingRoute(request, env, auth) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/accounting/")) return null;
   if (!auth?.user?.id || !auth?.tenant?.id) return reply({ ok: false, error: "TENANT_CONTEXT_REQUIRED" }, 403);
+  try {
   const readiness = await schemaReadiness(env);
   if (!readiness.ok) return readiness.response;
 
@@ -610,4 +634,7 @@ export async function handleAccountingRoute(request, env, auth) {
   const detailMatch = url.pathname.match(/^\/api\/accounting\/journals\/([^/]+)$/);
   if (detailMatch && request.method === "GET") return readJournal(request, env, auth, detailMatch[1]);
   return reply({ ok: false, error: "ACCOUNTING_ROUTE_NOT_FOUND" }, 404);
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_DATABASE_UNAVAILABLE", read_enabled: false, write_enabled: false }, 503);
+  }
 }
