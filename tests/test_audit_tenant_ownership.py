@@ -174,5 +174,41 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             error = json.loads(result.stderr)
             self.assertEqual(error["error"], "MANIFEST_TABLE_ENTRY_INVALID")
 
+    def test_non_string_classification_fails_closed_without_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database)
+            payload = json.loads((root / "unused.json").read_text()) if (root / "unused.json").exists() else {"tables": {}}
+            payload["tables"] = {"projects": {"classification": ["TENANT_OWNED"]}}
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("TABLE_CLASSIFICATION_REQUIRED", {item["code"] for item in report["issues"]})
+
+    def test_non_string_tenant_column_fails_closed_without_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database); self.make_manifest(manifest)
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+            payload["tables"]["projects"]["tenant_column"] = ["tenant_id"]
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("TENANT_COLUMN_INVALID", {item["code"] for item in report["issues"]})
+
+    def test_non_string_user_owner_column_fails_closed_without_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database); self.make_manifest(manifest)
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+            payload["tables"]["user_profiles"]["owner_column"] = ["owner_user_id"]
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("USER_OWNER_COLUMN_INVALID", {item["code"] for item in report["issues"]})
+
 if __name__ == "__main__":
     unittest.main()
