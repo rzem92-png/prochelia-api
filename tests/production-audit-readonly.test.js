@@ -44,6 +44,7 @@ test("production traffic gate requires independent release evidence, PSP adapter
   ]) assert.ok(body.includes(code), `missing production blocker: ${code}`);
   assert.ok(body.includes("finalSecretConfigured(env,'RATE_LIMIT_HASH_SECRET')"));
   assert.ok(body.includes("'BACKUP_R2','RATE_LIMIT_HASH_KEY','PSP_ADAPTER'"));
+  assert.ok(body.includes("'BACKUP_R2','RATE_LIMIT_HASH_KEY'].includes(x.code)"));
   assert.ok(body.includes("releaseEvidence.every(x=>x.status==='OK')"));
   assert.ok(body.includes("ready_for_real_traffic:overall"));
 });
