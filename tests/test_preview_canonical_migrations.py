@@ -37,6 +37,7 @@ EXPECTED = [
     "0029_tenant_membership_tenant_identity_immutable.sql",
     "0030_tenant_invitation_acceptor_email_guard.sql",
     "0031_security_rate_limit_retention.sql",
+    "0032_tenant_invitation_evidence_integrity.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -64,7 +65,8 @@ for name in EXPECTED:
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 # Start from an empty SQLite database, matching a new isolated EU Preview target.
-for name in EXPECTED[:-1]:
+# Apply 0000–0030, then seed an expired rate-limit row before retention 0031.
+for name in EXPECTED[:-2]:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 
 # Seed an expired keyed rate-limit subject before the forward-only retention trigger exists.
@@ -72,9 +74,11 @@ db.execute(
     "INSERT INTO security_rate_limits (id,bucket,subject_hash,window_start,request_count) VALUES (?,?,?,?,?)",
     ("expired", "GENERAL", "a" * 64, "2000-01-01T00:00:00.000Z", 1),
 )
-db.executescript((MIGRATIONS / EXPECTED[-1]).read_text(encoding="utf-8"))
-# Replaying the additive migration must be harmless.
-db.executescript((MIGRATIONS / EXPECTED[-1]).read_text(encoding="utf-8"))
+# Apply the final two migrations in order and prove both are safely replayable.
+for name in EXPECTED[-2:]:
+    db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+for name in EXPECTED[-2:]:
+    db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 db.execute(
     """INSERT INTO security_rate_limits (id,bucket,subject_hash,window_start,request_count)
        VALUES ('fresh','GENERAL',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1)""",
@@ -326,6 +330,82 @@ assert db.execute("SELECT status FROM tenant_invitations WHERE id='i1'").fetchon
 db.execute(
     "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i1'"
 )
+
+# Terminal acceptance evidence is immutable after the invitation leaves PENDING.
+for sql in [
+    "UPDATE tenant_invitations SET accepted_at='2099-01-01' WHERE id='i1'",
+    "UPDATE tenant_invitations SET accepted_at='not-a-date' WHERE id='i1'",
+    "UPDATE tenant_invitations SET revoked_at=CURRENT_TIMESTAMP WHERE id='i1'",
+    "UPDATE tenant_invitations SET expired_at=CURRENT_TIMESTAMP WHERE id='i1'",
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError("terminal invitation evidence unexpectedly mutable")
+    except sqlite3.IntegrityError as error:
+        assert "TENANT_INVITATION_TERMINAL_EVIDENCE_IMMUTABLE" in str(error)
+
+# A PENDING invitation cannot be pre-populated with terminal evidence by UPDATE.
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-pending-evidence", "t2", "c@example.test", "9" * 64, "MEMBER", "u3", "2099-01-01"),
+)
+try:
+    db.execute("UPDATE tenant_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE id='i-pending-evidence'")
+    raise AssertionError("pending invitation evidence unexpectedly pre-populated")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_INVALID" in str(error)
+
+# Future or pre-creation acceptance timestamps are rejected at the transition.
+for invite_id, token_hash, accepted_at in [
+    ("i-future-acceptance", "1" * 64, "2099-01-01"),
+    ("i-past-acceptance", "2" * 64, "2000-01-01"),
+]:
+    db.execute(
+        "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+        (invite_id, "t2", "b@example.test", token_hash, "MEMBER", "u2", "2099-01-01"),
+    )
+    try:
+        db.execute(
+            "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=? WHERE id=?",
+            (accepted_at, invite_id),
+        )
+        raise AssertionError("invalid acceptance timestamp unexpectedly allowed")
+    except sqlite3.IntegrityError as error:
+        assert "TENANT_INVITATION_EVIDENCE_INVALID" in str(error)
+
+# Revocation and expiry evidence must be valid at transition and immutable afterward.
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-revoked", "t2", "c@example.test", "3" * 64, "MEMBER", "u3", "2099-01-01"),
+)
+db.execute("UPDATE tenant_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='i-revoked'")
+try:
+    db.execute("UPDATE tenant_invitations SET revoked_at='2099-01-01' WHERE id='i-revoked'")
+    raise AssertionError("revocation evidence unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_TERMINAL_EVIDENCE_IMMUTABLE" in str(error)
+
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-expired-valid", "t2", "c@example.test", "4" * 64, "MEMBER", "u3", "2000-01-01"),
+)
+db.execute("UPDATE tenant_invitations SET status='EXPIRED',expired_at=CURRENT_TIMESTAMP WHERE id='i-expired-valid'")
+try:
+    db.execute("UPDATE tenant_invitations SET expired_at='2099-01-01' WHERE id='i-expired-valid'")
+    raise AssertionError("expiry evidence unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_TERMINAL_EVIDENCE_IMMUTABLE" in str(error)
+
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-expired-invalid-evidence", "t2", "c@example.test", "5" * 64, "MEMBER", "u3", "2000-01-01"),
+)
+try:
+    db.execute("UPDATE tenant_invitations SET status='EXPIRED',expired_at='not-a-date' WHERE id='i-expired-invalid-evidence'")
+    raise AssertionError("malformed expiry evidence unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EVIDENCE_INVALID" in str(error)
+
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
     ("i-expired", "t2", "b@example.test", "7" * 64, "MEMBER", "u2", "2000-01-01"),
