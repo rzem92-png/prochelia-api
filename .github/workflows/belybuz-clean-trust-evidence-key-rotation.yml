@@ -20,6 +20,7 @@ on:
       - "src/production-rate-limit.js"
       - "src/canonical-route-path.js"
       - "tests/operational-tenant-scope-hardstop.test.mjs"
+      - "tests/schema-diagnostic-hardstop.test.mjs"
       - "tests/production-rate-limit.test.mjs"
       - "tests/canonical-route-path.test.mjs"
       - "src/*-schema-readiness.js"
@@ -56,6 +57,8 @@ jobs:
         run: node --test tests/tenant-resource-authorization.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
+      - name: Run schema diagnostic hard-stop regression tests
+        run: node --experimental-default-type=module --test tests/schema-diagnostic-hardstop.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
       - name: Run shared canonical API path regression tests

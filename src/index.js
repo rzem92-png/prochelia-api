@@ -3097,6 +3097,10 @@ handle = async function(request,env){
       '/api/system/final-audit':['GET'],
       '/api/system/production-check':['GET'],
       '/api/consolidated/info':['GET'],
+      // Schema diagnostics expose internal table structure and row counts.
+      // Keep them closed until a dedicated authenticated, redacted audit route exists.
+      '/api/core/schema':['GET'],
+      '/api/missions/schema':['GET'],
     '/api/system/scale':['GET'],
     '/api/system/backups':['GET'],
     '/api/system/backup/run':['POST'],
