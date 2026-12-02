@@ -333,18 +333,20 @@ async function getJournalLines(env, tenantId, journalId, entityId = null) {
   const result = await env.DB.prepare(
     "SELECT id,journal_id,tenant_id,entity_id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
   ).bind(journalId, tenantId).all();
-  if (result?.success !== true || !Array.isArray(result.results)) {
+  if (result?.success !== true || !Array.isArray(result.results) ||
+      result.results.length < 2 || result.results.length > 100) {
     throw new Error("ACCOUNTING_JOURNAL_LINES_UNAVAILABLE");
   }
   const ids = new Set();
   const lineNumbers = new Set();
-  for (const row of result.results) {
+  for (let index = 0; index < result.results.length; index++) {
+    const row = result.results[index];
     if (!row || typeof row !== "object" || Array.isArray(row) ||
         typeof row.id !== "string" || !row.id || ids.has(row.id) ||
         row.journal_id !== journalId || row.tenant_id !== tenantId ||
         typeof row.entity_id !== "string" || (entityId !== null && row.entity_id !== entityId) ||
         typeof row.account_id !== "string" || !row.account_id ||
-        !Number.isSafeInteger(row.line_number) || row.line_number < 1 || lineNumbers.has(row.line_number) ||
+        !Number.isSafeInteger(row.line_number) || row.line_number !== index + 1 || lineNumbers.has(row.line_number) ||
         !["DEBIT", "CREDIT"].includes(row.side) ||
         !Number.isSafeInteger(row.amount_cents) || row.amount_cents <= 0 ||
         !validCurrency(row.currency) ||
