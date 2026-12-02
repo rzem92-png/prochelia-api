@@ -347,7 +347,7 @@ for sql in [
 # A PENDING invitation cannot be pre-populated with terminal evidence by UPDATE.
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-pending-evidence", "t2", "c@example.test", "9" * 64, "MEMBER", "u3", "2099-01-01"),
+    ("i-pending-evidence", "t2", "pending-evidence@example.test", "9" * 64, "MEMBER", "u3", "2099-01-01"),
 )
 try:
     db.execute("UPDATE tenant_invitations SET accepted_at=CURRENT_TIMESTAMP WHERE id='i-pending-evidence'")
@@ -356,18 +356,18 @@ except sqlite3.IntegrityError as error:
     assert "TENANT_INVITATION_EVIDENCE_INVALID" in str(error)
 
 # Future or pre-creation acceptance timestamps are rejected at the transition.
-for invite_id, token_hash, accepted_at in [
-    ("i-future-acceptance", "1" * 64, "2099-01-01"),
-    ("i-past-acceptance", "2" * 64, "2000-01-01"),
+for invite_id, token_hash, accepted_at, invitee_email, accepted_user in [
+    ("i-future-acceptance", "1" * 64, "2099-01-01", "b@example.test", "u2"),
+    ("i-past-acceptance", "2" * 64, "2000-01-01", "d@example.test", "u4"),
 ]:
     db.execute(
         "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-        (invite_id, "t2", "b@example.test", token_hash, "MEMBER", "u2", "2099-01-01"),
+        (invite_id, "t2", invitee_email, token_hash, "MEMBER", accepted_user, "2099-01-01"),
     )
     try:
         db.execute(
-            "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=? WHERE id=?",
-            (accepted_at, invite_id),
+            "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id=?,accepted_at=? WHERE id=?",
+            (accepted_user, accepted_at, invite_id),
         )
         raise AssertionError("invalid acceptance timestamp unexpectedly allowed")
     except sqlite3.IntegrityError as error:
@@ -376,7 +376,7 @@ for invite_id, token_hash, accepted_at in [
 # Revocation and expiry evidence must be valid at transition and immutable afterward.
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-revoked", "t2", "c@example.test", "3" * 64, "MEMBER", "u3", "2099-01-01"),
+    ("i-revoked", "t2", "revoked@example.test", "3" * 64, "MEMBER", "u3", "2099-01-01"),
 )
 db.execute("UPDATE tenant_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='i-revoked'")
 try:
@@ -387,7 +387,7 @@ except sqlite3.IntegrityError as error:
 
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-expired-valid", "t2", "c@example.test", "4" * 64, "MEMBER", "u3", "2000-01-01"),
+    ("i-expired-valid", "t2", "expired-valid@example.test", "4" * 64, "MEMBER", "u3", "2000-01-01"),
 )
 db.execute("UPDATE tenant_invitations SET status='EXPIRED',expired_at=CURRENT_TIMESTAMP WHERE id='i-expired-valid'")
 try:
@@ -398,7 +398,7 @@ except sqlite3.IntegrityError as error:
 
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-expired-invalid-evidence", "t2", "c@example.test", "5" * 64, "MEMBER", "u3", "2000-01-01"),
+    ("i-expired-invalid-evidence", "t2", "expired-invalid@example.test", "5" * 64, "MEMBER", "u3", "2000-01-01"),
 )
 try:
     db.execute("UPDATE tenant_invitations SET status='EXPIRED',expired_at='not-a-date' WHERE id='i-expired-invalid-evidence'")
