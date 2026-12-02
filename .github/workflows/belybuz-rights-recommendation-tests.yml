@@ -22,6 +22,9 @@ on:
       - "docs/belybuz/creator-data-rights-decision-ledger-contract-v0.1.json"
       - "docs/belybuz/creator-data-rights-decision-ledger-adr-v0.1.md"
       - "tests/belybuz-rights-decision-ledger-contract.test.mjs"
+      - "src/belybuz/orbit/tool-request-intake-preflight.js"
+      - "tests/belybuz-tool-request-intake-preflight.test.mjs"
+      - "docs/belybuz/orbit-tool-request-intake-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
   push:
     branches:
@@ -30,6 +33,7 @@ on:
       - "belybuz/creator-data-rights-authority-snapshot-preflight-20261201"
       - "belybuz/creator-data-rights-ledger-contract-20261201"
       - "belybuz/creator-data-rights-ledger-append-envelope-preflight-20261201"
+      - "belybuz/orbit-tool-request-intake-preflight-20261201"
       - "belybuz/creator-data-rights-ledger-idempotency-preflight-20261201"
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
@@ -41,6 +45,9 @@ on:
       - "docs/belybuz/creator-data-rights-ledger-append-envelope-preflight-v0.1.md"
       - "docs/belybuz/creator-data-rights-ledger-idempotency-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
+      - "src/belybuz/orbit/tool-request-intake-preflight.js"
+      - "tests/belybuz-tool-request-intake-preflight.test.mjs"
+      - "docs/belybuz/orbit-tool-request-intake-preflight-v0.1.md"
 
 permissions:
   contents: read
@@ -62,4 +69,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run isolated recommendation preflight tests
-        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs
+        run: node --experimental-default-type=module --test tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-tool-request-intake-preflight.test.mjs
