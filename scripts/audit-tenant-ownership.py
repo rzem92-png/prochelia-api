@@ -38,7 +38,11 @@ def load_manifest(path: Path | None) -> dict:
         raise ValueError("MANIFEST_READ_FAILED") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("tables", {}), dict):
         raise ValueError("MANIFEST_SHAPE_INVALID")
-    return payload.get("tables", {})
+    tables = payload.get("tables", {})
+    if any(not isinstance(table, str) or not isinstance(entry, dict)
+           for table, entry in tables.items()):
+        raise ValueError("MANIFEST_TABLE_ENTRY_INVALID")
+    return tables
 
 def inspect_database(database: Path, manifest: dict) -> dict:
     if not database.is_file():
