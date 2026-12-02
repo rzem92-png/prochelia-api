@@ -7,6 +7,7 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
@@ -18,6 +19,7 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "wrangler.jsonc"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
@@ -45,6 +47,7 @@ jobs:
           node --experimental-default-type=module --check src/v7-routes.js
           node --experimental-default-type=module --check src/payment-schema-readiness.js
           node --experimental-default-type=module --check src/production-rate-limit.js
+          node --experimental-default-type=module --check src/canonical-route-path.js
           node --experimental-default-type=module --check src/finance-read-integrity.js
           node --experimental-default-type=module --check src/tenant-resource-authorization.js
           node --experimental-default-type=module --check src/public-brand-schema-readiness.js
@@ -64,6 +67,8 @@ jobs:
         run: node --test tests/tenant-resource-authorization.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
+      - name: Run canonical API path policy tests
+        run: node --test tests/canonical-route-path.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run read-only schema readiness and no-runtime-DDL regressions
