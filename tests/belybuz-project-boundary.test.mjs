@@ -6,24 +6,24 @@ const routerPaths = ["../src/index.js", "../src/v7.js", "../src/v7-routes.js"];
 const routers = await Promise.all(routerPaths.map(path => readFile(new URL(path, import.meta.url), "utf8")));
 const wrangler = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 
-test("PROCHÉLIA runtime routers do not import BELYBUZ product modules", () => {
+test("legacy PROCHÉLIA routers do not load BELYBUZ modules before an explicit cutover", () => {
   for (const [index, source] of routers.entries()) {
     assert.doesNotMatch(
       source,
       /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'][^"']*(?:\/|\.)belybuz(?:\/|\.)/i,
-      `router ${routerPaths[index]} must not mount BELYBUZ modules`
+      `legacy router ${routerPaths[index]} must not mount BELYBUZ modules implicitly`
     );
   }
 });
 
-test("PROCHÉLIA Worker configuration remains explicitly branded and bound to PROCHÉLIA resources", () => {
+test("legacy Worker configuration preserves existing PROCHÉLIA resources during staged BELYBUZ evolution", () => {
   const config = JSON.parse(wrangler);
   assert.equal(config.name, "prochelia-api");
   assert.match(config.d1_databases[0].database_id, /^[0-9a-f-]{36}$/i);
   assert.doesNotMatch(wrangler, /belybuz/i);
 });
 
-test("BELYBUZ product modules remain a separate domain tree, not an implicit runtime integration", async () => {
+test("BELYBUZ capabilities remain modular within the PROCHÉLIA product lineage", async () => {
   const source = await readFile(new URL("../src/belybuz/orbit/canonical-json-preflight.js", import.meta.url), "utf8");
   assert.ok(source.length > 0);
   assert.doesNotMatch(source, /from\s*["'][^"']*(?:prochelia|tenant-resource-authorization|accounting-api)[^"']*["']/i);
