@@ -100,3 +100,8 @@ Quatre routes supplémentaires restent fermées dans le même pré-dispatch norm
 Les méthodes non autorisées renvoient 405 avec `Allow`. Les routes autorisées par leur contrat historique renvoient 503 avec `read_enabled=false`, `write_enabled=false` et `tenant_scoped=false`, avant D1, le rate limiter, le middleware d'authentification ou le dispatch. Les variantes encodées, double-encodées, à segments répétés ou à segments `.`/`..` sont testées et doivent conserver le même hard-stop ; les tests vérifient zéro instruction D1.
 
 La réouverture exige une matrice d'autorisation par type de job/diagnostic, une résolution tenant depuis une identité authentifiée et un parent métier validé, des leases et transitions atomiques, des actions allowlistées, des résultats bornés, une journalisation d'acteur immuable, une rétention documentée et des tests IDOR multi-tenant. Aucune exécution de job, migration distante, écriture de production ou activation de paiement n'est autorisée par ce candidat.
+
+
+## Contrôle CI et traçabilité du candidat
+
+Les modifications de cette passe sont couvertes par des workflows PR qui checkoutent explicitement le SHA de la tête de PR avec `persist-credentials: false`. Le test de hard-stop opérationnel est inclus dans les filtres de chemins Worker et migration SQL, et le document d'inventaire déclenche le workflow BELYBUZ. La migration SQL est vérifiée dans SQLite isolé ; la validation Wrangler utilise exclusivement `--dry-run`. Ces contrôles ne constituent ni un déploiement Preview, ni une migration distante, ni une preuve de validation Production.
