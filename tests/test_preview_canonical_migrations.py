@@ -609,7 +609,7 @@ assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-post
 for sql, marker in [
     ("UPDATE accounting_journal_lines SET description='tampered' WHERE id='al1'", "POSTED_ACCOUNTING_LINES_IMMUTABLE"),
     ("DELETE FROM accounting_journal_lines WHERE id='al1'", "POSTED_ACCOUNTING_LINES_IMMUTABLE"),
-    ("UPDATE accounting_journals SET description='tampered' WHERE id='journal-posted'", "POSTED_ACCOUNTING_JOURNAL_IMMUTABLE"),
+    ("UPDATE accounting_journals SET status='DRAFT' WHERE id='journal-posted'", "POSTED_ACCOUNTING_JOURNAL_IMMUTABLE"),
     ("DELETE FROM accounting_journals WHERE id='journal-posted'", "POSTED_ACCOUNTING_JOURNAL_IMMUTABLE"),
     ("UPDATE accounting_entities SET base_currency='USD' WHERE id='entity-a'", "POSTED_ACCOUNTING_ENTITY_IDENTITY_IMMUTABLE"),
     ("UPDATE accounting_accounts SET account_name='Changed bank' WHERE id='acct-cash'", "POSTED_ACCOUNTING_ACCOUNT_CLASSIFICATION_IMMUTABLE"),
@@ -723,6 +723,16 @@ except sqlite3.IntegrityError as error:
 assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-inactive-account'").fetchone()[0] == "DRAFT"
 db.execute("UPDATE accounting_accounts SET is_active=1 WHERE id='acct-cash'")
 
+# Suspended tenants cannot acquire new accounting entities, accounts or journals.
+try:
+    db.execute(
+        """INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status)
+           VALUES('entity-suspended','t2','Suspended tenant entity','FR','EUR','ACTIVE')"""
+    )
+    raise AssertionError("accounting entity for a suspended tenant unexpectedly created")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_TENANT_NOT_ACTIVE" in str(error)
+
 # A tenant with an accounting entity cannot be deleted even if it has no membership.
 try:
     db.execute("DELETE FROM tenants WHERE id='t3'")
@@ -754,6 +764,18 @@ db.execute(
               'sandbox test','LOW',1,'2099-01-01')""",
     ("a" * 64,),
 )
+# A tenant suspension is rechecked at the journal creation boundary.
+db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='t1'")
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+           VALUES('journal-suspended-tenant','t1','entity-a','MANUAL','2026-01-15','EUR','MANUAL','source-suspended','acct-idem-suspended','u1')"""
+    )
+    raise AssertionError("journal creation for a suspended tenant unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE" in str(error)
+
 try:
     db.execute("DELETE FROM supra_approval_requests WHERE id='supra-approval-1'")
     raise AssertionError("SUPRA approval request deletion unexpectedly allowed")
