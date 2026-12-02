@@ -101,3 +101,12 @@ Les initialisateurs de schéma à la demande ont été remplacés par neuf contr
 Le Worker ne contient désormais aucun CREATE TABLE/INDEX, ALTER TABLE ni appel ensure*Schema au runtime. Les 32 migrations canoniques restent versionnées et SHA1SUMS-pinnées; les migrations ne sont pas appliquées à distance. Le contrôle de configuration expose les statuts de readiness et ne persiste les résultats internes que si le schéma final-hardening est déjà présent.
 
 Les sauvegardes nationales et leur déclenchement Cron sont désactivés par défaut. BACKUP_AUTOMATION_ENABLED doit être explicitement autorisé avant tout run; les routes manuelles/états globaux restent hard-stoppés jusqu'à validation tenant, chiffrement, restauration et autorisation opérationnelle. Aucun backup, R2 write, job dispatch, audit write ou migration n'a été exécuté.
+
+
+## Finance and backup safety closure — 02 décembre 2026
+
+Le rôle global FINANCE est refusé. Les rôles GERANTE, ADMIN et SUPPORT sont également refusés tant que l'autorisation tenant/ressource n'est pas implémentée. Les lectures de paiements, ledger et payouts sous-jacentes utilisent uniquement l'identifiant de l'utilisateur propriétaire; la résolution d'un dossier finance exige les champs 'case_id' ET 'user_id'. Malgré ces garde-fous, toutes les routes finance restent hard-stoppées avant D1 tant que la réconciliation des appartenances et les tests IDOR multi-tenant ne sont pas validés.
+
+Les curseurs de pagination sont liés au tenant et à l'utilisateur authentifiés; un curseur d'un autre contexte est rejeté avant lecture. Les tests couvrent également la révocation de session après logout et désactivation de compte.
+
+La sauvegarde logique par lecture table-par-table LIMIT/OFFSET est déclarée **non prise en charge** : elle peut omettre ou dupliquer des lignes pendant les écritures concurrentes. runNationalBackup échoue immédiatement avec BACKUP_SNAPSHOT_UNSUPPORTED, sans D1 ni R2; les statuts n'annoncent plus d'automatisation ou de cohérence. Un fournisseur d'instantané/export cohérent et sa restauration isolée doivent être validés avant toute réactivation.
