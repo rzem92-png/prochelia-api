@@ -110,3 +110,42 @@ test("public brand identity fails closed when its migration-backed schema is una
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "BRAND_SCHEMA_NOT_READY");
 });
+
+test("public brand identity fails closed on malformed asset result shapes", async () => {
+  const DB = {
+    prepare(sql) {
+      if (sql.includes("sqlite_master")) {
+        return {
+          bind(name) {
+            return { async first() { return { name }; } };
+          }
+        };
+      }
+      if (sql.includes("FROM brand_identity")) {
+        return { async first() { return { name: "PROCHÉLIA", status: "ACTIVE" }; } };
+      }
+      if (sql.includes("FROM brand_assets")) {
+        return {
+          async all() {
+            return {
+              success: true,
+              results: [{
+                asset_type: "LOGO",
+                asset_name: "Primary logo",
+                version: { private: "object" },
+                status: "ACTIVE"
+              }]
+            };
+          }
+        };
+      }
+      throw new Error("UNEXPECTED_SQL: " + sql);
+    }
+  };
+  const response = await worker.fetch(
+    new Request("https://example.test/api/brand/identity"),
+    { DB, RATE_LIMIT_HASH_SECRET: "test-rate-limit-secret-0123456789abcdef" }
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "BRAND_METADATA_UNAVAILABLE");
+});
