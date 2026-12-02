@@ -7,6 +7,8 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
+      - "src/production-rate-limit.js"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
       - "scripts/prepare-d1-restore.py"
@@ -44,3 +46,4 @@ jobs:
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py
           node --test tests/tenant-resource-authorization.test.mjs
+          node --test tests/production-rate-limit.test.mjs
