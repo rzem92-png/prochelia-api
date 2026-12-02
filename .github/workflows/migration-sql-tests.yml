@@ -33,6 +33,16 @@ on:
       - "tests/test_accounting_posting_chronology.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
+      - ".github/workflows/provision-preview-r2-eu.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/deploy-preview-worker-manual.yml"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
+      - ".github/workflows/provision-preview-r2-eu.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/deploy-preview-worker-manual.yml"
       - ".github/workflows/migration-sql-tests.yml"
   push:
     branches: [main]
@@ -86,11 +96,20 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
-      - name: Lint isolated production restore workflow
+      - name: Lint operational Preview and validation workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$HOME/go/bin/actionlint" .github/workflows/preview-directory-e2e-acceptance.yml
-          "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml .github/workflows/migration-sql-tests.yml .github/workflows/v7-security-tests.yml .github/workflows/worker-build-validation.yml
+          "$HOME/go/bin/actionlint" \
+            .github/workflows/preview-directory-e2e-acceptance.yml \
+            .github/workflows/apply-preview-d1-migrations.yml \
+            .github/workflows/backup-preview-d1-to-r2-eu.yml \
+            .github/workflows/provision-preview-r2-eu.yml \
+            .github/workflows/restore-preview-r2-backup-isolated-test.yml \
+            .github/workflows/deploy-preview-worker-manual.yml \
+            .github/workflows/restore-production-backup-isolated-test.yml \
+            .github/workflows/migration-sql-tests.yml \
+            .github/workflows/v7-security-tests.yml \
+            .github/workflows/worker-build-validation.yml
       - name: Validate migration SQL and payment ledger invariants in isolated SQLite
         run: |
           python3 tests/test_migrations_sqlite.py
