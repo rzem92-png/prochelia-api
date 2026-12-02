@@ -5,6 +5,13 @@ on:
     paths:
       - "migrations/**"
       - "migrations-preview-canonical/**"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/*-schema-readiness.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
       - "tests/test_migrations_sqlite.py"
       - "tests/tenant-resource-authorization.test.mjs"
       - "tests/production-rate-limit.test.mjs"
@@ -14,7 +21,6 @@ on:
       - "tests/consolidated-dispatch-no-ddl.test.js"
       - "tests/no-runtime-ddl-regression.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
-      - "tests/tenant-resource-authorization.test.mjs"
       - "scripts/prepare-d1-restore.py"
       - "tests/test_prepare_d1_restore.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
@@ -23,8 +29,18 @@ on:
   push:
     branches: [main]
     paths:
-      - "migrations/**"
       - "migrations-preview-canonical/**"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/*-schema-readiness.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "scripts/prepare-d1-restore.py"
+      - "tests/test_prepare_d1_restore.py"
       - "tests/test_migrations_sqlite.py"
       - ".github/workflows/migration-sql-tests.yml"
 
@@ -39,6 +55,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v4
+        with:
+          node-version: "22"
       - name: Lint isolated production restore workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
