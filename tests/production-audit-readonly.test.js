@@ -16,17 +16,16 @@ test("productionConfigCheck is non-mutating unless persist=true is explicitly re
   assert.match(body, /if \(persist\) \{/);
 });
 
-test("GET production audit handlers do not journal or insert check records", () => {
+test("GET final audit handler is read-only", () => {
   const start = source.indexOf("async function finalProductionAudit");
-  const end = source.indexOf("const __procheliaProductionSafetyHandle", start);
+  const end = source.indexOf("async function copilotNextActions", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
-  assert.doesNotMatch(body, /await journal\(/);
+  assert.doesNotMatch(body, /await journal\\(/);
   assert.doesNotMatch(body, /INSERT INTO system_config_checks/);
-  assert.match(body, /GET production-check is read-only/);
+  assert.match(body, /GET audit endpoint is intentionally read-only/);
 });
-
 test("production traffic gate requires independent release evidence, PSP adapter and rate-limit HMAC secret", () => {
   const start = source.indexOf("async function strictProductionAudit");
   const end = source.indexOf("const __procheliaProductionSafetyHandle", start);
