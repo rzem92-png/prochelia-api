@@ -4,34 +4,40 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
-test("productionConfigCheck is non-mutating unless persist=true is explicitly requested", () => {
-  const start = source.indexOf("async function productionConfigCheck");
-  const end = source.indexOf("\nasync function finalProductionAudit", start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
-  const body = source.slice(start, end);
+function functionBody(name) {
+  const start = source.indexOf("async function " + name);
+  assert.notEqual(start, -1, "missing function " + name);
+  const end = source.indexOf("\nasync function ", start + 10);
+  return source.slice(start, end === -1 ? source.length : end);
+}
+
+test("productionConfigCheck defaults to read-only and guards every persistence operation", () => {
+  const body = functionBody("productionConfigCheck");
   assert.match(body, /persist = false/);
-  assert.match(body, /if \(persist\) \{/);
-  assert.match(body, /if \(persist\) for\(const c of checks\)/);
+  const guard = body.indexOf("if (persist && finalHardeningReady) {");
+  assert.notEqual(guard, -1, "persistence guard missing");
+  for (const write of ["registerIntegration(env", "INSERT INTO system_config_checks"]) {
+    const position = body.indexOf(write);
+    assert.notEqual(position, -1, "expected guarded write missing: " + write);
+    assert.ok(position > guard, "write occurs before explicit persistence guard: " + write);
+  }
+  assert.doesNotMatch(body.slice(0, guard), /\b(?:INSERT|UPDATE|DELETE)\b/i);
 });
 
-test("GET production audit handlers do not journal or insert check records", () => {
-  const start = source.indexOf("async function finalProductionAudit");
-  const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
-  const body = source.slice(start, end);
-  assert.doesNotMatch(body, /await journal\(/);
-  assert.doesNotMatch(body, /INSERT INTO system_config_checks/);
-  assert.match(body, /GET production-check is read-only/);
+test("GET production audit handlers are read-only", () => {
+  const finalAudit = functionBody("finalProductionAudit");
+  const strictAudit = functionBody("strictProductionAudit");
+  for (const body of [finalAudit, strictAudit]) {
+    assert.doesNotMatch(body, /await journal\(/);
+    assert.doesNotMatch(body, /INSERT INTO system_config_checks/);
+    assert.doesNotMatch(body, /\b(?:INSERT|UPDATE|DELETE)\b/i);
+  }
+  assert.match(finalAudit, /productionConfigCheck\(env\)/);
+  assert.match(strictAudit, /GET production-check is read-only/);
 });
 
 test("production traffic gate requires independent release evidence, PSP adapter and HMAC key", () => {
-  const start = source.indexOf("async function strictProductionAudit");
-  const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
-  const body = source.slice(start, end);
+  const body = functionBody("strictProductionAudit");
   for (const code of [
     "RATE_LIMIT_HASH_KEY",
     "PSP_ADAPTER",
