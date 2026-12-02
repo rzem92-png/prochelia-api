@@ -60,3 +60,20 @@ test("canonical JSON rejects accessors, sparse arrays, extra array keys and cycl
  const cyclic={};cyclic.self=cyclic;
  assert.throws(()=>canonicalJson(cyclic),TypeError);
 });
+
+
+test("post-load intrinsic tampering cannot turn transaction reconciliation into an allowed outcome",async()=>{
+ const x=await b();
+ const targets=[[Object,"getPrototypeOf"],[Object,"getOwnPropertyDescriptor"],[Object,"hasOwn"],[Object,"create"],[Reflect,"ownKeys"],[Array,"isArray"]];
+ const saved=targets.map(([object,key])=>[object,key,Object.getOwnPropertyDescriptor(object,key)]);
+ let result;
+ try{
+  for(const [object,key] of targets)Object.defineProperty(object,key,{configurable:true,writable:true,value(){throw new Error("tampered intrinsic")}});
+  result=await preflight(x);
+ }finally{
+  for(const [object,key,descriptor] of saved)Object.defineProperty(object,key,descriptor);
+ }
+ assert.equal(result?.outcome,"blocked");
+ assert.equal(result?.executionAllowed,false);
+ assert.equal(result?.retryPermitted,false);
+});
