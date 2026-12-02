@@ -34,3 +34,8 @@ The candidate now requires a scope-bound dead-letter record and retention-policy
 ## Dead-letter classification and separation of duties
 
 The composed gate now runs the allowlisted dead-letter disposition candidate before retention and approval binding. Permanent failures, invalid payloads and authorization denials cannot be promoted to retry eligibility. The retention reviewer reference must be distinct from the requester, the quorum reviewers and the transition actor. These identities remain unauthenticated claims; the gate does not grant authority or execute a transaction.
+
+
+## Record and retention snapshot binding
+
+The approval fingerprint now includes the recomputed dead-letter record fingerprint and retention-policy fingerprint. Because the request fingerprint, idempotency fingerprint, transition fingerprint, transaction ID and transaction operations derive from that approval/request binding, a changed record or retention policy invalidates the previously approved transaction candidate. This is structural integrity only; caller-supplied policy and reviewer claims are not authoritative.
