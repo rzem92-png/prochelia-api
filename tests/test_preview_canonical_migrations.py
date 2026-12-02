@@ -70,18 +70,25 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 # Start from an empty SQLite database, matching a new isolated EU Preview target.
 # Apply 0000–0030, then seed an expired rate-limit row before retention 0031.
-for name in EXPECTED[:-2]:
+for name in EXPECTED[:-6]:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 
-# Seed an expired keyed rate-limit subject before the forward-only retention trigger exists.
+# The retention trigger must not exist yet, so the historical expired row survives
+# until migration 0031 installs the cleanup-on-next-insert policy.
 db.execute(
     "INSERT INTO security_rate_limits (id,bucket,subject_hash,window_start,request_count) VALUES (?,?,?,?,?)",
     ("expired", "GENERAL", "a" * 64, "2000-01-01T00:00:00.000Z", 1),
 )
-# Apply the final two migrations in order and prove both are safely replayable.
-for name in EXPECTED[-2:]:
+assert db.execute("SELECT COUNT(*) FROM security_rate_limits WHERE id='expired'").fetchone()[0] == 1
+assert db.execute(
+    "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_security_rate_limits_prune_expired'"
+).fetchone()[0] == 0
+
+# Apply 0031–0036 in order and prove the entire forward-only tail is safely replayable.
+for name in EXPECTED[-6:]:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
-for name in EXPECTED[-2:]:
+assert db.execute("SELECT COUNT(*) FROM security_rate_limits WHERE id='expired'").fetchone()[0] == 1
+for name in EXPECTED[-6:]:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 db.execute(
     """INSERT INTO security_rate_limits (id,bucket,subject_hash,window_start,request_count)
