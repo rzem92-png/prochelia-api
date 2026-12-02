@@ -131,5 +131,36 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             self.assertIn("PARENT_CHAIN_CYCLE", codes)
             self.assertIn("PARENT_CHAIN_NO_TENANT_ROOT", codes)
 
+    def test_duplicate_manifest_keys_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database)
+            manifest.write_text(
+                '{"tables":{"projects":{"classification":"GLOBAL","rationale":"first declaration"},'
+                '"projects":{"classification":"TENANT_OWNED","tenant_column":"tenant_id"}}}',
+                encoding="utf-8",
+            )
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            error = json.loads(result.stderr)
+            self.assertEqual(error["error"], "MANIFEST_DUPLICATE_KEY")
+
+    def test_malformed_parent_graph_fails_closed_without_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database)
+            manifest.write_text(json.dumps({"tables": {
+                "projects": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"},
+                "project_notes": {"classification": "PARENT_INHERITED", "parent_table": [], "child_fk": "project_id", "parent_key": "id"},
+                "users": {"classification": "PLATFORM_INTERNAL", "rationale": "Authentication identity registry"},
+                "user_profiles": {"classification": "USER_PRIVATE", "owner_column": "owner_user_id"},
+                "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant registry and membership boundary"},
+                "platform_catalog": {"classification": "GLOBAL", "rationale": "Approved public platform catalogue"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("PARENT_RELATIONSHIP_REQUIRED", {item["code"] for item in report["issues"]})
+
 if __name__ == "__main__":
     unittest.main()
