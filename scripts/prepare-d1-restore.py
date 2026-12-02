@@ -73,6 +73,8 @@ def foreign_key_order(db: sqlite3.Connection, tables: list[str]) -> list[str]:
 
 def prepare(source: Path, destination: Path) -> dict[str, int]:
     source_path = source.resolve()
+    if destination.is_symlink():
+        raise ValueError("DESTINATION_SYMLINK_NOT_ALLOWED")
     destination_path = destination.resolve()
     if source_path == destination_path:
         raise ValueError("SOURCE_AND_DESTINATION_MUST_DIFFER")
