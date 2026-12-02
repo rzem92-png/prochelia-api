@@ -3,6 +3,7 @@ name: V7 security regression tests
 on:
   pull_request:
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
@@ -26,6 +27,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
