@@ -113,3 +113,49 @@ test("posting atomically rechecks ledger integrity if persisted lines change aft
     assert.equal(journal.posted_by, null);
   } finally { sqlite.close(); }
 });
+
+test("tenant membership roles map BILLING to draft writes and VIEWER to reads, but never posting", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const viewerRead = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/entities"),
+      { DB },
+      { user: { id: "viewer-a" }, tenant: { id: "tenant-a", role: "VIEWER" } }
+    );
+    assert.equal(viewerRead.status, 200);
+
+    const billingCreate = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          entity_id: "entity-a",
+          idempotency_key: "billing-account-1",
+          account_code: "601",
+          account_name: "Supplies",
+          account_type: "EXPENSE",
+          normal_balance: "DEBIT"
+        })
+      }),
+      { DB },
+      { user: { id: "billing-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
+    );
+    assert.equal(billingCreate.status, 201);
+
+    const billingPost = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/journals/journal-a/post", { method: "POST" }),
+      { DB },
+      { user: { id: "billing-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
+    );
+    assert.equal(billingPost.status, 403);
+
+    const memberRead = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/entities"),
+      { DB },
+      { user: { id: "member-a" }, tenant: { id: "tenant-a", role: "MEMBER" } }
+    );
+    assert.equal(memberRead.status, 403);
+  } finally {
+    sqlite.close();
+  }
+});
