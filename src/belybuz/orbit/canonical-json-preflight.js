@@ -12,6 +12,13 @@ const defineProperty = Object.defineProperty;
 const setPrototypeOf = Object.setPrototypeOf;
 const isFiniteNumber = Number.isFinite;
 const isSafeInteger = Number.isSafeInteger;
+const toNumber = Number;
+const toString = String;
+const WeakSetConstructor = WeakSet;
+const weakSetHas = WeakSet.prototype.has;
+const weakSetAdd = WeakSet.prototype.add;
+const weakSetDelete = WeakSet.prototype.delete;
+const apply = Reflect.apply;
 
 /**
  * Clone only JSON primitives, dense native arrays and plain data records.
@@ -25,8 +32,8 @@ function copyCanonical(value, ancestors) {
     return value;
   }
   if (typeof value !== "object") throw new TypeError("non-JSON canonical value");
-  if (ancestors.has(value)) throw new TypeError("cyclic canonical value");
-  ancestors.add(value);
+  if (apply(weakSetHas, ancestors, [value])) throw new TypeError("cyclic canonical value");
+  apply(weakSetAdd, ancestors, [value]);
   try {
     if (isArray(value)) {
       if (getPrototypeOf(value) !== arrayPrototype) throw new TypeError("non-native canonical array");
@@ -34,22 +41,26 @@ function copyCanonical(value, ancestors) {
       const lengthDescriptor = getOwnPropertyDescriptor(value, "length");
       const length = lengthDescriptor?.value;
       if (!lengthDescriptor || !hasOwn(lengthDescriptor, "value") ||
-          !isSafeInteger(length) || length < 0 || keys.length !== length + 1 ||
-          !keys.includes("length")) throw new TypeError("invalid canonical array shape");
-      for (const key of keys) {
-        if (key === "length") continue;
-        if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= length) {
+          !isSafeInteger(length) || length < 0 || keys.length !== length + 1) {
+        throw new TypeError("invalid canonical array shape");
+      }
+      let hasLength = false;
+      for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+        const key = keys[keyIndex];
+        if (key === "length") { hasLength = true; continue; }
+        if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key) || toNumber(key) >= length) {
           throw new TypeError("unexpected canonical array key");
         }
       }
+      if (!hasLength) throw new TypeError("invalid canonical array length key");
       const output = [];
       setPrototypeOf(output, null);
       for (let index = 0; index < length; index++) {
-        const descriptor = getOwnPropertyDescriptor(value, String(index));
+        const descriptor = getOwnPropertyDescriptor(value, toString(index));
         if (!descriptor || !hasOwn(descriptor, "value") || !descriptor.enumerable) {
           throw new TypeError("sparse or accessor canonical array");
         }
-        defineProperty(output, String(index), {
+        defineProperty(output, toString(index), {
           value: copyCanonical(descriptor.value, ancestors),
           enumerable: true,
           writable: true,
@@ -64,7 +75,9 @@ function copyCanonical(value, ancestors) {
       throw new TypeError("non-plain canonical record");
     }
     const output = create(null);
-    for (const key of ownKeys(value)) {
+    const keys = ownKeys(value);
+    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+      const key = keys[keyIndex];
       if (typeof key !== "string") throw new TypeError("symbol canonical key");
       const descriptor = getOwnPropertyDescriptor(value, key);
       if (!descriptor || !hasOwn(descriptor, "value") || !descriptor.enumerable) {
@@ -79,10 +92,10 @@ function copyCanonical(value, ancestors) {
     }
     return output;
   } finally {
-    ancestors.delete(value);
+    apply(weakSetDelete, ancestors, [value]);
   }
 }
 
 export function canonicalJson(value) {
-  return stringify(copyCanonical(value, new WeakSet()));
+  return stringify(copyCanonical(value, new WeakSetConstructor()));
 }

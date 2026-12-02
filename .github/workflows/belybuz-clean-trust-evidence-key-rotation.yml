@@ -5,6 +5,7 @@ on:
     paths:
       - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/belybuz/orbit/creator-data-rights-*.js"
+      - "src/belybuz/orbit/canonical-json-preflight.js"
       - "tests/belybuz-rights-*.test.mjs"
       - "src/belybuz/orbit/tool-request-*.js"
       - "tests/belybuz-tool-request-*.test.mjs"
