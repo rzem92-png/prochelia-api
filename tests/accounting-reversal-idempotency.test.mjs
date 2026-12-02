@@ -6,6 +6,7 @@ import { handleAccountingRoute } from "../src/accounting-api.js";
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
   let lineReadMode = "ok";
+  let batchMode = "ok";
   sqlite.exec(`
     CREATE TABLE accounting_entities (
       id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, legal_name TEXT NOT NULL,
@@ -81,6 +82,9 @@ function fixture() {
       };
     },
     batch(statements) {
+      if (batchMode === "unsuccessful_without_commit") {
+        return [{ success: false, meta: { changes: 0 } }];
+      }
       sqlite.exec("BEGIN");
       try {
         const results = statements.map(statement => {
@@ -88,6 +92,9 @@ function fixture() {
           return { success: true, meta: { changes: Number(result.changes) } };
         });
         sqlite.exec("COMMIT");
+        if (batchMode === "committed_unconfirmed") {
+          return [{ success: false, meta: { changes: 0 } }];
+        }
         return results;
       } catch (error) {
         sqlite.exec("ROLLBACK");
@@ -108,7 +115,7 @@ function fixture() {
     };
     return statement;
   };
-  return { DB, sqlite, setLineReadMode(mode) { lineReadMode = mode; } };
+  return { DB, sqlite, setLineReadMode(mode) { lineReadMode = mode; }, setBatchMode(mode) { batchMode = mode; } };
 }
 
 async function reverse(DB, payload) {
@@ -186,6 +193,34 @@ test("reusing a reversal idempotency key with a different reason is rejected", a
   }
 });
 
+
+test("reversal creation does not acknowledge an unsuccessful D1 batch result", async () => {
+  const { DB, sqlite, setBatchMode } = fixture();
+  try {
+    setBatchMode("unsuccessful_without_commit");
+    const response = await reverse(DB, { reason: "Unconfirmed batch", idempotency_key: "reverse-batch-failure" });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "REVERSAL_DRAFT_CREATE_UNCONFIRMED");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("reversal creation reconciles an unconfirmed batch after a committed exact write", async () => {
+  const { DB, sqlite, setBatchMode } = fixture();
+  try {
+    setBatchMode("committed_unconfirmed");
+    const response = await reverse(DB, { reason: "Ambiguous batch result", idempotency_key: "reverse-batch-ambiguous" });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.idempotent_replay, true);
+    assert.equal(body.status, "DRAFT");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test("reversal creation fails closed when D1 reports an unsuccessful line read with rows", async () => {
   const { DB, sqlite, setLineReadMode } = fixture();
