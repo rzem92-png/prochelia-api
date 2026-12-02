@@ -18,9 +18,36 @@ function record(value) {
   } catch { return null; }
 }
 
+function arrayValues(value, max = 12) {
+  if (!Array.isArray(value)) return null;
+  try {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return null;
+    const keys = Reflect.ownKeys(value);
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+    const length = lengthDescriptor?.value;
+    if (!lengthDescriptor || !Object.hasOwn(lengthDescriptor, "value") ||
+        !Number.isSafeInteger(length) || length < 0 || length > max || keys.length !== length + 1) return null;
+    const values = [];
+    for (const key of keys) {
+      if (key === "length") continue;
+      if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= length) return null;
+    }
+    for (let index = 0; index < length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !Object.hasOwn(descriptor, "value") || !descriptor.enumerable) return null;
+      values.push(descriptor.value);
+    }
+    return values;
+  } catch { return null; }
+}
+
 function freezeCopy(value, depth = 0) {
   if (depth > 5) throw new Error("CONTEXT_TOO_DEEP");
-  if (Array.isArray(value)) return Object.freeze(value.map(item => freezeCopy(item, depth + 1)));
+  if (Array.isArray(value)) {
+    const values = arrayValues(value);
+    if (!values) throw new Error("CONTEXT_INVALID");
+    return Object.freeze(values.map(item => item && typeof item === "object" ? freezeCopy(item, depth + 1) : item));
+  }
   const input = record(value);
   if (!input) throw new Error("CONTEXT_INVALID");
   const output = Object.create(null);
@@ -39,8 +66,11 @@ function validateContext(value) {
   const unexpected = Object.keys(input).filter(key => !["desired_outcome", "constraints"].includes(key));
   if (unexpected.length) return { ok: false, error: "unexpected context fields" };
   if (input.desired_outcome !== undefined && !validText(input.desired_outcome, 240)) return { ok: false, error: "desired_outcome invalid" };
-  if (input.constraints !== undefined && (!Array.isArray(input.constraints) || input.constraints.length > 12 ||
-      !input.constraints.every(item => validText(item, 100)))) return { ok: false, error: "constraints invalid" };
+  if (input.constraints !== undefined) {
+    const constraints = arrayValues(input.constraints);
+    if (!constraints || !constraints.every(item => validText(item, 100))) return { ok: false, error: "constraints invalid" };
+    input.constraints = constraints;
+  }
   try { return { ok: true, context: freezeCopy(input) }; }
   catch { return { ok: false, error: "context invalid" }; }
 }
