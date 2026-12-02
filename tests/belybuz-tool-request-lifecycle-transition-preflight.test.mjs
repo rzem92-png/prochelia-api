@@ -25,9 +25,9 @@ test("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable
   ];
   for(const path of files){
     const source=readFileSync(new URL(path,import.meta.url),"utf8");
-    assert.match(source,/actions\\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
-    assert.match(source,/ref: \\$\\{\\{ github\\.event\\.pull_request\\.head\\.sha \\|\\| github\\.sha \\}\\}/);
-    assert.match(source,/persist-credentials: false/);
-    assert.match(source,/actions\\/setup-node@a0853c24544627f65ddf259abe73b1d18a591444/);
+    assert.ok(source.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"));
+    assert.ok(source.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"));
+    assert.ok(source.includes("persist-credentials: false"));
+    assert.ok(source.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
   }
 });
