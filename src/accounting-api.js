@@ -5,8 +5,8 @@ const REQUIRED_TABLES = [
   "accounting_journal_lines"
 ];
 
-const READ_ROLES = ["OWNER", "ADMIN", "MANAGER", "BILLING", "VIEWER", "FINANCE", "READ_ONLY"];
-const WRITE_ROLES = ["OWNER", "ADMIN", "BILLING", "FINANCE"];
+const READ_ROLES = ["OWNER", "ADMIN", "MANAGER", "BILLING", "VIEWER"];
+const WRITE_ROLES = ["OWNER", "ADMIN", "BILLING"];
 const POST_ROLES = ["OWNER", "ADMIN"];
 const ACCOUNT_TYPES = new Set(["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"]);
 const NORMAL_BALANCES = new Set(["DEBIT", "CREDIT"]);
