@@ -9,6 +9,8 @@ on:
       - "tests/tenant-resource-authorization.test.mjs"
       - "src/tenant-resource-authorization.js"
       - "tests/backup-consistent-snapshot-gate.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
       - "tests/finance-tenant-scope-gate.test.js"
       - "tests/finance-manager-denial-route.test.mjs"
       - "wrangler.jsonc"
