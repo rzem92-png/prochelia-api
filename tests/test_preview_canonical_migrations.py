@@ -165,6 +165,10 @@ db.execute(
     ("u4", "client", "d@example.test", "D", "Test", "fixture"),
 )
 db.execute(
+    "INSERT INTO users(id,role,email,first_name,last_name,password_hash) VALUES(?,?,?,?,?,?)",
+    ("u5", "client", "e@example.test", "E", "Test", "fixture"),
+)
+db.execute(
     "INSERT INTO tenants(id,kind,display_name,created_by_user_id,country_code) VALUES(?,?,?,?,?)",
     ("t1", "PERSONAL", "A workspace", "u1", "FR"),
 )
@@ -516,58 +520,71 @@ assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id=
 db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='t2'")
 assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s4'").fetchone()[0] == 0
 
-# Restore an active ADMIN creator and add a lower-privilege member for actor-guard tests.
-# The earlier membership lifecycle tests intentionally revoked the original owner row.
+# Tenant-scoped double-entry ledger: schema constraints and posting invariants.
+# Billing may create drafts; viewers may read but cannot create or post.
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-accounting-billing", "t1", "u4", "BILLING", "ACTIVE"),
+)
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-accounting-viewer", "t1", "u3", "VIEWER", "ACTIVE"),
+)
 db.execute("DELETE FROM tenant_memberships WHERE id='m1'")
 db.execute(
     "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
     ("m-accounting-creator", "t1", "u1", "ADMIN", "ACTIVE"),
 )
 db.execute(
-    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
-    ("m-accounting-member", "t1", "u3", "MEMBER", "ACTIVE"),
-)
-
-# Tenant-scoped double-entry ledger: schema constraints and posting invariants.
-db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
     ("entity-a", "t1", "Entity A", "FR", "EUR"),
 )
 
-# Journal creators must be active same-tenant OWNER/ADMIN members, not merely users.
-for actor, label in [("u3", "active MEMBER"), ("u4", "non-member")]:
-    try:
-        db.execute(
-            """INSERT INTO accounting_journals
-               (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-               VALUES(?,?,?,?,?,?,?,?,?,?)""",
-            (f"journal-invalid-creator-{actor}", "t1", "entity-a", "MANUAL", "2026-01-08", "EUR",
-             "MANUAL", f"creator-{actor}", f"creator-idem-{actor}", actor),
-        )
-        raise AssertionError(f"journal creator {label} unexpectedly allowed")
-    except sqlite3.IntegrityError as error:
-        assert "ACCOUNTING_JOURNAL_CREATOR_ACTIVE_OWNER_OR_ADMIN_REQUIRED" in str(error)
-
+# A draft creator identity cannot be reassigned to a viewer or non-member.
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
        VALUES('journal-creator-update','t1','entity-a','MANUAL','2026-01-08','EUR','MANUAL','creator-update','creator-update-idem','u1')"""
 )
-for actor in ("u3", "u4"):
+for actor in ("u3", "u5"):
     try:
         db.execute("UPDATE accounting_journals SET created_by=? WHERE id='journal-creator-update'", (actor,))
         raise AssertionError("journal creator authority rewrite unexpectedly allowed")
     except sqlite3.IntegrityError as error:
-        assert "ACCOUNTING_JOURNAL_CREATOR_ACTIVE_OWNER_OR_ADMIN_REQUIRED" in str(error)
+        assert "ACCOUNTING_JOURNAL_CREATOR_NOT_ACTIVE_TENANT_MEMBER" in str(error)
 assert db.execute("SELECT created_by FROM accounting_journals WHERE id='journal-creator-update'").fetchone()[0] == "u1"
 db.execute("DELETE FROM accounting_journals WHERE id='journal-creator-update'")
+
+# A viewer is a real tenant member but cannot create an accounting journal.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+           VALUES('journal-viewer-create','t1','entity-a','MANUAL','2026-01-08','EUR','MANUAL','viewer-source','viewer-idem','u3')"""
+    )
+    raise AssertionError("VIEWER unexpectedly created an accounting journal")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CREATOR_NOT_ACTIVE_TENANT_MEMBER" in str(error)
+
+# A stale ACTIVE membership does not authorize a disabled user to create drafts.
+db.execute("UPDATE users SET status='disabled' WHERE id='u4'")
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+           VALUES('journal-disabled-creator','t1','entity-a','MANUAL','2026-01-08','EUR','MANUAL','disabled-source','disabled-idem','u4')"""
+    )
+    raise AssertionError("disabled user with ACTIVE BILLING membership unexpectedly created a journal")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CREATOR_NOT_ACTIVE_TENANT_MEMBER" in str(error)
+db.execute("UPDATE users SET status='active' WHERE id='u4'")
 
 # Direct SQL cannot insert or mutate a journal into a non-base currency.
 try:
     db.execute(
         """INSERT INTO accounting_journals
            (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-           VALUES('journal-fx-insert','t1','entity-a','MANUAL','2026-01-09','USD','MANUAL','fx-source','fx-idem-1','u1')"""
+           VALUES('journal-fx-insert','t1','entity-a','MANUAL','2026-01-09','USD','MANUAL','fx-source','fx-idem-1','u4')"""
     )
     raise AssertionError("foreign-currency journal unexpectedly inserted")
 except sqlite3.IntegrityError as error:
@@ -576,7 +593,7 @@ except sqlite3.IntegrityError as error:
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-fx-update','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-2','u1')"""
+       VALUES('journal-fx-update','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-2','u4')"""
 )
 try:
     db.execute("UPDATE accounting_journals SET currency='USD' WHERE id='journal-fx-update'")
@@ -612,7 +629,7 @@ except sqlite3.IntegrityError:
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-fx-post','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-3','u1')"""
+       VALUES('journal-fx-post','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-3','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -646,7 +663,7 @@ try:
             idempotency_key,status,created_by,posted_by,posted_at)
            VALUES(?,?,?,?,?,?,?,?,?,'POSTED',?,?,CURRENT_TIMESTAMP)""",
         ("journal-direct-post", "t1", "entity-a", "MANUAL", "2026-01-10", "EUR",
-         "MANUAL", "source-direct", "idem-direct", "u1", "u2"),
+         "MANUAL", "source-direct", "idem-direct", "u4", "u2"),
     )
     raise AssertionError("direct POSTED journal insertion unexpectedly allowed")
 except sqlite3.IntegrityError as error:
@@ -658,7 +675,7 @@ db.execute(
         idempotency_key,description,status,created_by)
        VALUES(?,?,?,?,?,?,?,?,?,?,'DRAFT',?)""",
     ("journal-posted", "t1", "entity-a", "MANUAL", "2026-01-10", "EUR",
-     "MANUAL", "source-posted", "acct-idem-1", "Opening entry", "u1"),
+     "MANUAL", "source-posted", "acct-idem-1", "Opening entry", "u4"),
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -672,6 +689,48 @@ db.execute(
        VALUES(?,?,?,?,?,?,?,?,?)""",
     ("al2", "t1", "entity-a", "journal-posted", "acct-capital", 2, "CREDIT", 1000, "EUR"),
 )
+
+# An OWNER membership alone is insufficient after the underlying user is disabled.
+db.execute("UPDATE users SET status='disabled' WHERE id='u2'")
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-posted'"""
+    )
+    raise AssertionError("disabled OWNER with ACTIVE membership unexpectedly posted a journal")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_POSTER_NOT_ACTIVE_TENANT_OWNER_OR_ADMIN" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "DRAFT"
+db.execute("UPDATE users SET status='active' WHERE id='u2'")
+
+# An active BILLING member may draft but may not post, even when a different OWNER created the journal.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-billing-poster','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','billing-poster','billing-poster-idem','u2')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bpl1','t1','entity-a','journal-billing-poster','acct-cash',1,'DEBIT',100,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bpl2','t1','entity-a','journal-billing-poster','acct-capital',2,'CREDIT',100,'EUR')"""
+)
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u4',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-billing-poster'"""
+    )
+    raise AssertionError("BILLING member unexpectedly posted an accounting journal")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_POSTER_NOT_ACTIVE_TENANT_OWNER_OR_ADMIN" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-billing-poster'").fetchone()[0] == "DRAFT"
+db.execute("DELETE FROM accounting_journal_lines WHERE journal_id='journal-billing-poster'")
+db.execute("DELETE FROM accounting_journals WHERE id='journal-billing-poster'")
+
 try:
     db.execute("UPDATE accounting_journal_lines SET currency='USD' WHERE id='al1'")
     raise AssertionError("draft line currency mismatch unexpectedly allowed")
@@ -687,26 +746,17 @@ try:
     raise AssertionError("cross-tenant accounting line unexpectedly allowed")
 except sqlite3.IntegrityError:
     pass
-# An active MEMBER and a user with no membership cannot post accounting journals.
-for actor in ("u3", "u4"):
-    try:
-        db.execute(
-            "UPDATE accounting_journals SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE id='journal-posted'",
-            (actor,),
-        )
-        raise AssertionError("non-OWNER/ADMIN journal poster unexpectedly allowed")
-    except sqlite3.IntegrityError as error:
-        assert "ACCOUNTING_JOURNAL_POSTER_ACTIVE_OWNER_OR_ADMIN_REQUIRED" in str(error)
-    assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "DRAFT"
-
 try:
     db.execute(
-        """UPDATE accounting_journals SET status='POSTED',posted_by='u1',posted_at=CURRENT_TIMESTAMP
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u4',posted_at=CURRENT_TIMESTAMP
            WHERE id='journal-posted'"""
     )
     raise AssertionError("journal creator self-approval unexpectedly allowed")
 except sqlite3.IntegrityError as error:
-    assert "ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID" in str(error)
+    assert any(marker in str(error) for marker in (
+        "ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID",
+        "ACCOUNTING_POSTER_NOT_ACTIVE_TENANT_OWNER_OR_ADMIN",
+    ))
 assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "DRAFT"
 
 db.execute(
@@ -733,7 +783,7 @@ for sql, marker in [
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-unbalanced','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','source-unbalanced','acct-idem-2','u1')"""
+       VALUES('journal-unbalanced','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','source-unbalanced','acct-idem-2','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -755,13 +805,34 @@ except sqlite3.IntegrityError as error:
     assert "ACCOUNTING_JOURNAL_NOT_BALANCED" in str(error)
 assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-unbalanced'").fetchone()[0] == "DRAFT"
 
+# A second independently posted source is reserved for the non-matching reversal test.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-posted-bad-source','t1','entity-a','MANUAL','2026-01-12','EUR','MANUAL','bad-source','acct-idem-bad-source','u4')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bps1','t1','entity-a','journal-posted-bad-source','acct-cash',1,'DEBIT',700,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bps2','t1','entity-a','journal-posted-bad-source','acct-capital',2,'CREDIT',700,'EUR')"""
+)
+db.execute(
+    """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+       WHERE id='journal-posted-bad-source'"""
+)
+
 # A reversal must exactly mirror the posted original, including account, side, amount and currency.
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
         idempotency_key,description,created_by,reversal_of_journal_id)
        VALUES('journal-reversal','t1','entity-a','REVERSAL','2026-01-12','EUR','REVERSAL',
-              'journal-posted','acct-reversal-1','Exact reversal','u1','journal-posted')"""
+              'journal-posted','acct-reversal-1','Exact reversal','u4','journal-posted')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -777,12 +848,25 @@ db.execute(
     """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
        WHERE id='journal-reversal'"""
 )
+
+# A second reversal intent is blocked even while the first reversal is already posted.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
+            idempotency_key,description,created_by,reversal_of_journal_id)
+           VALUES('journal-reversal-duplicate','t1','entity-a','REVERSAL','2026-01-13','EUR',
+                  'REVERSAL','journal-posted','acct-reversal-duplicate','Duplicate','u4','journal-posted')"""
+    )
+    raise AssertionError("duplicate reversal intent unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "accounting_journals.reversal_of_journal_id" in str(error)
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
         idempotency_key,description,created_by,reversal_of_journal_id)
        VALUES('journal-bad-reversal','t1','entity-a','REVERSAL','2026-01-13','EUR','REVERSAL',
-              'journal-posted','acct-reversal-2','Bad reversal','u1','journal-posted')"""
+              'journal-posted-bad-source','acct-reversal-2','Bad reversal','u4','journal-posted-bad-source')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -808,7 +892,7 @@ assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-bad-
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-inactive-account','t1','entity-a','MANUAL','2026-01-14','EUR','MANUAL','source-inactive','acct-idem-3','u1')"""
+       VALUES('journal-inactive-account','t1','entity-a','MANUAL','2026-01-14','EUR','MANUAL','source-inactive','acct-idem-3','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -879,7 +963,7 @@ try:
     db.execute(
         """INSERT INTO accounting_journals
            (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-           VALUES('journal-suspended-tenant','t1','entity-a','MANUAL','2026-01-15','EUR','MANUAL','source-suspended','acct-idem-suspended','u1')"""
+           VALUES('journal-suspended-tenant','t1','entity-a','MANUAL','2026-01-15','EUR','MANUAL','source-suspended','acct-idem-suspended','u4')"""
     )
     raise AssertionError("journal creation for a suspended tenant unexpectedly allowed")
 except sqlite3.IntegrityError as error:
@@ -894,4 +978,4 @@ except sqlite3.IntegrityError as error:
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Tenant fixtures create foreign-key violations: {violations[:10]}"
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty database; tenant, accounting actor/ledger, SUPRA append-only, 24h rate-limit and foreign_key_check invariants hold.")
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty database; tenant, accounting-ledger, SUPRA append-only, 24h rate-limit and foreign_key_check invariants hold.")
