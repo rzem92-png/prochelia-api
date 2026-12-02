@@ -1,6 +1,7 @@
 import { handleV7Route } from "./v7-routes.js";
 import { paymentSchemaReady } from "./payment-schema-readiness.js";
 import { productionRateLimit as productionRateLimitCore } from "./production-rate-limit.js";
+import { normalizeCanonicalApiPath } from "./canonical-route-path.js";
 import { financeQueryRows, financeReadErrorResponse, financeSchemaReady } from "./finance-read-integrity.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
@@ -3489,23 +3490,7 @@ async function strictProductionAudit(request,env){
 }
 
 // Normalize fail-closed support scope paths without changing the route URL.
-function normalizeSupportContainmentPath(pathname){
-  let value=pathname;
-  for(let pass=0;pass<4;pass++){
-    let decoded;
-    try{decoded=decodeURIComponent(value);}catch{return null;}
-    if(decoded===value)break;
-    value=decoded;
-  }
-  if(/%[0-9a-f]{2}/i.test(value)||value.includes(String.fromCharCode(92))||value.includes(String.fromCharCode(0)))return null;
-  const segments=[];
-  for(const segment of value.split('/')){
-    if(!segment||segment==='.')continue;
-    if(segment==='..')segments.pop();
-    else segments.push(segment);
-  }
-  return ('/'+segments.join('/')).toLowerCase();
-}
+
 
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
@@ -3516,7 +3501,7 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
-    const supportContainmentPath=normalizeSupportContainmentPath(preflightPath);
+    const supportContainmentPath=normalizeCanonicalApiPath(preflightPath);
     if(supportContainmentPath===null){
       return json({ok:false,error:'INVALID_PATH_ENCODING',version:VERSION},400);
     }
