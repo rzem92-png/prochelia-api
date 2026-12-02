@@ -9,9 +9,7 @@ function plainRecord(value) {
   try {
     const prototype = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 function readRecord(value) {
@@ -25,9 +23,32 @@ function readRecord(value) {
       output[key] = descriptor.value;
     }
     return output;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
+}
+
+function readArray(value, max = MAX_TOOLS) {
+  if (!Array.isArray(value)) return null;
+  try {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return null;
+    const keys = Reflect.ownKeys(value);
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+    const length = lengthDescriptor?.value;
+    if (!lengthDescriptor || !Object.hasOwn(lengthDescriptor, "value") ||
+        !Number.isSafeInteger(length) || length < 0 || length > max || keys.length !== length + 1) return null;
+    const output = [];
+    let foundLength = false;
+    for (const key of keys) {
+      if (key === "length") { foundLength = true; continue; }
+      if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= length) return null;
+    }
+    if (!foundLength) return null;
+    for (let index = 0; index < length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !Object.hasOwn(descriptor, "value") || !descriptor.enumerable) return null;
+      output.push(descriptor.value);
+    }
+    return output;
+  } catch { return null; }
 }
 
 function safeText(value, max = MAX_TEXT) {
@@ -36,13 +57,13 @@ function safeText(value, max = MAX_TEXT) {
 }
 
 function safeEvidence(value) {
-  return Array.isArray(value) && value.length > 0 && value.length <= 12 &&
-    value.every(item => safeText(item, 120));
+  const items = readArray(value, 12);
+  return Boolean(items && items.length > 0 && items.every(item => safeText(item, 120)));
 }
 
 function safeTags(value) {
-  if (!Array.isArray(value) || value.length > MAX_TAGS) return [];
-  return value.filter(item => safeText(item, 40)).slice(0, MAX_TAGS);
+  const items = readArray(value, MAX_TAGS);
+  return items ? items.filter(item => safeText(item, 40)) : [];
 }
 
 function safeTool(value) {
@@ -55,6 +76,12 @@ function safeTool(value) {
   return tool;
 }
 
+function safeManifestTools(manifest) {
+  const root = readRecord(manifest);
+  if (!root) return null;
+  return readArray(root.tools, MAX_TOOLS);
+}
+
 export function normalizeCatalogueQuery(value) {
   if (typeof value !== "string" || value.length > 160) return "";
   try { return value.normalize("NFKC").trim().toLocaleLowerCase("en-US"); }
@@ -62,14 +89,12 @@ export function normalizeCatalogueQuery(value) {
 }
 
 export function validateCatalogue(manifest) {
-  const root = readRecord(manifest);
+  const tools = safeManifestTools(manifest);
   const errors = [];
-  if (!root || !Array.isArray(root.tools) || root.tools.length > MAX_TOOLS) {
-    return { ok: false, errors: ["catalogue shape invalid"] };
-  }
+  if (!tools) return { ok: false, errors: ["catalogue shape invalid"] };
   const seen = new Set();
-  for (let index = 0; index < root.tools.length; index++) {
-    const tool = readRecord(root.tools[index]);
+  for (let index = 0; index < tools.length; index++) {
+    const tool = readRecord(tools[index]);
     if (!tool) { errors.push(`tool ${index} shape invalid`); continue; }
     if (!safeText(tool.id, 64) || !/^[A-Z0-9][A-Z0-9-]{1,63}$/.test(tool.id)) errors.push(`tool ${index} id invalid`);
     else if (seen.has(tool.id)) errors.push(`duplicate id: ${tool.id}`);
@@ -94,21 +119,39 @@ function publicCard(tool) {
 }
 
 export function listPublicTools(manifest, options = {}) {
-  const root = readRecord(manifest);
-  if (!root || !Array.isArray(root.tools) || root.tools.length > MAX_TOOLS) return [];
+  const tools = safeManifestTools(manifest);
+  if (!tools) return [];
   const opts = readRecord(options) || Object.create(null);
   const query = normalizeCatalogueQuery(opts.query || "");
   const category = safeText(opts.category, 48) ? opts.category : null;
   const output = [];
   const seen = new Set();
-  for (const candidate of root.tools) {
+  for (const candidate of tools) {
     const tool = safeTool(candidate);
     if (!tool || tool.status !== "available" || tool.visibility !== "public" || seen.has(tool.id)) continue;
     seen.add(tool.id);
     if (category && tool.category !== category) continue;
-    const haystack = normalizeCatalogueQuery([tool.name, tool.category, ...(safeTags(tool.tags))].join(" "));
+    const tags = safeTags(tool.tags);
+    const haystack = normalizeCatalogueQuery([tool.name, tool.category, ...tags].join(" "));
     if (query && !haystack.includes(query)) continue;
     output.push(publicCard(tool));
+  }
+  return output;
+}
+
+export function listInternalToolSpecs(manifest, query = "") {
+  const tools = safeManifestTools(manifest);
+  const normalized = normalizeCatalogueQuery(query);
+  if (!tools || !normalized) return [];
+  const output = [];
+  const seen = new Set();
+  for (const candidate of tools) {
+    const tool = safeTool(candidate);
+    if (!tool || !["spec", "prototype"].includes(tool.status) || tool.visibility !== "internal" || seen.has(tool.id)) continue;
+    seen.add(tool.id);
+    const haystack = normalizeCatalogueQuery([tool.name, tool.category, ...safeTags(tool.tags)].join(" "));
+    if (!haystack.includes(normalized)) continue;
+    output.push({ id: tool.id, name: tool.name, category: tool.category, status: tool.status, visibility: "internal" });
   }
   return output;
 }
