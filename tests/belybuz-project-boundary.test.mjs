@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const routerPaths = ["../src/index.js", "../src/v7.js", "../src/v7-routes.js"];
+const routers = await Promise.all(routerPaths.map(path => readFile(new URL(path, import.meta.url), "utf8")));
+const wrangler = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+
+test("PROCHÉLIA runtime routers do not import BELYBUZ product modules", () => {
+  for (const [index, source] of routers.entries()) {
+    assert.doesNotMatch(
+      source,
+      /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'][^"']*(?:\/|\.)belybuz(?:\/|\.)/i,
+      `router ${routerPaths[index]} must not mount BELYBUZ modules`
+    );
+  }
+});
+
+test("PROCHÉLIA Worker configuration remains explicitly branded and bound to PROCHÉLIA resources", () => {
+  const config = JSON.parse(wrangler);
+  assert.equal(config.name, "prochelia-api");
+  assert.match(config.d1_databases[0].database_id, /^[0-9a-f-]{36}$/i);
+  assert.doesNotMatch(wrangler, /belybuz/i);
+});
+
+test("BELYBUZ product modules remain a separate domain tree, not an implicit runtime integration", async () => {
+  const source = await readFile(new URL("../src/belybuz/catalogue/service.js", import.meta.url), "utf8");
+  assert.ok(source.length > 0);
+  assert.doesNotMatch(source, /from\s*["'][^"']*(?:prochelia|tenant-resource-authorization|accounting-api)[^"']*["']/i);
+});
