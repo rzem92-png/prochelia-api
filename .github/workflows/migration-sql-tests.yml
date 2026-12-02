@@ -7,8 +7,10 @@ on:
       - "migrations-preview-canonical/**"
       - "src/index.js"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
       - "src/*-schema-readiness.js"
       - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "tests/*-schema-readiness.test.js"
       - "tests/consolidated-dispatch-no-ddl.test.js"
       - "tests/no-runtime-ddl-regression.test.mjs"
@@ -30,8 +32,10 @@ on:
       - "migrations-preview-canonical/**"
       - "src/index.js"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
       - "src/*-schema-readiness.js"
       - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "tests/*-schema-readiness.test.js"
       - "tests/consolidated-dispatch-no-ddl.test.js"
       - "tests/no-runtime-ddl-regression.test.mjs"
@@ -72,7 +76,7 @@ jobs:
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py
           node --test tests/tenant-resource-authorization.test.mjs
-          node --test tests/production-rate-limit.test.mjs
+          node --test tests/production-rate-limit.test.mjs tests/canonical-route-path.test.mjs
       - name: Run read-only schema readiness and no-runtime-DDL regressions
         run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
       - name: Run backup snapshot and finance tenant-denial regressions
