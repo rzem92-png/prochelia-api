@@ -53,6 +53,8 @@ jobs:
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run operational tenant hard-stop regression tests
+        run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
       - name: Wrangler bundle validation only (no deploy)
