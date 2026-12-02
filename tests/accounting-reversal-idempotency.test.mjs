@@ -5,6 +5,7 @@ import { handleAccountingRoute } from "../src/accounting-api.js";
 
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
+  let lineReadMode = "ok";
   sqlite.exec(`
     CREATE TABLE accounting_entities (
       id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, legal_name TEXT NOT NULL,
@@ -54,7 +55,21 @@ function fixture() {
         sql,
         bind(...values) { params = values; return this; },
         all() {
-          return { success: true, results: sqlite.prepare(sql).all(...params) };
+          const results = sqlite.prepare(sql).all(...params);
+          if (sql.includes("FROM accounting_journal_lines") && lineReadMode === "unsuccessful") {
+            return { success: false, results };
+          }
+          if (sql.includes("FROM accounting_journal_lines") && lineReadMode === "malformed_amount") {
+            return { success: true, results: results.map((row, index) =>
+              index === 0 ? { ...row, amount_cents: String(row.amount_cents) } : row
+            ) };
+          }
+          if (sql.includes("FROM accounting_journal_lines") && lineReadMode === "wrong_journal") {
+            return { success: true, results: results.map((row, index) =>
+              index === 0 ? { ...row, journal_id: "another-journal" } : row
+            ) };
+          }
+          return { success: true, results };
         },
         first() {
           return sqlite.prepare(sql).get(...params) ?? null;
@@ -93,7 +108,7 @@ function fixture() {
     };
     return statement;
   };
-  return { DB, sqlite };
+  return { DB, sqlite, setLineReadMode(mode) { lineReadMode = mode; } };
 }
 
 async function reverse(DB, payload) {
@@ -168,5 +183,53 @@ test("reusing a reversal idempotency key with a different reason is rejected", a
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
   } finally {
     sqlite.close();
+  }
+});
+
+
+test("reversal creation fails closed when D1 reports an unsuccessful line read with rows", async () => {
+  const { DB, sqlite, setLineReadMode } = fixture();
+  try {
+    setLineReadMode("unsuccessful");
+    const response = await reverse(DB, { reason: "Unavailable source read", idempotency_key: "reverse-read-failure" });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ORIGINAL_JOURNAL_LINES_UNAVAILABLE");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("idempotent reversal replay fails closed when D1 reports unsuccessful line reads with partial rows", async () => {
+  const { DB, sqlite, setLineReadMode } = fixture();
+  try {
+    const payload = { reason: "Replay read outage", idempotency_key: "reverse-replay-read-failure" };
+    const first = await reverse(DB, payload);
+    assert.equal(first.status, 201);
+    setLineReadMode("unsuccessful");
+    const replay = await reverse(DB, payload);
+    assert.equal(replay.status, 503);
+    assert.equal((await replay.json()).error, "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("idempotent reversal replay rejects numeric strings and mismatched journal line identities", async () => {
+  for (const mode of ["malformed_amount", "wrong_journal"]) {
+    const { DB, sqlite, setLineReadMode } = fixture();
+    try {
+      const payload = { reason: "Malformed replay rows", idempotency_key: "reverse-replay-malformed-" + mode };
+      const first = await reverse(DB, payload);
+      assert.equal(first.status, 201);
+      setLineReadMode(mode);
+      const replay = await reverse(DB, payload);
+      assert.equal(replay.status, 503);
+      assert.equal((await replay.json()).error, "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE");
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE reversal_of_journal_id='original-1'").get().n, 1);
+    } finally {
+      sqlite.close();
+    }
   }
 });
