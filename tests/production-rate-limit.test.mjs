@@ -233,3 +233,47 @@ test("malformed and over-encoded paths fail closed before D1",async()=>{
   assert.equal(db.statements.length,0);
   db.close();
 });
+
+
+test("high-risk operational, finance, commercial, configuration and personal-data writes use dedicated sensitive buckets",async()=>{
+  const db=new SqliteD1();
+  const routes=[
+    ["/api/cases","SENSITIVE:OPERATIONS"],
+    ["/api/cases/approve","SENSITIVE:OPERATIONS"],
+    ["/api/ops/case/execute","SENSITIVE:OPERATIONS"],
+    ["/api/ops/outbox/process","SENSITIVE:OPERATIONS"],
+    ["/api/finance/forecast","SENSITIVE:FINANCE"],
+    ["/api/finance/export","SENSITIVE:FINANCE"],
+    ["/api/finance/entry","SENSITIVE:FINANCE"],
+    ["/api/finance/problem","SENSITIVE:FINANCE"],
+    ["/api/finance/problem/resolve","SENSITIVE:FINANCE"],
+    ["/api/pricing/quote","SENSITIVE:COMMERCIAL"],
+    ["/api/strategic/promotions","SENSITIVE:COMMERCIAL"],
+    ["/api/strategic/promotions/recommend","SENSITIVE:COMMERCIAL"],
+    ["/api/strategic/promotions/activate","SENSITIVE:COMMERCIAL"],
+    ["/api/settings/phase","SENSITIVE:CONFIGURATION"],
+    ["/api/metiers/suggest","SENSITIVE:CONFIGURATION"],
+    ["/api/clients/score","SENSITIVE:PERSONAL_DATA"],
+    ["/api/loyalty/update","SENSITIVE:PERSONAL_DATA"],
+    ["/api/quality","SENSITIVE:PERSONAL_DATA"],
+    ["/api/copilot/commercial/prospect","SENSITIVE:PERSONAL_DATA"],
+    ["/api/copilot/commercial/prospect-sheet","SENSITIVE:PERSONAL_DATA"],
+    ["/api/copilot/recruitment/candidate","SENSITIVE:PERSONAL_DATA"]
+  ];
+  for(const [path] of routes){
+    const result=await run(request("POST",path,{"CF-Connecting-IP":"203.0.113.44"}),db,120);
+    assert.equal(result.ok,true,path);
+  }
+  const expected=new Map([
+    ["SENSITIVE:OPERATIONS",4],
+    ["SENSITIVE:FINANCE",5],
+    ["SENSITIVE:COMMERCIAL",4],
+    ["SENSITIVE:CONFIGURATION",2],
+    ["SENSITIVE:PERSONAL_DATA",6]
+  ]);
+  for(const [bucket,count] of expected){
+    const row=db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket=?").get(bucket);
+    assert.equal(row.request_count,count,bucket);
+  }
+  db.close();
+});
