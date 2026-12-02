@@ -13,8 +13,10 @@ on:
       - "tests/tenant-resource-authorization.test.mjs"
       - "src/index.js"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
       - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
 permissions:
   contents: read
@@ -45,3 +47,5 @@ jobs:
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
+      - name: Run canonical API path regression tests
+        run: node --test tests/canonical-route-path.test.mjs
