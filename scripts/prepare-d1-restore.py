@@ -128,7 +128,7 @@ def prepare(source: Path, destination: Path) -> dict[str, int]:
 
         destination.parent.mkdir(parents=True, exist_ok=True)
         row_count = 0
-        with destination.open("w", encoding="utf-8", newline="\n") as output:
+        with destination_path.open("x", encoding="utf-8", newline="\n") as output:
             output.write("-- PROCHÉLIA D1 restore generated from a locally validated SQLite backup.\n")
             output.write("-- Tables are created first; data is inserted in foreign-key dependency order.\n")
             output.write("-- Transaction wrappers and transient PRAGMAs are intentionally omitted.\n\n")
