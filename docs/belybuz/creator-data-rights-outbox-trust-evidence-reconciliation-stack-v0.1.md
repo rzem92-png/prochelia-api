@@ -41,3 +41,12 @@ Draft/sandbox only. No persistence, production write, payment, remote migration,
 ## Proxy reflection limitation
 
 Descriptor snapshots avoid ordinary property reads and do not invoke caller accessors or Proxy `get` traps. A Proxy may still run `getPrototypeOf`, `ownKeys`, or `getOwnPropertyDescriptor` traps during reflection. Such exceptions fail closed, but any external side effects inside those traps cannot be undone. These preflights are not a sandbox for hostile Proxy code; callers must pass inert data records across the trust boundary.
+
+
+## Signer-validity containment correction — 2026-12-03
+
+The signed verification-key snapshot candidate now requires the target key's `expiresAtMs` not to exceed the signing anchor's `expiresAtMs`, and the target snapshot's `snapshotExpiresAtMs` not to exceed the anchor snapshot's `snapshotExpiresAtMs`. This prevents a candidate from extending the asserted signer validity window. Dedicated regressions re-fingerprint and re-sign the modified target snapshot before asserting rejection, so the tests isolate the temporal binding rather than merely detecting a stale signature.
+
+This remains candidate-level validation only: the supplied anchor's provenance, authoritative revocation and issuer authorization are not established. The module does not grant key trust, mutation, retry, dispatch or execution.
+
+The Draft branch is currently two commits behind `main`; no automatic rebase or retarget is permitted. The latest exact-head workflow result must be checked after each source/test/documentation commit. Repository `main` was observed unprotected through the GitHub branch metadata endpoint; administrative ruleset configuration and independent verification remain external release blockers.
