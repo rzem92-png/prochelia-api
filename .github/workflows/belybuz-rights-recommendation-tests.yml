@@ -100,6 +100,7 @@ on:
       - "belybuz/outbox-manual-retry-state-transition-preflight-20261201"
       - "belybuz/outbox-manual-retry-atomic-transaction-plan-preflight-20261201"
       - "belybuz/outbox-manual-retry-approval-transaction-binding-preflight-20261202"
+      - "belybuz/outbox-manual-retry-approval-transaction-binding-preflight-20261202"
     paths:
       - "src/belybuz/orbit/creator-data-rights-review-recommendation-preflight.js"
       - "tests/belybuz-rights-recommendation.test.mjs"
