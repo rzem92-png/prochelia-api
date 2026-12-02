@@ -8,7 +8,7 @@ Pure sandbox check for a signed verification-key snapshot.
 - Tenant/event/consumer binding and signer-key ID binding.
 - Expected anchor pin and raw anchor/key SHA-256 recomputation.
 - Snapshot fingerprint recomputation and Ed25519 signature verification.
-- Key/snapshot/anchor validity and freshness windows.
+- Key/snapshot/anchor validity and freshness windows; snapshot expiry must strictly follow observation and remain within key expiry.
 
 ## Candidate-only output
 - `keySnapshotSignatureVerified=true` means the supplied snapshot signature verifies against the supplied anchor public key.
