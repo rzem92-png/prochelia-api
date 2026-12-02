@@ -70,13 +70,15 @@ def inspect_database(database: Path, manifest: dict) -> dict:
             count = int(connection.execute(f"SELECT COUNT(*) FROM {ident(table)}").fetchone()[0])
             entry = manifest.get(table)
             classification = entry.get("classification") if isinstance(entry, dict) else None
-            if classification not in CLASSES:
+            if not isinstance(classification, str) or classification not in CLASSES:
                 classification = "UNCLASSIFIED"
                 unclassified.append(table)
                 issues.append({"code": "TABLE_CLASSIFICATION_REQUIRED", "table": table})
             if classification == "TENANT_OWNED":
                 column = entry.get("tenant_column", "tenant_id")
-                if column not in columns:
+                if not isinstance(column, str) or not column:
+                    issues.append({"code": "TENANT_COLUMN_INVALID", "table": table})
+                elif column not in columns:
                     issues.append({"code": "TENANT_COLUMN_MISSING", "table": table, "column": column})
                 else:
                     if not column_info[column]["notnull"]:
@@ -97,11 +99,14 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                     if child_fk in column_info and not column_info[child_fk]["notnull"]:
                         issues.append({"code": "PARENT_COLUMN_NOT_NULL_REQUIRED", "table": table, "column": child_fk})
                     parent_entry = manifest.get(parent, {})
-                    if not isinstance(parent_entry, dict) or parent_entry.get("classification") not in {"TENANT_OWNED", "PARENT_INHERITED"}:
+                    parent_classification = parent_entry.get("classification") if isinstance(parent_entry, dict) else None
+                    if parent_classification not in ("TENANT_OWNED", "PARENT_INHERITED"):
                         issues.append({"code": "PARENT_NOT_TENANT_SCOPED", "table": table, "parent_table": parent})
             elif classification == "USER_PRIVATE":
                 column = entry.get("owner_column", "user_id")
-                if column not in columns:
+                if not isinstance(column, str) or not column:
+                    issues.append({"code": "USER_OWNER_COLUMN_INVALID", "table": table})
+                elif column not in columns:
                     issues.append({"code": "USER_OWNER_COLUMN_MISSING", "table": table, "column": column})
                 else:
                     if not column_info[column]["notnull"]:
