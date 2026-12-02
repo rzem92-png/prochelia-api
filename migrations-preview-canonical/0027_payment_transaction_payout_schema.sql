@@ -1,5 +1,14 @@
 -- BELYBUZ 0027 — payment transaction, payout, webhook, dispute and reconciliation schema
 -- Preview migration candidate. Replaces request-time payment DDL; never run remotely without review.
+CREATE TABLE IF NOT EXISTS payment_accounts (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
+  provider_account_id TEXT, status TEXT NOT NULL DEFAULT 'pending',
+  onboarding_status TEXT NOT NULL DEFAULT 'required',
+  payouts_enabled INTEGER NOT NULL DEFAULT 0, charges_enabled INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'EUR',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS payment_transactions (
   id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, mission_id TEXT,
   client_id TEXT, intervenant_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL,
