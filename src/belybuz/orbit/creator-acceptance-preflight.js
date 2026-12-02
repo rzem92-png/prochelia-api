@@ -3,6 +3,7 @@ const SCOPE_KEYS = ["tenantId", "requesterId"];
 const ACTOR_KEYS = ["role", "actorId", "tenantId", "userId"];
 const CONSENT_KEYS = ["terms", "netDisclosure", "riskDisclosure", "noGuaranteeAcknowledged"];
 // Capture security-sensitive intrinsics once; never dispatch validation through mutable prototypes.
+const objectPrototype = Object.prototype;
 const getPrototypeOf = Object.getPrototypeOf;
 const isArray = Array.isArray;
 const ownKeys = Reflect.ownKeys;
@@ -48,16 +49,25 @@ function readRecord(value, keys) {
   if (!value || typeof value !== "object" || isArray(value)) return null;
   try {
     const proto = getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return null;
+    if (proto !== objectPrototype && proto !== null) return null;
     const own = ownKeys(value);
-    if (own.some(key => typeof key !== "string" || !keys.includes(key))) return null;
+    if (own.length !== keys.length) return null;
     const out = create(null);
-    for (const key of own) {
-      const d = getOwnPropertyDescriptor(value, key);
-      if (!d || !hasOwn(d, "value") || !d.enumerable) return null;
-      out[key] = d.value;
+    for (let keyIndex = 0; keyIndex < own.length; keyIndex++) {
+      const key = own[keyIndex];
+      if (typeof key !== "string") return null;
+      let allowed = false;
+      for (let allowedIndex = 0; allowedIndex < keys.length; allowedIndex++) {
+        if (keys[allowedIndex] === key) { allowed = true; break; }
+      }
+      if (!allowed) return null;
+      const descriptor = getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !hasOwn(descriptor, "value") || !descriptor.enumerable) return null;
+      out[key] = descriptor.value;
     }
-    if (own.length !== keys.length || keys.some(key => !hasOwn(out, key))) return null;
+    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+      if (!hasOwn(out, keys[keyIndex])) return null;
+    }
     return out;
   } catch { return null; }
 }
@@ -98,7 +108,9 @@ export function creatorAcceptancePreflight(input) {
   const expectedFeeBps = offer.grossMinor === 0 ? 0 : ceil(feeProduct / offer.grossMinor);
   if (expectedFeeBps !== offer.feeBps) return blocked("FEE_DISCLOSURE_MISMATCH");
   if (root.nowMs >= offer.expiresAtMs) return blocked("OFFER_EXPIRED");
-  if (CONSENT_KEYS.some(key => consent[key] !== true)) return blocked("CONSENT_INCOMPLETE");
+  for (let index = 0; index < CONSENT_KEYS.length; index++) {
+    if (consent[CONSENT_KEYS[index]] !== true) return blocked("CONSENT_INCOMPLETE");
+  }
   if (!validId(root.requestKey)) return blocked("SHAPE_INVALID");
   return {
     outcome: "eligible_for_separate_acceptance",

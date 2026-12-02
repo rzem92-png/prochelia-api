@@ -83,13 +83,19 @@ test("creator cannot accept their own offer", () => {
   assert.equal(creatorAcceptancePreflight(input).code, "SELF_ACCEPTANCE_FORBIDDEN");
 });
 
-test("acceptance validators do not dispatch through mutable RegExp.prototype.test", () => {
-  const original = RegExp.prototype.test;
+test("acceptance validators do not dispatch through mutable RegExp and Array prototype hooks", () => {
+  const originalTest = RegExp.prototype.test;
+  const originalSome = Array.prototype.some;
+  const originalIncludes = Array.prototype.includes;
+  const originalIterator = Array.prototype[Symbol.iterator];
   let valid;
   let malformedFingerprint;
   let malformedCurrency;
   try {
     RegExp.prototype.test = () => { throw new Error("untrusted RegExp hook"); };
+    Array.prototype.some = () => { throw new Error("untrusted Array.some hook"); };
+    Array.prototype.includes = () => { throw new Error("untrusted Array.includes hook"); };
+    Array.prototype[Symbol.iterator] = () => { throw new Error("untrusted Array iterator hook"); };
     valid = creatorAcceptancePreflight(acceptanceBase());
     const fingerprint = acceptanceBase();
     fingerprint.offer.termsFingerprint = "x".repeat(64);
@@ -99,7 +105,10 @@ test("acceptance validators do not dispatch through mutable RegExp.prototype.tes
     currency.offer.currency = "eur";
     malformedCurrency = creatorAcceptancePreflight(currency);
   } finally {
-    RegExp.prototype.test = original;
+    RegExp.prototype.test = originalTest;
+    Array.prototype.some = originalSome;
+    Array.prototype.includes = originalIncludes;
+    Array.prototype[Symbol.iterator] = originalIterator;
   }
   assert.equal(valid.outcome, "eligible_for_separate_acceptance");
   assert.equal(malformedFingerprint.code, "TERMS_INVALID");
