@@ -13,8 +13,10 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             CREATE TABLE tenants (id TEXT PRIMARY KEY);
             CREATE TABLE projects (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id));
             CREATE TABLE project_notes (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id));
+            CREATE TABLE user_profiles (id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL REFERENCES users(id));
             CREATE TABLE platform_catalog (id TEXT PRIMARY KEY);
             INSERT INTO users VALUES ('u1');
+            INSERT INTO user_profiles VALUES ('profile1', 'u1');
             INSERT INTO tenants VALUES ('t1');
             INSERT INTO projects VALUES ('p1', 't1');
             INSERT INTO project_notes VALUES ('n1', 'p1');
@@ -24,7 +26,8 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
 
     def make_manifest(self, path):
         path.write_text(json.dumps({"tables": {
-            "users": {"classification": "USER_PRIVATE", "owner_column": "id"},
+            "users": {"classification": "PLATFORM_INTERNAL", "rationale": "Authentication identity registry"},
+            "user_profiles": {"classification": "USER_PRIVATE", "owner_column": "owner_user_id"},
             "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant registry and membership boundary"},
             "projects": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"},
             "project_notes": {"classification": "PARENT_INHERITED", "parent_table": "projects", "child_fk": "project_id", "parent_key": "id"},
@@ -44,8 +47,8 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             report = json.loads(result.stdout)
             self.assertTrue(report["read_only"]); self.assertTrue(report["no_row_values_emitted"])
-            self.assertTrue(report["ready_for_ownership_reconciliation"])
-            self.assertEqual(report["database_tables"], 5); self.assertEqual(report["classified_tables"], 5)
+            self.assertTrue(report["structural_preflight_passed"])
+            self.assertEqual(report["database_tables"], 6); self.assertEqual(report["classified_tables"], 6)
             self.assertNotIn("u1", result.stdout); self.assertNotIn("t1", result.stdout)
 
     def test_unclassified_table_fails_closed(self):
@@ -54,7 +57,7 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             result = self.run_audit(database)
             self.assertEqual(result.returncode, 2)
             report = json.loads(result.stdout)
-            self.assertFalse(report["ready_for_ownership_reconciliation"])
+            self.assertFalse(report["structural_preflight_passed"])
             self.assertIn("TABLE_CLASSIFICATION_REQUIRED", {item["code"] for item in report["issues"]})
 
     def test_orphan_foreign_key_is_reported_without_disclosing_values(self):
