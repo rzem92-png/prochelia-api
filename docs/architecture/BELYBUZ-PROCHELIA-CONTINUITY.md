@@ -71,3 +71,10 @@ The following observations were obtained from live Cloudflare API reads. They ar
 ## Release gate
 
 **NO-GO** until every required cutover item has current evidence, all critical CI checks pass on the exact candidate SHA, a human reviewer approves the candidate, rollback and restore are proven, and an authorized human explicitly approves production. A green build alone is not a production GO.
+
+## Follow-up verification — 2026-12-02 22:14 UTC
+
+- Rechecked PR #739 at exact head `8285bc338bddf455539508d710ac2c65d1db9ba9`: open, Draft, unmerged. All four workflows completed successfully on that exact SHA: V7 security, isolated trust-evidence/key-rotation/retry-approval tests, migration SQL tests and Worker build validation. The Worker workflow explicitly performs bundle validation only, not deployment.
+- A deeper read-only attempt to inspect production D1 table/column metadata was denied by Cloudflare with `SQLITE_AUTH` on the production D1 query endpoint. No schema-column comparison can be claimed from that attempt. Obtain the necessary read-only D1 permission or use a verified encrypted export/restore; do not broaden permissions or use a write path as a workaround.
+- The branch protection recheck still reports `main.protected=false` and an empty repository ruleset list. PR #739 reports mergeable, but this is not a substitute for branch protection or approval.
+- The above four CI passes supersede the prior transient failing test run on commit `09a327a`; that failure was a mismatched wording assertion, corrected in `8285bc3`. The corrected exact-head run is green.
