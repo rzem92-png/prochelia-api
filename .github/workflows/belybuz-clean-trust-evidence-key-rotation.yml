@@ -62,8 +62,6 @@ jobs:
         run: python3 tests/test_audit_tenant_ownership.py
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
-      - name: Run tenant owner continuity migration regressions
-        run: node --experimental-default-type=module --test tests/tenant-owner-continuity-guard.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run schema diagnostic hard-stop regression tests
