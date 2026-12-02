@@ -652,6 +652,35 @@ db.execute(
        VALUES(?,?,?,?,?,?,?,?,?)""",
     ("al2", "t1", "entity-a", "journal-posted", "acct-capital", 2, "CREDIT", 1000, "EUR"),
 )
+
+# An active BILLING member may draft but may not post, even when a different OWNER created the journal.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-billing-poster','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','billing-poster','billing-poster-idem','u2')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bpl1','t1','entity-a','journal-billing-poster','acct-cash',1,'DEBIT',100,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bpl2','t1','entity-a','journal-billing-poster','acct-capital',2,'CREDIT',100,'EUR')"""
+)
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u1',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-billing-poster'"""
+    )
+    raise AssertionError("BILLING member unexpectedly posted an accounting journal")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_POSTER_NOT_ACTIVE_TENANT_OWNER_OR_ADMIN" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-billing-poster'").fetchone()[0] == "DRAFT"
+db.execute("DELETE FROM accounting_journal_lines WHERE journal_id='journal-billing-poster'")
+db.execute("DELETE FROM accounting_journals WHERE id='journal-billing-poster'")
+
 try:
     db.execute("UPDATE accounting_journal_lines SET currency='USD' WHERE id='al1'")
     raise AssertionError("draft line currency mismatch unexpectedly allowed")
