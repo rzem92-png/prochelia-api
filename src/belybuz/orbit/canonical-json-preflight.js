@@ -25,6 +25,18 @@ const apply = Reflect.apply;
  * Every returned container has a null prototype, so inherited toJSON hooks
  * cannot alter canonical bytes. Accessor properties and exotic objects fail closed.
  */
+/** Canonical array-index check without mutable RegExp prototype dispatch. */
+function isCanonicalArrayIndex(key, length) {
+  if (typeof key !== "string" || key.length === 0) return false;
+  if (key === "0") return length > 0;
+  if (key[0] < "1" || key[0] > "9") return false;
+  for (let index = 1; index < key.length; index++) {
+    if (key[index] < "0" || key[index] > "9") return false;
+  }
+  const numeric = toNumber(key);
+  return isSafeInteger(numeric) && numeric < length;
+}
+
 function copyCanonical(value, ancestors) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
@@ -48,7 +60,7 @@ function copyCanonical(value, ancestors) {
       for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
         const key = keys[keyIndex];
         if (key === "length") { hasLength = true; continue; }
-        if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key) || toNumber(key) >= length) {
+        if (!isCanonicalArrayIndex(key, length)) {
           throw new TypeError("unexpected canonical array key");
         }
       }
