@@ -7,8 +7,8 @@ const id=v=>typeof v==="string"&&ID.test(v),tm=v=>Number.isSafeInteger(v)&&v>=0;
 function evaluate(input){const x=snap(input,INPUT);if(!x)return blocked("INPUT_SHAPE");const s=snap(x.scope,SCOPE),p=snap(x.policy,POLICY),a=dense(x.approvals,APPROVAL,20),now=x.nowMs;if(!s||!p||!a)return blocked("SHAPE_INVALID");
  if(![s.tenantId,s.eventId,s.consumer,s.purpose,p.requesterId].every(id)||typeof p.policyFingerprint!=="string"||!HASH.test(p.policyFingerprint)||!tm(now)||!Number.isInteger(p.maxAgeMs)||p.maxAgeMs<60000||p.maxAgeMs>3600000||!Number.isInteger(p.requiredQuorum)||p.requiredQuorum<2||p.requiredQuorum>5)return blocked("VALUE_INVALID");
  if(s.purpose!=="creator_data_rights_outbox_approval_freshness_revocation_preflight")return blocked("PURPOSE_INVALID");
- const seen=new Set();for(const v of a){if(!id(v.approvalId)||!id(v.reviewerId)||typeof v.policyFingerprint!=="string"||!HASH.test(v.policyFingerprint)||!tm(v.approvedAtMs)||!tm(v.expiresAtMs)||typeof v.revoked!=="boolean"||!tm(v.revocationCheckedAtMs))return blocked("APPROVAL_SHAPE_INVALID");
- if(v.policyFingerprint!==p.policyFingerprint||v.reviewerId===p.requesterId||seen.has(v.reviewerId))return blocked("APPROVAL_BINDING_INVALID");seen.add(v.reviewerId);
+ const seen=new Set(),approvalIds=new Set();for(const v of a){if(!id(v.approvalId)||!id(v.reviewerId)||typeof v.policyFingerprint!=="string"||!HASH.test(v.policyFingerprint)||!tm(v.approvedAtMs)||!tm(v.expiresAtMs)||typeof v.revoked!=="boolean"||!tm(v.revocationCheckedAtMs))return blocked("APPROVAL_SHAPE_INVALID");
+ if(v.policyFingerprint!==p.policyFingerprint||v.reviewerId===p.requesterId||seen.has(v.reviewerId)||approvalIds.has(v.approvalId))return blocked("APPROVAL_BINDING_INVALID");seen.add(v.reviewerId);approvalIds.add(v.approvalId);
  if(v.revoked)return blocked("APPROVAL_REVOKED");if(v.approvedAtMs>now+30000||v.expiresAtMs<=now||v.expiresAtMs<=v.approvedAtMs||v.expiresAtMs-v.approvedAtMs>p.maxAgeMs||now-v.approvedAtMs>p.maxAgeMs||v.revocationCheckedAtMs>now+30000||now-v.revocationCheckedAtMs>60000)return blocked("APPROVAL_STALE");
  }
  if(seen.size<p.requiredQuorum)return blocked("QUORUM_NOT_MET");
