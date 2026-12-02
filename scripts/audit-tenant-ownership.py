@@ -73,10 +73,15 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                     relation = any(fk["from"] == child_fk and fk["table"] == parent and fk["to"] == parent_key for fk in foreign_keys)
                     if parent_key not in parent_columns or not relation:
                         issues.append({"code": "PARENT_FOREIGN_KEY_REQUIRED", "table": table, "parent_table": parent})
+                    parent_entry = manifest.get(parent, {})
+                    if not isinstance(parent_entry, dict) or parent_entry.get("classification") not in {"TENANT_OWNED", "PARENT_INHERITED"}:
+                        issues.append({"code": "PARENT_NOT_TENANT_SCOPED", "table": table, "parent_table": parent})
             elif classification == "USER_PRIVATE":
                 column = entry.get("owner_column", "user_id")
                 if column not in columns:
                     issues.append({"code": "USER_OWNER_COLUMN_MISSING", "table": table, "column": column})
+                elif not any(fk["from"] == column and fk["table"] == "users" and fk["to"] == "id" for fk in foreign_keys):
+                    issues.append({"code": "USER_OWNER_FOREIGN_KEY_REQUIRED", "table": table, "column": column})
             elif classification in {"GLOBAL", "PLATFORM_INTERNAL"}:
                 rationale = entry.get("rationale", "")
                 if not isinstance(rationale, str) or len(rationale.strip()) < 12:
@@ -95,7 +100,10 @@ def inspect_database(database: Path, manifest: dict) -> dict:
             "no_row_values_emitted": True, "database_tables": len(tables),
             "classified_tables": len(tables) - len(unclassified), "unclassified_tables": sorted(unclassified),
             "foreign_key_violation_tables": len(fk_violations), "quick_check": "ok" if quick == ["ok"] else "failed",
-            "tables": reports, "issues": issues, "ready_for_ownership_reconciliation": not issues and not unclassified}
+            "tables": reports, "issues": issues, "structural_preflight_passed": not issues and not unclassified,
+            "limitations": ["Does not prove historical tenant ownership or resolve ambiguous records.",
+                "Does not prove route authorization, lawful basis, retention, or authenticated IDOR isolation.",
+                "Does not mutate the snapshot or assign tenant IDs."]}
     finally:
         try: connection.rollback()
         finally: connection.close()
@@ -111,7 +119,7 @@ def main() -> int:
         print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
         return 2
     print(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2))
-    return 0 if report["ready_for_ownership_reconciliation"] else 2
+    return 0 if report["structural_preflight_passed"] else 2
 
 if __name__ == "__main__":
     raise SystemExit(main())
