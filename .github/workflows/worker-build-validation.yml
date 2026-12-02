@@ -37,6 +37,9 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/payment-schema-readiness.js
+          node --experimental-default-type=module --check src/production-rate-limit.js
+          node --experimental-default-type=module --check src/finance-read-integrity.js
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
