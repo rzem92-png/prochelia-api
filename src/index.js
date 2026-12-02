@@ -3533,6 +3533,33 @@ handle = async function(request,env){
       }
       return json({ok:false,error:supportContainmentPath==='/api/complaints'?'COMPLAINT_SCOPE_NOT_READY':'SUPPORT_TENANT_SCOPE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
     }
+    const blockedOperationalMethods={
+      '/api/cases':['POST'],
+      '/api/cases/approve':['POST'],
+      '/api/ops/dashboard':['GET'],
+      '/api/journal':['GET'],
+      '/api/ops/case/execute':['POST'],
+      '/api/ops/outbox/process':['POST'],
+      '/api/copilot/briefing':['GET'],
+      '/api/clients/score':['POST'],
+      '/api/loyalty/update':['POST'],
+      '/api/quality':['POST'],
+      '/api/capacity/dashboard':['GET'],
+      '/api/finance/forecast':['POST'],
+      '/api/system/audit':['GET'],
+      '/api/finance/dashboard':['GET'],
+      '/api/finance/export':['GET'],
+      '/api/finance/entry':['POST'],
+      '/api/finance/problem':['POST'],
+      '/api/finance/problem/resolve':['POST']
+    };
+    if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
+      const allowed=blockedOperationalMethods[supportContainmentPath];
+      if(!allowed.includes(preflightMethod)){
+        return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
+      }
+      return json({ok:false,error:'OPERATIONAL_TENANT_SCOPE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
