@@ -34,10 +34,16 @@ const preview = {
   }],
   r2_buckets: [{
     binding: "BACKUP_BUCKET",
-    bucket_name: "prochelia-preview-backups-eu-v2",
+    bucket_name: "belybuz-preview-backups-eu-v2",
     jurisdiction: "eu"
   }],
-  observability: { logs: { enabled: true, invocation_logs: true } }
+  observability: {
+    enabled: true,
+    head_sampling_rate: 1,
+    redact_query_string: true,
+    logs: { enabled: true, invocation_logs: false, head_sampling_rate: 1, persist: true },
+    traces: { enabled: false, head_sampling_rate: 1, persist: false }
+  }
 };
 
 if (preview.name === production.name ||
