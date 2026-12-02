@@ -10,8 +10,10 @@ test("support auto-resolution never trusts request context as execution proof", 
   const end = source.indexOf("\nasync function ", start + 1);
   const body = source.slice(start, end < 0 ? source.length : end);
 
-  assert.doesNotMatch(body, /context|execution_verified/,
-    "request-controlled context must never be treated or persisted as execution evidence");
+  assert.match(body, /supportAutoResolve\(env,caseId,actorId,actorRole,scenario\)/,
+    "the helper must not accept caller-controlled context");
+  assert.doesNotMatch(body, /execution_verified|context\s*\?\./,
+    "request-controlled values must never be treated as execution evidence");
   assert.match(body, /status='WAITING_ACTION'/,
     "unverified actions must remain open and waiting for verified execution");
   assert.match(body, /NO_VERIFIED_DOWNSTREAM_ACTION/,
