@@ -1,7 +1,7 @@
 -- BELYBUZ 0030 — bind invitation acceptance to the invited account email
 -- Preview candidate only. No remote migration or tenant activation.
--- Token possession and expiry remain application responsibilities; this guard
--- prevents a different account from accepting an invitation by direct D1 write.
+-- Token possession remains an application responsibility; database guards enforce
+-- pending-only creation, unexpired acceptance, and the invited account identity.
 CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_initial_state
 BEFORE INSERT ON tenant_invitations
 WHEN NEW.status <> 'PENDING'
@@ -11,6 +11,14 @@ WHEN NEW.status <> 'PENDING'
   OR NEW.expired_at IS NOT NULL
 BEGIN
   SELECT RAISE(ABORT, 'TENANT_INVITATION_INITIAL_STATE_INVALID');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_not_expired_on_accept
+BEFORE UPDATE OF status ON tenant_invitations
+WHEN NEW.status = 'ACCEPTED'
+  AND datetime(OLD.expires_at) <= datetime('now')
+BEGIN
+  SELECT RAISE(ABORT, 'TENANT_INVITATION_EXPIRED');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_acceptance_identity
