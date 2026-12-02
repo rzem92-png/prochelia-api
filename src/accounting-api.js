@@ -235,12 +235,16 @@ async function createEntity(request, env, auth) {
       return reply({ ok: false, error: "ACCOUNTING_ENTITY_CREATE_UNCONFIRMED", write_enabled: false }, 503);
     }
     const entity = await getEntity(env, tenantId, id);
-    if (!entity || entity.id !== id || entity.tenant_id !== tenantId) {
+    if (!entity || entity.id !== id || entity.tenant_id !== tenantId ||
+        entity.legal_name !== legalName || entity.country_code !== countryCode ||
+        entity.base_currency !== baseCurrency || entity.status !== "ACTIVE") {
       return reply({ ok: false, error: "ACCOUNTING_ENTITY_CREATE_READBACK_UNAVAILABLE", write_enabled: false }, 503);
     }
     return reply({ ok: true, entity, idempotent_replay: false }, 201);
   } catch {
-    return reply({ ok: false, error: "ACCOUNTING_ENTITY_CREATE_REJECTED" }, 409);
+    // INSERT and readback failures can have an ambiguous persisted outcome.
+    // The caller must retry with the same idempotency key for reconciliation.
+    return reply({ ok: false, error: "ACCOUNTING_ENTITY_CREATE_UNCONFIRMED", write_enabled: false }, 503);
   }
 }
 
