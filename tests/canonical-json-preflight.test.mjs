@@ -13,7 +13,7 @@ function arrayWithHoleAndExtraKey(key) {
   return value;
 }
 
-test("canonical JSON serializes dense plain JSON values deterministically", () => {
+test("canonical JSON serializes dense plain JSON values with preserved own-key order", () => {
   assert.equal(
     canonicalJson({ z: [1, "two", null], a: true }),
     '{"z":[1,"two",null],"a":true}'
