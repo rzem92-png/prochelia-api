@@ -223,7 +223,8 @@ test("canonical path aliases stay in the sensitive family bucket",async()=>{
 
 test("malformed and over-encoded paths fail closed before D1",async()=>{
   const db=new SqliteD1();
-  for(const path of ["/api/auth/%","/api/auth/%2525252525252525252525252525252525252flogin"]){
+  for(const path of ["/api/auth/%","/api/auth/%2525252525252525252525252525252525252flogin",
+    "/api/auth/%5Clogin"]){
     const result=await run(request("POST",path,{"CF-Connecting-IP":"203.0.113.10"}),db,120);
     assert.equal(result.ok,false,path);
     assert.equal(result.response.status,503,path);
