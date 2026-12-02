@@ -579,6 +579,9 @@ async function postJournal(request, env, auth, journalId) {
   try {
     const entity = await requireEntity(env, auth.tenant.id, journal.entity_id);
     if (!entity.ok) return entity.response;
+    if (entity.entity.base_currency !== journal.currency) {
+      return reply({ ok: false, error: "JOURNAL_CURRENCY_REQUIRES_APPROVED_FX_MODULE" }, 409);
+    }
     const lineResult = await env.DB.prepare(
       "SELECT id,tenant_id,entity_id,account_id,side,amount_cents,currency FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
     ).bind(journalId, auth.tenant.id).all();
@@ -619,7 +622,8 @@ async function postJournal(request, env, auth, journalId) {
        WHERE j.id=? AND j.tenant_id=? AND j.status='DRAFT' AND j.created_by<>?
          AND EXISTS (
            SELECT 1 FROM accounting_entities e
-            WHERE e.id=j.entity_id AND e.tenant_id=j.tenant_id AND e.status='ACTIVE'
+            WHERE e.id=j.entity_id AND e.tenant_id=j.tenant_id
+              AND e.status='ACTIVE' AND e.base_currency=j.currency
          )
          AND (SELECT COUNT(*) FROM accounting_journal_lines l WHERE l.journal_id=j.id) BETWEEN 2 AND 100
          AND NOT EXISTS (
