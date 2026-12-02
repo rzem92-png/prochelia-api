@@ -25,9 +25,12 @@ on:
       - "scripts/prepare-d1-restore.py"
       - "scripts/audit-tenant-ownership.py"
       - "scripts/audit-accounting-reversal-intents.py"
+      - "scripts/audit-accounting-actor-authority.py"
       - "tests/test_prepare_d1_restore.py"
       - "tests/test_audit_tenant_ownership.py"
       - "tests/test_accounting_reversal_intent_audit.py"
+      - "tests/test_accounting_actor_authority_audit.py"
+      - "tests/test_accounting_posting_chronology.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
       - ".github/workflows/migration-sql-tests.yml"
@@ -54,9 +57,12 @@ on:
       - "scripts/prepare-d1-restore.py"
       - "scripts/audit-tenant-ownership.py"
       - "scripts/audit-accounting-reversal-intents.py"
+      - "scripts/audit-accounting-actor-authority.py"
       - "tests/test_prepare_d1_restore.py"
       - "tests/test_audit_tenant_ownership.py"
       - "tests/test_accounting_reversal_intent_audit.py"
+      - "tests/test_accounting_actor_authority_audit.py"
+      - "tests/test_accounting_posting_chronology.py"
       - "tests/test_migrations_sqlite.py"
       - ".github/workflows/migration-sql-tests.yml"
 
@@ -92,6 +98,8 @@ jobs:
           python3 tests/test_prepare_d1_restore.py
           python3 tests/test_audit_tenant_ownership.py
           python3 tests/test_accounting_reversal_intent_audit.py
+          python3 tests/test_accounting_actor_authority_audit.py
+          python3 tests/test_accounting_posting_chronology.py
           node --test tests/tenant-resource-authorization.test.mjs
           node --test tests/production-rate-limit.test.mjs tests/canonical-route-path.test.mjs
       - name: Run read-only schema readiness and no-runtime-DDL regressions
