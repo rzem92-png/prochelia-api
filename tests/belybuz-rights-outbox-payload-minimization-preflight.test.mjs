@@ -26,3 +26,38 @@ test("V7 and Worker workflows use exact-head checkout and immutable actions", ()
     assert.ok(workflow.includes("persist-credentials: false"));
   }
 });
+
+test("accessor properties are rejected without invoking getters", () => {
+  const x = base();
+  let called = false;
+  Object.defineProperty(x.payload, "resourceId", {
+    enumerable: true,
+    configurable: true,
+    get() { called = true; return "r-1"; },
+  });
+  assert.equal(preflight(x).code, "SHAPE_INVALID");
+  assert.equal(called, false);
+});
+
+test("null-prototype JSON-shaped records are accepted", () => {
+  const x = base();
+  x.payload = Object.assign(Object.create(null), x.payload);
+  assert.equal(preflight(x).outcome, "minimized_payload_candidate");
+});
+
+test("proxy reflection exceptions fail closed; proxy traps are outside the input contract", () => {
+  const x = base();
+  let trapCalls = 0;
+  x.payload = new Proxy(x.payload, {
+    getPrototypeOf() {
+      trapCalls += 1;
+      throw new Error("hostile getPrototypeOf trap");
+    },
+  });
+  const result = preflight(x);
+  assert.equal(result.outcome, "blocked");
+  assert.equal(result.code, "SHAPE_INVALID");
+  assert.equal(result.payloadReturned, false);
+  assert.equal(result.executionAllowed, false);
+  assert.equal(trapCalls, 1);
+});
