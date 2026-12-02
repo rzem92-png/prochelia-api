@@ -7,7 +7,7 @@ function canonicalEd25519Signature(value){
  try{
   const decoded=atob(value.replace(/-/g,"+").replace(/_/g,"/")+"==");
   if(decoded.length!==64)return false;
-  return btoa(decoded).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"")===value;
+  return btoa(decoded).split("+").join("-").split("/").join("_").replace(/=+$/g,"")===value;
  }catch{return false}
 }
 const blocked=code=>({outcome:"blocked",code,attestationReturned:false,signatureVerified:false,sourceAuthorized:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false});
