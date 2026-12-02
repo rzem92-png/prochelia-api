@@ -6,6 +6,11 @@ Statut : inventaire initial, non exhaustif ; aucun accès D1 distant, aucune mig
 
 ## Décision de sécurité
 
+## Garde supplémentaire sur les relations héritées
+
+Lorsqu'une table `PARENT_INHERITED` conserve aussi sa propre colonne tenant, un FK séparé vers `tenants` et un FK simple vers `parent.id` ne suffisent pas : ils permettent à un enfant d'indiquer un tenant différent de celui de son parent. Le préflight exige désormais une clé unique parent et un FK composite `(child_parent_fk, child_tenant_id) -> (parent.id, parent.tenant_id)`. Les tables qui n'ont pas de tenant redondant héritent toujours exclusivement de leur parent validé.
+
+
 **NO-GO pour l'activation des routes métier multi-tenant.** Le helper `src/tenant-resource-authorization.js` fournit un contrat de lecture scoped, mais il n'est pas branché sur les routes métier. Le schéma historique comporte de nombreuses tables sans `tenant_id` et plusieurs identifiants de propriétaire sont transmis dans le corps des requêtes. Il est donc interdit de déduire le tenant d'un `client_id`, `company_id`, `mission_id` ou `user_id` fourni par le client HTTP.
 
 ## Ressources confirmées dans les migrations consultées
