@@ -325,3 +325,30 @@ test("operational routes cannot bypass canonical path containment",async()=>{
   }
   assert.equal(statements.length,0);
 });
+
+test("backup, security identity, commercial and recruitment routes remain globally hard-stopped",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/system/scale"],
+    ["GET","/api/system/backups"],
+    ["POST","/api/system/backup/run"],
+    ["POST","/api/security/identity/start"],
+    ["POST","/api/security/presence"],
+    ["POST","/api/security/code/verify"],
+    ["POST","/api/security/resend"],
+    ["GET","/api/security/client-code"],
+    ["POST","/api/copilot/commercial/playbook"],
+    ["POST","/api/copilot/recruitment/sheet"],
+    ["POST","/api/brand/clearance"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"backup, identity and commercial routes must be stopped before D1");
+});
