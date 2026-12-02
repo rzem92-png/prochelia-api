@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { creatorDataRightsLedgerAtomicAppendPlanPreflight as preflight } from "../src/belybuz/orbit/creator-data-rights-ledger-atomic-append-plan-preflight.js";
@@ -17,3 +18,18 @@ test("hostile proxies and sparse arrays fail closed",()=>{const x=new Proxy(base
 test("outbox consumer and payload fingerprint bind across the entire atomic plan",()=>{const x=base();x.plan.steps[4].outboxConsumer="other-consumer";assert.equal(preflight(x).code,"STEP_BINDING_INVALID");const y=base();y.plan.steps[4].outboxPayloadFingerprint="e".repeat(64);assert.equal(preflight(y).code,"STEP_BINDING_INVALID");});
 test("each step must have an exact schema",()=>{const x=base();x.plan.steps[0].raw=true;assert.equal(preflight(x).code,"STEP_SHAPE_INVALID");});
 test("no missing transactional steps can be hidden behind another operation",()=>{const x=base();x.plan.steps[3].operation="append_decision_event";assert.equal(preflight(x).code,"OPERATION_ORDER_INVALID");});
+
+test("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable actions",()=>{
+  const files=[
+    "../.github/workflows/belybuz-rights-recommendation-tests.yml",
+    "../.github/workflows/v7-security-tests.yml",
+    "../.github/workflows/worker-build-validation.yml"
+  ];
+  for(const path of files){
+    const source=readFileSync(new URL(path,import.meta.url),"utf8");
+    assert.ok(source.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"));
+    assert.ok(source.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"));
+    assert.ok(source.includes("persist-credentials: false"));
+    assert.ok(source.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
+  }
+});
