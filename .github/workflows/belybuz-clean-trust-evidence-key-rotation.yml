@@ -11,7 +11,9 @@ on:
       - "src/tenant-resource-authorization.js"
       - "tests/tenant-resource-authorization.test.mjs"
       - "src/index.js"
+      - "src/production-rate-limit.js"
       - "tests/operational-tenant-scope-hardstop.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
       - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
 permissions:
   contents: read
@@ -40,3 +42,5 @@ jobs:
         run: node --test tests/tenant-resource-authorization.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
+      - name: Run bounded HMAC rate-limit regression tests
+        run: node --test tests/production-rate-limit.test.mjs
