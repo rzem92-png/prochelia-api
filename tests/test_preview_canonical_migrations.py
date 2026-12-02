@@ -41,6 +41,7 @@ EXPECTED = [
     "0033_tenant_scoped_accounting_ledger.sql",
     "0034_supra_append_only_audit_guards.sql",
     "0035_accounting_entity_base_currency_guard.sql",
+    "0036_accounting_actor_membership_and_single_reversal.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -516,6 +517,15 @@ db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='t2'")
 assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s4'").fetchone()[0] == 0
 
 # Tenant-scoped double-entry ledger: schema constraints and posting invariants.
+# Billing may create drafts; viewers may read but cannot create or post.
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-accounting-billing", "t1", "u1", "BILLING", "ACTIVE"),
+)
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-accounting-viewer", "t1", "u3", "VIEWER", "ACTIVE"),
+)
 db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
     ("entity-a", "t1", "Entity A", "FR", "EUR"),
