@@ -5,7 +5,9 @@ const INPUT=["scope","plan","receipt","nowMs"],SCOPE=["tenantId","eventId","cons
 const objectPrototype=Object.prototype,arrayPrototype=Array.prototype;
 const getPrototypeOf=Object.getPrototypeOf,getOwnPropertyDescriptor=Object.getOwnPropertyDescriptor,hasOwn=Object.hasOwn;
 const ownKeys=Reflect.ownKeys,isArray=Array.isArray,create=Object.create,apply=Reflect.apply;
-const arrayEvery=Array.prototype.every,arrayIncludes=Array.prototype.includes;\nconst safeInteger=Number.isSafeInteger,regexTest=RegExp.prototype.test;\nconst every=(values,fn)=>apply(arrayEvery,values,[fn]),includes=(values,value)=>apply(arrayIncludes,values,[value]),test=(regex,value)=>apply(regexTest,regex,[value]);
+const arrayEvery=Array.prototype.every,arrayIncludes=Array.prototype.includes;
+const safeInteger=Number.isSafeInteger,regexTest=RegExp.prototype.test;
+const every=(values,fn)=>apply(arrayEvery,values,[fn]),includes=(values,value)=>apply(arrayIncludes,values,[value]),test=(regex,value)=>apply(regexTest,regex,[value]);
 const ID=/^[A-Za-z0-9._:-]{1,128}$/,HASH=/^[a-f0-9]{64}$/,time=v=>safeInteger(v)&&v>=0;
 const blocked=code=>({outcome:"blocked",code,reconciliationCandidate:false,receiptFingerprintConsistent:false,receiptAuthenticityVerified:false,storageOutcomeVerified:false,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false});
 /** Copy exact own data properties from untrusted input. Never reads through input getters. */
