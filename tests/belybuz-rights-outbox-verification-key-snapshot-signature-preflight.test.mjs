@@ -19,3 +19,5 @@ test("oversized encoded key and signature reject before decoding",async()=>{cons
 test("accessor fields fail without invoking getter",async()=>{const x=await build();let called=false;Object.defineProperty(x.input.snapshotEnvelope,"issuer",{get(){called=true;return "issuer-1"},enumerable:true});assert.equal((await preflight(x.input)).code,"SHAPE_INVALID");assert.equal(called,false);});
 
 test("key snapshot expiry must strictly follow its observation",async()=>{const x=await build();x.input.snapshotEnvelope.observedAtMs=200;x.input.snapshotEnvelope.snapshotExpiresAtMs=190;assert.equal((await preflight(x.input)).code,"SNAPSHOT_TIME_INVALID")});
+
+test("trust-anchor snapshot expiry must strictly follow its observation",async()=>{const x=await build();x.input.trustAnchor.observedAtMs=200;x.input.trustAnchor.snapshotExpiresAtMs=190;assert.equal((await preflight(x.input)).code,"ANCHOR_TIME_INVALID")});
