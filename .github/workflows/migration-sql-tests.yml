@@ -9,6 +9,10 @@ on:
       - "tests/tenant-resource-authorization.test.mjs"
       - "tests/production-rate-limit.test.mjs"
       - "src/production-rate-limit.js"
+      - "src/*-schema-readiness.js"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
       - "scripts/prepare-d1-restore.py"
@@ -47,3 +51,5 @@ jobs:
           python3 tests/test_prepare_d1_restore.py
           node --test tests/tenant-resource-authorization.test.mjs
           node --test tests/production-rate-limit.test.mjs
+      - name: Run read-only schema readiness and no-runtime-DDL regressions
+        run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
