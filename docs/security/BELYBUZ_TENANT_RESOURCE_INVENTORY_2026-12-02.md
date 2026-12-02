@@ -29,6 +29,18 @@ Statut : inventaire initial, non exhaustif ; aucun accès D1 distant, aucune mig
 - La même recherche a retrouvé une écriture de `quality_events` qui prend `mission_id`, `client_id`, `company_id` et `intervenant_id` depuis le corps HTTP. Tous ces champs doivent être recalculés côté serveur à partir d'une mission autorisée ; rejeter les discordances plutôt que faire confiance au payload.
 - Le hardstop support/réclamations de la PR #715 et le helper de la PR #721 restent des garde-fous distincts : l'existence du helper n'autorise pas à réactiver une route.
 
+## Compléments de l'audit des écritures HTTP
+
+La recherche ciblée des écritures dans `src/index.js` a confirmé d'autres chemins à auditer et à maintenir fermés jusqu'à preuve d'autorisation :
+
+- `complaintCreate` exige un rôle, mais construit l'enregistrement `complaints` avec `client_type`, `client_id`, `company_id` et `mission_id` fournis par le corps HTTP. Le code fabrique ensuite une seconde requête vers `createOperationalCase` avec les mêmes identifiants. Le contrôle de rôle seul ne prouve pas l'accès à la mission ou à l'entreprise. La route de réclamation doit rester sous hardstop tant que la propriété n'est pas résolue côté serveur.
+- `createOperationalCase` insère `client_id`, `company_id`, `intervenant_id` et `mission_id` depuis le corps HTTP dans `operational_cases`, puis journalise une recommandation. Les identifiants doivent être dérivés d'une ressource parent autorisée ; toute discordance doit être rejetée.
+- La création de `quality_events` prend plusieurs identifiants métier du corps HTTP. Elle doit dériver les acteurs de la mission en base et contrôler que l'auteur est un participant autorisé.
+- La création d'une entrée `finance_workspace_entries` lie correctement `user_id` à l'utilisateur authentifié dans l'extrait observé, mais accepte `reference_type` et `reference_id` du corps. Ces références doivent être validées par type, puis résolues dans un périmètre autorisé avant toute lecture, export ou agrégation.
+- La création d'une transaction `payment_transactions` écrit `mission_id`, `client_id` et `intervenant_id` dans le ledger. Avant réouverture de la voie paiement, vérifier dans une transaction cohérente la mission, ses participants, son état, le montant, la devise et l'idempotence ; ne jamais faire confiance aux identifiants ou montants du client. Le verrouillage actuel des paiements reste obligatoire.
+
+Ces constats proviennent d'extraits de recherche ciblés ; ils ne constituent pas une revue complète des fonctions, de leur ordre d'appel, ni de tous les contrôles d'authentification. Les workflows de hardstop existants doivent être conservés et les tests doivent couvrir les routes réelles, pas seulement les helpers.
+
 ## Conditions obligatoires avant toute migration de tenant
 
 1. Extraire le schéma réel de chaque environnement depuis un backup chiffré vérifié ; comparer aux migrations canoniques et aux tables réellement présentes.
