@@ -27,7 +27,9 @@ function readArray(value, max) {
   if (!Array.isArray(value)) return null;
   try {
     if (Object.getPrototypeOf(value) !== Array.prototype) return null;
+    const observedLength = value.length;
     const length = Object.getOwnPropertyDescriptor(value, "length")?.value;
+    if (observedLength !== length) return null;
     if (!Number.isSafeInteger(length) || length < 0 || length > max) return null;
     const keys = Reflect.ownKeys(value);
     if (keys.length !== length + 1) return null;
@@ -98,7 +100,8 @@ export function evaluateReservation(input) {
     if (sameKey.fingerprint !== candidate.fingerprint || !estimateEqual(sameKey.estimate, estimate)) {
       return { outcome: "conflict", code: "IDEMPOTENCY_CONTENT_MISMATCH" };
     }
-    return { outcome: "replay", reservationId: sameKey.reservationId, status: sameKey.status };
+    const replayStatus = sameKey.status === "reserved" && sameKey.expiresAtMs <= root.nowMs ? "expired" : sameKey.status;
+    return { outcome: "replay", reservationId: sameKey.reservationId, status: replayStatus };
   }
 
   const idCollision = parsed.find(item => item.reservationId === candidate.reservationId);
