@@ -26,3 +26,16 @@ Reviewer identities, roles, approvals, revocation claims, fingerprints and polic
 ## Validation
 
 Dedicated isolated tests exercise cross-binding, scope mismatch, requester/actor separation, quorum/freshness, role-claim mismatch, duplicate replay, chronology, transaction fingerprints and hostile descriptors. Exact-head BELYBUZ, V7 and Worker validation are required. Draft/sandbox only; no merge, deployment, external effects or Production writes.
+
+
+## Retention and legal-hold composition
+
+The candidate requires a scope-bound dead-letter record and retention-policy snapshot. Canonical record and policy fingerprints are recomputed. Active legal holds, expired retention, stale reviews, incomplete retry exhaustion or ineligible dispositions block before an approval/transaction candidate is returned. These remain caller-supplied claims; no authoritative legal-hold or retention source is queried.
+
+## Dead-letter classification and separation of duties
+
+The composed gate runs the allowlisted dead-letter disposition candidate before retention and approval binding. Permanent failures, invalid payloads and authorization denials cannot be promoted to retry eligibility. The retention reviewer reference must be distinct from the requester, quorum reviewers and transition actor. These identities remain unauthenticated claims; the gate does not grant authority or execute a transaction.
+
+## Record and retention snapshot binding
+
+The approval fingerprint includes the recomputed dead-letter record fingerprint and retention-policy fingerprint. The request fingerprint, idempotency fingerprint, transition fingerprint, transaction ID and transaction operations derive from that approval/request binding; a changed record or retention policy invalidates the previously approved transaction candidate. This is structural integrity only; caller-supplied policy and reviewer claims are not authoritative.
