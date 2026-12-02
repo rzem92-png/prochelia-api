@@ -15,8 +15,10 @@ on:
       - "tests/finance-manager-denial-route.test.mjs"
       - "src/index.js"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
       - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "src/*-schema-readiness.js"
       - "tests/*-schema-readiness.test.js"
       - "tests/consolidated-dispatch-no-ddl.test.js"
@@ -51,6 +53,8 @@ jobs:
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
+      - name: Run shared canonical API path regression tests
+        run: node --test tests/canonical-route-path.test.mjs
       - name: Run read-only schema readiness and no-runtime-DDL regressions
         run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
       - name: Run backup snapshot and finance tenant-denial regressions
