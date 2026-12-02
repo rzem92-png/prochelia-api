@@ -16,12 +16,12 @@ function extractMap(name) {
     .map(entry => [entry[2], [...entry[3].matchAll(/["'](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)["']/g)].map(method => method[1])]));
 }
 
-test("tenant resource helper cannot be wired into live route dispatch before ownership reconciliation", () => {
+test("tenant foundation, bootstrap and resource helpers remain unmounted until ownership reconciliation", () => {
   for (const [index, text] of routeSources.entries()) {
-    assert.doesNotMatch(text, /from\s+["'][^"']*tenant-resource-authorization(?:\.js)?["']/,
-      "route source " + index + " must not import the candidate helper before tenant ownership reconciliation");
-    assert.doesNotMatch(text, /\b(?:readTenantResource|listTenantResources)\s*\(/,
-      "route source " + index + " must not invoke tenant reads until authenticated tenant context and historical ownership are proven");
+    assert.doesNotMatch(text, /(?:from\\s+|import\\s*\\(\\s*|require\\s*\\(\\s*)["'][^"']*tenant-(?:resource-authorization|bootstrap|context)(?:\\.js)?["']/,
+      "route source " + index + " must not import candidate tenant authorization/bootstrap/context modules before authenticated ownership proof");
+    assert.doesNotMatch(text, /\\b(?:readTenantResource|listTenantResources|bootstrapPersonalTenant)\\s*\\(/,
+      "route source " + index + " must not invoke candidate tenant reads or bootstrap writes until authenticated tenant context, historical ownership and IDOR E2E are proven");
   }
 });
 
