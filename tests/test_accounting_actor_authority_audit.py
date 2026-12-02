@@ -96,7 +96,7 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
             self.make_database(database)
             db = sqlite3.connect(database)
             db.executemany(
-                "INSERT INTO accounting_journals VALUES(?,?,?,?,?,?)",
+                "INSERT INTO accounting_journals(id,tenant_id,created_by,status,posted_by,posted_at) VALUES(?,?,?,?,?,?)",
                 [
                     ("billing-poster", "tenant-private", "billing-private", "POSTED",
                      "billing-private", "2026-01-01 00:00:00"),
@@ -127,7 +127,7 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
             self.make_database(database)
             db = sqlite3.connect(database)
             db.executemany(
-                "INSERT INTO accounting_journals VALUES(?,?,?,?,?,?)",
+                "INSERT INTO accounting_journals(id,tenant_id,created_by,status,posted_by,posted_at) VALUES(?,?,?,?,?,?)",
                 [
                     ("draft-with-poster", "tenant-private", "billing-private", "DRAFT",
                      "owner-private", "2026-01-01 00:00:00"),
