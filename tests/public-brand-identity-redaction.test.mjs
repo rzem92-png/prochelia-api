@@ -23,8 +23,8 @@ function mockDb() {
               status: "ACTIVE",
               id: "internal-brand-row-id",
               brand_key: "PROCHELIA",
-              visual_json: "{\\"private\\":true}",
-              uniqueness_policy_json: "{\\"internal\\":true}"
+              visual_json: '{"private":true}',
+              uniqueness_policy_json: '{"internal":true}'
             };
           }
         };
@@ -41,7 +41,7 @@ function mockDb() {
                 status: "ACTIVE",
                 storage_key: "private/r2/internal/logo.svg",
                 checksum: "private-checksum",
-                metadata_json: "{\\"private\\":true}"
+                metadata_json: '{"private":true}'
               }]
             };
           }
