@@ -13,6 +13,17 @@ from urllib.parse import quote
 
 CLASSES = {"GLOBAL", "TENANT_OWNED", "PARENT_INHERITED", "USER_PRIVATE", "PLATFORM_INTERNAL"}
 
+class DuplicateManifestKey(ValueError):
+    pass
+
+def reject_duplicate_object_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateManifestKey("MANIFEST_DUPLICATE_KEY")
+        result[key] = value
+    return result
+
 def ident(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
 
@@ -20,7 +31,9 @@ def load_manifest(path: Path | None) -> dict:
     if path is None:
         return {}
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_object_keys)
+    except DuplicateManifestKey:
+        raise
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError("MANIFEST_READ_FAILED") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("tables", {}), dict):
@@ -100,8 +113,9 @@ def inspect_database(database: Path, manifest: dict) -> dict:
         parent_links = {}
         for table in tables:
             entry = manifest.get(table, {})
-            if isinstance(entry, dict) and entry.get("classification") == "PARENT_INHERITED":
-                parent_links[table] = entry.get("parent_table")
+            if (isinstance(entry, dict) and entry.get("classification") == "PARENT_INHERITED"
+                    and isinstance(entry.get("parent_table"), str) and entry.get("parent_table")):
+                parent_links[table] = entry["parent_table"]
         for start in sorted(parent_links):
             seen, current = set(), start
             while current in parent_links:
