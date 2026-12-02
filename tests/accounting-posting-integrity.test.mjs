@@ -1,0 +1,115 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { handleAccountingRoute } from "../src/accounting-api.js";
+
+function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currency = "EUR", mutateBeforePostingUpdate = false } = {}) {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE accounting_entities (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, legal_name TEXT NOT NULL,
+      country_code TEXT NOT NULL, base_currency TEXT NOT NULL, status TEXT NOT NULL,
+      created_at TEXT, updated_at TEXT
+    );
+    CREATE TABLE accounting_accounts (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, entity_id TEXT NOT NULL,
+      account_code TEXT NOT NULL, account_name TEXT NOT NULL, account_type TEXT NOT NULL,
+      normal_balance TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT
+    );
+    CREATE TABLE accounting_journals (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, entity_id TEXT NOT NULL,
+      journal_code TEXT NOT NULL, journal_date TEXT NOT NULL, currency TEXT NOT NULL,
+      source_type TEXT NOT NULL, source_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+      description TEXT, status TEXT NOT NULL, created_by TEXT NOT NULL,
+      created_at TEXT, posted_by TEXT, posted_at TEXT, reversal_of_journal_id TEXT
+    );
+    CREATE TABLE accounting_journal_lines (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, entity_id TEXT NOT NULL,
+      journal_id TEXT NOT NULL, account_id TEXT NOT NULL, line_number INTEGER NOT NULL,
+      side TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, description TEXT
+    );
+    INSERT INTO accounting_entities VALUES
+      ('entity-a','tenant-a','Entity A','FR','EUR','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+    INSERT INTO accounting_accounts VALUES
+      ('cash','tenant-a','entity-a','512','Bank','ASSET','DEBIT',1,CURRENT_TIMESTAMP),
+      ('capital','tenant-a','entity-a','101','Capital','EQUITY','CREDIT',1,CURRENT_TIMESTAMP);
+    INSERT INTO accounting_journals(id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,status,created_by)
+      VALUES ('journal-a','tenant-a','entity-a','MANUAL','2026-01-10','EUR','MANUAL','source-a','key-a','DRAFT','creator-a');
+  `);
+  const insertLine = sqlite.prepare(
+    "INSERT INTO accounting_journal_lines(id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency) VALUES(?,?,?,?,?,?,?,?,?)"
+  );
+  insertLine.run("line-1","tenant-a",lineEntity,"journal-a","cash",1,"DEBIT",debit,currency);
+  insertLine.run("line-2","tenant-a","entity-a","journal-a","capital",2,"CREDIT",credit,currency);
+  const DB = {
+    prepare(sql) {
+      let params = [];
+      return {
+        bind(...values) { params = values; return this; },
+        all() { return { success: true, results: sqlite.prepare(sql).all(...params) }; },
+        first() { return sqlite.prepare(sql).get(...params) ?? null; },
+        run() {
+          if (mutateBeforePostingUpdate && sql.includes("UPDATE accounting_journals AS j")) {
+            sqlite.prepare("UPDATE accounting_journal_lines SET amount_cents=? WHERE id=?").run(900, "line-2");
+          }
+          const result = sqlite.prepare(sql).run(...params);
+          return { success: true, meta: { changes: Number(result.changes) } };
+        }
+      };
+    },
+    batch() { throw new Error("not used"); }
+  };
+  return { DB, sqlite };
+}
+
+async function post(DB) {
+  return handleAccountingRoute(
+    new Request("https://api.example.test/api/accounting/journals/journal-a/post", { method: "POST" }),
+    { DB },
+    { user: { id: "approver-b" }, tenant: { id: "tenant-a", role: "OWNER" } }
+  );
+}
+
+test("posting rejects an imbalanced persisted draft and leaves it DRAFT", async () => {
+  const { DB, sqlite } = fixture({ debit: 1000, credit: 900 });
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "JOURNAL_NOT_BALANCED_AT_POSTING");
+    assert.equal(sqlite.prepare("SELECT status FROM accounting_journals WHERE id='journal-a'").get().status, "DRAFT");
+  } finally { sqlite.close(); }
+});
+
+test("posting rejects lines whose entity scope differs from the journal", async () => {
+  const { DB, sqlite } = fixture({ lineEntity: "entity-other" });
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "JOURNAL_POSTING_LINES_INVALID");
+    assert.equal(sqlite.prepare("SELECT status FROM accounting_journals WHERE id='journal-a'").get().status, "DRAFT");
+  } finally { sqlite.close(); }
+});
+
+test("posting accepts a balanced persisted draft only after independent approval", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, "POSTED");
+    const journal = sqlite.prepare("SELECT status,posted_by FROM accounting_journals WHERE id='journal-a'").get();
+    assert.equal(journal.status, "POSTED");
+    assert.equal(journal.posted_by, "approver-b");
+  } finally { sqlite.close(); }
+});
+
+test("posting atomically rechecks ledger integrity if persisted lines change after preflight", async () => {
+  const { DB, sqlite } = fixture({ mutateBeforePostingUpdate: true });
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "JOURNAL_POSTING_NOT_CONFIRMED");
+    const journal = sqlite.prepare("SELECT status,posted_by FROM accounting_journals WHERE id='journal-a'").get();
+    assert.equal(journal.status, "DRAFT");
+    assert.equal(journal.posted_by, null);
+  } finally { sqlite.close(); }
+});

@@ -17,6 +17,7 @@ on:
       - "tests/finance-tenant-scope-gate.test.js"
       - "tests/finance-manager-denial-route.test.mjs"
       - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
       - "src/index.js"
       - "src/production-rate-limit.js"
       - "src/canonical-route-path.js"
@@ -82,3 +83,5 @@ jobs:
         run: node --experimental-default-type=module --test tests/backup-consistent-snapshot-gate.test.js tests/finance-tenant-scope-gate.test.js tests/finance-manager-denial-route.test.mjs
       - name: Run accounting posted-only trial balance regression
         run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
+      - name: Run accounting posting integrity regression
+        run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
