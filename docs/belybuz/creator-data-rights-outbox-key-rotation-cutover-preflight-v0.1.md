@@ -9,6 +9,7 @@ Pure candidate gate for a proposed retirement of the previous outbox issuer key 
 - Current key must remain active; previous key status must be caller-supplied retired.
 - Cutover is chronologically after overlap end and no later than planned retirement; key validity and retirement bounds enforced.
 - Two distinct approvers with roles issuer owner and security reviewer, explicit approval, conflict-free candidate, issuer + policy fingerprint + scope/rotation binding and freshness/expiry bounds.
+- Canonical approval serialization sorts by locale-independent lexical role order, so caller array order and runtime locale cannot alter the fingerprint.
 - Snapshot freshness capped at 120 seconds.
 
 ## Candidate-only boundary
