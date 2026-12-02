@@ -7,6 +7,12 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "src/tenant-resource-authorization.js"
       - "tests/backup-consistent-snapshot-gate.test.js"
       - "tests/no-runtime-ddl-regression.test.mjs"
@@ -24,6 +30,12 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "src/tenant-resource-authorization.js"
       - "tests/backup-consistent-snapshot-gate.test.js"
       - "tests/finance-tenant-scope-gate.test.js"
@@ -55,6 +67,7 @@ jobs:
           node --experimental-default-type=module --check src/v7-routes.js
           node --experimental-default-type=module --check src/payment-schema-readiness.js
           node --experimental-default-type=module --check src/production-rate-limit.js
+          node --experimental-default-type=module --check src/canonical-route-path.js
           node --experimental-default-type=module --check src/finance-read-integrity.js
           node --experimental-default-type=module --check src/tenant-resource-authorization.js
           node --experimental-default-type=module --check src/public-brand-schema-readiness.js
@@ -74,6 +87,8 @@ jobs:
         run: node --test tests/tenant-resource-authorization.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
+      - name: Run shared canonical API path regression tests
+        run: node --test tests/canonical-route-path.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run read-only schema readiness and no-runtime-DDL regressions
