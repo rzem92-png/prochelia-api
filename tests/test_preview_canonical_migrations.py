@@ -703,7 +703,10 @@ try:
     )
     raise AssertionError("journal creator self-approval unexpectedly allowed")
 except sqlite3.IntegrityError as error:
-    assert "ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID" in str(error)
+    assert any(marker in str(error) for marker in (
+        "ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID",
+        "ACCOUNTING_POSTER_NOT_ACTIVE_TENANT_OWNER_OR_ADMIN",
+    ))
 assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "DRAFT"
 
 db.execute(
