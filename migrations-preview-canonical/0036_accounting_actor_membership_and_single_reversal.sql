@@ -10,6 +10,7 @@ BEFORE INSERT ON accounting_journals
 WHEN NOT EXISTS (
   SELECT 1
     FROM tenant_memberships m
+    JOIN users u ON u.id = m.user_id AND u.status = 'active'
    WHERE m.tenant_id = NEW.tenant_id
      AND m.user_id = NEW.created_by
      AND m.status = 'ACTIVE'
@@ -26,6 +27,7 @@ WHEN OLD.status = 'DRAFT'
   AND NOT EXISTS (
     SELECT 1
       FROM tenant_memberships m
+      JOIN users u ON u.id = m.user_id AND u.status = 'active'
      WHERE m.tenant_id = NEW.tenant_id
        AND m.user_id = NEW.posted_by
        AND m.status = 'ACTIVE'
