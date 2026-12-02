@@ -10,6 +10,7 @@ on:
       - "tests/tenant-resource-authorization.test.mjs"
       - "tests/accounting-api-read-integrity.test.mjs"
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
+      - "tests/canonical-json-preflight.test.mjs"
       - "tests/accounting-trial-balance-posted-filter.test.mjs"
       - "tests/accounting-posting-integrity.test.mjs"
       - "tests/tenant-foundation-unmounted-guard.test.mjs"
@@ -112,6 +113,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
       - name: Run accounting API read-integrity regressions
         run: node --experimental-default-type=module --test tests/accounting-api-read-integrity.test.mjs
+      - name: Run canonical JSON prototype-hook regression tests
+        run: node --experimental-default-type=module --test tests/canonical-json-preflight.test.mjs
       - name: Run BELYBUZ transaction outcome reconciliation preflight
         run: node --experimental-default-type=module --test tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs
       - name: Run payment capability hard-stop regressions
