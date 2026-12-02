@@ -3714,7 +3714,15 @@ handle = async function(request,env){
       '/api/finance/export':['GET'],
       '/api/finance/entry':['POST'],
       '/api/finance/problem':['POST'],
-      '/api/finance/problem/resolve':['POST']
+      '/api/finance/problem/resolve':['POST'],
+      '/api/finance/summary':['GET'],
+      '/api/pricing/quote':['POST'],
+      '/api/strategic/promotions/recommend':['POST'],
+      '/api/strategic/promotions':['GET','POST'],
+      '/api/strategic/promotions/activate':['POST'],
+      '/api/strategic/dashboard':['GET'],
+      '/api/settings/phase':['POST'],
+      '/api/metiers/suggest':['POST']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
