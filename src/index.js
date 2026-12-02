@@ -1477,8 +1477,18 @@ async function getJournal(request, env) {
 
 async function metiers(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','entreprise','client','intervenant']); if(gate.error)return gate.error;
-  const r=await env.DB.prepare('SELECT * FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
-  return json({ok:true,version:VERSION,metiers:r.results||[]});
+  // The catalogue is global reference data, but its internal rules and audit
+  // timestamps are not part of the client-facing contract.
+  const r=await env.DB.prepare('SELECT id,code,label,category FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
+  if(r?.success!==true || !Array.isArray(r.results) || r.results.some(row =>
+    !row || typeof row!=='object' || Array.isArray(row) ||
+    !(typeof row.id==='string' || typeof row.id==='number') ||
+    typeof row.code!=='string' || typeof row.label!=='string' ||
+    (row.category!==null && row.category!==undefined && typeof row.category!=='string')
+  )) return json({ok:false,error:'METIER_CATALOG_UNAVAILABLE',retryable:true,version:VERSION},503);
+  return json({ok:true,version:VERSION,metiers:r.results.map(row=>({
+    id:row.id,code:row.code,label:row.label,category:row.category??null
+  }))});
 }
 
 async function suggestMetier(request, env) {
