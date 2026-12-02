@@ -52,6 +52,18 @@ function makeDb(options = {}) {
       return {
         bind(...values) { params = values; return this; },
         all() {
+          if (sql.includes("SELECT name FROM sqlite_master")) {
+            if (Object.hasOwn(options, "schemaResult")) return options.schemaResult;
+          }
+          if (sql.includes("FROM accounting_entities") && sql.includes("ORDER BY legal_name,id")) {
+            if (Object.hasOwn(options, "entityListResult")) return options.entityListResult;
+          }
+          if (sql.includes("FROM accounting_accounts WHERE tenant_id=? AND entity_id=?")) {
+            if (Object.hasOwn(options, "accountListResult")) return options.accountListResult;
+          }
+          if (sql.includes("FROM accounting_journals WHERE tenant_id=? AND entity_id=?")) {
+            if (Object.hasOwn(options, "journalListResult")) return options.journalListResult;
+          }
           if (sql.includes("FROM accounting_accounts a") && sql.includes("LEFT JOIN accounting_journal_lines l")) {
             if (options.throwTrialBalance) throw new Error("sensitive database driver detail");
             if (Object.hasOwn(options, "trialBalanceResult")) return options.trialBalanceResult;
@@ -72,7 +84,7 @@ async function requestTrialBalance(DB) {
   return handleAccountingRoute(
     new Request("https://api.example.test/api/accounting/trial-balance?entity_id=entity-a&as_of=2026-01-31"),
     { DB },
-    { user: { id: "reader-a" }, tenant: { id: "tenant-a", role: "READ_ONLY" } }
+    { user: { id: "reader-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
   );
 }
 
@@ -82,7 +94,7 @@ test("trial balance includes only POSTED journals on or before the requested dat
     const response = await handleAccountingRoute(
       new Request("https://api.example.test/api/accounting/trial-balance?entity_id=entity-a&as_of=2026-01-31"),
       { DB },
-      { user: { id: "reader-a" }, tenant: { id: "tenant-a", role: "READ_ONLY" } }
+      { user: { id: "reader-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
     );
     assert.equal(response.status, 200);
     const result = await response.json();
@@ -130,6 +142,83 @@ test("trial balance hides D1 exceptions behind a generic retryable response", as
     const body = await response.text();
     assert.equal(body.includes("sensitive database driver detail"), false);
     assert.equal(body.includes("ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE"), true);
+  } finally {
+    sqlite.close();
+  }
+});
+
+
+async function requestAccountingPath(DB, path, role = "OWNER") {
+  return handleAccountingRoute(
+    new Request("https://api.example.test" + path),
+    { DB },
+    { user: { id: "reader-a" }, tenant: { id: "tenant-a", role } }
+  );
+}
+
+test("schema readiness rejects an unsuccessful D1 result even if it contains apparent table rows", async () => {
+  const { DB, sqlite } = makeDb({
+    schemaResult: {
+      success: false,
+      results: [
+        { name: "accounting_entities" },
+        { name: "accounting_accounts" },
+        { name: "accounting_journals" },
+        { name: "accounting_journal_lines" }
+      ]
+    }
+  });
+  try {
+    const response = await requestAccountingPath(DB, "/api/accounting/entities");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_SCHEMA_UNAVAILABLE");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("entity listing does not turn a failed D1 result into an empty success", async () => {
+  const { DB, sqlite } = makeDb({ entityListResult: { success: false, results: [] } });
+  try {
+    const response = await requestAccountingPath(DB, "/api/accounting/entities");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_DATABASE_UNAVAILABLE");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("account listing does not turn a failed D1 result into an empty success", async () => {
+  const { DB, sqlite } = makeDb({ accountListResult: { success: false, results: [] } });
+  try {
+    const response = await requestAccountingPath(DB, "/api/accounting/accounts?entity_id=entity-a");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_DATABASE_UNAVAILABLE");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("journal listing does not turn a failed D1 result into an empty success", async () => {
+  const { DB, sqlite } = makeDb({ journalListResult: { success: false, results: [] } });
+  try {
+    const response = await requestAccountingPath(DB, "/api/accounting/journals?entity_id=entity-a");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_DATABASE_UNAVAILABLE");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("accounting read roles are drawn from the tenant membership role vocabulary", async () => {
+  const { DB, sqlite } = makeDb();
+  try {
+    for (const role of ["FINANCE", "READ_ONLY", "MEMBER", "VIEWER"]) {
+      const denied = await requestAccountingPath(DB, "/api/accounting/entities", role);
+      assert.equal(denied.status, 403, role + " must not bypass the tenant membership role policy");
+    }
+    const billing = await requestAccountingPath(DB, "/api/accounting/entities", "BILLING");
+    assert.equal(billing.status, 200);
   } finally {
     sqlite.close();
   }
