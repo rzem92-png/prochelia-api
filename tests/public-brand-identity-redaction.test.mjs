@@ -51,9 +51,9 @@ test("public brand identity returns only allowlisted metadata", async () => {
   const { DB, statements } = mockDb();
   const response = await worker.fetch(
     new Request("https://example.test/api/brand/identity"),
-    { DB }
+    { DB, RATE_LIMIT_HASH_SECRET: "test-rate-limit-secret-0123456789abcdef" }
   );
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, await response.clone().text());
   const payload = await response.json();
 
   assert.deepEqual(payload.brand.identity, {
