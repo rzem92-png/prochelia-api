@@ -48,7 +48,7 @@ test("BELYBUZ continuity records live infrastructure blockers without enabling o
   assert.match(continuity, /remaining 14 canonical migrations/i);
   assert.match(continuity, /Production has no migration registry/i);
   assert.match(continuity, /explicitly performs no backfill or tenant assignment/i);
-  assert.match(continuity, /payment tables without a `tenant_id` column/i);
+  assert.match(continuity, /payment audit tables without a `tenant_id` column/i);
   assert.match(continuity, /does not itself reconcile the existing legacy `accounting_ledger` table/i);
   assert.match(continuity, /migration `0036` is not cleared for application/i);
   assert.match(continuity, /production remains NO-GO/i);
