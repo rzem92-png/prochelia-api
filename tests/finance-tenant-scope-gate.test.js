@@ -35,10 +35,11 @@ test("finance resolution lookup and update both retain the authenticated owner p
   const start=source.indexOf("async function financeProblemResolve");
   const end=source.indexOf("\nasync function handleFinanceWorkspace",start);
   const resolve=source.slice(start,end);
-  assert.match(resolve,/SELECT \\* FROM finance_resolution_cases WHERE id=\\? AND user_id=\\? LIMIT 1/);
-  assert.match(resolve,/UPDATE finance_resolution_cases SET status=\\?,resolution=\\?,resolved_at=CURRENT_TIMESTAMP WHERE id=\\? AND user_id=\\?/);
-  assert.match(resolve,/bind\\(status,resolution,id,auth\\.user\\.id\\)\\.run\\(\\)/);
-  assert.match(resolve,/if\\(!updated\\.meta\\?\\.changes\\)/);
+  assert.match(resolve,/SELECT \* FROM finance_resolution_cases WHERE id=\? AND user_id=\? LIMIT 1/);
+  assert.match(resolve,/UPDATE finance_resolution_cases SET status=\?,resolution=\?,resolved_at=CURRENT_TIMESTAMP WHERE id=\? AND user_id=\?/);
+  assert.match(resolve,/\.bind\(status,resolution,id,auth\.user\.id\)\.run\(\)/);
+  assert.match(resolve,/if\(!updated\.meta\?\.changes\)/);
+  assert.ok(resolve.indexOf("if(!updated.meta?.changes)")<resolve.indexOf("await journal("),"journal must not run when owner-scoped update changes no row");
   assert.equal(resolve.includes("const manager="),false);
   assert.equal(resolve.includes("if(!owner&&!manager)"),false);
-});;
+});
