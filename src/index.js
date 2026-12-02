@@ -736,9 +736,22 @@ export function paymentsConfigured(env) {
   return false;
 }
 
+function paymentProviderDisabledResponse() {
+  return json({
+    ok:false,
+    error:'PAYMENT_PROVIDER_NOT_CONFIGURED',
+    version:VERSION,
+    retryable:true,
+    payments_enabled:false,
+    read_enabled:false,
+    write_enabled:false
+  },503);
+}
+
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const provider = paymentProvider(env);
@@ -757,6 +770,7 @@ async function paymentOnboard(request, env) {
 async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
@@ -768,6 +782,7 @@ async function paymentStatus(request, env) {
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
@@ -835,6 +850,7 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -912,6 +928,7 @@ export function requiresAtomicFinancialSettlement(eventType) {
 }
 
 async function paymentWebhook(request, env) {
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   // Reject unauthenticated and malformed events before any D1 schema access.
   // This prevents arbitrary callers from triggering CREATE TABLE/INDEX writes.
   const raw = await request.text();
@@ -971,6 +988,7 @@ async function paymentWebhook(request, env) {
 async function openPaymentDispute(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const missionId = clean(body?.mission_id);
@@ -1212,10 +1230,12 @@ async function handleBase(request, env) {
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
         '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
+        '/api/auth/bootstrap','/api/clients','/api/intervenants','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
-      status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
+      status: 'PREPRODUCTION_FAIL_CLOSED',
+      release_gate: 'NO_GO',
+      payments: { available: false, routes_registered: false, handlers_present_but_unrouted: true, sandbox_e2e: 'NOT_VERIFIED', live_enabled: false, reason: 'PAYMENT_HANDLERS_NOT_CONNECTED_TO_ROUTER' }
     });
   }
 
@@ -3087,6 +3107,23 @@ handle = async function(request,env){
         return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
       }
       return json({ok:false,error:supportContainmentPath==='/api/complaints'?'COMPLAINT_SCOPE_NOT_READY':'SUPPORT_TENANT_SCOPE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
+    }
+    const blockedPaymentMethods={
+      '/api/payments/onboard':['POST'],
+      '/api/payments/status':['GET'],
+      '/api/payments/mission/create':['POST'],
+      '/api/payments/mission/finalize':['POST'],
+      '/api/payments/payout':['POST'],
+      '/api/payments/webhook':['POST'],
+      '/api/payments/dispute':['POST'],
+      '/api/payments/dispute/resolve':['POST']
+    };
+    if(Object.hasOwn(blockedPaymentMethods,supportContainmentPath)){
+      const allowed=blockedPaymentMethods[supportContainmentPath];
+      if(!allowed.includes(preflightMethod)){
+        return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
+      }
+      return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,retryable:true,payments_enabled:false,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
     }
     const blockedOperationalMethods={
       '/api/cases':['POST'],
