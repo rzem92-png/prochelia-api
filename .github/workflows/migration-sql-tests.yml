@@ -10,7 +10,6 @@ on:
       - "tests/production-rate-limit.test.mjs"
       - "src/production-rate-limit.js"
       - "tests/test_preview_canonical_migrations.py"
-      - "tests/tenant-resource-authorization.test.mjs"
       - "scripts/prepare-d1-restore.py"
       - "tests/test_prepare_d1_restore.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
