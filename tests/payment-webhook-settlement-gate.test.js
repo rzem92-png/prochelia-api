@@ -13,3 +13,14 @@ test("non-financial and unknown event types are not classified as settlement eve
     assert.equal(requiresAtomicFinancialSettlement(type), false, String(type));
   }
 });
+
+test("webhook no longer blocks supported settlement types and requires migrated atomic ledger",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile(new URL("../src/index.js",import.meta.url),"utf8");
+  const handler=source.slice(source.indexOf("async function paymentWebhook"),source.indexOf("async function openPaymentDispute"));
+  assert.match(handler,/assertPaymentWebhookSchema\(env\)/);
+  assert.doesNotMatch(handler,/requiresAtomicFinancialSettlement\(type\)/);
+  assert.match(handler,/payment_webhook_settlements/);
+  assert.match(handler,/await env\.DB\.batch\(/);
+  assert.match(handler,/PAYMENT_SCHEMA_NOT_READY/);
+});
