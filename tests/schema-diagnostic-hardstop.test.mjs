@@ -44,7 +44,12 @@ test("schema diagnostic path aliases remain blocked before D1", async () => {
     "/api/%63ore/schema",
     "/api/%2563ore/schema",
     "/api/missions/./schema",
-    "/api/unsafe/../missions/schema"
+    "/api/unsafe/../missions/schema",
+    "/API/CORE/SCHEMA",
+    "/API/MISSIONS/SCHEMA/",
+    "/api/core%2fschema",
+    "/api/missions/schema/?include=create_sql",
+    "/api/%256dissions/schema"
   ]) {
     const response = await worker.fetch(new Request("https://example.test" + path), { DB });
     assert.equal(response.status, 503, path);
@@ -53,11 +58,21 @@ test("schema diagnostic path aliases remain blocked before D1", async () => {
   assert.equal(statements.length, 0);
 });
 
+test("malformed and over-encoded schema paths fail closed before D1", async () => {
+  const { statements, DB } = mockDb();
+  const response = await worker.fetch(new Request("https://example.test/api/core/%2525252525252525252fschema"), { DB });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "INVALID_PATH_ENCODING");
+  assert.equal(statements.length, 0);
+});
+
 test("schema diagnostics reject unsupported methods before D1", async () => {
   const { statements, DB } = mockDb();
   for (const [path, method] of [
     ["/api/core/schema", "POST"],
-    ["/api/missions/schema", "PUT"]
+    ["/api/missions/schema", "PUT"],
+    ["/api/core/schema", "HEAD"],
+    ["/api/missions/schema", "OPTIONS"]
   ]) {
     const response = await worker.fetch(new Request("https://example.test" + path, { method }), { DB });
     assert.equal(response.status, 405, path);
