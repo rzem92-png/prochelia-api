@@ -21,9 +21,14 @@ test("request-time Worker source contains no DDL or ensure-schema initializer",(
   assert.doesNotMatch(source,/\bensure[A-Za-z0-9_]*Schema\b/);
 });
 
-test("all schema readiness helpers are wired into the Worker without runtime DDL",()=>{
+test("all schema readiness helpers are read-only and wired into the Worker",()=>{
   for(const name of ["publicBrandSchemaReady","commercialRecruitmentSchemaReady","nationalContinuitySchemaReady","strategicSchemaReady","operationalSchemaReady","finalHardeningSchemaReady","consolidatedSchemaReady","masterComplementSchemaReady","securitySchemaReady"]){
     assert.ok(source.includes(name),name+" missing from Worker");
+  }
+  for(const moduleName of modules){
+    const moduleSource=readFileSync(new URL("../src/"+moduleName,import.meta.url),"utf8");
+    assert.doesNotMatch(moduleSource,/CREATE\\s+(?:TABLE|INDEX)|ALTER\\s+TABLE/i,moduleName+" contains DDL");
+    assert.doesNotMatch(moduleSource,/\\b(?:INSERT|UPDATE|DELETE)\\b/i,moduleName+" contains DML");
   }
   assert.equal(modules.length,9);
 });
