@@ -229,3 +229,41 @@ test("personal-data and security routes remain blocked through path aliases",asy
   }
   assert.equal(statements.length,0);
 });
+
+test("global Copilot actions and commercial/recruitment personal data routes fail closed",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/copilot/next-actions"],
+    ["POST","/api/copilot/commercial/prospect"],
+    ["POST","/api/copilot/commercial/prospect-sheet"],
+    ["POST","/api/copilot/recruitment/candidate"],
+    ["GET","/api/copilot/growth-dashboard"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"global prospect/candidate data and Copilot action feeds must be contained before D1");
+});
+
+test("commercial and recruitment routes cannot bypass path normalization",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/copilot//next-actions"],
+    ["POST","/api/copilot/commercial/%70rospect"],
+    ["POST","/api/copilot/commercial/prospect-sheet/./"],
+    ["POST","/api/copilot/recruitment/%2563andidate"],
+    ["GET","/api/copilot/./growth-dashboard"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
