@@ -325,3 +325,36 @@ test("operational routes cannot bypass canonical path containment",async()=>{
   }
   assert.equal(statements.length,0);
 });
+
+
+test("platform audit, production-status and consolidated-info aliases cannot bypass containment",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/system/%66inal-audit"],
+    ["GET","/api/system/production%2dcheck"],
+    ["GET","/api/consolidated/./info"],
+    ["GET","/api//consolidated/info"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
+
+test("job and platform audit/info endpoints enforce method allowlists before D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["/api/jobs/process","GET","POST"],
+    ["/api/system/final-audit","POST","GET"],
+    ["/api/system/production-check","POST","GET"],
+    ["/api/consolidated/info","POST","GET"]
+  ];
+  for(const [path,method,allow] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,405,path+" "+method);
+    assert.equal(response.headers.get("allow"),allow);
+  }
+  assert.equal(statements.length,0);
+});
