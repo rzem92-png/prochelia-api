@@ -392,6 +392,45 @@ async function postJournal(request, env, auth, journalId) {
   if (journal.created_by === auth.user.id) {
     return reply({ ok: false, error: "SEGREGATION_OF_DUTIES_REQUIRED" }, 409);
   }
+
+  // Revalidate the persisted draft at the posting boundary; never trust that
+  // create-time validation is still true when an independent approver posts it.
+  try {
+    const entity = await requireEntity(env, auth.tenant.id, journal.entity_id);
+    if (!entity.ok) return entity.response;
+    const lineResult = await env.DB.prepare(
+      "SELECT id,tenant_id,entity_id,account_id,side,amount_cents,currency FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
+    ).bind(journalId, auth.tenant.id).all();
+    if (lineResult?.success !== true || !Array.isArray(lineResult.results)) {
+      return reply({ ok: false, error: "JOURNAL_POSTING_VALIDATION_UNAVAILABLE" }, 503);
+    }
+    const lines = lineResult.results;
+    if (lines.length < 2 || lines.length > 100 ||
+        lines.some(line => line.tenant_id !== auth.tenant.id ||
+          line.entity_id !== journal.entity_id ||
+          !["DEBIT", "CREDIT"].includes(line.side) ||
+          !Number.isSafeInteger(Number(line.amount_cents)) || Number(line.amount_cents) <= 0 ||
+          line.currency !== journal.currency)) {
+      return reply({ ok: false, error: "JOURNAL_POSTING_LINES_INVALID" }, 409);
+    }
+    let debit = 0;
+    let credit = 0;
+    for (const line of lines) {
+      if (line.side === "DEBIT") debit += Number(line.amount_cents);
+      else credit += Number(line.amount_cents);
+      if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) {
+        return reply({ ok: false, error: "JOURNAL_POSTING_TOTAL_OUT_OF_RANGE" }, 409);
+      }
+    }
+    if (debit !== credit) {
+      return reply({ ok: false, error: "JOURNAL_NOT_BALANCED_AT_POSTING" }, 409);
+    }
+    const accounts = await accountRowsForLines(env, auth.tenant.id, journal.entity_id, lines);
+    if (!accounts.ok) return reply({ ok: false, error: "JOURNAL_POSTING_" + accounts.error }, 409);
+  } catch {
+    return reply({ ok: false, error: "JOURNAL_POSTING_VALIDATION_UNAVAILABLE" }, 503);
+  }
+
   try {
     const result = await env.DB.prepare(
       "UPDATE accounting_journals SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='DRAFT'"
