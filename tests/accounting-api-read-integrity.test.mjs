@@ -233,3 +233,29 @@ test("journal detail rejects incomplete or non-contiguous persisted line sets", 
     } finally { sqlite.close(); }
   }
 });
+
+
+test("journal detail omits tenant IDs, source references and idempotency tokens", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const response = await get(DB, "/api/accounting/journals/journal-existing");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    for (const field of ["tenant_id", "source_id", "idempotency_key"]) {
+      assert.equal(Object.hasOwn(body.journal, field), false);
+    }
+  } finally { sqlite.close(); }
+});
+
+test("journal list omits tenant IDs, source references and idempotency tokens", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const response = await get(DB, "/api/accounting/journals?entity_id=entity-a");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.journals.length, 1);
+    for (const field of ["tenant_id", "source_id", "idempotency_key"]) {
+      assert.equal(Object.hasOwn(body.journals[0], field), false);
+    }
+  } finally { sqlite.close(); }
+});
