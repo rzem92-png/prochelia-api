@@ -267,3 +267,57 @@ test("commercial and recruitment routes cannot bypass path normalization",async(
   }
   assert.equal(statements.length,0);
 });
+
+
+test("global job execution and platform audit/info endpoints fail closed before D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api/jobs/process"],
+    ["GET","/api/system/final-audit"],
+    ["GET","/api/system/production-check"],
+    ["GET","/api/consolidated/info"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"job and platform audit/info routes must be contained before D1");
+});
+
+test("job and platform audit/info aliases cannot bypass canonical route containment",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api/jobs/%2570rocess"],
+    ["GET","/api/system/%66inal-audit"],
+    ["GET","/api/system/production%2dcheck"],
+    ["GET","/api/consolidated/./info"],
+    ["GET","/api//consolidated/info"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
+
+test("job and platform audit/info routes enforce method allowlists before D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["/api/jobs/process","GET","POST"],
+    ["/api/system/final-audit","POST","GET"],
+    ["/api/system/production-check","POST","GET"],
+    ["/api/consolidated/info","POST","GET"]
+  ];
+  for(const [path,method,allow] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,405,path+" "+method);
+    assert.equal(response.headers.get("allow"),allow);
+  }
+  assert.equal(statements.length,0);
+});
