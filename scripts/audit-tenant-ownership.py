@@ -46,7 +46,8 @@ def inspect_database(database: Path, manifest: dict) -> dict:
             issues.append({"code": "MANIFEST_TABLE_MISSING", "table": missing})
         reports, unclassified = [], []
         for table in tables:
-            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({ident(table)})")}
+            column_info = {row["name"]: row for row in connection.execute(f"PRAGMA table_info({ident(table)})")}
+            columns = set(column_info)
             foreign_keys = [{"from": row["from"], "table": row["table"], "to": row["to"]}
                 for row in connection.execute(f"PRAGMA foreign_key_list({ident(table)})")]
             count = int(connection.execute(f"SELECT COUNT(*) FROM {ident(table)}").fetchone()[0])
@@ -60,8 +61,11 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                 column = entry.get("tenant_column", "tenant_id")
                 if column not in columns:
                     issues.append({"code": "TENANT_COLUMN_MISSING", "table": table, "column": column})
-                elif not any(fk["from"] == column and fk["table"] == "tenants" and fk["to"] == "id" for fk in foreign_keys):
-                    issues.append({"code": "TENANT_FOREIGN_KEY_REQUIRED", "table": table, "column": column})
+                else:
+                    if not column_info[column]["notnull"]:
+                        issues.append({"code": "TENANT_COLUMN_NOT_NULL_REQUIRED", "table": table, "column": column})
+                    if not any(fk["from"] == column and fk["table"] == "tenants" and fk["to"] == "id" for fk in foreign_keys):
+                        issues.append({"code": "TENANT_FOREIGN_KEY_REQUIRED", "table": table, "column": column})
             elif classification == "PARENT_INHERITED":
                 parent, child_fk, parent_key = entry.get("parent_table"), entry.get("child_fk"), entry.get("parent_key", "id")
                 if not all(isinstance(value, str) and value for value in (parent, child_fk, parent_key)):
@@ -73,6 +77,8 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                     relation = any(fk["from"] == child_fk and fk["table"] == parent and fk["to"] == parent_key for fk in foreign_keys)
                     if parent_key not in parent_columns or not relation:
                         issues.append({"code": "PARENT_FOREIGN_KEY_REQUIRED", "table": table, "parent_table": parent})
+                    if child_fk in column_info and not column_info[child_fk]["notnull"]:
+                        issues.append({"code": "PARENT_COLUMN_NOT_NULL_REQUIRED", "table": table, "column": child_fk})
                     parent_entry = manifest.get(parent, {})
                     if not isinstance(parent_entry, dict) or parent_entry.get("classification") not in {"TENANT_OWNED", "PARENT_INHERITED"}:
                         issues.append({"code": "PARENT_NOT_TENANT_SCOPED", "table": table, "parent_table": parent})
@@ -80,14 +86,34 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                 column = entry.get("owner_column", "user_id")
                 if column not in columns:
                     issues.append({"code": "USER_OWNER_COLUMN_MISSING", "table": table, "column": column})
-                elif not any(fk["from"] == column and fk["table"] == "users" and fk["to"] == "id" for fk in foreign_keys):
-                    issues.append({"code": "USER_OWNER_FOREIGN_KEY_REQUIRED", "table": table, "column": column})
+                else:
+                    if not column_info[column]["notnull"]:
+                        issues.append({"code": "USER_OWNER_NOT_NULL_REQUIRED", "table": table, "column": column})
+                    if not any(fk["from"] == column and fk["table"] == "users" and fk["to"] == "id" for fk in foreign_keys):
+                        issues.append({"code": "USER_OWNER_FOREIGN_KEY_REQUIRED", "table": table, "column": column})
             elif classification in {"GLOBAL", "PLATFORM_INTERNAL"}:
                 rationale = entry.get("rationale", "")
                 if not isinstance(rationale, str) or len(rationale.strip()) < 12:
                     issues.append({"code": "CLASSIFICATION_RATIONALE_REQUIRED", "table": table})
             reports.append({"table": table, "classification": classification, "row_count": count,
                 "columns": sorted(columns), "foreign_keys": foreign_keys})
+        parent_links = {}
+        for table in tables:
+            entry = manifest.get(table, {})
+            if isinstance(entry, dict) and entry.get("classification") == "PARENT_INHERITED":
+                parent_links[table] = entry.get("parent_table")
+        for start in sorted(parent_links):
+            seen, current = set(), start
+            while current in parent_links:
+                if current in seen:
+                    issues.append({"code": "PARENT_CHAIN_CYCLE", "table": start})
+                    break
+                seen.add(current)
+                current = parent_links[current]
+            root = manifest.get(current, {})
+            if not isinstance(root, dict) or root.get("classification") != "TENANT_OWNED":
+                issues.append({"code": "PARENT_CHAIN_NO_TENANT_ROOT", "table": start})
+
         fk_violations = Counter()
         for row in connection.execute("PRAGMA foreign_key_check"):
             fk_violations[row["table"]] += 1
