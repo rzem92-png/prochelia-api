@@ -29,3 +29,8 @@ Dedicated isolated tests exercise cross-binding, scope mismatch, requester/actor
 ## Retention and legal-hold composition
 
 The candidate now requires a scope-bound dead-letter record and retention-policy snapshot. Canonical record and policy fingerprints are recomputed, and active legal holds, expired retention, stale reviews, incomplete retry exhaustion or ineligible dispositions block before the approval/transaction candidate is returned. These remain caller-supplied claims; no authoritative legal-hold or retention source is queried.
+
+
+## Dead-letter classification and separation of duties
+
+The composed gate now runs the allowlisted dead-letter disposition candidate before retention and approval binding. Permanent failures, invalid payloads and authorization denials cannot be promoted to retry eligibility. The retention reviewer reference must be distinct from the requester, the quorum reviewers and the transition actor. These identities remain unauthenticated claims; the gate does not grant authority or execute a transaction.
