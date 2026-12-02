@@ -4,6 +4,7 @@ Pure sandbox Ed25519 verification that a supplied root-key snapshot signs a cano
 
 ## Controls
 - Canonical payload with fixed field order.
+- Strict canonical base64url round-trip validation for the 32-byte root public key and 64-byte snapshot signature.
 - Ed25519 root-signature verification.
 - Root public-key SHA-256 fingerprint binding.
 - Key snapshot scope, status, algorithm and freshness checks.
