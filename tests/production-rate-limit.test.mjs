@@ -201,3 +201,34 @@ test("missing or weak HMAC secret fails closed before D1",async()=>{
   assert.equal(db.statements.length,0);
   db.close();
 });
+
+test("canonical path aliases stay in the sensitive family bucket",async()=>{
+  const db=new SqliteD1();
+  const paths=[
+    "/api/auth/login",
+    "/api//auth/login",
+    "/api/%61uth/login",
+    "/api/auth/./login",
+    "/api/auth/%256cogin"
+  ];
+  for(const path of paths){
+    const result=await run(request("POST",path,{"CF-Connecting-IP":"203.0.113.10"}),db,120);
+    assert.equal(result.ok,true,path);
+  }
+  const row=db.db.prepare("SELECT bucket,request_count FROM security_rate_limits").get();
+  assert.equal(row.bucket,"SENSITIVE:AUTH");
+  assert.equal(row.request_count,5);
+  db.close();
+});
+
+test("malformed and over-encoded paths fail closed before D1",async()=>{
+  const db=new SqliteD1();
+  for(const path of ["/api/auth/%","/api/auth/%2525252525252525252525252525252525252flogin"]){
+    const result=await run(request("POST",path,{"CF-Connecting-IP":"203.0.113.10"}),db,120);
+    assert.equal(result.ok,false,path);
+    assert.equal(result.response.status,503,path);
+    assert.equal((await result.response.json()).error,"RATE_LIMIT_INVALID_PATH",path);
+  }
+  assert.equal(db.statements.length,0);
+  db.close();
+});
