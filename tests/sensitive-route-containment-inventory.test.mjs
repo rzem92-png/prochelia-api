@@ -68,6 +68,8 @@ const expectedOperational = {
   "/api/system/final-audit": ["GET"],
   "/api/system/production-check": ["GET"],
   "/api/consolidated/info": ["GET"],
+  "/api/core/schema": ["GET"],
+  "/api/missions/schema": ["GET"],
   "/api/system/scale": ["GET"],
   "/api/system/backups": ["GET"],
   "/api/system/backup/run": ["POST"],
