@@ -15,6 +15,8 @@ on:
       - "tests/test_preview_canonical_migrations.py"
       - "scripts/prepare-d1-restore.py"
       - "tests/test_prepare_d1_restore.py"
+      - "scripts/audit-tenant-ownership.py"
+      - "tests/test_audit_tenant_ownership.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
       - ".github/workflows/migration-sql-tests.yml"
@@ -50,6 +52,7 @@ jobs:
           python3 tests/test_migrations_sqlite.py
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py
+          python3 tests/test_audit_tenant_ownership.py
           node --test tests/tenant-resource-authorization.test.mjs
           node --test tests/production-rate-limit.test.mjs
           node --test tests/operational-tenant-scope-hardstop.test.mjs
