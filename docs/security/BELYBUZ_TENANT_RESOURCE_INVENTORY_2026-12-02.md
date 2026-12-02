@@ -166,3 +166,10 @@ The same migration replaces the posted-only reversal uniqueness rule with a uniq
 ## Creator-data-rights outbox source-attestation metadata preflight — CB-007
 
 `src/belybuz/orbit/creator-data-rights-outbox-source-attestation-preflight.js` accepts only an exact plain-object metadata shape, binds tenant/event/consumer, requires the Ed25519 algorithm label and a canonical unpadded base64url representation of a 64-byte signature (86 characters), and enforces a maximum five-minute validity interval with 30-second future skew. This is **encoding and metadata validation only**: it does not verify the Ed25519 signature, key trust, issuer authorization, source authority or payload/signature binding. It returns no attestation bytes and never mutates, dispatches or authorizes execution.
+
+
+## ORBIT tool-request intake preflight — CB-004
+
+`src/belybuz/orbit/tool-request-intake-preflight.js` validates a bounded, normalized request-text candidate, creator/tenant/purpose binding, allowlisted input mode and reuse-consent value, context and constraint bounds, supplied actor freshness, a bounded quota snapshot, cooldown and idempotency-record scope. Context labels and constraints are NFKC-normalized and trimmed; blank values, control characters and normalized duplicate constraints reject.
+
+The request text and voice transcript remain untrusted data and are never treated as agent instructions. A same-key/same-fingerprint record is only a non-disclosing replay candidate; an absent record is not verified. The module does not reserve quota, persist a request, invoke an agent, build code or execute a tool. Server-trusted identity/quota reads, atomic reservation and idempotency, rate limiting, retention, withdrawal/revocation and tenant-isolation E2E remain integration requirements.
