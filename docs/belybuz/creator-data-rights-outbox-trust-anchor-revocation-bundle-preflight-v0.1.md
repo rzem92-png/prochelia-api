@@ -5,7 +5,7 @@ Pure composition candidate linking the root-chain result, trust-anchor pin snaps
 ## Checks
 - strict component schemas and exact expected candidate flags
 - tenant/event/consumer, root ID/fingerprint, issuer/key and snapshot cross-binding
-- root public-key SHA-256, canonical policy-pin and revocation-snapshot fingerprint recomputation
+- root public-key input bounded to the exact 43-character base64url representation of a 32-byte Ed25519 key before decoding; SHA-256, canonical policy-pin and revocation-snapshot fingerprints are recomputed
 - expected fingerprint pins and active/not-revoked candidate statuses
 - bounded snapshot freshness, approval chronology and maximum 2-minute evidence TTL
 - fail-closed invalid, stale, revoked, unknown or mismatched evidence
