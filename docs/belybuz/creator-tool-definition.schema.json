@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://belybuz.example/schemas/creator-tool-definition-v1.json",
+  "title": "BELYBUZ Creator Tool Definition V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "category",
+    "priority",
+    "status",
+    "persona",
+    "problem",
+    "workflow",
+    "inputs",
+    "outputs",
+    "permissions",
+    "data_classes",
+    "risk",
+    "dependencies",
+    "cost_profile",
+    "success_metrics",
+    "abuse_cases",
+    "acceptance_tests",
+    "accessibility",
+    "localization",
+    "version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z]{2,4}-[0-9]{3}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 120
+    },
+    "category": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 80
+    },
+    "priority": {
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3"
+      ]
+    },
+    "status": {
+      "enum": [
+        "idea",
+        "spec",
+        "prototype",
+        "development",
+        "tests",
+        "security_review",
+        "staging",
+        "available",
+        "iteration",
+        "retired"
+      ]
+    },
+    "persona": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "maxLength": 80
+      }
+    },
+    "problem": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1000
+    },
+    "workflow": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      }
+    },
+    "data_classes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "public",
+          "user_content",
+          "profile",
+          "personal_data",
+          "sensitive_personal_data",
+          "financial",
+          "payment",
+          "business_data",
+          "telemetry",
+          "none"
+        ]
+      }
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]{2,4}-[0-9]{3}$"
+      }
+    },
+    "cost_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "estimate",
+        "cost_controls"
+      ],
+      "properties": {
+        "estimate": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cost_controls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "success_metrics": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "maxLength": 250
+      }
+    },
+    "abuse_cases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "acceptance_tests": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "accessibility": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 250
+      }
+    },
+    "localization": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 250
+      }
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "availability_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  }
+}
