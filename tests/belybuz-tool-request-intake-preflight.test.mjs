@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { orbitToolRequestIntakePreflight as preflight } from "../src/belybuz/orbit/tool-request-intake-preflight.js";
@@ -14,3 +15,18 @@ test("same key and fingerprint return a non-disclosing replay candidate",()=>{co
 test("same key with different fingerprint is a conflict",()=>{const x=base();x.existingIdempotency={tenantId:x.scope.tenantId,actorId:x.scope.actorId,idempotencyKey:x.request.idempotencyKey,requestFingerprint:"c".repeat(64),requestId:"req-1",status:"received",createdAtMs:999000,expiresAtMs:1010000};assert.equal(preflight(x).code,"IDEMPOTENCY_FINGERPRINT_CONFLICT");});
 test("existing idempotency record must be tenant/actor/key scoped and live",()=>{const x=base();x.existingIdempotency={tenantId:"tenant-other",actorId:x.scope.actorId,idempotencyKey:x.request.idempotencyKey,requestFingerprint:x.request.requestFingerprint,requestId:"req-1",status:"received",createdAtMs:999000,expiresAtMs:1010000};assert.equal(preflight(x).code,"IDEMPOTENCY_SCOPE_CONFLICT");const y=base();y.existingIdempotency={tenantId:y.scope.tenantId,actorId:y.scope.actorId,idempotencyKey:y.request.idempotencyKey,requestFingerprint:y.request.requestFingerprint,requestId:"req-1",status:"received",createdAtMs:999000,expiresAtMs:999999};assert.equal(preflight(y).code,"IDEMPOTENCY_RECORD_EXPIRED");});
 test("unknown fields, malformed fingerprint, accessors and hostile proxies reject",()=>{const x=base();x.request.extra=true;assert.equal(preflight(x).code,"SHAPE_INVALID");const y=base();y.request.requestFingerprint="bad";assert.equal(preflight(y).code,"VALUE_INVALID");const z=base();Object.defineProperty(z.request,"text",{enumerable:true,get(){throw Error("trap")}});assert.equal(preflight(z).code,"SHAPE_INVALID");const p=new Proxy(base(),{ownKeys(){throw Error("trap")}});assert.deepEqual(preflight(p),{outcome:"blocked",code:"INPUT_SHAPE"});});
+
+test("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable actions",()=>{
+  const files=[
+    "../.github/workflows/belybuz-rights-recommendation-tests.yml",
+    "../.github/workflows/v7-security-tests.yml",
+    "../.github/workflows/worker-build-validation.yml"
+  ];
+  for(const path of files){
+    const source=readFileSync(new URL(path,import.meta.url),"utf8");
+    assert.ok(source.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"));
+    assert.ok(source.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"));
+    assert.ok(source.includes("persist-credentials: false"));
+    assert.ok(source.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
+  }
+});
