@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { handleAccountingRoute } from "../src/accounting-api.js";
 
-function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currency = "EUR" } = {}) {
+function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currency = "EUR", mutateBeforePostingUpdate = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE accounting_entities (
@@ -49,6 +49,9 @@ function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currenc
         all() { return { success: true, results: sqlite.prepare(sql).all(...params) }; },
         first() { return sqlite.prepare(sql).get(...params) ?? null; },
         run() {
+          if (mutateBeforePostingUpdate && sql.includes("UPDATE accounting_journals AS j")) {
+            sqlite.prepare("UPDATE accounting_journal_lines SET amount_cents=? WHERE id=?").run(900, "line-2");
+          }
           const result = sqlite.prepare(sql).run(...params);
           return { success: true, meta: { changes: Number(result.changes) } };
         }
@@ -96,5 +99,17 @@ test("posting accepts a balanced persisted draft only after independent approval
     const journal = sqlite.prepare("SELECT status,posted_by FROM accounting_journals WHERE id='journal-a'").get();
     assert.equal(journal.status, "POSTED");
     assert.equal(journal.posted_by, "approver-b");
+  } finally { sqlite.close(); }
+});
+
+test("posting atomically rechecks ledger integrity if persisted lines change after preflight", async () => {
+  const { DB, sqlite } = fixture({ mutateBeforePostingUpdate: true });
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "JOURNAL_POSTING_NOT_CONFIRMED");
+    const journal = sqlite.prepare("SELECT status,posted_by FROM accounting_journals WHERE id='journal-a'").get();
+    assert.equal(journal.status, "DRAFT");
+    assert.equal(journal.posted_by, null);
   } finally { sqlite.close(); }
 });
