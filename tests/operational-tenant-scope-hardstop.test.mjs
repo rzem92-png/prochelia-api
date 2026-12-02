@@ -358,3 +358,21 @@ test("job and platform audit/info endpoints enforce method allowlists before D1"
   }
   assert.equal(statements.length,0);
 });
+
+
+test("global finance export is contained, alias-safe and method-restricted before D1",async()=>{
+  const {statements,DB}=mockDb();
+  for(const path of ["/api/finance/export","/api/finance/%65xport","/api/finance/./export"]){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),{DB});
+    assert.equal(response.status,503,path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  const denied=await worker.fetch(new Request("https://example.test/api/finance/export",{method:"POST"}),{DB});
+  assert.equal(denied.status,405);
+  assert.equal(denied.headers.get("allow"),"GET");
+  assert.equal(statements.length,0);
+});
