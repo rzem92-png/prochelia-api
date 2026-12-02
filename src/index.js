@@ -2188,10 +2188,16 @@ async function registerIntegration(env, code, category, required, capabilities, 
 async function productionConfigCheck(env, { persist = false } = {}) {
   if (!env?.DB) throw new Error('DATABASE_REQUIRED');
   // Readiness GETs must inspect current state, not auto-create or mutate schema.
-  if (persist) {
-    await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
-  }
   const checks=[];
+  checks.push({code:'CONSOLIDATED_SCHEMA',status:await consolidatedSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'OPERATIONAL_SCHEMA',status:await operationalSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'STRATEGIC_SCHEMA',status:await strategicSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'FINAL_HARDENING_SCHEMA',status:await finalHardeningSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'SECURITY_SCHEMA',status:await securitySchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'NATIONAL_CONTINUITY_SCHEMA',status:await nationalContinuitySchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'COMMERCIAL_RECRUITMENT_SCHEMA',status:await commercialRecruitmentSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'MASTER_COMPLEMENT_SCHEMA',status:await masterComplementSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'PUBLIC_BRAND_SCHEMA',status:await publicBrandSchemaReady(env.DB)?'OK':'MISSING'});
   const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
@@ -3014,16 +3020,6 @@ handle = async function(request,env){
      aucune action vérifiable n'a réellement été exécutée
    - traçabilité des blocages de sécurité
    ============================================================================ */
-
-async function productionSafetySchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS production_security_events (
-    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, route TEXT, subject_hash TEXT,
-    decision TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
-  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_prod_sec_events_date ON production_security_events(event_type,created_at)`).run();
-}
 
 async function productionRateLimit(request,env){
   return productionRateLimitCore(request,env,json,VERSION);
