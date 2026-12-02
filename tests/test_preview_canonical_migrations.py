@@ -755,6 +755,27 @@ except sqlite3.IntegrityError as error:
     assert "ACCOUNTING_JOURNAL_NOT_BALANCED" in str(error)
 assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-unbalanced'").fetchone()[0] == "DRAFT"
 
+# A second independently posted source is reserved for the non-matching reversal test.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-posted-bad-source','t1','entity-a','MANUAL','2026-01-12','EUR','MANUAL','bad-source','acct-idem-bad-source','u1')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bps1','t1','entity-a','journal-posted-bad-source','acct-cash',1,'DEBIT',700,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('bps2','t1','entity-a','journal-posted-bad-source','acct-capital',2,'CREDIT',700,'EUR')"""
+)
+db.execute(
+    """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+       WHERE id='journal-posted-bad-source'"""
+)
+
 # A reversal must exactly mirror the posted original, including account, side, amount and currency.
 db.execute(
     """INSERT INTO accounting_journals
@@ -777,12 +798,25 @@ db.execute(
     """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
        WHERE id='journal-reversal'"""
 )
+
+# A second reversal intent is blocked even while the first reversal is already posted.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
+            idempotency_key,description,created_by,reversal_of_journal_id)
+           VALUES('journal-reversal-duplicate','t1','entity-a','REVERSAL','2026-01-13','EUR',
+                  'REVERSAL','journal-posted','acct-reversal-duplicate','Duplicate','u1','journal-posted')"""
+    )
+    raise AssertionError("duplicate reversal intent unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "accounting_journals.reversal_of_journal_id" in str(error)
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
         idempotency_key,description,created_by,reversal_of_journal_id)
        VALUES('journal-bad-reversal','t1','entity-a','REVERSAL','2026-01-13','EUR','REVERSAL',
-              'journal-posted','acct-reversal-2','Bad reversal','u1','journal-posted')"""
+              'journal-posted-bad-source','acct-reversal-2','Bad reversal','u1','journal-posted-bad-source')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
