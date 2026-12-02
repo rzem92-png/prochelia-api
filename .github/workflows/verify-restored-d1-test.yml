@@ -1,4 +1,4 @@
-name: PROCHÉLIA — vérifier la restauration D1 de test
+name: BELYBUZ — verify isolated D1 restore
 
 on:
   workflow_dispatch:

@@ -1,5 +1,5 @@
 /// =====================================================
-// PROCHÉLIA V7 - ROUTES ADDITIVES
+// BELYBUZ V7 - ROUTES ADDITIVES
 // =====================================================
 // Ces routes sont isolées.
 // Elles ne remplacent aucune route existante.
@@ -37,7 +37,7 @@ export async function handleV7Route(
           procheliaV7.version,
 
         module:
-          "PROCHÉLIA V7",
+          "BELYBUZ V7",
 
         mode:
           "additif",

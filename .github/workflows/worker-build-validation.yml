@@ -1,4 +1,4 @@
-name: PROCHÉLIA Worker build validation
+name: BELYBUZ Worker build validation
 
 on:
   pull_request:

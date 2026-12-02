@@ -1,4 +1,4 @@
-name: PROCHÉLIA — restaurer une sauvegarde R2 Preview dans D1 isolée
+name: BELYBUZ — restore Preview R2 backup to isolated D1
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-name: PROCHÉLIA — appliquer migrations D1 préproduction
+name: BELYBUZ — apply Preview D1 migrations (manual)
 
 on:
   workflow_dispatch:

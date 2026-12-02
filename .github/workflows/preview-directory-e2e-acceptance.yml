@@ -1,4 +1,4 @@
-name: PROCHÉLIA — Preview directory API end-to-end acceptance
+name: BELYBUZ Preview directory API end-to-end acceptance
 
 on:
   workflow_dispatch:

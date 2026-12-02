@@ -1,4 +1,4 @@
-name: PROCHÉLIA — comparer les volumes D1 sans modification
+name: BELYBUZ — compare D1 volumes (read-only)
 
 on:
   workflow_dispatch:

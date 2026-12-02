@@ -1,4 +1,4 @@
-name: PROCHÉLIA production backup configuration tests
+name: BELYBUZ Production backup configuration tests
 
 on:
   pull_request:
