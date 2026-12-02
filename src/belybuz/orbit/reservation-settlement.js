@@ -27,7 +27,7 @@ function validAmounts(value, currency) {
   const item = readRecord(value, ACTUAL_KEYS);
   return item && ACTUAL_KEYS.every(key => Object.hasOwn(item, key)) &&
     validInt(item.costMinor) && validInt(item.units) && validInt(item.durationSeconds) &&
-    validCurrency(item.currency) && item.currency === currency ? item : null;
+    validCurrency(item.currency) && item.currency === currency ? { costMinor: item.costMinor, units: item.units, durationSeconds: item.durationSeconds, currency: item.currency } : null;
 }
 
 function sameAmounts(a, b) {
