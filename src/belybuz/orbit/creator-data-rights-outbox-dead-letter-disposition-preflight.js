@@ -9,7 +9,7 @@ function evaluate(input){const x=snap(input,INPUT);if(!x)return blocked("INPUT_S
  if(s.purpose!=="creator_data_rights_outbox_dead_letter_disposition_preflight")return blocked("PURPOSE_INVALID");
  if(["tenantId","eventId","consumer"].some(k=>s[k]!==r[k]))return blocked("SCOPE_BINDING_INVALID");
  if(r.status!=="dead_letter_candidate")return blocked("STATUS_INVALID");
- if(r.attempt<1||r.maxAttempts<1||r.attempt<r.maxAttempts||r.attempt>100||r.maxAttempts>100)return blocked("ATTEMPT_POLICY_INVALID");
+ if(r.attempt<1||r.maxAttempts<1||r.attempt!==r.maxAttempts||r.attempt>100||r.maxAttempts>100)return blocked("ATTEMPT_POLICY_INVALID");
  if(r.firstFailedAtMs>r.lastFailedAtMs||r.lastFailedAtMs>now||p.reviewedAtMs<r.lastFailedAtMs||p.reviewedAtMs>now+30000)return blocked("TIME_INVALID");
  if(p.disposition!=="retain_for_review"&&p.disposition!=="eligible_for_manual_retry_review")return blocked("DISPOSITION_INVALID");
  const nonRetryable=["permanent_failure","invalid_payload","authorization_denied"];
