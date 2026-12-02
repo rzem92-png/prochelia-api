@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Read-only tenant-ownership preflight for an exported SQLite/D1 snapshot.
+
+Never assigns tenants, changes schema, updates rows, or emits row data. Every
+table must be explicitly classified in a reviewed JSON manifest before the
+snapshot can be reported ready for a separate ownership-reconciliation phase.
+"""
+from __future__ import annotations
+import argparse, json, sqlite3, sys
+from collections import Counter
+from pathlib import Path
+from urllib.parse import quote
+
+CLASSES = {"GLOBAL", "TENANT_OWNED", "PARENT_INHERITED", "USER_PRIVATE", "PLATFORM_INTERNAL"}
+
+def ident(value: str) -> str:
+    return '"' + value.replace('"', '""') + '"'
+
+def load_manifest(path: Path | None) -> dict:
+    if path is None:
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("MANIFEST_READ_FAILED") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("tables", {}), dict):
+        raise ValueError("MANIFEST_SHAPE_INVALID")
+    return payload.get("tables", {})
+
+def inspect_database(database: Path, manifest: dict) -> dict:
+    if not database.is_file():
+        raise ValueError("DATABASE_FILE_REQUIRED")
+    uri = "file:" + quote(str(database.resolve()), safe="/:") + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True)
+    connection.row_factory = sqlite3.Row
+    issues = []
+    try:
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("BEGIN")
+        tables = [row["name"] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )]
+        table_set = set(tables)
+        for missing in sorted(set(manifest) - table_set):
+            issues.append({"code": "MANIFEST_TABLE_MISSING", "table": missing})
+        reports, unclassified = [], []
+        for table in tables:
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({ident(table)})")}
+            foreign_keys = [{"from": row["from"], "table": row["table"], "to": row["to"]}
+                for row in connection.execute(f"PRAGMA foreign_key_list({ident(table)})")]
+            count = int(connection.execute(f"SELECT COUNT(*) FROM {ident(table)}").fetchone()[0])
+            entry = manifest.get(table)
+            classification = entry.get("classification") if isinstance(entry, dict) else None
+            if classification not in CLASSES:
+                classification = "UNCLASSIFIED"
+                unclassified.append(table)
+                issues.append({"code": "TABLE_CLASSIFICATION_REQUIRED", "table": table})
+            if classification == "TENANT_OWNED":
+                column = entry.get("tenant_column", "tenant_id")
+                if column not in columns:
+                    issues.append({"code": "TENANT_COLUMN_MISSING", "table": table, "column": column})
+                elif not any(fk["from"] == column and fk["table"] == "tenants" and fk["to"] == "id" for fk in foreign_keys):
+                    issues.append({"code": "TENANT_FOREIGN_KEY_REQUIRED", "table": table, "column": column})
+            elif classification == "PARENT_INHERITED":
+                parent, child_fk, parent_key = entry.get("parent_table"), entry.get("child_fk"), entry.get("parent_key", "id")
+                if not all(isinstance(value, str) and value for value in (parent, child_fk, parent_key)):
+                    issues.append({"code": "PARENT_RELATIONSHIP_REQUIRED", "table": table})
+                elif parent not in table_set or child_fk not in columns:
+                    issues.append({"code": "PARENT_RELATIONSHIP_COLUMN_MISSING", "table": table})
+                else:
+                    parent_columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({ident(parent)})")}
+                    relation = any(fk["from"] == child_fk and fk["table"] == parent and fk["to"] == parent_key for fk in foreign_keys)
+                    if parent_key not in parent_columns or not relation:
+                        issues.append({"code": "PARENT_FOREIGN_KEY_REQUIRED", "table": table, "parent_table": parent})
+            elif classification == "USER_PRIVATE":
+                column = entry.get("owner_column", "user_id")
+                if column not in columns:
+                    issues.append({"code": "USER_OWNER_COLUMN_MISSING", "table": table, "column": column})
+            elif classification in {"GLOBAL", "PLATFORM_INTERNAL"}:
+                rationale = entry.get("rationale", "")
+                if not isinstance(rationale, str) or len(rationale.strip()) < 12:
+                    issues.append({"code": "CLASSIFICATION_RATIONALE_REQUIRED", "table": table})
+            reports.append({"table": table, "classification": classification, "row_count": count,
+                "columns": sorted(columns), "foreign_keys": foreign_keys})
+        fk_violations = Counter()
+        for row in connection.execute("PRAGMA foreign_key_check"):
+            fk_violations[row["table"]] += 1
+        for table, count in sorted(fk_violations.items()):
+            issues.append({"code": "FOREIGN_KEY_VIOLATIONS", "table": table, "count": count})
+        quick = [row[0] for row in connection.execute("PRAGMA quick_check")]
+        if quick != ["ok"]:
+            issues.append({"code": "SQLITE_QUICK_CHECK_FAILED", "result": quick[:10]})
+        return {"format": "BELYBUZ_TENANT_OWNERSHIP_PREFLIGHT_V1", "read_only": True,
+            "no_row_values_emitted": True, "database_tables": len(tables),
+            "classified_tables": len(tables) - len(unclassified), "unclassified_tables": sorted(unclassified),
+            "foreign_key_violation_tables": len(fk_violations), "quick_check": "ok" if quick == ["ok"] else "failed",
+            "tables": reports, "issues": issues, "ready_for_ownership_reconciliation": not issues and not unclassified}
+    finally:
+        try: connection.rollback()
+        finally: connection.close()
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", required=True, type=Path, help="Local exported SQLite/D1 snapshot; opened read-only")
+    parser.add_argument("--manifest", type=Path, help="Reviewed JSON table-classification manifest")
+    args = parser.parse_args()
+    try:
+        report = inspect_database(args.database, load_manifest(args.manifest))
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
+        return 2
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2))
+    return 0 if report["ready_for_ownership_reconciliation"] else 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
