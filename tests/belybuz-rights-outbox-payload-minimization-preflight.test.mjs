@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { creatorDataRightsOutboxPayloadMinimizationPreflight as preflight } from "../src/belybuz/orbit/creator-data-rights-outbox-payload-minimization-preflight.js";
@@ -7,3 +8,11 @@ test("rejects extra keys including free text or personal data",()=>{const x=base
 test("strictly binds tenant, event, and consumer",()=>{for(const key of ["tenantId","eventId","consumer"]){const x=base();x.payload[key]="other";assert.equal(preflight(x).code,"SCOPE_BINDING_INVALID");}});
 test("rejects malformed fingerprints and invalid version/time",()=>{let x=base();x.payload.requestFingerprint="bad";assert.equal(preflight(x).code,"VALUE_INVALID");x=base();x.payload.schemaVersion=2;assert.equal(preflight(x).code,"VALUE_INVALID");x=base();x.payload.occurredAtMs=1001;assert.equal(preflight(x).code,"FUTURE_EVENT");});
 test("rejects wrong purpose and malformed input",()=>{const x=base();x.scope.purpose="wrong";assert.equal(preflight(x).code,"PURPOSE_INVALID");assert.equal(preflight(null).code,"INPUT_SHAPE");});
+
+test("payload workflow uses exact-head checkout and immutable actions", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/belybuz-rights-recommendation-tests.yml", import.meta.url), "utf8");
+  assert.ok(workflow.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"));
+  assert.ok(workflow.includes("actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"));
+  assert.ok(workflow.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
+  assert.ok(workflow.includes("persist-credentials: false"));
+});
