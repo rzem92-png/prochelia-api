@@ -57,3 +57,9 @@ test("Preview backup token assignments close the command substitution and quoted
   assert.equal(lines.length, 2);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
 });
+
+
+test("Preview backup uses an exact Wrangler CLI version",()=>{
+  assert.match(workflow,/wrangler@4\.169\.0/);
+  assert.doesNotMatch(workflow,/wrangler@4(?!\.169\.0)/);
+});
