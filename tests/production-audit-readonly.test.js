@@ -22,7 +22,7 @@ test("GET final audit handler is read-only", () => {
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
-  assert.doesNotMatch(body, /await journal\\(/);
+  assert.ok(!body.includes("await journal("));
   assert.doesNotMatch(body, /INSERT INTO system_config_checks/);
   assert.match(body, /GET audit endpoint is intentionally read-only/);
 });
