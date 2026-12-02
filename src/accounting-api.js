@@ -409,15 +409,15 @@ async function postJournal(request, env, auth, journalId) {
         lines.some(line => line.tenant_id !== auth.tenant.id ||
           line.entity_id !== journal.entity_id ||
           !["DEBIT", "CREDIT"].includes(line.side) ||
-          !Number.isSafeInteger(Number(line.amount_cents)) || Number(line.amount_cents) <= 0 ||
+          !Number.isSafeInteger(line.amount_cents) || line.amount_cents <= 0 ||
           line.currency !== journal.currency)) {
       return reply({ ok: false, error: "JOURNAL_POSTING_LINES_INVALID" }, 409);
     }
     let debit = 0;
     let credit = 0;
     for (const line of lines) {
-      if (line.side === "DEBIT") debit += Number(line.amount_cents);
-      else credit += Number(line.amount_cents);
+      if (line.side === "DEBIT") debit += line.amount_cents;
+      else credit += line.amount_cents;
       if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) {
         return reply({ ok: false, error: "JOURNAL_POSTING_TOTAL_OUT_OF_RANGE" }, 409);
       }
@@ -432,9 +432,37 @@ async function postJournal(request, env, auth, journalId) {
   }
 
   try {
-    const result = await env.DB.prepare(
-      "UPDATE accounting_journals SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='DRAFT'"
-    ).bind(auth.user.id, journalId, auth.tenant.id).run();
+    const result = await env.DB.prepare(`
+      UPDATE accounting_journals AS j
+         SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP
+       WHERE j.id=? AND j.tenant_id=? AND j.status='DRAFT' AND j.created_by<>?
+         AND EXISTS (
+           SELECT 1 FROM accounting_entities e
+            WHERE e.id=j.entity_id AND e.tenant_id=j.tenant_id AND e.status='ACTIVE'
+         )
+         AND (SELECT COUNT(*) FROM accounting_journal_lines l WHERE l.journal_id=j.id) BETWEEN 2 AND 100
+         AND NOT EXISTS (
+           SELECT 1
+             FROM accounting_journal_lines l
+             LEFT JOIN accounting_accounts a
+               ON a.id=l.account_id AND a.tenant_id=l.tenant_id AND a.entity_id=l.entity_id
+            WHERE l.journal_id=j.id
+              AND (
+                l.tenant_id<>j.tenant_id OR l.entity_id<>j.entity_id OR
+                l.side IS NULL OR l.side NOT IN ('DEBIT','CREDIT') OR
+                typeof(l.amount_cents)<>'integer' OR l.amount_cents<=0 OR
+                l.currency IS NULL OR l.currency<>j.currency OR
+                a.id IS NULL OR a.is_active IS NULL OR a.is_active<>1
+              )
+         )
+         AND (
+           SELECT COALESCE(SUM(CASE WHEN l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0)
+             FROM accounting_journal_lines l WHERE l.journal_id=j.id
+         ) = (
+           SELECT COALESCE(SUM(CASE WHEN l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0)
+             FROM accounting_journal_lines l WHERE l.journal_id=j.id
+         )
+    `).bind(auth.user.id, journalId, auth.tenant.id, auth.user.id).run();
     if (result?.success !== true || Number(result?.meta?.changes || 0) !== 1) {
       return reply({ ok: false, error: "JOURNAL_POSTING_NOT_CONFIRMED" }, 503);
     }
