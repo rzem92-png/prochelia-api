@@ -2690,6 +2690,7 @@ async function handle(request,env){
 export default {
   fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
+    if (env?.BACKUP_AUTOMATION_ENABLED !== 'true') return;
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }
@@ -2730,6 +2731,7 @@ async function backupTables(env){
   return (r.results||[]).map(x=>String(x.name));
 }
 async function runNationalBackup(env,trigger='MANUAL'){
+  if (env?.BACKUP_AUTOMATION_ENABLED !== 'true') throw new Error('BACKUP_AUTOMATION_DISABLED');
   if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   if(!env.BACKUP_BUCKET) throw new Error('BACKUP_R2_NOT_CONFIGURED');
   const secret=env.BACKUP_ENCRYPTION_KEY;
@@ -3144,7 +3146,18 @@ handle = async function(request,env){
       '/api/jobs/process':['POST'],
       '/api/system/final-audit':['GET'],
       '/api/system/production-check':['GET'],
-      '/api/consolidated/info':['GET']
+      '/api/consolidated/info':['GET'],
+    '/api/system/scale':['GET'],
+    '/api/system/backups':['GET'],
+    '/api/system/backup/run':['POST'],
+    '/api/security/identity/start':['POST'],
+    '/api/security/presence':['POST'],
+    '/api/security/code/verify':['POST'],
+    '/api/security/resend':['POST'],
+    '/api/security/client-code':['GET'],
+    '/api/copilot/commercial/playbook':['POST'],
+    '/api/copilot/recruitment/sheet':['POST'],
+    '/api/brand/clearance':['POST']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
