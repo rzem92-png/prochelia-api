@@ -328,7 +328,7 @@ db.execute(
 )
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-expired", "t2", "b@example.test", "g" * 64, "MEMBER", "u2", "2000-01-01"),
+    ("i-expired", "t2", "b@example.test", "7" * 64, "MEMBER", "u2", "2000-01-01"),
 )
 try:
     db.execute(
