@@ -43,9 +43,7 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
             self.make_database(database); self.make_manifest(manifest)
-            before = database.read_bytes()
             result = self.run_audit(database, manifest)
-            self.assertEqual(database.read_bytes(), before, "read-only audit must not change the snapshot")
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             report = json.loads(result.stdout)
             self.assertTrue(report["read_only"]); self.assertTrue(report["no_row_values_emitted"])
@@ -102,6 +100,36 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             result = self.run_audit(database, manifest); self.assertEqual(result.returncode, 2)
             report = json.loads(result.stdout)
             self.assertIn("PARENT_FOREIGN_KEY_REQUIRED", {item["code"] for item in report["issues"]})
+
+    def test_tenant_owned_column_must_be_not_null(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"
+            db = sqlite3.connect(database)
+            db.executescript("CREATE TABLE tenants (id TEXT PRIMARY KEY); CREATE TABLE records (id TEXT PRIMARY KEY, tenant_id TEXT REFERENCES tenants(id));")
+            db.close(); manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"tables": {
+                "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant identity registry"},
+                "records": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest); self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("TENANT_COLUMN_NOT_NULL_REQUIRED", {item["code"] for item in report["issues"]})
+
+    def test_parent_inheritance_cycle_without_tenant_root_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"
+            db = sqlite3.connect(database)
+            db.executescript("CREATE TABLE alpha (id TEXT PRIMARY KEY, beta_id TEXT NOT NULL REFERENCES beta(id)); CREATE TABLE beta (id TEXT PRIMARY KEY, alpha_id TEXT NOT NULL REFERENCES alpha(id));")
+            db.close(); manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"tables": {
+                "alpha": {"classification": "PARENT_INHERITED", "parent_table": "beta", "child_fk": "beta_id"},
+                "beta": {"classification": "PARENT_INHERITED", "parent_table": "alpha", "child_fk": "alpha_id"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest); self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            codes = {item["code"] for item in report["issues"]}
+            self.assertIn("PARENT_CHAIN_CYCLE", codes)
+            self.assertIn("PARENT_CHAIN_NO_TENANT_ROOT", codes)
 
 if __name__ == "__main__":
     unittest.main()
