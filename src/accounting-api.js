@@ -296,6 +296,44 @@ async function getJournalLines(env, tenantId, journalId) {
   return result.results || [];
 }
 
+// Reversal creation/replay is financially sensitive: unlike ordinary display
+// reads, it must never treat an unsuccessful or partial D1 result as a valid
+// empty/short line set. Validate the complete immutable posted source before
+// deriving or acknowledging an inverse journal.
+async function getJournalLinesForReversal(env, tenantId, journal) {
+  let result;
+  try {
+    result = await env.DB.prepare(
+      "SELECT id,journal_id,tenant_id,entity_id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
+    ).bind(journal.id, tenantId).all();
+  } catch {
+    throw new Error("REVERSAL_LINES_UNAVAILABLE");
+  }
+  if (result?.success !== true || !Array.isArray(result.results) ||
+      result.results.length < 2 || result.results.length > 100) {
+    throw new Error("REVERSAL_LINES_UNAVAILABLE");
+  }
+  const ids = new Set();
+  for (let index = 0; index < result.results.length; index++) {
+    const line = result.results[index];
+    if (!line || typeof line !== "object" || Array.isArray(line) ||
+        typeof line.id !== "string" || !line.id || ids.has(line.id) ||
+        line.journal_id !== journal.id ||
+        line.tenant_id !== tenantId ||
+        line.entity_id !== journal.entity_id ||
+        typeof line.account_id !== "string" || !line.account_id ||
+        !Number.isSafeInteger(line.line_number) || line.line_number !== index + 1 ||
+        !["DEBIT", "CREDIT"].includes(line.side) ||
+        !Number.isSafeInteger(line.amount_cents) || line.amount_cents <= 0 ||
+        line.currency !== journal.currency ||
+        (line.description !== null && typeof line.description !== "string")) {
+      throw new Error("REVERSAL_LINES_UNAVAILABLE");
+    }
+    ids.add(line.id);
+  }
+  return result.results;
+}
+
 async function sameJournalPayload(env, tenantId, existing, value) {
   const lines = await getJournalLines(env, tenantId, existing.id);
   const sameHeader = existing.entity_id === value.entityId &&
@@ -472,9 +510,14 @@ async function postJournal(request, env, auth, journalId) {
   }
 }
 
-async function exactReversalReplayResponse(env, tenantId, original, journalId, reason, prior) {
+async function exactReversalReplayResponse(env, tenantId, original, journalId, reason, idempotencyKey, prior) {
   if (!prior) return null;
-  const headerMatches = prior.source_type === "REVERSAL" &&
+  const headerMatches = typeof prior.id === "string" && prior.id.length > 0 &&
+    prior.tenant_id === tenantId &&
+    typeof prior.created_by === "string" && prior.created_by.length > 0 &&
+    prior.idempotency_key === idempotencyKey &&
+    prior.journal_code === "REVERSAL" &&
+    prior.source_type === "REVERSAL" &&
     prior.source_id === journalId &&
     prior.reversal_of_journal_id === journalId &&
     prior.entity_id === original.entity_id &&
@@ -487,22 +530,19 @@ async function exactReversalReplayResponse(env, tenantId, original, journalId, r
   let originalLines;
   try {
     [priorLines, originalLines] = await Promise.all([
-      getJournalLines(env, tenantId, prior.id),
-      getJournalLines(env, tenantId, journalId)
+      getJournalLinesForReversal(env, tenantId, prior),
+      getJournalLinesForReversal(env, tenantId, original)
     ]);
   } catch {
     return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
   }
 
-  const exactReplay = Array.isArray(originalLines) && originalLines.length >= 2 &&
-    Array.isArray(priorLines) && priorLines.length === originalLines.length &&
+  const exactReplay = priorLines.length === originalLines.length &&
     priorLines.every((line, index) =>
-      line.tenant_id === tenantId &&
-      line.entity_id === original.entity_id &&
       line.line_number === originalLines[index].line_number &&
       line.account_id === originalLines[index].account_id &&
       line.side === (originalLines[index].side === "DEBIT" ? "CREDIT" : "DEBIT") &&
-      Number(line.amount_cents) === Number(originalLines[index].amount_cents) &&
+      line.amount_cents === originalLines[index].amount_cents &&
       line.currency === original.currency &&
       line.description === "Reversal of " + journalId
     );
@@ -516,7 +556,6 @@ async function exactReversalReplayResponse(env, tenantId, original, journalId, r
     idempotent_replay: true
   });
 }
-
 async function reverseJournal(request, env, auth, journalId) {
   if (!roleAllowed(auth, WRITE_ROLES)) return reply({ ok: false, error: "FORBIDDEN" }, 403);
   const parsed = await boundedJson(request, 8192);
@@ -524,21 +563,43 @@ async function reverseJournal(request, env, auth, journalId) {
   const reason = cleanText(parsed.value.reason, 500);
   const idempotencyKey = cleanText(parsed.value.idempotency_key, 200);
   if (!reason || !idempotencyKey) return reply({ ok: false, error: "REVERSAL_REASON_AND_IDEMPOTENCY_REQUIRED" }, 400);
-  const original = await getJournal(env, auth.tenant.id, journalId);
+  let original;
+  try {
+    original = await getJournal(env, auth.tenant.id, journalId);
+  } catch {
+    return reply({ ok: false, error: "REVERSAL_SOURCE_UNAVAILABLE" }, 503);
+  }
   if (!original) return reply({ ok: false, error: "JOURNAL_NOT_FOUND" }, 404);
+  if (original.id !== journalId || original.tenant_id !== auth.tenant.id ||
+      typeof original.entity_id !== "string" || !original.entity_id ||
+      !validCurrency(original.currency)) {
+    return reply({ ok: false, error: "REVERSAL_SOURCE_UNAVAILABLE" }, 503);
+  }
   if (original.status !== "POSTED") return reply({ ok: false, error: "ONLY_POSTED_JOURNALS_CAN_BE_REVERSED" }, 409);
 
-  const prior = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
-  if (prior) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, prior);
+  let prior;
+  try {
+    prior = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
+  } catch {
+    return reply({ ok: false, error: "REVERSAL_IDEMPOTENCY_LOOKUP_UNAVAILABLE" }, 503);
+  }
+  if (prior) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, idempotencyKey, prior);
 
-  const already = await env.DB.prepare(
-    "SELECT id FROM accounting_journals WHERE tenant_id=? AND reversal_of_journal_id=? LIMIT 1"
-  ).bind(auth.tenant.id, journalId).first();
+  let already;
+  try {
+    already = await env.DB.prepare(
+      "SELECT id FROM accounting_journals WHERE tenant_id=? AND reversal_of_journal_id=? LIMIT 1"
+    ).bind(auth.tenant.id, journalId).first();
+  } catch {
+    return reply({ ok: false, error: "REVERSAL_INTENT_LOOKUP_UNAVAILABLE" }, 503);
+  }
   if (already) return reply({ ok: false, error: "REVERSAL_ALREADY_EXISTS" }, 409);
 
-  const originalLines = await getJournalLines(env, auth.tenant.id, journalId);
-  if (!Array.isArray(originalLines) || originalLines.length < 2) {
-    return reply({ ok: false, error: "ORIGINAL_JOURNAL_LINES_MISSING" }, 409);
+  let originalLines;
+  try {
+    originalLines = await getJournalLinesForReversal(env, auth.tenant.id, original);
+  } catch {
+    return reply({ ok: false, error: "ORIGINAL_JOURNAL_LINES_UNAVAILABLE" }, 503);
   }
   const reversalId = crypto.randomUUID();
   const today = new Date().toISOString().slice(0, 10);
@@ -567,7 +628,7 @@ async function reverseJournal(request, env, auth, journalId) {
     } catch {
       return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
     }
-    if (raced) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, raced);
+    if (raced) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, idempotencyKey, raced);
     return reply({ ok: false, error: "REVERSAL_DRAFT_CREATE_REJECTED" }, 409);
   }
 }
