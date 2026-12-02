@@ -7,6 +7,59 @@
 
 import { procheliaV7 } from "./v7.js";
 
+const V7_MAX_JSON_BYTES = 16 * 1024;
+
+async function readBoundedJson(request) {
+  const contentType = request.headers.get("content-type") ?? "";
+  const mediaType = contentType.split(";", 1)[0].trim().toLowerCase();
+  const isJson = mediaType === "application/json" ||
+    (mediaType.startsWith("application/") && mediaType.endsWith("+json"));
+  if (!isJson) {
+    return { response: Response.json({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, { status: 415 }) };
+  }
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > V7_MAX_JSON_BYTES) {
+    return { response: Response.json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, { status: 413 }) };
+  }
+  if (!request.body) return { response: Response.json({ ok: false, error: "JSON_BODY_REQUIRED" }, { status: 400 }) };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > V7_MAX_JSON_BYTES) {
+        await reader.cancel().catch(() => {});
+        return { response: Response.json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, { status: 413 }) };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { response: Response.json({ ok: false, error: "REQUEST_BODY_READ_FAILED" }, { status: 400 }) };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return { response: Response.json({ ok: false, error: "INVALID_JSON" }, { status: 400 }) };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { response: Response.json({ ok: false, error: "JSON_OBJECT_REQUIRED" }, { status: 400 }) };
+  }
+  const normalized = new Request(request.url, {
+    method: "POST",
+    headers: request.headers,
+    body: JSON.stringify(parsed)
+  });
+  normalized.headers.delete("content-length");
+  return { request: normalized };
+}
+
 export async function handleV7Route(
   request,
   env,
@@ -19,6 +72,11 @@ export async function handleV7Route(
     const method =
       request.method.toUpperCase();
 
+    if (method === "POST" && path.startsWith("/api/v7/")) {
+      const bounded = await readBoundedJson(request);
+      if (bounded.response) return bounded.response;
+      request = bounded.request;
+    }
 
     // =================================================
     // STATUT V7
