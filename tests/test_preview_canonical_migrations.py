@@ -406,6 +406,14 @@ try:
 except sqlite3.IntegrityError as error:
     assert "TENANT_INVITATION_EVIDENCE_INVALID" in str(error)
 
+# Tenant creator identity is an immutable authority/audit anchor.
+try:
+    db.execute("UPDATE tenants SET created_by_user_id='u2' WHERE id='t1'")
+    raise AssertionError("tenant creator identity unexpectedly mutable")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_CREATOR_IMMUTABLE" in str(error)
+assert db.execute("SELECT created_by_user_id FROM tenants WHERE id='t1'").fetchone()[0] == "u1"
+
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
     ("i-expired", "t2", "expired-legacy@example.test", "7" * 64, "MEMBER", "u2", "2000-01-01"),
