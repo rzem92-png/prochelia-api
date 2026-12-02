@@ -101,9 +101,6 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertIn("PARENT_FOREIGN_KEY_REQUIRED", {item["code"] for item in report["issues"]})
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_tenant_owned_column_must_be_not_null(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); database = root / "snapshot.sqlite"
@@ -133,3 +130,6 @@ if __name__ == "__main__":
             codes = {item["code"] for item in report["issues"]}
             self.assertIn("PARENT_CHAIN_CYCLE", codes)
             self.assertIn("PARENT_CHAIN_NO_TENANT_ROOT", codes)
+
+if __name__ == "__main__":
+    unittest.main()
