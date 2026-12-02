@@ -531,6 +531,17 @@ db.execute(
     ("entity-a", "t1", "Entity A", "FR", "EUR"),
 )
 
+# A viewer is a real tenant member but cannot create an accounting journal.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+           VALUES('journal-viewer-create','t1','entity-a','MANUAL','2026-01-08','EUR','MANUAL','viewer-source','viewer-idem','u3')"""
+    )
+    raise AssertionError("VIEWER unexpectedly created an accounting journal")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CREATOR_NOT_ACTIVE_TENANT_MEMBER" in str(error)
+
 # Direct SQL cannot insert or mutate a journal into a non-base currency.
 try:
     db.execute(
