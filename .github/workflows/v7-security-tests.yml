@@ -6,6 +6,7 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "src/production-rate-limit.js"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
