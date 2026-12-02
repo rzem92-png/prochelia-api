@@ -10,7 +10,10 @@ on:
       - "tests/*-schema-readiness.test.js"
       - "tests/consolidated-dispatch-no-ddl.test.js"
       - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
       - "src/tenant-resource-authorization.js"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
@@ -30,7 +33,10 @@ on:
       - "tests/*-schema-readiness.test.js"
       - "tests/consolidated-dispatch-no-ddl.test.js"
       - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
       - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
       - "src/tenant-resource-authorization.js"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
@@ -62,7 +68,7 @@ jobs:
       - name: Run V7 authorization regression tests
         run: node --experimental-default-type=module --test tests/v7-security.test.js tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs
       - name: Run clean-main support, payment, rate-limit and finance integrity tests
-        run: node --experimental-default-type=module --test tests/support-tenant-scope-hardstop.test.mjs tests/payment-schema-readiness.test.js tests/production-rate-limit.test.mjs tests/finance-read-integrity.test.js tests/tenant-resource-authorization.test.mjs tests/operational-tenant-scope-hardstop.test.mjs
+        run: node --experimental-default-type=module --test tests/support-tenant-scope-hardstop.test.mjs tests/payment-schema-readiness.test.js tests/production-rate-limit.test.mjs tests/canonical-route-path.test.mjs tests/finance-read-integrity.test.js tests/tenant-resource-authorization.test.mjs tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run read-only schema readiness and no-runtime-DDL regressions
         run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
       - name: Run backup snapshot and finance tenant-denial regressions
