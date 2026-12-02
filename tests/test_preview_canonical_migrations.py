@@ -338,6 +338,19 @@ try:
 except sqlite3.IntegrityError as error:
     assert "TENANT_INVITATION_EXPIRED" in str(error)
 assert db.execute("SELECT status FROM tenant_invitations WHERE id='i-expired'").fetchone()[0] == "PENDING"
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-invalid-expiry", "t2", "b@example.test", "8" * 64, "MEMBER", "u2", "not-a-date"),
+)
+try:
+    db.execute(
+        "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-invalid-expiry'"
+    )
+    raise AssertionError("invitation with invalid expiry unexpectedly accepted")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRED" in str(error)
+assert db.execute("SELECT status FROM tenant_invitations WHERE id='i-invalid-expiry'").fetchone()[0] == "PENDING"
+
 
 try:
     db.execute("UPDATE tenant_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='i1'")
