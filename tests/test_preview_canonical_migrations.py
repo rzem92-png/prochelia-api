@@ -520,7 +520,7 @@ assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id=
 # Billing may create drafts; viewers may read but cannot create or post.
 db.execute(
     "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
-    ("m-accounting-billing", "t1", "u1", "BILLING", "ACTIVE"),
+    ("m-accounting-billing", "t1", "u4", "BILLING", "ACTIVE"),
 )
 db.execute(
     "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
@@ -547,7 +547,7 @@ try:
     db.execute(
         """INSERT INTO accounting_journals
            (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-           VALUES('journal-fx-insert','t1','entity-a','MANUAL','2026-01-09','USD','MANUAL','fx-source','fx-idem-1','u1')"""
+           VALUES('journal-fx-insert','t1','entity-a','MANUAL','2026-01-09','USD','MANUAL','fx-source','fx-idem-1','u4')"""
     )
     raise AssertionError("foreign-currency journal unexpectedly inserted")
 except sqlite3.IntegrityError as error:
@@ -556,7 +556,7 @@ except sqlite3.IntegrityError as error:
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-fx-update','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-2','u1')"""
+       VALUES('journal-fx-update','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-2','u4')"""
 )
 try:
     db.execute("UPDATE accounting_journals SET currency='USD' WHERE id='journal-fx-update'")
@@ -592,7 +592,7 @@ except sqlite3.IntegrityError:
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-fx-post','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-3','u1')"""
+       VALUES('journal-fx-post','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-3','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -626,7 +626,7 @@ try:
             idempotency_key,status,created_by,posted_by,posted_at)
            VALUES(?,?,?,?,?,?,?,?,?,'POSTED',?,?,CURRENT_TIMESTAMP)""",
         ("journal-direct-post", "t1", "entity-a", "MANUAL", "2026-01-10", "EUR",
-         "MANUAL", "source-direct", "idem-direct", "u1", "u2"),
+         "MANUAL", "source-direct", "idem-direct", "u4", "u2"),
     )
     raise AssertionError("direct POSTED journal insertion unexpectedly allowed")
 except sqlite3.IntegrityError as error:
@@ -638,7 +638,7 @@ db.execute(
         idempotency_key,description,status,created_by)
        VALUES(?,?,?,?,?,?,?,?,?,?,'DRAFT',?)""",
     ("journal-posted", "t1", "entity-a", "MANUAL", "2026-01-10", "EUR",
-     "MANUAL", "source-posted", "acct-idem-1", "Opening entry", "u1"),
+     "MANUAL", "source-posted", "acct-idem-1", "Opening entry", "u4"),
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -671,7 +671,7 @@ db.execute(
 )
 try:
     db.execute(
-        """UPDATE accounting_journals SET status='POSTED',posted_by='u1',posted_at=CURRENT_TIMESTAMP
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u4',posted_at=CURRENT_TIMESTAMP
            WHERE id='journal-billing-poster'"""
     )
     raise AssertionError("BILLING member unexpectedly posted an accounting journal")
@@ -698,7 +698,7 @@ except sqlite3.IntegrityError:
     pass
 try:
     db.execute(
-        """UPDATE accounting_journals SET status='POSTED',posted_by='u1',posted_at=CURRENT_TIMESTAMP
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u4',posted_at=CURRENT_TIMESTAMP
            WHERE id='journal-posted'"""
     )
     raise AssertionError("journal creator self-approval unexpectedly allowed")
@@ -733,7 +733,7 @@ for sql, marker in [
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-unbalanced','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','source-unbalanced','acct-idem-2','u1')"""
+       VALUES('journal-unbalanced','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','source-unbalanced','acct-idem-2','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -759,7 +759,7 @@ assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-unba
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-posted-bad-source','t1','entity-a','MANUAL','2026-01-12','EUR','MANUAL','bad-source','acct-idem-bad-source','u1')"""
+       VALUES('journal-posted-bad-source','t1','entity-a','MANUAL','2026-01-12','EUR','MANUAL','bad-source','acct-idem-bad-source','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -782,7 +782,7 @@ db.execute(
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
         idempotency_key,description,created_by,reversal_of_journal_id)
        VALUES('journal-reversal','t1','entity-a','REVERSAL','2026-01-12','EUR','REVERSAL',
-              'journal-posted','acct-reversal-1','Exact reversal','u1','journal-posted')"""
+              'journal-posted','acct-reversal-1','Exact reversal','u4','journal-posted')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -806,7 +806,7 @@ try:
            (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
             idempotency_key,description,created_by,reversal_of_journal_id)
            VALUES('journal-reversal-duplicate','t1','entity-a','REVERSAL','2026-01-13','EUR',
-                  'REVERSAL','journal-posted','acct-reversal-duplicate','Duplicate','u1','journal-posted')"""
+                  'REVERSAL','journal-posted','acct-reversal-duplicate','Duplicate','u4','journal-posted')"""
     )
     raise AssertionError("duplicate reversal intent unexpectedly allowed")
 except sqlite3.IntegrityError as error:
@@ -816,7 +816,7 @@ db.execute(
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
         idempotency_key,description,created_by,reversal_of_journal_id)
        VALUES('journal-bad-reversal','t1','entity-a','REVERSAL','2026-01-13','EUR','REVERSAL',
-              'journal-posted-bad-source','acct-reversal-2','Bad reversal','u1','journal-posted-bad-source')"""
+              'journal-posted-bad-source','acct-reversal-2','Bad reversal','u4','journal-posted-bad-source')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -842,7 +842,7 @@ assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-bad-
 db.execute(
     """INSERT INTO accounting_journals
        (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-       VALUES('journal-inactive-account','t1','entity-a','MANUAL','2026-01-14','EUR','MANUAL','source-inactive','acct-idem-3','u1')"""
+       VALUES('journal-inactive-account','t1','entity-a','MANUAL','2026-01-14','EUR','MANUAL','source-inactive','acct-idem-3','u4')"""
 )
 db.execute(
     """INSERT INTO accounting_journal_lines
@@ -913,7 +913,7 @@ try:
     db.execute(
         """INSERT INTO accounting_journals
            (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
-           VALUES('journal-suspended-tenant','t1','entity-a','MANUAL','2026-01-15','EUR','MANUAL','source-suspended','acct-idem-suspended','u1')"""
+           VALUES('journal-suspended-tenant','t1','entity-a','MANUAL','2026-01-15','EUR','MANUAL','source-suspended','acct-idem-suspended','u4')"""
     )
     raise AssertionError("journal creation for a suspended tenant unexpectedly allowed")
 except sqlite3.IntegrityError as error:
