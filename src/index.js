@@ -3727,7 +3727,12 @@ handle = async function(request,env){
       '/api/intervenants':['GET'],
       '/api/security/identity/approve':['POST'],
       '/api/security/mission/prepare':['POST'],
-      '/api/security/status':['GET']
+      '/api/security/status':['GET'],
+      '/api/copilot/next-actions':['GET'],
+      '/api/copilot/commercial/prospect':['POST'],
+      '/api/copilot/commercial/prospect-sheet':['POST'],
+      '/api/copilot/recruitment/candidate':['POST'],
+      '/api/copilot/growth-dashboard':['GET']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
