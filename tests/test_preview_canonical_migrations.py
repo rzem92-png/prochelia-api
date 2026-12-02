@@ -40,6 +40,7 @@ EXPECTED = [
     "0032_tenant_invitation_evidence_integrity.sql",
     "0033_tenant_scoped_accounting_ledger.sql",
     "0034_supra_append_only_audit_guards.sql",
+    "0035_accounting_entity_base_currency_guard.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -519,6 +520,31 @@ db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
     ("entity-a", "t1", "Entity A", "FR", "EUR"),
 )
+
+# Direct SQL cannot insert or mutate a journal into a non-base currency.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+           VALUES('journal-fx-insert','t1','entity-a','MANUAL','2026-01-09','USD','MANUAL','fx-source','fx-idem-1','u1')"""
+    )
+    raise AssertionError("foreign-currency journal unexpectedly inserted")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CURRENCY_MUST_MATCH_ENTITY_BASE" in str(error)
+
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-fx-update','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-2','u1')"""
+)
+try:
+    db.execute("UPDATE accounting_journals SET currency='USD' WHERE id='journal-fx-update'")
+    raise AssertionError("draft journal currency changed away from entity base currency")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CURRENCY_MUST_MATCH_ENTITY_BASE" in str(error)
+assert db.execute("SELECT currency FROM accounting_journals WHERE id='journal-fx-update'").fetchone()[0] == "EUR"
+db.execute("DELETE FROM accounting_journals WHERE id='journal-fx-update'")
+
 # This tenant deliberately has no membership; the accounting FK alone must still prevent orphaning.
 db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
@@ -540,6 +566,36 @@ try:
     raise AssertionError("duplicate account code in an entity unexpectedly allowed")
 except sqlite3.IntegrityError:
     pass
+
+# The posting boundary also rejects a draft that no longer matches the entity base currency.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-fx-post','t1','entity-a','MANUAL','2026-01-09','EUR','MANUAL','fx-source','fx-idem-3','u1')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('fxpl1','t1','entity-a','journal-fx-post','acct-cash',1,'DEBIT',1000,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('fxpl2','t1','entity-a','journal-fx-post','acct-capital',2,'CREDIT',1000,'EUR')"""
+)
+db.execute("UPDATE accounting_entities SET base_currency='USD' WHERE id='entity-a'")
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-fx-post'"""
+    )
+    raise AssertionError("foreign-currency draft unexpectedly posted")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_CURRENCY_MUST_MATCH_ENTITY_BASE" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-fx-post'").fetchone()[0] == "DRAFT"
+db.execute("UPDATE accounting_entities SET base_currency='EUR' WHERE id='entity-a'")
+db.execute("DELETE FROM accounting_journal_lines WHERE journal_id='journal-fx-post'")
+db.execute("DELETE FROM accounting_journals WHERE id='journal-fx-post'")
 
 # Direct insertion as POSTED is prohibited; every journal must begin as DRAFT.
 try:
