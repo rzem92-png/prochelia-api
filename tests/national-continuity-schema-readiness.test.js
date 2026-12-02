@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import worker from "../src/index.js";
 import { nationalContinuitySchemaReady, REQUIRED_NATIONAL_CONTINUITY_TABLES } from "../src/national-continuity-schema-readiness.js";
 
 function mockDb(tables,fail=false){
@@ -39,4 +40,14 @@ test("readiness fails closed for each missing table, absent DB and query failure
   }
   assert.equal(await nationalContinuitySchemaReady(null),false);
   assert.equal(await nationalContinuitySchemaReady(mockDb(new Set(REQUIRED_NATIONAL_CONTINUITY_TABLES),true)),false);
+});
+
+
+test("automatic national backups are disabled unless explicitly authorized",async()=>{
+  let scheduledCalls=0;
+  await worker.scheduled({cron:"0 3 * * *"},{},{waitUntil(){scheduledCalls++;}});
+  assert.equal(scheduledCalls,0,"default schedule must not write D1 or R2");
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  assert.ok(source.includes("BACKUP_AUTOMATION_ENABLED !== 'true'"));
+  assert.ok(source.includes("BACKUP_AUTOMATION_DISABLED"));
 });
