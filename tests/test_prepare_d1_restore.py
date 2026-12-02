@@ -10,6 +10,16 @@ SCRIPT = ROOT / "scripts" / "prepare-d1-restore.py"
 
 
 class PrepareD1RestoreTests(unittest.TestCase):
+    def test_restore_pins_read_snapshot_before_integrity_and_export(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        begin = source.index('db.execute("BEGIN")')
+        integrity = source.index('db.execute("PRAGMA foreign_key_check")')
+        schema_scan = source.index('SELECT type, name, sql')
+        row_export = source.index('cursor = db.execute(select_sql)')
+        self.assertLess(begin, integrity)
+        self.assertLess(begin, schema_scan)
+        self.assertLess(begin, row_export)
+
     def test_parent_before_child_and_schema_after_data(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
