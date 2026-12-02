@@ -31,11 +31,14 @@ test("finance auth rejects role before schema readiness or any finance data acce
   assert.ok(auth.includes("FORBIDDEN"));
 });
 
-test("finance resolution case lookup is owner-scoped and manager bypass is removed",()=>{
+test("finance resolution lookup and update both retain the authenticated owner predicate",()=>{
   const start=source.indexOf("async function financeProblemResolve");
   const end=source.indexOf("\nasync function handleFinanceWorkspace",start);
   const resolve=source.slice(start,end);
-  assert.match(resolve,/WHERE id=\? AND user_id=\? LIMIT 1/);
+  assert.match(resolve,/SELECT \\* FROM finance_resolution_cases WHERE id=\\? AND user_id=\\? LIMIT 1/);
+  assert.match(resolve,/UPDATE finance_resolution_cases SET status=\\?,resolution=\\?,resolved_at=CURRENT_TIMESTAMP WHERE id=\\? AND user_id=\\?/);
+  assert.match(resolve,/bind\\(status,resolution,id,auth\\.user\\.id\\)\\.run\\(\\)/);
+  assert.match(resolve,/if\\(!updated\\.meta\\?\\.changes\\)/);
   assert.equal(resolve.includes("const manager="),false);
   assert.equal(resolve.includes("if(!owner&&!manager)"),false);
-});
+});;
