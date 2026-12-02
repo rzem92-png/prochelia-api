@@ -777,13 +777,16 @@ async function trialBalance(request, env, auth) {
   } catch {
     return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
   }
-  if (result?.success !== true || !Array.isArray(result.results)) {
+  if (result?.success !== true || !Array.isArray(result.results) || result.results.length > 500) {
     return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
   }
   const accounts = [];
+  const accountIds = new Set();
+  let debitTotal = 0;
+  let creditTotal = 0;
   for (const row of result.results) {
     if (!row || typeof row !== "object" || Array.isArray(row) ||
-        typeof row.account_id !== "string" || !row.account_id ||
+        typeof row.account_id !== "string" || !row.account_id || accountIds.has(row.account_id) ||
         typeof row.account_code !== "string" || !row.account_code ||
         typeof row.account_name !== "string" || !row.account_name ||
         !ACCOUNT_TYPES.has(row.account_type) || !NORMAL_BALANCES.has(row.normal_balance) ||
@@ -797,15 +800,19 @@ async function trialBalance(request, env, auth) {
     if (!Number.isSafeInteger(balance)) {
       return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
     }
+    debitTotal += row.debit_cents;
+    creditTotal += row.credit_cents;
+    if (!Number.isSafeInteger(debitTotal) || !Number.isSafeInteger(creditTotal)) {
+      return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+    }
+    accountIds.add(row.account_id);
     accounts.push({ ...row, balance_cents: balance });
   }
-  const debitTotal = accounts.reduce((sum, row) => sum + row.debit_cents, 0);
-  const creditTotal = accounts.reduce((sum, row) => sum + row.credit_cents, 0);
-  if (!Number.isSafeInteger(debitTotal) || !Number.isSafeInteger(creditTotal)) {
-    return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+  if (debitTotal !== creditTotal) {
+    return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_INTEGRITY_FAILED" }, 503);
   }
   return reply({ ok: true, entity_id: entityId, as_of: asOf, accounts, totals: {
-    debit_cents: debitTotal, credit_cents: creditTotal, balanced: debitTotal === creditTotal
+    debit_cents: debitTotal, credit_cents: creditTotal, balanced: true
   }});
 }
 
