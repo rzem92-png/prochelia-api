@@ -3750,6 +3750,7 @@ handle = async function(request,env){
       '/api/system/final-audit':['GET'],
       '/api/system/production-check':['GET'],
       '/api/consolidated/info':['GET']
+    };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
       if(!allowed.includes(preflightMethod)){
