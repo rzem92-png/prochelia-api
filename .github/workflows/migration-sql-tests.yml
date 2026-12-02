@@ -36,7 +36,10 @@ jobs:
   migration-sql:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Lint isolated production restore workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
