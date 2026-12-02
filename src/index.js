@@ -3551,7 +3551,25 @@ handle = async function(request,env){
       '/api/finance/export':['GET'],
       '/api/finance/entry':['POST'],
       '/api/finance/problem':['POST'],
-      '/api/finance/problem/resolve':['POST']
+      '/api/finance/problem/resolve':['POST'],
+      '/api/finance/summary':['GET'],
+      '/api/pricing/quote':['POST'],
+      '/api/strategic/promotions/recommend':['POST'],
+      '/api/strategic/promotions':['GET','POST'],
+      '/api/strategic/promotions/activate':['POST'],
+      '/api/strategic/dashboard':['GET'],
+      '/api/settings/phase':['POST'],
+      '/api/metiers/suggest':['POST'],
+      '/api/clients':['GET'],
+      '/api/intervenants':['GET'],
+      '/api/security/identity/approve':['POST'],
+      '/api/security/mission/prepare':['POST'],
+      '/api/security/status':['GET'],
+      '/api/copilot/next-actions':['GET'],
+      '/api/copilot/commercial/prospect':['POST'],
+      '/api/copilot/commercial/prospect-sheet':['POST'],
+      '/api/copilot/recruitment/candidate':['POST'],
+      '/api/copilot/growth-dashboard':['GET']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
