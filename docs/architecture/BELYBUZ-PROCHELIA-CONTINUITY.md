@@ -27,16 +27,38 @@ BELYBUZ is the new identity and continued evolution of PROCHÉLIA. It is not a s
 7. Validate GDPR/legal basis, data minimization, retention/deletion/export, incident response, monitoring, capacity and disaster recovery.
 8. Obtain independent review, protect the default branch, require successful CI and human review, then request explicit production authorization.
 
+## Cloudflare read-only re-audit — 2026-12-02
+
+The following observations were obtained from live Cloudflare API reads. They are point-in-time evidence, not permission to change resources.
+
+### Workers and bindings
+- Production Worker `prochelia-api` is bound to D1 `prochelia-db`. Its Worker-level observability setting was reported disabled; logs were enabled but invocation logs were enabled and traces were disabled. This needs an intentional production observability decision, with privacy-aware redaction and cost controls.
+- Preview Worker `prochelia-api-preview` is bound to D1 `prochelia-preview-eu-2026-11-17` and R2 bucket `prochelia-preview-backups-eu-v2`.
+- A direct R2 detail read for `prochelia-preview-backups-eu-v2` returned HTTP 404. The bucket binding therefore does not match an existing bucket visible in this account. Do not create or silently substitute a bucket; reconcile the approved bucket identity first.
+- The R2 inventory returned four existing PROCHÉLIA buckets: `prochelia-preview-backups`, `prochelia-preview-backups-eu`, `prochelia-preview-backups-eu-locked`, and `prochelia-production-backups-eu`.
+- The three buckets with an `eu` name suffix returned physical location `WEUR` but jurisdiction `default` in the unqualified detail response. Location is not equivalent to an EU jurisdiction guarantee. The connected Cloudflare request interface cannot send the `cf-r2-jurisdiction: eu` header, so EU jurisdiction remains unverified.
+- All inspected bucket Object Lock configurations returned no rules. No immutability/retention guarantee can be claimed from the bucket names.
+
+### D1 schema and restore evidence
+- `prochelia-db` passed SQLite `quick_check` and returned zero rows from `foreign_key_check`, but no `d1_migrations` registry table was present. Its migration lineage is therefore not established by the registry.
+- `prochelia-preview-eu-2026-11-17` reported 95 tables and 23 migration records; `quick_check` passed and `foreign_key_check` returned zero rows.
+- `prochelia-preview-db` reported 109 tables and 33 migration records; `quick_check` passed and `foreign_key_check` returned zero rows. Its migration history differs from the canonical chain.
+- `prochelia-r2-restore-validation-2026-11-18` contained only one table and no migration registry in the previous schema inventory. Its successful SQLite integrity check does not make it a complete application restore.
+- The canonical isolated CI chain currently contains 37 migration files (0000–0036). Passing the isolated migration workflow does not prove that any remote database has that exact chain.
+
+### Operational conclusion
+- The backup, restore and remote-migration workflows remain deliberately hard-stopped. Their CI lint/tests can pass while the operational workflow itself correctly refuses execution.
+- No Cloudflare write, R2 upload/download, D1 migration, restore, secret change or Worker deployment was performed during this audit.
+- Resolve the preview binding mismatch, establish the exact approved D1 and R2 identities, verify EU jurisdiction using a jurisdiction-qualified API request, prove a consistent encrypted snapshot and isolated restore, then separately authorize a controlled preview operation.
+
 ## Current known blockers carried forward
 
-- GitHub default and working branches were previously observed without branch protection; no rulesets were present. The connected GitHub integration could not administer branch-protection settings.
-- The previous audit found no dedicated BELYBUZ Worker or D1 in the connected Cloudflare account. Re-inventory before making any infrastructure decision.
-- Previously inspected R2 buckets named with an EU suffix returned default jurisdiction in the unqualified detail calls; names alone do not prove EU residency. EU-qualified listing must be used to establish the actual bucket jurisdiction.
-- The previous remote D1 migration histories did not match the canonical 37-migration isolated CI baseline.
-- Existing backup objects had not undergone a complete decrypt, integrity and isolated restore validation.
-- Stripe Sandbox end-to-end, independent security review and final compliance approval remained incomplete.
-
-These findings are dated audit inputs and must be rechecked before action; they are not claims about the current live state.
+- GitHub default and working branches were previously observed without branch protection; no rulesets were present. The connected GitHub integration could not administer branch-protection settings. Recheck after administrator action.
+- The current preview R2 Worker binding refers to a bucket that returned 404 in the live account inventory.
+- R2 bucket names and WEUR physical location do not prove the required EU jurisdiction. Jurisdiction-qualified listing remains outstanding.
+- The previous remote D1 migration histories do not match the canonical 37-migration isolated CI baseline; the production D1 has no migration registry table.
+- Existing backup objects have not undergone a complete decrypt, integrity and isolated restore validation.
+- Stripe Sandbox end-to-end, independent security review and final compliance approval remain incomplete.
 
 ## Release gate
 
