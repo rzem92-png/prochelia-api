@@ -180,6 +180,18 @@ async function getEntity(env, tenantId, entityId) {
   ).bind(entityId, tenantId).first();
 }
 
+function publicEntityRow(entity) {
+  return {
+    id: entity.id,
+    legal_name: entity.legal_name,
+    country_code: entity.country_code,
+    base_currency: entity.base_currency,
+    status: entity.status,
+    created_at: entity.created_at,
+    updated_at: entity.updated_at
+  };
+}
+
 async function requireEntity(env, tenantId, entityId) {
   const entity = await getEntity(env, tenantId, entityId);
   if (!entity) return { ok: false, response: reply({ ok: false, error: "ACCOUNTING_ENTITY_NOT_FOUND" }, 404) };
@@ -222,9 +234,12 @@ async function createEntity(request, env, auth) {
   const id = await deterministicId("acctent_", tenantId + "\0" + idempotencyKey);
   const existing = await getEntity(env, tenantId, id);
   if (existing) {
-    const same = existing.legal_name === legalName && existing.country_code === countryCode && existing.base_currency === baseCurrency;
+    const same = existing.id === id && existing.tenant_id === tenantId &&
+      existing.legal_name === legalName && existing.country_code === countryCode &&
+      existing.base_currency === baseCurrency &&
+      ["ACTIVE", "SUSPENDED", "CLOSED"].includes(existing.status);
     return same
-      ? reply({ ok: true, entity: existing, idempotent_replay: true })
+      ? reply({ ok: true, entity: publicEntityRow(existing), idempotent_replay: true })
       : reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
   }
   try {
@@ -240,7 +255,7 @@ async function createEntity(request, env, auth) {
         entity.base_currency !== baseCurrency || entity.status !== "ACTIVE") {
       return reply({ ok: false, error: "ACCOUNTING_ENTITY_CREATE_READBACK_UNAVAILABLE", write_enabled: false }, 503);
     }
-    return reply({ ok: true, entity, idempotent_replay: false }, 201);
+    return reply({ ok: true, entity: publicEntityRow(entity), idempotent_replay: false }, 201);
   } catch {
     // INSERT and readback failures can have an ambiguous persisted outcome.
     // The caller must retry with the same idempotency key for reconciliation.
