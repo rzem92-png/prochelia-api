@@ -251,7 +251,7 @@ async function listAccounts(request, env, auth) {
         result.results.some(row => !row || typeof row.id !== "string" ||
           row.entity_id !== entityId || typeof row.account_code !== "string" ||
           typeof row.account_name !== "string" || !ACCOUNT_TYPES.has(row.account_type) ||
-          !NORMAL_BALANCES.has(row.normal_balance) || ![0, 1].includes(Number(row.is_active)))) {
+          !NORMAL_BALANCES.has(row.normal_balance) || ![0, 1].includes(row.is_active))) {
       return reply({ ok: false, error: "ACCOUNTING_ACCOUNTS_UNAVAILABLE" }, 503);
     }
     return reply({ ok: true, accounts: result.results });
@@ -318,14 +318,14 @@ async function getJournal(env, tenantId, journalId) {
   ).bind(journalId, tenantId).first();
 }
 
-async function getJournalLines(env, tenantId, journalId) {
+async function getJournalLines(env, tenantId, journalId, entityId = null) {
   const result = await env.DB.prepare(
     "SELECT id,tenant_id,entity_id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
   ).bind(journalId, tenantId).all();
   if (result?.success !== true || !Array.isArray(result.results) ||
       result.results.some(row => !row || typeof row.id !== "string" ||
         row.tenant_id !== tenantId || typeof row.entity_id !== "string" ||
-        typeof row.account_id !== "string" || !Number.isSafeInteger(row.line_number) || row.line_number < 1 ||
+        (entityId !== null && row.entity_id !== entityId) || typeof row.account_id !== "string" || !Number.isSafeInteger(row.line_number) || row.line_number < 1 ||
         !["DEBIT", "CREDIT"].includes(row.side) || !Number.isSafeInteger(row.amount_cents) ||
         row.amount_cents <= 0 || !validCurrency(row.currency) ||
         (row.description !== null && typeof row.description !== "string"))) {
@@ -335,7 +335,7 @@ async function getJournalLines(env, tenantId, journalId) {
 }
 
 async function sameJournalPayload(env, tenantId, existing, value) {
-  const lines = await getJournalLines(env, tenantId, existing.id);
+  const lines = await getJournalLines(env, tenantId, existing.id, value.entityId);
   const sameHeader = existing.entity_id === value.entityId &&
     existing.journal_date === value.journalDate && existing.currency === value.currency &&
     existing.source_type === value.sourceType && existing.source_id === value.sourceId &&
@@ -387,9 +387,16 @@ async function createJournal(request, env, auth) {
     const journal = await getJournal(env, tenantId, journalId);
     return reply({ ok: true, journal, idempotent_replay: false }, 201);
   } catch {
-    const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey).catch(() => null);
-    if (raced && await sameJournalPayload(env, tenantId, raced, v)) {
-      return reply({ ok: true, journal: raced, idempotent_replay: true });
+    try {
+      const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
+      if (raced) {
+        if (await sameJournalPayload(env, tenantId, raced, v)) {
+          return reply({ ok: true, journal: raced, idempotent_replay: true });
+        }
+        return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+      }
+    } catch {
+      return reply({ ok: false, error: "ACCOUNTING_DRAFT_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
     }
     return reply({ ok: false, error: "ACCOUNTING_DRAFT_CREATE_REJECTED" }, 409);
   }
@@ -430,8 +437,11 @@ async function readJournal(request, env, auth, journalId) {
   if (!roleAllowed(auth, READ_ROLES)) return reply({ ok: false, error: "FORBIDDEN" }, 403);
   const journal = await getJournal(env, auth.tenant.id, journalId);
   if (!journal) return reply({ ok: false, error: "JOURNAL_NOT_FOUND" }, 404);
-  const lines = await getJournalLines(env, auth.tenant.id, journalId);
-  return reply({ ok: true, journal, lines });
+  const lines = await getJournalLines(env, auth.tenant.id, journalId, journal.entity_id);
+  const publicLines = lines.map(({ id, account_id, line_number, side, amount_cents, currency, description }) => ({
+    id, account_id, line_number, side, amount_cents, currency, description
+  }));
+  return reply({ ok: true, journal, lines: publicLines });
 }
 
 async function postJournal(request, env, auth, journalId) {
@@ -537,8 +547,8 @@ async function exactReversalReplayResponse(env, tenantId, original, journalId, r
   let originalLines;
   try {
     [priorLines, originalLines] = await Promise.all([
-      getJournalLines(env, tenantId, prior.id),
-      getJournalLines(env, tenantId, journalId)
+      getJournalLines(env, tenantId, prior.id, original.entity_id),
+      getJournalLines(env, tenantId, journalId, original.entity_id)
     ]);
   } catch {
     return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
@@ -586,7 +596,7 @@ async function reverseJournal(request, env, auth, journalId) {
   ).bind(auth.tenant.id, journalId).first();
   if (already) return reply({ ok: false, error: "REVERSAL_ALREADY_EXISTS" }, 409);
 
-  const originalLines = await getJournalLines(env, auth.tenant.id, journalId);
+  const originalLines = await getJournalLines(env, auth.tenant.id, journalId, original.entity_id);
   if (!Array.isArray(originalLines) || originalLines.length < 2) {
     return reply({ ok: false, error: "ORIGINAL_JOURNAL_LINES_MISSING" }, 409);
   }
