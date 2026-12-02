@@ -3700,7 +3700,16 @@ handle = async function(request,env){
       '/api/cases':['POST'],
       '/api/cases/approve':['POST'],
       '/api/ops/dashboard':['GET'],
-      '/api/journal':['GET']
+      '/api/journal':['GET'],
+      '/api/ops/case/execute':['POST'],
+      '/api/ops/outbox/process':['POST'],
+      '/api/copilot/briefing':['GET'],
+      '/api/clients/score':['POST'],
+      '/api/loyalty/update':['POST'],
+      '/api/quality':['POST'],
+      '/api/capacity/dashboard':['GET'],
+      '/api/finance/forecast':['POST'],
+      '/api/system/audit':['GET']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
