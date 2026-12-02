@@ -36,6 +36,12 @@ test("BELYBUZ continuity records live infrastructure blockers without enabling o
   assert.match(continuity, /Do not create a parallel BELYBUZ stack/i);
   assert.match(continuity, /prochelia-preview-backups-eu-v2/);
   assert.match(continuity, /jurisdiction remains unverified/i);
+  assert.match(continuity, /query-string redaction disabled/i);
+  assert.match(continuity, /invocation logs enabled/i);
+  assert.match(continuity, /real-time issues enabled/i);
+  assert.match(continuity, /37 tables but no `d1_migrations` registry table/i);
+  assert.match(continuity, /95 tables and 23 migration records/i);
+  assert.match(continuity, /109 tables and 33 migration records/i);
   assert.match(continuity, /production remains NO-GO/i);
   assert.match(adr, /one product lineage, not a second platform/i);
   assert.match(adr, /Do not create a parallel BELYBUZ production Worker/i);
