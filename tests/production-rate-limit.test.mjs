@@ -101,12 +101,12 @@ test("sensitive family counter aggregates across multiple security routes",async
   db.close();
 });
 
-test("general aggregate counter prevents path rotation",async()=>{
+test("general aggregate counter prevents path rotation across unclassified routes",async()=>{
   const db=new SqliteD1();
   const mission=request("POST","/api/mission",{"CF-Connecting-IP":"203.0.113.10"});
-  const cases=request("POST","/api/cases",{"CF-Connecting-IP":"203.0.113.10"});
+  const availability=request("POST","/api/availability",{"CF-Connecting-IP":"203.0.113.10"});
   for(let i=0;i<60;i++) assert.equal((await run(mission,db,120)).ok,true);
-  for(let i=0;i<60;i++) assert.equal((await run(cases,db,120)).ok,true);
+  for(let i=0;i<60;i++) assert.equal((await run(availability,db,120)).ok,true);
   const blocked=await run(mission,db,120);
   assert.equal(blocked.response.status,429);
   assert.equal(db.db.prepare("SELECT request_count FROM security_rate_limits WHERE bucket='GENERAL'").get().request_count,121);
