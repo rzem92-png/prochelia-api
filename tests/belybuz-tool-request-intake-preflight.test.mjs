@@ -16,7 +16,18 @@ test("same key with different fingerprint is a conflict",()=>{const x=base();x.e
 test("existing idempotency record must be tenant/actor/key scoped and live",()=>{const x=base();x.existingIdempotency={tenantId:"tenant-other",actorId:x.scope.actorId,idempotencyKey:x.request.idempotencyKey,requestFingerprint:x.request.requestFingerprint,requestId:"req-1",status:"received",createdAtMs:999000,expiresAtMs:1010000};assert.equal(preflight(x).code,"IDEMPOTENCY_SCOPE_CONFLICT");const y=base();y.existingIdempotency={tenantId:y.scope.tenantId,actorId:y.scope.actorId,idempotencyKey:y.request.idempotencyKey,requestFingerprint:y.request.requestFingerprint,requestId:"req-1",status:"received",createdAtMs:999000,expiresAtMs:999999};assert.equal(preflight(y).code,"IDEMPOTENCY_RECORD_EXPIRED");});
 test("unknown fields, malformed fingerprint, accessors and hostile proxies reject",()=>{const x=base();x.request.extra=true;assert.equal(preflight(x).code,"SHAPE_INVALID");const y=base();y.request.requestFingerprint="bad";assert.equal(preflight(y).code,"VALUE_INVALID");const z=base();Object.defineProperty(z.request,"text",{enumerable:true,get(){throw Error("trap")}});assert.equal(preflight(z).code,"SHAPE_INVALID");const p=new Proxy(base(),{ownKeys(){throw Error("trap")}});assert.deepEqual(preflight(p),{outcome:"blocked",code:"INPUT_SHAPE"});});
 
-test("context labels and constraints normalize and reject blank, control and normalized duplicates",()=>{const x=base();x.request.context.vertical="   ";assert.equal(preflight(x).code,"CONTEXT_INVALID");const y=base();y.request.context.desiredOutcome="\\u0001unsafe";assert.equal(preflight(y).code,"CONTEXT_INVALID");const z=base();z.request.context.constraints=["mobile"," mobile "];assert.equal(preflight(z).code,"CONTEXT_INVALID");const q=base();q.request.context.constraints=["mobile","editable"];q.request.context.vertical="  ＶＩＤＥＯ ";assert.equal(preflight(q).outcome,"request_submission_candidate");});\ntest("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable actions",()=>{
+test("context labels and constraints normalize and reject blank, control and normalized duplicates",()=>{
+  const x=base();x.request.context.vertical="   ";
+  assert.equal(preflight(x).code,"CONTEXT_INVALID");
+  const y=base();y.request.context.desiredOutcome=String.fromCharCode(1)+"unsafe";
+  assert.equal(preflight(y).code,"CONTEXT_INVALID");
+  const z=base();z.request.context.constraints=["mobile"," mobile "];
+  assert.equal(preflight(z).code,"CONTEXT_INVALID");
+  const q=base();q.request.context.constraints=["mobile","editable"];q.request.context.vertical="  ＶＩＤＥＯ ";
+  assert.equal(preflight(q).outcome,"request_submission_candidate");
+});
+
+test("BELYBUZ, V7 and Worker workflows validate the exact PR head with immutable actions",()=>{
   const files=[
     "../.github/workflows/belybuz-clean-trust-evidence-key-rotation.yml",
     "../.github/workflows/v7-security-tests.yml",
