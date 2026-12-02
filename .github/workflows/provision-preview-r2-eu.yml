@@ -53,19 +53,26 @@ jobs:
         run: |
           set -euo pipefail
           export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN#Bearer }"
-          BUCKET="prochelia-preview-backups-eu-locked"
-          # Never reuse or relabel the existing default-jurisdiction bucket.
-          if npx --yes wrangler@4 r2 bucket info "$BUCKET" --jurisdiction eu --json > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
-            echo "The dedicated EU bucket already exists; skip creation and verify it."
-          else
-            npx --yes wrangler@4 r2 bucket create "$BUCKET" --jurisdiction eu
-          fi
+          BUCKET="prochelia-preview-backups-eu-v2"
+          # Never reuse or relabel any default-jurisdiction bucket. Only an explicit EU 404 permits creation.
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket.json" --write-out '%{http_code}' \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$BUCKET" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "cf-r2-jurisdiction: eu")"
-          test "$status" = "200"
-          jq -e '.success == true and .result.name == "prochelia-preview-backups-eu-locked" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null
-          echo "Verified: new bucket jurisdiction is exactly eu."
+          if [[ "$status" == "200" ]]; then
+            jq -e --arg bucket "$BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null || { echo "::error::Existing bucket response does not confirm exact EU jurisdiction."; exit 1; }
+            echo "The dedicated EU bucket already exists and is verified; skip creation."
+          elif [[ "$status" == "404" ]]; then
+            npx --yes wrangler@4 r2 bucket create "$BUCKET" --jurisdiction eu
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket.json" --write-out '%{http_code}' \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$BUCKET" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "cf-r2-jurisdiction: eu")"
+            test "$status" = "200" || { echo "::error::Post-create EU bucket verification failed (HTTP $status)."; exit 1; }
+            jq -e --arg bucket "$BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null || { echo "::error::New bucket is not explicitly EU jurisdiction."; exit 1; }
+            echo "Verified newly created bucket is exactly EU jurisdiction."
+          else
+            echo "::error::EU bucket lookup returned HTTP $status; refusing to create/reuse a bucket."
+            exit 1
+          fi
           {
             echo "Created/verified Preview-only R2 bucket: $BUCKET."
             echo "Cloudflare API explicitly returned jurisdiction=eu."
