@@ -454,27 +454,52 @@ async function trialBalance(request, env, auth) {
   if (!validIsoDate(asOf)) return reply({ ok: false, error: "AS_OF_DATE_INVALID" }, 400);
   const entity = await requireEntity(env, auth.tenant.id, entityId);
   if (!entity.ok) return entity.response;
-  const result = await env.DB.prepare(`
-    SELECT a.id AS account_id,a.account_code,a.account_name,a.account_type,a.normal_balance,
-           COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0) AS debit_cents,
-           COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0) AS credit_cents
-      FROM accounting_accounts a
-      LEFT JOIN accounting_journal_lines l
-        ON l.account_id=a.id AND l.tenant_id=a.tenant_id AND l.entity_id=a.entity_id
-      LEFT JOIN accounting_journals j
-        ON j.id=l.journal_id AND j.tenant_id=l.tenant_id AND j.entity_id=l.entity_id
-       AND j.status='POSTED' AND j.journal_date<=?
-     WHERE a.tenant_id=? AND a.entity_id=?
-     GROUP BY a.id,a.account_code,a.account_name,a.account_type,a.normal_balance
-     ORDER BY a.account_code,a.id
-  `).bind(asOf, auth.tenant.id, entityId).all();
-  const accounts = (result.results || []).map(row => {
-    const debit = Number(row.debit_cents || 0);
-    const credit = Number(row.credit_cents || 0);
-    return { ...row, debit_cents: debit, credit_cents: credit, balance_cents: row.normal_balance === "DEBIT" ? debit - credit : credit - debit };
-  });
+  let result;
+  try {
+    result = await env.DB.prepare(`
+      SELECT a.id AS account_id,a.account_code,a.account_name,a.account_type,a.normal_balance,
+             COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0) AS debit_cents,
+             COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0) AS credit_cents
+        FROM accounting_accounts a
+        LEFT JOIN accounting_journal_lines l
+          ON l.account_id=a.id AND l.tenant_id=a.tenant_id AND l.entity_id=a.entity_id
+        LEFT JOIN accounting_journals j
+          ON j.id=l.journal_id AND j.tenant_id=l.tenant_id AND j.entity_id=l.entity_id
+         AND j.status='POSTED' AND j.journal_date<=?
+       WHERE a.tenant_id=? AND a.entity_id=?
+       GROUP BY a.id,a.account_code,a.account_name,a.account_type,a.normal_balance
+       ORDER BY a.account_code,a.id
+    `).bind(asOf, auth.tenant.id, entityId).all();
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+  }
+  if (result?.success !== true || !Array.isArray(result.results)) {
+    return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+  }
+  const accounts = [];
+  for (const row of result.results) {
+    if (!row || typeof row !== "object" || Array.isArray(row) ||
+        typeof row.account_id !== "string" || !row.account_id ||
+        typeof row.account_code !== "string" || !row.account_code ||
+        typeof row.account_name !== "string" || !row.account_name ||
+        !ACCOUNT_TYPES.has(row.account_type) || !NORMAL_BALANCES.has(row.normal_balance) ||
+        !Number.isSafeInteger(row.debit_cents) || row.debit_cents < 0 ||
+        !Number.isSafeInteger(row.credit_cents) || row.credit_cents < 0) {
+      return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+    }
+    const balance = row.normal_balance === "DEBIT"
+      ? row.debit_cents - row.credit_cents
+      : row.credit_cents - row.debit_cents;
+    if (!Number.isSafeInteger(balance)) {
+      return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+    }
+    accounts.push({ ...row, balance_cents: balance });
+  }
   const debitTotal = accounts.reduce((sum, row) => sum + row.debit_cents, 0);
   const creditTotal = accounts.reduce((sum, row) => sum + row.credit_cents, 0);
+  if (!Number.isSafeInteger(debitTotal) || !Number.isSafeInteger(creditTotal)) {
+    return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
+  }
   return reply({ ok: true, entity_id: entityId, as_of: asOf, accounts, totals: {
     debit_cents: debitTotal, credit_cents: creditTotal, balanced: debitTotal === creditTotal
   }});
