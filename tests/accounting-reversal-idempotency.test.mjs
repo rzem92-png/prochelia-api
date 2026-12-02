@@ -37,6 +37,11 @@ function fixture() {
       WHERE reversal_of_journal_id IS NOT NULL;
     INSERT INTO accounting_entities VALUES
       ('entity-a','tenant-a','Entity A','FR','EUR','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+    INSERT INTO accounting_accounts
+      (id,tenant_id,entity_id,account_code,account_name,account_type,normal_balance,is_active)
+      VALUES
+      ('cash','tenant-a','entity-a','512','Bank','ASSET','DEBIT',1),
+      ('capital','tenant-a','entity-a','101','Capital','EQUITY','CREDIT',1);
     INSERT INTO accounting_journals
       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
        idempotency_key,description,status,created_by,posted_by,posted_at)
@@ -118,6 +123,18 @@ function fixture() {
   return { DB, sqlite, setLineReadMode(mode) { lineReadMode = mode; }, setBatchMode(mode) { batchMode = mode; } };
 }
 
+async function createJournal(DB, payload) {
+  return handleAccountingRoute(
+    new Request("https://api.example.test/api/accounting/journals", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    }),
+    { DB },
+    { user: { id: "finance-user" }, tenant: { id: "tenant-a", role: "OWNER" } }
+  );
+}
+
 async function reverse(DB, payload) {
   return handleAccountingRoute(
     new Request("https://api.example.test/api/accounting/journals/original-1/reverse", {
@@ -129,6 +146,65 @@ async function reverse(DB, payload) {
     { user: { id: "finance-user" }, tenant: { id: "tenant-a", role: "OWNER" } }
   );
 }
+
+function createPayload(idempotencyKey) {
+  return {
+    entity_id: "entity-a", idempotency_key: idempotencyKey, journal_date: "2026-02-01",
+    currency: "EUR", source_type: "MANUAL", source_id: "source-" + idempotencyKey,
+    description: "New journal",
+    lines: [
+      { account_id: "cash", side: "DEBIT", amount_cents: 500, description: "Debit" },
+      { account_id: "capital", side: "CREDIT", amount_cents: 500, description: "Credit" }
+    ]
+  };
+}
+
+test("journal creation does not acknowledge an unsuccessful D1 batch result", async () => {
+  const { DB, sqlite, setBatchMode } = fixture();
+  try {
+    setBatchMode("unsuccessful_without_commit");
+    const response = await createJournal(DB, createPayload("create-batch-failure"));
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_JOURNAL_CREATE_UNCONFIRMED");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE idempotency_key='create-batch-failure'").get().n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("journal creation reconciles an unconfirmed batch only after exact persisted header and lines match", async () => {
+  const { DB, sqlite, setBatchMode } = fixture();
+  try {
+    setBatchMode("committed_unconfirmed");
+    const response = await createJournal(DB, createPayload("create-batch-ambiguous"));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.idempotent_replay, true);
+    assert.equal(body.journal.status, "DRAFT");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE idempotency_key='create-batch-ambiguous'").get().n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journal_lines WHERE journal_id=(SELECT id FROM accounting_journals WHERE idempotency_key='create-batch-ambiguous')").get().n, 2);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("journal creation fails closed when the batch succeeds but line readback is unavailable", async () => {
+  const { DB, sqlite, setLineReadMode } = fixture();
+  try {
+    setLineReadMode("unsuccessful");
+    const payload = createPayload("create-readback-unavailable");
+    const response = await createJournal(DB, payload);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_DRAFT_REPLAY_VALIDATION_UNAVAILABLE");
+    setLineReadMode("ok");
+    const replay = await createJournal(DB, payload);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).idempotent_replay, true);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_journals WHERE idempotency_key='create-readback-unavailable'").get().n, 1);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test("repeating the same accounting reversal request returns the original draft", async () => {
   const { DB, sqlite } = fixture();
