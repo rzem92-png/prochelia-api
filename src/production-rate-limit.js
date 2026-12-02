@@ -17,7 +17,7 @@ function normalizeIPv4(value) {
 }
 
 function normalizeIPv6(value) {
-  if (!value || value.includes("%") || value.startsWith("[") || value.endsWith("]")) return null;
+  if (!value || value.includes("\\") || value.startsWith("[") || value.endsWith("]")) return null;
   let input = value.toLowerCase();
   if (input.includes(".")) {
     const lastColon = input.lastIndexOf(":");
