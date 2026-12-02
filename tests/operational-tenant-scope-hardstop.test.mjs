@@ -66,3 +66,47 @@ test("operational containment runs before origin and missing database checks",as
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
 });
+
+test("global operations, loyalty, quality and finance routes fail closed before D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api/ops/case/execute"],
+    ["POST","/api/ops/outbox/process"],
+    ["GET","/api/copilot/briefing"],
+    ["POST","/api/clients/score"],
+    ["POST","/api/loyalty/update"],
+    ["POST","/api/quality"],
+    ["GET","/api/capacity/dashboard"],
+    ["POST","/api/finance/forecast"],
+    ["GET","/api/system/audit"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"global operations and finance routes must be contained before schema DDL and SQL");
+});
+
+test("global operations and finance aliases cannot bypass containment",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api/ops//case/execute"],
+    ["POST","/api/%6coyalty/update"],
+    ["POST","/api/%2571uality"],
+    ["GET","/api/copilot/./briefing"],
+    ["GET","/api/unsafe/../capacity/dashboard"],
+    ["POST","/api/finance%2fforecast"],
+    ["GET","/api/system%2faudit"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
