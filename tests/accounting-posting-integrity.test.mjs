@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { handleAccountingRoute } from "../src/accounting-api.js";
 
-function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currency = "EUR", mutateBeforePostingUpdate = false } = {}) {
+function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currency = "EUR", baseCurrency = "EUR", mutateBeforePostingUpdate = false, mutateEntityCurrencyBeforePostingUpdate = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE accounting_entities (
@@ -29,7 +29,7 @@ function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currenc
       side TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, description TEXT
     );
     INSERT INTO accounting_entities VALUES
-      ('entity-a','tenant-a','Entity A','FR','EUR','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+      ('entity-a','tenant-a','Entity A','FR','${baseCurrency}','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
     INSERT INTO accounting_accounts VALUES
       ('cash','tenant-a','entity-a','512','Bank','ASSET','DEBIT',1,CURRENT_TIMESTAMP),
       ('capital','tenant-a','entity-a','101','Capital','EQUITY','CREDIT',1,CURRENT_TIMESTAMP);
@@ -49,8 +49,13 @@ function fixture({ debit = 1000, credit = 1000, lineEntity = "entity-a", currenc
         all() { return { success: true, results: sqlite.prepare(sql).all(...params) }; },
         first() { return sqlite.prepare(sql).get(...params) ?? null; },
         run() {
-          if (mutateBeforePostingUpdate && sql.includes("UPDATE accounting_journals AS j")) {
-            sqlite.prepare("UPDATE accounting_journal_lines SET amount_cents=? WHERE id=?").run(900, "line-2");
+          if (sql.includes("UPDATE accounting_journals AS j")) {
+            if (mutateBeforePostingUpdate) {
+              sqlite.prepare("UPDATE accounting_journal_lines SET amount_cents=? WHERE id=?").run(900, "line-2");
+            }
+            if (mutateEntityCurrencyBeforePostingUpdate) {
+              sqlite.prepare("UPDATE accounting_entities SET base_currency='USD' WHERE id=?").run("entity-a");
+            }
           }
           const result = sqlite.prepare(sql).run(...params);
           return { success: true, meta: { changes: Number(result.changes) } };
@@ -90,6 +95,16 @@ test("posting rejects lines whose entity scope differs from the journal", async 
   } finally { sqlite.close(); }
 });
 
+test("posting rejects an entity whose base currency already differs from the journal", async () => {
+  const { DB, sqlite } = fixture({ baseCurrency: "USD" });
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "JOURNAL_CURRENCY_REQUIRES_APPROVED_FX_MODULE");
+    assert.equal(sqlite.prepare("SELECT status FROM accounting_journals WHERE id='journal-a'").get().status, "DRAFT");
+  } finally { sqlite.close(); }
+});
+
 test("posting accepts a balanced persisted draft only after independent approval", async () => {
   const { DB, sqlite } = fixture();
   try {
@@ -111,6 +126,19 @@ test("posting atomically rechecks ledger integrity if persisted lines change aft
     const journal = sqlite.prepare("SELECT status,posted_by FROM accounting_journals WHERE id='journal-a'").get();
     assert.equal(journal.status, "DRAFT");
     assert.equal(journal.posted_by, null);
+  } finally { sqlite.close(); }
+});
+
+test("posting atomically rejects entity base-currency drift after preflight", async () => {
+  const { DB, sqlite } = fixture({ mutateEntityCurrencyBeforePostingUpdate: true });
+  try {
+    const response = await post(DB);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "JOURNAL_POSTING_NOT_CONFIRMED");
+    const journal = sqlite.prepare("SELECT status,posted_by FROM accounting_journals WHERE id='journal-a'").get();
+    assert.equal(journal.status, "DRAFT");
+    assert.equal(journal.posted_by, null);
+    assert.equal(sqlite.prepare("SELECT base_currency FROM accounting_entities WHERE id='entity-a'").get().base_currency, "USD");
   } finally { sqlite.close(); }
 });
 
