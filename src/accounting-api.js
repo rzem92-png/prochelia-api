@@ -329,6 +329,27 @@ async function getJournal(env, tenantId, journalId) {
   ).bind(journalId, tenantId).first();
 }
 
+// Public journal responses intentionally omit tenant IDs, idempotency tokens and
+// source-system references. Those values remain server-side for authorization,
+// replay detection and reconciliation.
+function publicJournalRow(journal) {
+  return {
+    id: journal.id,
+    entity_id: journal.entity_id,
+    journal_code: journal.journal_code,
+    journal_date: journal.journal_date,
+    currency: journal.currency,
+    source_type: journal.source_type,
+    description: journal.description,
+    status: journal.status,
+    created_by: journal.created_by,
+    created_at: journal.created_at,
+    posted_by: journal.posted_by,
+    posted_at: journal.posted_at,
+    reversal_of_journal_id: journal.reversal_of_journal_id
+  };
+}
+
 async function getJournalLines(env, tenantId, journalId, entityId = null) {
   const result = await env.DB.prepare(
     "SELECT id,journal_id,tenant_id,entity_id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
@@ -429,7 +450,7 @@ async function createJournal(request, env, auth) {
   const existing = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
   if (existing) {
     if (await sameJournalPayload(env, tenantId, existing, v)) {
-      return reply({ ok: true, journal: existing, idempotent_replay: true });
+      return reply({ ok: true, journal: publicJournalRow(existing), idempotent_replay: true });
     }
     return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
   }
@@ -448,13 +469,16 @@ async function createJournal(request, env, auth) {
   try {
     await env.DB.batch(statements);
     const journal = await getJournal(env, tenantId, journalId);
-    return reply({ ok: true, journal, idempotent_replay: false }, 201);
+    if (!journal || journal.id !== journalId || journal.tenant_id !== tenantId) {
+      return reply({ ok: false, error: "ACCOUNTING_JOURNAL_CREATE_READBACK_UNAVAILABLE" }, 503);
+    }
+    return reply({ ok: true, journal: publicJournalRow(journal), idempotent_replay: false }, 201);
   } catch {
     try {
       const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
       if (raced) {
         if (await sameJournalPayload(env, tenantId, raced, v)) {
-          return reply({ ok: true, journal: raced, idempotent_replay: true });
+          return reply({ ok: true, journal: publicJournalRow(raced), idempotent_replay: true });
         }
         return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
       }
@@ -477,7 +501,7 @@ async function listJournals(request, env, auth) {
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") || 50)));
   const offset = Math.max(0, Math.min(10000, Number(url.searchParams.get("offset") || 0)));
   const sql = status
-    ? "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? AND status=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?"
+    ? "SELECT id,entity_id,journal_code,journal_date,currency,source_type,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? AND status=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?"
     : "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?";
   try {
     const result = status
@@ -487,14 +511,13 @@ async function listJournals(request, env, auth) {
         result.results.some(row => !row || typeof row.id !== "string" || !row.id ||
           row.entity_id !== entityId || typeof row.journal_code !== "string" ||
           !validIsoDate(row.journal_date) || !validCurrency(row.currency) ||
-          !SOURCE_TYPES.has(row.source_type) || typeof row.source_id !== "string" ||
-          typeof row.idempotency_key !== "string" || !row.idempotency_key ||
+          !SOURCE_TYPES.has(row.source_type) ||
           !["DRAFT", "POSTED"].includes(row.status) ||
           typeof row.created_by !== "string" || !row.created_by ||
           (row.description !== null && typeof row.description !== "string"))) {
       return reply({ ok: false, error: "ACCOUNTING_JOURNALS_UNAVAILABLE" }, 503);
     }
-    return reply({ ok: true, journals: result.results, limit, offset });
+    return reply({ ok: true, journals: result.results.map(publicJournalRow), limit, offset });
   } catch {
     return reply({ ok: false, error: "ACCOUNTING_JOURNALS_UNAVAILABLE" }, 503);
   }
@@ -512,7 +535,7 @@ async function readJournal(request, env, auth, journalId) {
   const publicLines = lines.map(({ id, account_id, line_number, side, amount_cents, currency, description }) => ({
     id, account_id, line_number, side, amount_cents, currency, description
   }));
-  return reply({ ok: true, journal, lines: publicLines });
+  return reply({ ok: true, journal: publicJournalRow(journal), lines: publicLines });
 }
 
 async function postJournal(request, env, auth, journalId) {
