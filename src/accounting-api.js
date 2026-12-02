@@ -315,7 +315,9 @@ async function createAccount(request, env, auth) {
       normal_balance: account.normal_balance, is_active: account.is_active
     }, idempotent_replay: false }, 201);
   } catch {
-    return reply({ ok: false, error: "ACCOUNT_CODE_ALREADY_EXISTS_OR_SCOPE_INVALID" }, 409);
+    // The insert or readback may have an ambiguous outcome; never classify an
+    // unverified database failure as a definite uniqueness conflict.
+    return reply({ ok: false, error: "ACCOUNTING_ACCOUNT_CREATE_UNCONFIRMED", write_enabled: false }, 503);
   }
 }
 
