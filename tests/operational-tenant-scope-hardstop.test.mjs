@@ -191,3 +191,41 @@ test("global finance and commercial paths cannot bypass canonical route containm
   }
   assert.equal(statements.length,0);
 });
+
+test("global personal-data directories and privileged security operations fail closed",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/clients"],
+    ["GET","/api/intervenants"],
+    ["POST","/api/security/identity/approve"],
+    ["POST","/api/security/mission/prepare"],
+    ["GET","/api/security/status"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"personal-data and privileged security routes must not touch D1 before tenant scope");
+});
+
+test("personal-data and security routes remain blocked through path aliases",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api//clients"],
+    ["GET","/api/%69ntervenants"],
+    ["POST","/api/security/identity/%2561pprove"],
+    ["POST","/api/security%2fmission/prepare"],
+    ["GET","/api/security/./status"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
