@@ -8,6 +8,10 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/tenant-foundation-unmounted-guard.test.mjs"
+      - "tests/tenant-route-wiring-safety.test.mjs"
       - "src/production-rate-limit.js"
       - "src/canonical-route-path.js"
       - "tests/production-rate-limit.test.mjs"
@@ -35,6 +39,10 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/tenant-foundation-unmounted-guard.test.mjs"
+      - "tests/tenant-route-wiring-safety.test.mjs"
       - "src/production-rate-limit.js"
       - "src/canonical-route-path.js"
       - "tests/production-rate-limit.test.mjs"
@@ -78,6 +86,7 @@ jobs:
           node --experimental-default-type=module --check src/canonical-route-path.js
           node --experimental-default-type=module --check src/finance-read-integrity.js
           node --experimental-default-type=module --check src/tenant-resource-authorization.js
+          node --experimental-default-type=module --check src/accounting-api.js
           node --experimental-default-type=module --check src/public-brand-schema-readiness.js
           node --experimental-default-type=module --check src/commercial-recruitment-schema-readiness.js
           node --experimental-default-type=module --check src/national-continuity-schema-readiness.js
@@ -93,6 +102,14 @@ jobs:
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run candidate accounting trial-balance regressions
+        run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
+      - name: Run candidate accounting posting-integrity regressions
+        run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run tenant foundation unmounted guard
+        run: node --experimental-default-type=module --test tests/tenant-foundation-unmounted-guard.test.mjs
+      - name: Run tenant route-wiring safety guard
+        run: node --experimental-default-type=module --test tests/tenant-route-wiring-safety.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
       - name: Run shared canonical API path regression tests
