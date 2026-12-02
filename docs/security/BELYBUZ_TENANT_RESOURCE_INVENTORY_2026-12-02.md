@@ -87,3 +87,8 @@ Les contrôles de containment ajoutés dans la branche consolidée couvrent éga
 - Copilot et données commerciales/recrutement : next-actions, création de prospect, fiche prospect, création de candidature et growth dashboard.
 
 Chaque route renvoie 503 avec read_enabled=false, write_enabled=false et tenant_scoped=false ; les méthodes non autorisées renvoient 405 avec Allow. Les tests adversariaux couvrent les variantes de chemins et vérifient zéro instruction D1. Ces hard-stops ne remplacent pas les futures autorisations scoped : ils maintiennent les routes fermées jusqu'à preuve de propriété, finalité, base légale, minimisation, rétention, droits des personnes et IDOR E2E authentifiés.
+
+
+## Extension du hard-stop P0 — audit et exécution globale
+
+Quatre routes globales supplémentaires sont désormais fermées avant D1 et dispatch : traitement des jobs, audit final, contrôle de production et informations consolidées. Le worker ne lance aucun job, n'écrit aucun audit, n'exécute aucun contrôle global ni ne publie de statut agrégé sans contrat de tenant et d'autorité vérifié. Les alias encodés et variantes de chemins restent couverts par les tests zéro-D1.
