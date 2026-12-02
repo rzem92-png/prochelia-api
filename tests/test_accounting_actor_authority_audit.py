@@ -109,6 +109,9 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
                 ],
             )
             db.execute(
+                "UPDATE accounting_journals SET created_at='2025-01-01 00:00:00' WHERE id IN ('billing-poster','self-approved','future-posting','posted-before-created')"
+            )
+            db.execute(
                 "UPDATE accounting_journals SET created_at='2001-01-01 00:00:00' WHERE id='posted-before-created'"
             )
             db.commit()
