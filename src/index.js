@@ -2428,7 +2428,9 @@ async function growthDashboard(request,env){
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
 function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+  // Only personal-data roles with user-ID row predicates are allowed.
+  // GERANTE, ADMIN, SUPPORT and FINANCE stay denied until tenant/resource scope exists.
+  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT'].includes(String(role||'').toUpperCase());
 }
 
 async function financeAuth(request, env) {
@@ -2452,34 +2454,24 @@ function financeIso(v) {
 async function financeRowsForUser(env, user) {
   const role = String(user.role||'').toUpperCase();
   const uid = user.id;
-  const params = [];
-  let where = '';
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-    where = '1=1';
-  } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
-  } else {
-    where = 'client_id=?'; params.push(uid);
-  }
+  const paymentScope = role === 'INTERVENANT' ? 'intervenant_id=?' : 'client_id=?';
 
   const payments = await financeQueryRows(env.DB,
     `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
             provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
             provider_payment_id,provider_payout_id,reason,created_at,updated_at
-       FROM payment_transactions WHERE ${where}
-      ORDER BY created_at DESC LIMIT 5001`,params,"payments");
+       FROM payment_transactions WHERE ${paymentScope}
+      ORDER BY created_at DESC LIMIT 5001`,[uid],"payments");
 
   const ledger = await financeQueryRows(env.DB,
     `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-       FROM finance_workspace_entries ${['GERANTE','ADMIN','FINANCE'].includes(role)?'':'WHERE user_id=?'}
-      ORDER BY created_at DESC LIMIT 5001`,
-    ['GERANTE','ADMIN','FINANCE'].includes(role)?[]:[uid],"ledger");
+       FROM finance_workspace_entries WHERE user_id=?
+      ORDER BY created_at DESC LIMIT 5001`,[uid],"ledger");
 
   const payouts = await financeQueryRows(env.DB,
     `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
-       FROM payout_requests ${['GERANTE','ADMIN','FINANCE'].includes(role)?'':'WHERE user_id=?'}
-      ORDER BY requested_at DESC LIMIT 5001`,
-    ['GERANTE','ADMIN','FINANCE'].includes(role)?[]:[uid],"payouts");
+       FROM payout_requests WHERE user_id=?
+      ORDER BY requested_at DESC LIMIT 5001`,[uid],"payouts");
   return {payments,ledger,payouts};
 }
 
@@ -2616,12 +2608,10 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? LIMIT 1').bind(id).first();
+  // Resolve only the caller's own case; managers are denied in financeAuth
+  // until tenant/resource authorization is implemented.
+  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const role=String(auth.user.role||'').toUpperCase();
-  const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
-  if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
