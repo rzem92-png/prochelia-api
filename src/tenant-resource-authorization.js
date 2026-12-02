@@ -12,6 +12,7 @@ const ROLES = new Set(["OWNER", "ADMIN", "MANAGER", "BILLING", "MEMBER", "VIEWER
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_COLUMNS = 20;
 const MAX_PAGE_SIZE = 50;
+const RESERVED_COLUMNS = new Set(["__proto__", "prototype", "constructor"]);
 
 function requireDb(db) {
   if (!db || typeof db.prepare !== "function") throw new Error("TENANT_RESOURCE_DB_REQUIRED");
@@ -24,7 +25,7 @@ function validateIdentifier(value, code) {
 
 function validateColumns(columns) {
   if (!Array.isArray(columns) || columns.length < 2 || columns.length > MAX_COLUMNS ||
-      columns.some(column => typeof column !== "string" || !IDENTIFIER.test(column) || column.startsWith("__tenant_")) ||
+      columns.some(column => typeof column !== "string" || !IDENTIFIER.test(column) || column.startsWith("__tenant_") || RESERVED_COLUMNS.has(column)) ||
       new Set(columns).size !== columns.length || !columns.includes("id") || !columns.includes("tenant_id")) {
     throw new Error("TENANT_RESOURCE_COLUMNS_INVALID");
   }
@@ -69,18 +70,15 @@ const TENANT_AUTH_JOIN = `
     ON m.tenant_id = t.id AND m.user_id = s.user_id AND m.status = 'ACTIVE'
 `;
 
-function buildTenantResourceSql(table, columns, list = false) {
-  const projection = columns.map(column => `r."${column}"`).join(", ");
-  const internal = `t.id AS "__tenant_id", m.role AS "__tenant_role"`;
+function buildTenantResourceSql(table, columns, list = false, allowedRoles = null) {
+  const projection = columns.map(column => 'r."' + column + '"' ).join(", ");
+  const internal = 't.id AS "__tenant_id", m.role AS "__tenant_role"';
+  const roleGuard = allowedRoles ? " AND m.role IN (" + Array.from(allowedRoles).map(() => "?").join(", ") + ")" : "";
   const cursorGuard = list ? ' AND (? = \'\' OR EXISTS (SELECT 1 FROM "' + table + '" AS cursor_r WHERE cursor_r.id = ? AND cursor_r.tenant_id = r.tenant_id))' : "";
-  return `SELECT ${projection}, ${internal}
-    FROM "${table}" AS r
-    ${TENANT_AUTH_JOIN}
-    WHERE ${list ? "r.id > ?" : "r.id = ?"}${cursorGuard}
-    ${list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 1"}`;
+  return "SELECT " + projection + ", " + internal + "\n    FROM \"" + table + "\" AS r\n    " + TENANT_AUTH_JOIN + "\n    WHERE " + (list ? "r.id > ?" : "r.id = ?") + roleGuard + cursorGuard + "\n    " + (list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 1");
 }
 
-function validateReturnedRow(row, columns, allowedRoles) {
+function validateReturnedRow(row, columns) {
   if (!row || typeof row !== "object" || Array.isArray(row) ||
       typeof row.__tenant_id !== "string" || !row.__tenant_id ||
       !ROLES.has(row.__tenant_role) ||
@@ -89,13 +87,12 @@ function validateReturnedRow(row, columns, allowedRoles) {
       columns.some(column => !Object.hasOwn(row, column))) {
     throw new Error("TENANT_RESOURCE_RESULT_INVALID");
   }
-  if (allowedRoles && !allowedRoles.has(row.__tenant_role)) return null;
   const output = {};
   for (const column of columns) output[column] = row[column];
   return output;
 }
 
-async function queryTenantResources(db, sql, params, columns, allowedRoles, maxRows) {
+async function queryTenantResources(db, sql, params, columns, maxRows) {
   let result;
   try {
     result = await db.prepare(sql).bind(...params).all();
@@ -105,7 +102,7 @@ async function queryTenantResources(db, sql, params, columns, allowedRoles, maxR
   if (result?.success !== true || !Array.isArray(result.results) || result.results.length > maxRows) {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
-  return result.results.map(row => validateReturnedRow(row, columns, allowedRoles));
+  return result.results.map(row => validateReturnedRow(row, columns));
 }
 
 /**
@@ -122,8 +119,9 @@ export async function readTenantResource(db, {
   validateIdentity(sessionId, userId);
   validateResourceId(resourceId);
   const allowedRoles = validateRolePolicy(requiredRoles);
-  const sql = buildTenantResourceSql(table, columns, false);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId], columns, allowedRoles, 1);
+  const sql = buildTenantResourceSql(table, columns, false, allowedRoles);
+  const roleParams = allowedRoles ? [...allowedRoles] : [];
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId, ...roleParams], columns, 1);
   return rows[0] ?? null;
 }
 
@@ -141,9 +139,9 @@ export async function listTenantResources(db, {
   validatePageSize(limit);
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
-  const sql = buildTenantResourceSql(table, columns, true);
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, cursor, cursor, limit + 1], columns, allowedRoles, limit + 1);
-  if (rows.some(row => row === null)) return { items: [], nextCursor: null };
+  const sql = buildTenantResourceSql(table, columns, true, allowedRoles);
+  const roleParams = allowedRoles ? [...allowedRoles] : [];
+  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, ...roleParams, cursor, cursor, limit + 1], columns, limit + 1);
   const ids = new Set();
   for (const row of rows) {
     if (ids.has(row.id)) throw new Error("TENANT_RESOURCE_RESULT_INVALID");
