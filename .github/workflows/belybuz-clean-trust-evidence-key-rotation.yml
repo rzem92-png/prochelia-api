@@ -68,6 +68,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/public-prestations-catalogue-redaction.test.mjs
       - name: Run sensitive route containment inventory regressions
         run: node --experimental-default-type=module --test tests/sensitive-route-containment-inventory.test.mjs
+      - name: Run tenant route wiring safety regressions
+        run: node --experimental-default-type=module --test tests/tenant-route-wiring-safety.test.mjs
       - name: Run bounded HMAC rate-limit regression tests
         run: node --test tests/production-rate-limit.test.mjs
       - name: Run shared canonical API path regression tests
