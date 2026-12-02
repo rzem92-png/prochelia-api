@@ -502,7 +502,7 @@ async function listJournals(request, env, auth) {
   const offset = Math.max(0, Math.min(10000, Number(url.searchParams.get("offset") || 0)));
   const sql = status
     ? "SELECT id,entity_id,journal_code,journal_date,currency,source_type,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? AND status=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?"
-    : "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?";
+    : "SELECT id,entity_id,journal_code,journal_date,currency,source_type,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?";
   try {
     const result = status
       ? await env.DB.prepare(sql).bind(auth.tenant.id, entityId, status, limit, offset).all()
