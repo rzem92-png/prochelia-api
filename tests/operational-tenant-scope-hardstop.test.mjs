@@ -110,3 +110,41 @@ test("global operations and finance aliases cannot bypass containment",async()=>
   }
   assert.equal(statements.length,0);
 });
+
+test("finance workspace reads and writes fail closed before authentication or D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/finance/dashboard"],
+    ["GET","/api/finance/export?format=csv"],
+    ["POST","/api/finance/entry"],
+    ["POST","/api/finance/problem"],
+    ["POST","/api/finance/problem/resolve"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"finance workspace containment must precede auth, DDL, rate limit and SQL");
+});
+
+test("finance workspace aliases cannot bypass tenant containment",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["GET","/api/finance//dashboard"],
+    ["GET","/api/%66inance/export"],
+    ["POST","/api/%2566inance/entry"],
+    ["POST","/api/finance/problem/./resolve"],
+    ["POST","/api/finance%2fproblem"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
