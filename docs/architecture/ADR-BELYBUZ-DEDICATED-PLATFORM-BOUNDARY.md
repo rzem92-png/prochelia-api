@@ -24,6 +24,20 @@ The future dedicated boundary must explicitly define:
 - Nexus Supra identity, signing keys, trust roots, revocation, capabilities, approvals and append-only audit;
 - observability, alerting, rate limits, disaster recovery and tested restore objectives.
 
+## Repository governance blocker — observed 2026-12-02
+
+The GitHub API reported the repository's `main` branch as **not protected** (`protected: false`; protection endpoint metadata showed enforcement disabled). The current clean Draft branch also has two commits of base drift relative to the live `main` tip. The live tip contains a revert titled "Revert accidental direct-main addition of BELYBUZ acceptance preflight". This is evidence of an actual direct-main change/revert event, not merely a theoretical risk.
+
+Required administrative remediation, outside this Draft PR:
+- Enable branch protection or an equivalent repository ruleset for `main`.
+- Require pull requests, at least one independent approval, dismissal of stale approvals after new commits, and required status checks on the latest commit.
+- Require conversation resolution and prevent force pushes and branch deletion.
+- Restrict bypass permissions to a documented break-glass role; prohibit routine direct pushes.
+- Require CI to validate the exact proposed head and the merge base; do not treat a green run on a superseded SHA as current evidence.
+- Verify the ruleset through the GitHub API after configuration and record the effective rule identifiers and required checks.
+
+This ADR cannot configure repository settings. Until an administrator verifies effective protection, repository governance remains a release blocker. Do not retarget or rebase this stacked Draft automatically to hide the observed two-commit drift; review the intervening main commits and preserve the branch's exact-head evidence.
+
 ## Non-negotiable isolation invariants
 
 1. A tenant is derived only from authenticated server-side identity and verified membership. Never trust tenant, owner, client, company, mission, creator or user identifiers supplied in an untrusted request body.
