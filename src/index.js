@@ -3464,7 +3464,8 @@ async function strictProductionAudit(request,env){
     {code:'CORS_ORIGIN',status:finalSecretConfigured(env,'CORS_ORIGIN')?'OK':'NOT_CONFIGURED'},
     {code:'BACKUP_R2',status:env.BACKUP_BUCKET&&finalSecretConfigured(env,'BACKUP_ENCRYPTION_KEY')?'OK':'NOT_CONFIGURED'},
     {code:'NOTIFICATION_PROVIDER',status:finalSecretConfigured(env,'NOTIFICATION_PROVIDER')?'OK':'NOT_CONFIGURED'},
-    {code:'MAPS_PROVIDER',status:finalSecretConfigured(env,'MAPS_API_KEY')?'OK':'NOT_CONFIGURED'}
+    {code:'MAPS_PROVIDER',status:finalSecretConfigured(env,'MAPS_API_KEY')?'OK':'NOT_CONFIGURED'},
+    {code:'RATE_LIMIT_HASH_KEY',status:finalSecretConfigured(env,'RATE_LIMIT_HASH_SECRET')?'OK':'NOT_CONFIGURED'}
   ];
   const checks=[...(result.checks||[]),...extra];
   // Configuration is only one layer of readiness. Do not represent secrets or
@@ -3480,9 +3481,9 @@ async function strictProductionAudit(request,env){
     {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'}
   ];
   checks.push(...releaseEvidence);
-  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
+  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','RATE_LIMIT_HASH_KEY','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
   const blocking=checks.filter(x=>blockingCodes.has(x.code)&&x.status!=='OK');
-  const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2'].includes(x.code)).every(x=>x.status==='OK');
+  const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','RATE_LIMIT_HASH_KEY'].includes(x.code)).every(x=>x.status==='OK');
   const overall=configurationReady && releaseEvidence.every(x=>x.status==='OK');
   // GET production-check is read-only: no config writes or journal side effects.
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
