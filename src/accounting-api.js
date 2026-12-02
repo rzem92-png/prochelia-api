@@ -740,22 +740,38 @@ async function reverseJournal(request, env, auth, journalId) {
     ).bind(crypto.randomUUID(), auth.tenant.id, original.entity_id, reversalId, line.account_id, i + 1,
       line.side === "DEBIT" ? "CREDIT" : "DEBIT", Number(line.amount_cents), original.currency, "Reversal of " + journalId));
   }
+  let batchResults = null;
   try {
-    await env.DB.batch(statements);
-    return reply({ ok: true, reversal_journal_id: reversalId, status: "DRAFT", requires_separate_posting: true, idempotent_replay: false }, 201);
+    batchResults = await env.DB.batch(statements);
   } catch {
-    // A concurrent request may have won the unique tenant/idempotency or
-    // single-reversal constraint. Re-read and return it only after exact replay
-    // verification; never convert a different payload into success.
-    let raced = null;
-    try {
-      raced = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
-    } catch {
-      return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
-    }
-    if (raced) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, idempotencyKey, raced);
-    return reply({ ok: false, error: "REVERSAL_DRAFT_CREATE_REJECTED" }, 409);
+    // A thrown batch result is ambiguous: reconcile below before acknowledging.
   }
+  const batchConfirmed = Array.isArray(batchResults) &&
+    batchResults.length === statements.length &&
+    batchResults.every(result => result && typeof result === "object" &&
+      result.success === true && Number.isSafeInteger(result.meta?.changes) &&
+      result.meta.changes === 1);
+  if (batchConfirmed) {
+    return reply({ ok: true, reversal_journal_id: reversalId, status: "DRAFT", requires_separate_posting: true, idempotent_replay: false }, 201);
+  }
+
+  // D1 batch results must be inspected, not merely awaited. An unsuccessful,
+  // incomplete or thrown result is not proof of commit. Reconcile by the
+  // idempotency key first, then by the one-reversal constraint, and only
+  // acknowledge a replay after validating the exact persisted header and lines.
+  let raced = null;
+  let existingReversal = null;
+  try {
+    raced = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
+    if (raced) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, idempotencyKey, raced);
+    existingReversal = await env.DB.prepare(
+      "SELECT id FROM accounting_journals WHERE tenant_id=? AND reversal_of_journal_id=? LIMIT 1"
+    ).bind(auth.tenant.id, journalId).first();
+  } catch {
+    return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
+  }
+  if (existingReversal) return reply({ ok: false, error: "REVERSAL_ALREADY_EXISTS" }, 409);
+  return reply({ ok: false, error: "REVERSAL_DRAFT_CREATE_UNCONFIRMED", write_enabled: false }, 503);
 }
 
 async function trialBalance(request, env, auth) {
