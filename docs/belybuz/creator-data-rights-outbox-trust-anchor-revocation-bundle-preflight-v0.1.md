@@ -12,3 +12,7 @@ Pure composition candidate linking the root-chain result, trust-anchor pin snaps
 
 ## Explicit non-claims
 The component flags and policy-pin source are caller-provided. Root trust, key trust, pin provenance, revocation truth/authority, source authorization and authenticity are **not verified**. No mutation, retry, dispatch or execution occurs.
+
+## Hostile-object boundary
+
+The implementation copies own data-descriptor values into null-prototype snapshots and does not perform ordinary property reads on supplied records. Reflection on a Proxy can still invoke its `getPrototypeOf`, `ownKeys`, and `getOwnPropertyDescriptor` traps; those operations are enclosed in fail-closed exception handling, but their external side effects cannot be rolled back. Callers must provide inert data objects across the trust boundary. This preflight is not a sandbox for adversarial Proxy code.
