@@ -283,9 +283,14 @@ async function createAccount(request, env, auth) {
     "SELECT id,entity_id,account_code,account_name,account_type,normal_balance,is_active FROM accounting_accounts WHERE id=? AND tenant_id=? LIMIT 1"
   ).bind(id, auth.tenant.id).first();
   if (existing) {
-    const same = existing.account_code === v.accountCode && existing.account_name === v.accountName &&
+    const same = existing.id === id && existing.entity_id === v.entityId && existing.is_active === 1 &&
+      existing.account_code === v.accountCode && existing.account_name === v.accountName &&
       existing.account_type === v.accountType && existing.normal_balance === v.normalBalance;
-    return same ? reply({ ok: true, account: existing, idempotent_replay: true }) :
+    return same ? reply({ ok: true, account: {
+      id: existing.id, entity_id: existing.entity_id, account_code: existing.account_code,
+      account_name: existing.account_name, account_type: existing.account_type,
+      normal_balance: existing.normal_balance, is_active: existing.is_active
+    }, idempotent_replay: true }) :
       reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
   }
   try {
@@ -295,7 +300,20 @@ async function createAccount(request, env, auth) {
     if (inserted?.success !== true || Number(inserted?.meta?.changes || 0) !== 1) {
       return reply({ ok: false, error: "ACCOUNTING_ACCOUNT_CREATE_UNCONFIRMED", write_enabled: false }, 503);
     }
-    return reply({ ok: true, account: { id, entity_id: v.entityId, account_code: v.accountCode, account_name: v.accountName, account_type: v.accountType, normal_balance: v.normalBalance, is_active: 1 } }, 201);
+    const account = await env.DB.prepare(
+      "SELECT id,tenant_id,entity_id,account_code,account_name,account_type,normal_balance,is_active FROM accounting_accounts WHERE id=? AND tenant_id=? AND entity_id=? LIMIT 1"
+    ).bind(id, auth.tenant.id, v.entityId).first();
+    if (!account || account.id !== id || account.tenant_id !== auth.tenant.id ||
+        account.entity_id !== v.entityId || account.account_code !== v.accountCode ||
+        account.account_name !== v.accountName || account.account_type !== v.accountType ||
+        account.normal_balance !== v.normalBalance || account.is_active !== 1) {
+      return reply({ ok: false, error: "ACCOUNTING_ACCOUNT_CREATE_READBACK_UNAVAILABLE", write_enabled: false }, 503);
+    }
+    return reply({ ok: true, account: {
+      id: account.id, entity_id: account.entity_id, account_code: account.account_code,
+      account_name: account.account_name, account_type: account.account_type,
+      normal_balance: account.normal_balance, is_active: account.is_active
+    }, idempotent_replay: false }, 201);
   } catch {
     return reply({ ok: false, error: "ACCOUNT_CODE_ALREADY_EXISTS_OR_SCOPE_INVALID" }, 409);
   }
