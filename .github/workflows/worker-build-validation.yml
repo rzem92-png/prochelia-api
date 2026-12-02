@@ -53,6 +53,8 @@ jobs:
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run bounded HMAC rate-limit regression tests
+        run: node --test tests/production-rate-limit.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Generate isolated Preview deployment config
