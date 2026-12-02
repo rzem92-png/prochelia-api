@@ -67,3 +67,17 @@ test("required payment table inventory remains explicit and unique", () => {
     "payment_audit",
   ]);
 });
+
+
+test("payment V7 and Worker workflows use exact-head checkout and immutable actions", () => {
+  for (const name of ["v7-security-tests.yml", "worker-build-validation.yml"]) {
+    const workflow = readFileSync(
+      new URL("../.github/workflows/" + name, import.meta.url),
+      "utf8",
+    );
+    assert.match(workflow, /ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\|\|\s*github\.sha\s*\}\}/);
+    assert.match(workflow, /actions\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
+    assert.match(workflow, /actions\/setup-node@a0853c24544627f65ddf259abe73b1d18a591444/);
+    assert.match(workflow, /persist-credentials:\s*false/);
+  }
+});
