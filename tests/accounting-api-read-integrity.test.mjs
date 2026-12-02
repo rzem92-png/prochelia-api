@@ -74,6 +74,21 @@ function auth(role = "VIEWER") {
   return { user: { id: "reader-a" }, tenant: { id: "tenant-a", role } };
 }
 
+test("accounting read access rejects roles absent from the tenant membership schema", async () => {
+  for (const role of ["FINANCE", "READ_ONLY", "MEMBER"]) {
+    const { DB, sqlite } = fixture();
+    try {
+      const response = await handleAccountingRoute(
+        new Request("https://api.example.test/api/accounting/entities"),
+        { DB },
+        auth(role)
+      );
+      assert.equal(response.status, 403, role);
+      assert.equal((await response.json()).error, "FORBIDDEN", role);
+    } finally { sqlite.close(); }
+  }
+});
+
 async function get(DB, path) {
   return handleAccountingRoute(new Request("https://api.example.test" + path), { DB }, auth());
 }
