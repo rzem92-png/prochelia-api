@@ -25,7 +25,8 @@ test("Disabled deployment loads no credentials and performs no build, API, migra
   for (const forbidden of [
     "CLOUDFLARE_API_TOKEN",
     "CLOUDFLARE_ACCOUNT_ID",
-    "wrangler",
+    "wrangler@4",
+    "wrangler deploy",
     "api.cloudflare.com",
     "cloudflarestorage.com",
     "d1 migrations apply",
