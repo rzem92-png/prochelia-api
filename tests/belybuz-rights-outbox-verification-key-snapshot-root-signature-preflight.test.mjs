@@ -19,3 +19,5 @@ test("rejects noncanonical base64url root-key and snapshot-signature encodings",
 test("root and key snapshot expiry must strictly follow observation",async()=>{let x=await b();x.snapshot.observedAtMs=200;x.snapshot.snapshotExpiresAtMs=190;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID");x=await b();x.root.snapshotObservedAtMs=200;x.root.snapshotExpiresAtMs=190;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID")});
 
 test("root and key snapshot observations cannot precede issuance",async()=>{let x=await b();x.snapshot.issuedAtMs=100;x.snapshot.observedAtMs=90;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID");x=await b();x.root.issuedAtMs=100;x.root.snapshotObservedAtMs=90;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID")});
+
+test("key snapshot cannot outlive root key or root snapshot validity",async()=>{let x=await b();x.root.expiresAtMs=499;assert.equal((await preflight(x)).code,"ROOT_NOT_VALID_FOR_KEY_SNAPSHOT");x=await b();x.root.snapshotExpiresAtMs=249;assert.equal((await preflight(x)).code,"ROOT_NOT_VALID_FOR_KEY_SNAPSHOT")});
