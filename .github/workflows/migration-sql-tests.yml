@@ -6,6 +6,7 @@ on:
       - "migrations/**"
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "tests/tenant-resource-authorization.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
       - "scripts/prepare-d1-restore.py"
@@ -19,6 +20,7 @@ on:
       - "migrations/**"
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
@@ -43,3 +45,4 @@ jobs:
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py
           node --test tests/tenant-resource-authorization.test.mjs
+          node --test tests/operational-tenant-scope-hardstop.test.mjs
