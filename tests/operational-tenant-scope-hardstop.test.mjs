@@ -349,7 +349,9 @@ test("backup, security identity, commercial and recruitment routes remain global
     const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
     assert.equal(response.status,503,method+" "+path);
     const payload=await response.json();
-    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    const backupPath=path==="/api/system/scale"||path==="/api/system/backups"||path==="/api/system/backup/run";
+    assert.equal(payload.error,backupPath?"BACKUP_SNAPSHOT_UNSUPPORTED":"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.retryable,!backupPath);
     assert.equal(payload.read_enabled,false);
     assert.equal(payload.write_enabled,false);
     assert.equal(payload.tenant_scoped,false);
