@@ -12,8 +12,10 @@ function evaluate(input){const x=snap(input,INPUT);if(!x)return blocked("INPUT_S
  if(r.attempt<1||r.maxAttempts<1||r.attempt<r.maxAttempts||r.attempt>100||r.maxAttempts>100)return blocked("ATTEMPT_POLICY_INVALID");
  if(r.firstFailedAtMs>r.lastFailedAtMs||r.lastFailedAtMs>now||p.reviewedAtMs<r.lastFailedAtMs||p.reviewedAtMs>now+30000)return blocked("TIME_INVALID");
  if(p.disposition!=="retain_for_review"&&p.disposition!=="eligible_for_manual_retry_review")return blocked("DISPOSITION_INVALID");
+ const nonRetryable=["permanent_failure","invalid_payload","authorization_denied"];
+ if(nonRetryable.includes(r.lastFailureCode)&&p.disposition==="eligible_for_manual_retry_review")return blocked("NON_RETRYABLE_FAILURE");
  if(p.disposition==="eligible_for_manual_retry_review"&&p.reasonCode!=="manual_review"&&p.reasonCode!=="retry_exhausted")return blocked("REASON_DISPOSITION_INVALID");
- if(p.disposition==="retain_for_review"&&p.reasonCode==="authorization_failure")return blocked("AUTH_FAILURE_REQUIRES_RETAIN");
+ if(p.disposition==="retain_for_review"){const required=r.lastFailureCode==="authorization_denied"?"authorization_failure":r.lastFailureCode==="invalid_payload"?"payload_invalid":r.lastFailureCode==="permanent_failure"?"permanent_failure":null;if(required&&p.reasonCode!==required)return blocked("RETAIN_REASON_MISMATCH");}
  return {outcome:"dead_letter_disposition_candidate",scopeBound:true,attemptsExhausted:true,failureCodeAllowlisted:true,payloadFingerprintValidated:true,disposition:p.disposition,reviewerPresent:true,recordReturned:false,reviewAccepted:false,mutationPerformed:false,requeueAttempted:false,dispatchAttempted:false,executionAllowed:false};
 }
 export function creatorDataRightsOutboxDeadLetterDispositionPreflight(input){try{return evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
