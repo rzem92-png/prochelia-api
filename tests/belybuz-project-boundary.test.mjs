@@ -24,7 +24,7 @@ test("PROCHÉLIA Worker configuration remains explicitly branded and bound to PR
 });
 
 test("BELYBUZ product modules remain a separate domain tree, not an implicit runtime integration", async () => {
-  const source = await readFile(new URL("../src/belybuz/catalogue/service.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/belybuz/orbit/canonical-json-preflight.js", import.meta.url), "utf8");
   assert.ok(source.length > 0);
   assert.doesNotMatch(source, /from\s*["'][^"']*(?:prochelia|tenant-resource-authorization|accounting-api)[^"']*["']/i);
 });
