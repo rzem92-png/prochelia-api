@@ -3722,7 +3722,12 @@ handle = async function(request,env){
       '/api/strategic/promotions/activate':['POST'],
       '/api/strategic/dashboard':['GET'],
       '/api/settings/phase':['POST'],
-      '/api/metiers/suggest':['POST']
+      '/api/metiers/suggest':['POST'],
+      '/api/clients':['GET'],
+      '/api/intervenants':['GET'],
+      '/api/security/identity/approve':['POST'],
+      '/api/security/mission/prepare':['POST'],
+      '/api/security/status':['GET']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
