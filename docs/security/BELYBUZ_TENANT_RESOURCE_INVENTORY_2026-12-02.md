@@ -1,7 +1,7 @@
 # BELYBUZ — inventaire initial des ressources et frontières tenant
 
 Date de l'audit : 2026-12-02  
-Périmètre : lecture seule des migrations canoniques et des extraits de routes sur la branche de travail issue de `belybuz/tenant-resource-authorization-contract-clean-20261202`.  
+Périmètre : inventaire issu de la chaîne tenant clean-main #719/#721, maintenant regroupée avec les hard-stops et contrôles d’intégrité dans la branche consolidée #724.  
 Statut : inventaire initial, non exhaustif ; aucun accès D1 distant, aucune migration, aucun déploiement.
 
 ## Décision de sécurité
@@ -27,7 +27,7 @@ Statut : inventaire initial, non exhaustif ; aucun accès D1 distant, aucune mig
 
 - La recherche du code de `src/index.js` a retrouvé une écriture de plainte qui prend `client_id`, `company_id` et `mission_id` depuis le corps HTTP avant insertion dans `complaints`. Cette route doit rester désactivée tant que le parent et le droit d'accès ne sont pas résolus depuis la session authentifiée.
 - La même recherche a retrouvé une écriture de `quality_events` qui prend `mission_id`, `client_id`, `company_id` et `intervenant_id` depuis le corps HTTP. Tous ces champs doivent être recalculés côté serveur à partir d'une mission autorisée ; rejeter les discordances plutôt que faire confiance au payload.
-- Le hardstop support/réclamations de la PR #715 et le helper de la PR #721 restent des garde-fous distincts : l'existence du helper n'autorise pas à réactiver une route.
+- Le hardstop support/réclamations et le helper d’autorisation tenant restent des garde-fous distincts : l'existence du helper n'autorise pas à réactiver une route.
 
 ## Compléments de l'audit des écritures HTTP
 
