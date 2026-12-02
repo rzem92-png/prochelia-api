@@ -32,24 +32,25 @@ BELYBUZ is the new identity and continued evolution of PROCHÉLIA. It is not a s
 The following observations were obtained from live Cloudflare API reads. They are point-in-time evidence, not permission to change resources.
 
 ### Workers and bindings
-- Production Worker `prochelia-api` is bound to D1 `prochelia-db`. Its Worker-level observability setting was reported disabled; logs were enabled but invocation logs were enabled and traces were disabled. This needs an intentional production observability decision, with privacy-aware redaction and cost controls.
-- Preview Worker `prochelia-api-preview` is bound to D1 `prochelia-preview-eu-2026-11-17` and R2 bucket `prochelia-preview-backups-eu-v2`.
+- Production Worker `prochelia-api` is bound to D1 `prochelia-db`. The latest script-settings read reports global observability disabled, but logs enabled and persisted, invocation logs enabled, traces disabled, full log sampling (`head_sampling_rate: 1`), and query-string redaction disabled. This is a privacy and cost review blocker: inspect whether URLs or query parameters can contain credentials, tokens, personal data or business identifiers. Do not enable more telemetry; an authorized operator must review redaction, sampling and retention before changing settings.
+- Preview Worker `prochelia-api-preview` is bound to D1 `prochelia-preview-eu-2026-11-17` and R2 bucket `prochelia-preview-backups-eu-v2`. Its latest script-settings read reports global observability enabled, logs enabled and persisted, invocation logs disabled, traces disabled, real-time issues enabled, full head sampling, and query-string redaction enabled. Confirm this configuration remains proportionate and avoid assuming preview settings are production-safe.
 - A direct R2 detail read for `prochelia-preview-backups-eu-v2` returned HTTP 404. The bucket binding therefore does not match an existing bucket visible in this account. Do not create or silently substitute a bucket; reconcile the approved bucket identity first.
 - The R2 inventory returned four existing PROCHÉLIA buckets: `prochelia-preview-backups`, `prochelia-preview-backups-eu`, `prochelia-preview-backups-eu-locked`, and `prochelia-production-backups-eu`.
 - The three buckets with an `eu` name suffix returned physical location `WEUR` but jurisdiction `default` in the unqualified detail response. Location is not equivalent to an EU jurisdiction guarantee. The connected Cloudflare request interface cannot send the `cf-r2-jurisdiction: eu` header, so EU jurisdiction remains unverified.
 - All inspected bucket Object Lock configurations returned no rules. No immutability/retention guarantee can be claimed from the bucket names.
 
 ### D1 schema and restore evidence
-- `prochelia-db` passed SQLite `quick_check` and returned zero rows from `foreign_key_check`, but no `d1_migrations` registry table was present. Its migration lineage is therefore not established by the registry.
-- `prochelia-preview-eu-2026-11-17` reported 95 tables and 23 migration records; `quick_check` passed and `foreign_key_check` returned zero rows.
-- `prochelia-preview-db` reported 109 tables and 33 migration records; `quick_check` passed and `foreign_key_check` returned zero rows. Its migration history differs from the canonical chain.
-- `prochelia-r2-restore-validation-2026-11-18` contained only one table and no migration registry in the previous schema inventory. Its successful SQLite integrity check does not make it a complete application restore.
+- Latest read-only inventory confirms `prochelia-db` has 37 tables but no `d1_migrations` registry table. A previous audit reported SQLite `quick_check` success and zero `foreign_key_check` rows; its migration lineage is still not established by the registry.
+- Latest read-only inventory confirms `prochelia-preview-eu-2026-11-17` has 95 tables and 23 migration records (latest recorded name `0022_supra_persisted_approvals.sql`). A previous audit reported `quick_check` success and zero FK violations.
+- Latest read-only inventory confirms `prochelia-preview-db` has 109 tables and 33 migration records (the returned latest name was `0020_auth_login_rate_limits.sql`). A previous audit reported `quick_check` success and zero FK violations. Its migration history differs from the canonical chain.
+- Latest read-only inventory confirms `prochelia-r2-restore-validation-2026-11-18` contains only one table and no migration registry. It is not evidence of a complete application restore.
 - The canonical isolated CI chain currently contains 37 migration files (0000–0036). Passing the isolated migration workflow does not prove that any remote database has that exact chain.
 
 ### Operational conclusion
 - The backup, restore and remote-migration workflows remain deliberately hard-stopped. Their CI lint/tests can pass while the operational workflow itself correctly refuses execution.
+- The current connector exposes `cf-r2-jurisdiction` in Cloudflare's OpenAPI schema, but its callable `cloudflare.request` interface does not expose a headers argument. Therefore this audit cannot issue the jurisdiction-qualified request; the limitation is in the connected execution surface, not evidence that Cloudflare lacks the API capability.
 - No Cloudflare write, R2 upload/download, D1 migration, restore, secret change or Worker deployment was performed during this audit.
-- Resolve the preview binding mismatch, establish the exact approved D1 and R2 identities, verify EU jurisdiction using a jurisdiction-qualified API request, prove a consistent encrypted snapshot and isolated restore, then separately authorize a controlled preview operation.
+- Resolve the preview binding mismatch, establish the exact approved D1 and R2 identities, obtain jurisdiction-qualified evidence through an authorized API client, review production log redaction/sampling/retention, prove a consistent encrypted snapshot and isolated restore, then separately authorize a controlled preview operation.
 
 ## Current known blockers carried forward
 
