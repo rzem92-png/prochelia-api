@@ -98,7 +98,7 @@ Quatre routes globales supplémentaires sont désormais fermées avant D1 et dis
 
 Les initialisateurs de schéma à la demande ont été remplacés par neuf contrôles de readiness strictement en lecture seule : public brand, commercial/recruitment, national continuity, strategic, operational, final hardening, consolidated, master complement et security. Ils vérifient les tables/colonnes attendues par sqlite_master/PRAGMA, échouent fermés sur absence de DB, table, colonne ou erreur SQL, et ne créent ni ne modifient de schéma.
 
-Le Worker ne contient désormais aucun CREATE TABLE/INDEX, ALTER TABLE ni appel ensure*Schema au runtime. Les 33 migrations canoniques restent versionnées et SHA1SUMS-pinnées; les migrations ne sont pas appliquées à distance. Le contrôle de configuration expose les statuts de readiness et ne persiste les résultats internes que si le schéma final-hardening est déjà présent.
+Le Worker ne contient désormais aucun CREATE TABLE/INDEX, ALTER TABLE ni appel ensure*Schema au runtime. Les 36 migrations canoniques restent versionnées et SHA1SUMS-pinnées; les migrations ne sont pas appliquées à distance. Le contrôle de configuration expose les statuts de readiness et ne persiste les résultats internes que si le schéma final-hardening est déjà présent.
 
 Les sauvegardes nationales et leur déclenchement Cron sont désactivés par défaut. BACKUP_AUTOMATION_ENABLED doit être explicitement autorisé avant tout run; les routes manuelles/états globaux restent hard-stoppés jusqu'à validation tenant, chiffrement, restauration et autorisation opérationnelle. Aucun backup, R2 write, job dispatch, audit write ou migration n'a été exécuté.
 
@@ -126,3 +126,16 @@ La migration Preview candidate 0032 complète les protections d'invitation :
 Les protections d'invitation et de créateur auparavant proposées dans la branche historique #548 sont consolidées dans #739 ; ne pas intégrer séparément la variante #548 de la migration 0023. Les tests de migration couvrent les preuves futures, antérieures, malformées, les modifications terminales, les champs préremplis et le changement de créateur.
 
 Cette migration reste une candidate Preview isolée : aucune migration D1 distante, activation de tenant, écriture Production ou autorisation financière n'est effectuée.
+
+
+## Comptabilité tenant-scoped et preuves SUPRA append-only — 02 décembre 2026
+
+Les migrations Preview canoniques 0033 à 0035 ajoutent une fondation comptable isolée par tenant et complètent les invariants d'audit :
+
+- **0033 — ledger comptable tenant-scoped :** entités, comptes, journaux et lignes avec clés étrangères composites tenant/entity, montants entiers en centimes, idempotence tenant-scoped, création des journaux en DRAFT uniquement, validation de l'équilibre débit/crédit, contrepassation miroir exacte et immutabilité des journaux/lignes postés.
+- **0034 — SUPRA append-only :** interdiction de modifier/supprimer les événements racine `supra_audit_events` et de supprimer les demandes d'approbation `supra_approval_requests`.
+- **0035 — devise de base comptable :** chaque journal doit utiliser la devise de base de son entité au moment de l'insertion, de toute modification de tenant/entity/devise et du passage DRAFT → POSTED. La conversion FX n'étant pas prise en charge, les écritures en devise étrangère sont refusées au niveau SQL, même si un futur writer contourne le précontrôle applicatif.
+
+Les empreintes Git des trois migrations sont présentes dans `migrations-preview-canonical/SHA1SUMS`. La suite SQLite isolée applique les 36 migrations depuis une base vide, rejoue les migrations finales, vérifie les contraintes tenant/comptables/SUPRA et `foreign_key_check=0`. Des tests directs refusent l'insertion, la modification et la validation d'un journal dont la devise ne correspond pas à la devise de base.
+
+Cette chaîne reste une candidate Preview isolée. Le module `src/accounting-api.js` demeure non monté dans le routeur de production. Aucun journal réel, paiement, transfert, payout, migration D1 distante, écriture Production ou déploiement n'est autorisé. L'acceptation indépendante comptable, la réconciliation des propriétaires historiques, les tests IDOR authentifiés à deux tenants et les autres gates de release restent obligatoires.
