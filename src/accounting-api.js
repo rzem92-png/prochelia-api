@@ -609,30 +609,30 @@ export async function handleAccountingRoute(request, env, auth) {
   if (url.pathname === "/api/accounting/entities") {
     if (request.method === "GET") {
       if (!roleAllowed(auth, READ_ROLES)) return reply({ ok: false, error: "FORBIDDEN" }, 403);
-      return listEntities(env, auth.tenant.id);
+      return await listEntities(env, auth.tenant.id);
     }
-    if (request.method === "POST") return createEntity(request, env, auth);
+    if (request.method === "POST") return await createEntity(request, env, auth);
     return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/accounting/accounts") {
-    if (request.method === "GET") return listAccounts(request, env, auth);
-    if (request.method === "POST") return createAccount(request, env, auth);
+    if (request.method === "GET") return await listAccounts(request, env, auth);
+    if (request.method === "POST") return await createAccount(request, env, auth);
     return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/accounting/journals") {
-    if (request.method === "GET") return listJournals(request, env, auth);
-    if (request.method === "POST") return createJournal(request, env, auth);
+    if (request.method === "GET") return await listJournals(request, env, auth);
+    if (request.method === "POST") return await createJournal(request, env, auth);
     return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/accounting/trial-balance" && request.method === "GET") {
-    return trialBalance(request, env, auth);
+    return await trialBalance(request, env, auth);
   }
   const postMatch = url.pathname.match(/^\/api\/accounting\/journals\/([^/]+)\/post$/);
-  if (postMatch && request.method === "POST") return postJournal(request, env, auth, postMatch[1]);
+  if (postMatch && request.method === "POST") return await postJournal(request, env, auth, postMatch[1]);
   const reverseMatch = url.pathname.match(/^\/api\/accounting\/journals\/([^/]+)\/reverse$/);
-  if (reverseMatch && request.method === "POST") return reverseJournal(request, env, auth, reverseMatch[1]);
+  if (reverseMatch && request.method === "POST") return await reverseJournal(request, env, auth, reverseMatch[1]);
   const detailMatch = url.pathname.match(/^\/api\/accounting\/journals\/([^/]+)$/);
-  if (detailMatch && request.method === "GET") return readJournal(request, env, auth, detailMatch[1]);
+  if (detailMatch && request.method === "GET") return await readJournal(request, env, auth, detailMatch[1]);
   return reply({ ok: false, error: "ACCOUNTING_ROUTE_NOT_FOUND" }, 404);
   } catch {
     return reply({ ok: false, error: "ACCOUNTING_DATABASE_UNAVAILABLE", read_enabled: false, write_enabled: false }, 503);
