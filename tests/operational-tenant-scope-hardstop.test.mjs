@@ -321,3 +321,26 @@ test("job and platform audit/info routes enforce method allowlists before D1",as
   }
   assert.equal(statements.length,0);
 });
+
+test("remaining stacked operational aliases cannot bypass tenant containment",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api/ops/outbox/%2570rocess"],
+    ["GET","/api//ops/dashboard"],
+    ["POST","/api/cases/%61pprove"],
+    ["GET","/api/journal/./"],
+    ["POST","/api/clients/%2573core"],
+    ["POST","/api/loyalty%2fupdate"],
+    ["POST","/api/quality/./"],
+    ["GET","/api/capacity//dashboard"],
+    ["POST","/api/finance/%66orecast"],
+    ["GET","/api/copilot/briefing/./"],
+    ["GET","/api/system/%61udit"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0,"all normalized operational aliases must be stopped before D1");
+});
