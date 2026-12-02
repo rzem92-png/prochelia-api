@@ -210,5 +210,78 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertIn("USER_OWNER_COLUMN_INVALID", {item["code"] for item in report["issues"]})
 
+    def test_parent_inherited_child_tenant_requires_composite_foreign_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            db = sqlite3.connect(database)
+            db.executescript("""
+                PRAGMA foreign_keys=ON;
+                CREATE TABLE tenants (id TEXT PRIMARY KEY);
+                CREATE TABLE projects (
+                    id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                    UNIQUE (id, tenant_id)
+                );
+                CREATE TABLE project_notes (
+                    id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                    project_id TEXT NOT NULL REFERENCES projects(id)
+                );
+                INSERT INTO tenants VALUES ('t1'), ('t2');
+                INSERT INTO projects VALUES ('p1', 't1');
+                -- Both individual FKs are valid, but this note crosses tenants.
+                INSERT INTO project_notes VALUES ('n1', 't2', 'p1');
+            """)
+            db.close()
+            manifest.write_text(json.dumps({"tables": {
+                "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant identity registry"},
+                "projects": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"},
+                "project_notes": {"classification": "PARENT_INHERITED", "parent_table": "projects",
+                                  "child_fk": "project_id", "parent_key": "id", "tenant_column": "tenant_id"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("PARENT_TENANT_COMPOSITE_FOREIGN_KEY_REQUIRED",
+                          {item["code"] for item in report["issues"]})
+            self.assertNotIn("n1", result.stdout)
+            self.assertNotIn("t1", result.stdout)
+            self.assertNotIn("t2", result.stdout)
+
+    def test_parent_inherited_child_tenant_passes_with_composite_foreign_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            db = sqlite3.connect(database)
+            db.executescript("""
+                PRAGMA foreign_keys=ON;
+                CREATE TABLE tenants (id TEXT PRIMARY KEY);
+                CREATE TABLE projects (
+                    id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                    UNIQUE (id, tenant_id)
+                );
+                CREATE TABLE project_notes (
+                    id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    FOREIGN KEY (project_id, tenant_id) REFERENCES projects(id, tenant_id)
+                );
+                INSERT INTO tenants VALUES ('t1');
+                INSERT INTO projects VALUES ('p1', 't1');
+                INSERT INTO project_notes VALUES ('n1', 't1', 'p1');
+            """)
+            db.close()
+            manifest.write_text(json.dumps({"tables": {
+                "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant identity registry"},
+                "projects": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"},
+                "project_notes": {"classification": "PARENT_INHERITED", "parent_table": "projects",
+                                  "child_fk": "project_id", "parent_key": "id", "tenant_column": "tenant_id"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["structural_preflight_passed"])
+            self.assertTrue(report["no_row_values_emitted"])
+
 if __name__ == "__main__":
     unittest.main()
