@@ -41,6 +41,7 @@ EXPECTED = [
     "0033_tenant_scoped_accounting_ledger.sql",
     "0034_supra_append_only_audit_guards.sql",
     "0035_accounting_entity_base_currency_guard.sql",
+    "0036_accounting_journal_actor_membership_guards.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -515,11 +516,51 @@ assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id=
 db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='t2'")
 assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s4'").fetchone()[0] == 0
 
+# Restore an active ADMIN creator and add a lower-privilege member for actor-guard tests.
+# The earlier membership lifecycle tests intentionally revoked the original owner row.
+db.execute("DELETE FROM tenant_memberships WHERE id='m1'")
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-accounting-creator", "t1", "u1", "ADMIN", "ACTIVE"),
+)
+db.execute(
+    "INSERT INTO tenant_memberships(id,tenant_id,user_id,role,status,accepted_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+    ("m-accounting-member", "t1", "u3", "MEMBER", "ACTIVE"),
+)
+
 # Tenant-scoped double-entry ledger: schema constraints and posting invariants.
 db.execute(
     "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
     ("entity-a", "t1", "Entity A", "FR", "EUR"),
 )
+
+# Journal creators must be active same-tenant OWNER/ADMIN members, not merely users.
+for actor, label in [("u3", "active MEMBER"), ("u4", "non-member")]:
+    try:
+        db.execute(
+            """INSERT INTO accounting_journals
+               (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (f"journal-invalid-creator-{actor}", "t1", "entity-a", "MANUAL", "2026-01-08", "EUR",
+             "MANUAL", f"creator-{actor}", f"creator-idem-{actor}", actor),
+        )
+        raise AssertionError(f"journal creator {label} unexpectedly allowed")
+    except sqlite3.IntegrityError as error:
+        assert "ACCOUNTING_JOURNAL_CREATOR_ACTIVE_OWNER_OR_ADMIN_REQUIRED" in str(error)
+
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-creator-update','t1','entity-a','MANUAL','2026-01-08','EUR','MANUAL','creator-update','creator-update-idem','u1')"""
+)
+for actor in ("u3", "u4"):
+    try:
+        db.execute("UPDATE accounting_journals SET created_by=? WHERE id='journal-creator-update'", (actor,))
+        raise AssertionError("journal creator authority rewrite unexpectedly allowed")
+    except sqlite3.IntegrityError as error:
+        assert "ACCOUNTING_JOURNAL_CREATOR_ACTIVE_OWNER_OR_ADMIN_REQUIRED" in str(error)
+assert db.execute("SELECT created_by FROM accounting_journals WHERE id='journal-creator-update'").fetchone()[0] == "u1"
+db.execute("DELETE FROM accounting_journals WHERE id='journal-creator-update'")
 
 # Direct SQL cannot insert or mutate a journal into a non-base currency.
 try:
@@ -646,6 +687,18 @@ try:
     raise AssertionError("cross-tenant accounting line unexpectedly allowed")
 except sqlite3.IntegrityError:
     pass
+# An active MEMBER and a user with no membership cannot post accounting journals.
+for actor in ("u3", "u4"):
+    try:
+        db.execute(
+            "UPDATE accounting_journals SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE id='journal-posted'",
+            (actor,),
+        )
+        raise AssertionError("non-OWNER/ADMIN journal poster unexpectedly allowed")
+    except sqlite3.IntegrityError as error:
+        assert "ACCOUNTING_JOURNAL_POSTER_ACTIVE_OWNER_OR_ADMIN_REQUIRED" in str(error)
+    assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "DRAFT"
+
 try:
     db.execute(
         """UPDATE accounting_journals SET status='POSTED',posted_by='u1',posted_at=CURRENT_TIMESTAMP
@@ -841,4 +894,4 @@ except sqlite3.IntegrityError as error:
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Tenant fixtures create foreign-key violations: {violations[:10]}"
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty database; tenant, accounting-ledger, SUPRA append-only, 24h rate-limit and foreign_key_check invariants hold.")
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty database; tenant, accounting actor/ledger, SUPRA append-only, 24h rate-limit and foreign_key_check invariants hold.")
