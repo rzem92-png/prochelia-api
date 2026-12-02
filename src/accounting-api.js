@@ -483,7 +483,36 @@ async function reverseJournal(request, env, auth, journalId) {
   if (!original) return reply({ ok: false, error: "JOURNAL_NOT_FOUND" }, 404);
   if (original.status !== "POSTED") return reply({ ok: false, error: "ONLY_POSTED_JOURNALS_CAN_BE_REVERSED" }, 409);
   const prior = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
-  if (prior) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+  if (prior) {
+    if (prior.source_type === "REVERSAL" &&
+        prior.reversal_of_journal_id === journalId &&
+        prior.entity_id === original.entity_id &&
+        prior.currency === original.currency &&
+        (prior.description || "") === reason) {
+      const [priorLines, originalLines] = await Promise.all([
+        getJournalLines(env, auth.tenant.id, prior.id),
+        getJournalLines(env, auth.tenant.id, journalId)
+      ]);
+      const exactReplay = originalLines.length >= 2 &&
+        priorLines.length === originalLines.length &&
+        priorLines.every((line, index) =>
+          line.account_id === originalLines[index].account_id &&
+          line.side === (originalLines[index].side === "DEBIT" ? "CREDIT" : "DEBIT") &&
+          Number(line.amount_cents) === Number(originalLines[index].amount_cents) &&
+          line.currency === original.currency
+        );
+      if (exactReplay) {
+        return reply({
+          ok: true,
+          reversal_journal_id: prior.id,
+          status: prior.status,
+          requires_separate_posting: prior.status === "DRAFT",
+          idempotent_replay: true
+        });
+      }
+    }
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+  }
   const already = await env.DB.prepare(
     "SELECT id FROM accounting_journals WHERE tenant_id=? AND reversal_of_journal_id=? LIMIT 1"
   ).bind(auth.tenant.id, journalId).first();
