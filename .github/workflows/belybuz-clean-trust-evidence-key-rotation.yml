@@ -12,6 +12,11 @@ on:
       - "scripts/audit-tenant-ownership.py"
       - "tests/test_audit_tenant_ownership.py"
       - "src/tenant-resource-authorization.js"
+      - "src/accounting-api.js"
+      - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/tenant-foundation-unmounted-guard.test.mjs"
+      - "tests/tenant-route-wiring-safety.test.mjs"
       - "tests/tenant-resource-authorization.test.mjs"
       - "tests/backup-consistent-snapshot-gate.test.js"
       - "tests/finance-tenant-scope-gate.test.js"
@@ -58,6 +63,14 @@ jobs:
         run: python3 tests/test_audit_tenant_ownership.py
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run candidate accounting trial-balance regressions
+        run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
+      - name: Run candidate accounting posting-integrity regressions
+        run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run tenant foundation unmounted guard
+        run: node --experimental-default-type=module --test tests/tenant-foundation-unmounted-guard.test.mjs
+      - name: Run tenant route-wiring safety guard
+        run: node --experimental-default-type=module --test tests/tenant-route-wiring-safety.test.mjs
       - name: Run operational tenant hard-stop regression tests
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run schema diagnostic hard-stop regression tests
