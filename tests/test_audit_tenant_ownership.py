@@ -248,6 +248,16 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             self.assertNotIn("t1", result.stdout)
             self.assertNotIn("t2", result.stdout)
 
+            # An explicit null cannot disable detection of the physical tenant_id column.
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+            payload["tables"]["project_notes"]["tenant_column"] = None
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+            null_result = self.run_audit(database, manifest)
+            self.assertEqual(null_result.returncode, 2)
+            null_report = json.loads(null_result.stdout)
+            self.assertIn("PARENT_TENANT_COLUMN_INVALID",
+                          {item["code"] for item in null_report["issues"]})
+
     def test_parent_inherited_child_tenant_passes_with_composite_foreign_key(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
