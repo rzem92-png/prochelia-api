@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+
+function mockDb(){
+  const statements=[];
+  return {statements,DB:{prepare(sql){statements.push(sql);return {bind(){return this;},all(){return {success:true,results:[]};},first(){return null;},run(){return {success:true};}};}}};
+}
+
+test("unscoped operational case and global read routes fail closed before D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api/cases"],
+    ["POST","/api/cases/approve"],
+    ["GET","/api/ops/dashboard"],
+    ["GET","/api/journal?type=operational_cases"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method,headers:method==="POST"?{"content-type":"application/json"}:{}}),{DB});
+    assert.equal(response.status,503,method+" "+path);
+    const payload=await response.json();
+    assert.equal(payload.error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+    assert.equal(payload.read_enabled,false);
+    assert.equal(payload.write_enabled,false);
+    assert.equal(payload.tenant_scoped,false);
+  }
+  assert.equal(statements.length,0,"guard must run before D1 schema setup, rate limiting, auth or route dispatch");
+});
+
+test("operational path aliases remain contained",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["POST","/api//cases"],
+    ["POST","/api/%63ases/approve"],
+    ["POST","/api/%2563ases"],
+    ["GET","/api/ops/./dashboard"],
+    ["GET","/api/unsafe/../ops/dashboard"],
+    ["GET","/api%2fjournal"]
+  ];
+  for(const [method,path] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY",path);
+  }
+  assert.equal(statements.length,0);
+});
+
+test("unsupported operational route methods return 405 before D1",async()=>{
+  const {statements,DB}=mockDb();
+  const checks=[
+    ["/api/cases","GET","POST"],
+    ["/api/cases/approve","PUT","POST"],
+    ["/api/ops/dashboard","POST","GET"],
+    ["/api/journal","DELETE","GET"]
+  ];
+  for(const [path,method,allow] of checks){
+    const response=await worker.fetch(new Request("https://example.test"+path,{method}),{DB});
+    assert.equal(response.status,405,path+" "+method);
+    assert.equal(response.headers.get("allow"),allow);
+  }
+  assert.equal(statements.length,0);
+});
+
+test("operational containment runs before origin and missing database checks",async()=>{
+  const response=await worker.fetch(new Request("https://example.test/api/cases",{method:"POST",headers:{origin:"https://attacker.example","content-type":"application/json"},body:"{}"}),{});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"OPERATIONAL_TENANT_SCOPE_NOT_READY");
+});
