@@ -92,3 +92,12 @@ Chaque route renvoie 503 avec read_enabled=false, write_enabled=false et tenant_
 ## Extension du hard-stop P0 — audit et exécution globale
 
 Quatre routes globales supplémentaires sont désormais fermées avant D1 et dispatch : traitement des jobs, audit final, contrôle de production et informations consolidées. Le worker ne lance aucun job, n'écrit aucun audit, n'exécute aucun contrôle global ni ne publie de statut agrégé sans contrat de tenant et d'autorité vérifié. Les alias encodés et variantes de chemins restent couverts par les tests zéro-D1.
+
+
+## Runtime DDL closure — 02 décembre 2026
+
+Les initialisateurs de schéma à la demande ont été remplacés par neuf contrôles de readiness strictement en lecture seule : public brand, commercial/recruitment, national continuity, strategic, operational, final hardening, consolidated, master complement et security. Ils vérifient les tables/colonnes attendues par sqlite_master/PRAGMA, échouent fermés sur absence de DB, table, colonne ou erreur SQL, et ne créent ni ne modifient de schéma.
+
+Le Worker ne contient désormais aucun CREATE TABLE/INDEX, ALTER TABLE ni appel ensure*Schema au runtime. Les 32 migrations canoniques restent versionnées et SHA1SUMS-pinnées; les migrations ne sont pas appliquées à distance. Le contrôle de configuration expose les statuts de readiness et ne persiste les résultats internes que si le schéma final-hardening est déjà présent.
+
+Les sauvegardes nationales et leur déclenchement Cron sont désactivés par défaut. BACKUP_AUTOMATION_ENABLED doit être explicitement autorisé avant tout run; les routes manuelles/états globaux restent hard-stoppés jusqu'à validation tenant, chiffrement, restauration et autorisation opérationnelle. Aucun backup, R2 write, job dispatch, audit write ou migration n'a été exécuté.
