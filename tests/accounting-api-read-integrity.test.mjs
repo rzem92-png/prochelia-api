@@ -217,3 +217,19 @@ test("journal detail omits internal tenant, entity and journal binding columns f
     }
   } finally { sqlite.close(); }
 });
+
+
+test("journal detail rejects incomplete or non-contiguous persisted line sets", async () => {
+  for (const mutate of [
+    db => db.prepare("DELETE FROM accounting_journal_lines WHERE id='line-2'").run(),
+    db => db.prepare("UPDATE accounting_journal_lines SET line_number=3 WHERE id='line-2'").run()
+  ]) {
+    const { DB, sqlite } = fixture();
+    try {
+      mutate(sqlite);
+      const response = await get(DB, "/api/accounting/journals/journal-existing");
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).error, "ACCOUNTING_UNAVAILABLE");
+    } finally { sqlite.close(); }
+  }
+});
