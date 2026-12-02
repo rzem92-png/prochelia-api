@@ -1,0 +1,102 @@
+import json, sqlite3, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "audit-tenant-ownership.py"
+
+class TenantOwnershipPreflightTests(unittest.TestCase):
+    def make_database(self, path):
+        db = sqlite3.connect(path)
+        db.executescript("""
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE users (id TEXT PRIMARY KEY);
+            CREATE TABLE tenants (id TEXT PRIMARY KEY);
+            CREATE TABLE projects (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id));
+            CREATE TABLE project_notes (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id));
+            CREATE TABLE platform_catalog (id TEXT PRIMARY KEY);
+            INSERT INTO users VALUES ('u1');
+            INSERT INTO tenants VALUES ('t1');
+            INSERT INTO projects VALUES ('p1', 't1');
+            INSERT INTO project_notes VALUES ('n1', 'p1');
+            INSERT INTO platform_catalog VALUES ('c1');
+        """)
+        db.commit(); db.close()
+
+    def make_manifest(self, path):
+        path.write_text(json.dumps({"tables": {
+            "users": {"classification": "USER_PRIVATE", "owner_column": "id"},
+            "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant registry and membership boundary"},
+            "projects": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"},
+            "project_notes": {"classification": "PARENT_INHERITED", "parent_table": "projects", "child_fk": "project_id", "parent_key": "id"},
+            "platform_catalog": {"classification": "GLOBAL", "rationale": "Approved public platform catalogue"}
+        }}), encoding="utf-8")
+
+    def run_audit(self, database, manifest=None):
+        command = [sys.executable, str(SCRIPT), "--database", str(database)]
+        if manifest: command += ["--manifest", str(manifest)]
+        return subprocess.run(command, capture_output=True, text=True)
+
+    def test_explicit_classification_and_relationships_pass_without_row_data(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database); self.make_manifest(manifest)
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["read_only"]); self.assertTrue(report["no_row_values_emitted"])
+            self.assertTrue(report["ready_for_ownership_reconciliation"])
+            self.assertEqual(report["database_tables"], 5); self.assertEqual(report["classified_tables"], 5)
+            self.assertNotIn("u1", result.stdout); self.assertNotIn("t1", result.stdout)
+
+    def test_unclassified_table_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            database = Path(temp) / "snapshot.sqlite"; self.make_database(database)
+            result = self.run_audit(database)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertFalse(report["ready_for_ownership_reconciliation"])
+            self.assertIn("TABLE_CLASSIFICATION_REQUIRED", {item["code"] for item in report["issues"]})
+
+    def test_orphan_foreign_key_is_reported_without_disclosing_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database); self.make_manifest(manifest)
+            db = sqlite3.connect(database); db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("INSERT INTO project_notes VALUES ('orphan-note', 'missing-project')")
+            db.commit(); db.close()
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("FOREIGN_KEY_VIOLATIONS", {item["code"] for item in report["issues"]})
+            self.assertNotIn("orphan-note", result.stdout); self.assertNotIn("missing-project", result.stdout)
+
+    def test_tenant_owned_table_requires_real_tenant_foreign_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"
+            db = sqlite3.connect(database)
+            db.executescript("CREATE TABLE tenants (id TEXT PRIMARY KEY); CREATE TABLE records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL);")
+            db.close(); manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"tables": {
+                "tenants": {"classification": "PLATFORM_INTERNAL", "rationale": "Tenant identity registry"},
+                "records": {"classification": "TENANT_OWNED", "tenant_column": "tenant_id"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest); self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("TENANT_FOREIGN_KEY_REQUIRED", {item["code"] for item in report["issues"]})
+
+    def test_parent_inherited_table_requires_declared_parent_foreign_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"
+            db = sqlite3.connect(database)
+            db.executescript("CREATE TABLE parents (id TEXT PRIMARY KEY); CREATE TABLE children (id TEXT PRIMARY KEY, parent_id TEXT);")
+            db.close(); manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"tables": {
+                "parents": {"classification": "PLATFORM_INTERNAL", "rationale": "Parent identity registry"},
+                "children": {"classification": "PARENT_INHERITED", "parent_table": "parents", "child_fk": "parent_id"}
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest); self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertIn("PARENT_FOREIGN_KEY_REQUIRED", {item["code"] for item in report["issues"]})
+
+if __name__ == "__main__":
+    unittest.main()
