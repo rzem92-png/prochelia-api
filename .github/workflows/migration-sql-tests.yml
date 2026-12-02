@@ -52,7 +52,11 @@ on:
       - "tests/finance-tenant-scope-gate.test.js"
       - "tests/finance-manager-denial-route.test.mjs"
       - "scripts/prepare-d1-restore.py"
+      - "scripts/audit-tenant-ownership.py"
+      - "scripts/audit-accounting-reversal-intents.py"
       - "tests/test_prepare_d1_restore.py"
+      - "tests/test_audit_tenant_ownership.py"
+      - "tests/test_accounting_reversal_intent_audit.py"
       - "tests/test_migrations_sqlite.py"
       - ".github/workflows/migration-sql-tests.yml"
 
