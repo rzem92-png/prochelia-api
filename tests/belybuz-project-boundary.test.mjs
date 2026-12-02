@@ -29,11 +29,14 @@ test("BELYBUZ capabilities remain modular within the PROCHÉLIA product lineage"
   assert.doesNotMatch(source, /from\s*["'][^"']*(?:prochelia|tenant-resource-authorization|accounting-api)[^"']*["']/i);
 });
 
-test("BELYBUZ documents PROCHÉLIA continuity and forbids an unnecessary parallel production stack", async () => {
-  const decision = await readFile(new URL("../docs/architecture/BELYBUZ-PROCHELIA-CONTINUITY.md", import.meta.url), "utf8");
+test("BELYBUZ continuity records live infrastructure blockers without enabling operations", async () => {
+  const continuity = await readFile(new URL("../docs/architecture/BELYBUZ-PROCHELIA-CONTINUITY.md", import.meta.url), "utf8");
   const adr = await readFile(new URL("../docs/architecture/ADR-BELYBUZ-DEDICATED-PLATFORM-BOUNDARY.md", import.meta.url), "utf8");
-  assert.match(decision, /BELYBUZ is the new identity and continued evolution of PROCHÉLIA/i);
-  assert.match(decision, /Do not create a parallel BELYBUZ stack/i);
+  assert.match(continuity, /BELYBUZ is the new identity and continued evolution of PROCHÉLIA/i);
+  assert.match(continuity, /Do not create a parallel BELYBUZ stack/i);
+  assert.match(continuity, /prochelia-preview-backups-eu-v2/);
+  assert.match(continuity, /jurisdiction remains unverified/i);
+  assert.match(continuity, /production remains NO-GO/i);
   assert.match(adr, /one product lineage, not a second platform/i);
   assert.match(adr, /Do not create a parallel BELYBUZ production Worker/i);
   assert.match(adr, /NO-GO/i);
