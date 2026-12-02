@@ -73,10 +73,19 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "tenants", "tenant_memberships", "tenant_invitations", "tenant_session_context",
-    "payment_transactions", "payout_requests", "payment_webhook_events",
+    "payment_accounts", "wallets", "payment_transactions", "payout_requests", "payment_webhook_events",
     "payment_disputes", "payment_reconciliation", "payment_audit",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Payment onboarding readiness requires both account and wallet tables.
+db.execute("INSERT INTO payment_accounts(id,user_id,provider) VALUES('pa1','u1','test')")
+try:
+    db.execute("INSERT INTO payment_accounts(id,user_id,provider) VALUES('pa2','u1','test')")
+    raise AssertionError("duplicate payment account user unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+
 
 # Payment schema is migration-backed; idempotency and provider event/reconciliation uniqueness are enforced.
 db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('pt1','idem-1','charge','pending')")
