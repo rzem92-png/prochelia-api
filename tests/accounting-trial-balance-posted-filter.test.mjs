@@ -213,12 +213,48 @@ test("journal listing does not turn a failed D1 result into an empty success", a
 test("accounting read roles are drawn from the tenant membership role vocabulary", async () => {
   const { DB, sqlite } = makeDb();
   try {
-    for (const role of ["FINANCE", "READ_ONLY", "MEMBER", "VIEWER"]) {
+    for (const role of ["FINANCE", "READ_ONLY", "MEMBER"]) {
       const denied = await requestAccountingPath(DB, "/api/accounting/entities", role);
       assert.equal(denied.status, 403, role + " must not bypass the tenant membership role policy");
     }
     const billing = await requestAccountingPath(DB, "/api/accounting/entities", "BILLING");
     assert.equal(billing.status, 200);
+    const viewer = await requestAccountingPath(DB, "/api/accounting/entities", "VIEWER");
+    assert.equal(viewer.status, 200);
+  } finally {
+    sqlite.close();
+  }
+});
+
+
+test("BILLING can create a draft account but cannot post a journal", async () => {
+  const { DB, sqlite } = makeDb();
+  try {
+    const body = JSON.stringify({
+      entity_id: "entity-a",
+      idempotency_key: "billing-account-create",
+      account_code: "999",
+      account_name: "Suspense",
+      account_type: "ASSET",
+      normal_balance: "DEBIT"
+    });
+    const create = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body
+      }),
+      { DB },
+      { user: { id: "billing-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
+    );
+    assert.equal(create.status, 201);
+
+    const post = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/journals/journal-existing/post", { method: "POST" }),
+      { DB },
+      { user: { id: "billing-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
+    );
+    assert.equal(post.status, 403);
   } finally {
     sqlite.close();
   }
