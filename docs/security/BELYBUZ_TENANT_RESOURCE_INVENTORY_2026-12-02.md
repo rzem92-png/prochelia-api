@@ -1,0 +1,75 @@
+# BELYBUZ — inventaire initial des ressources et frontières tenant
+
+Date de l'audit : 2026-12-02  
+Périmètre : lecture seule des migrations canoniques et des extraits de routes sur la branche de travail issue de `belybuz/tenant-resource-authorization-contract-clean-20261202`.  
+Statut : inventaire initial, non exhaustif ; aucun accès D1 distant, aucune migration, aucun déploiement.
+
+## Décision de sécurité
+
+**NO-GO pour l'activation des routes métier multi-tenant.** Le helper `src/tenant-resource-authorization.js` fournit un contrat de lecture scoped, mais il n'est pas branché sur les routes métier. Le schéma historique comporte de nombreuses tables sans `tenant_id` et plusieurs identifiants de propriétaire sont transmis dans le corps des requêtes. Il est donc interdit de déduire le tenant d'un `client_id`, `company_id`, `mission_id` ou `user_id` fourni par le client HTTP.
+
+## Ressources confirmées dans les migrations consultées
+
+| Domaine | Tables | Propriété actuellement observable | Risque / décision |
+|---|---|---|---|
+| Comptes B2C/B2B | `clients`, `intervenants`, `business_profiles` | `clients.user_id`, `intervenants.user_id`, `business_profiles.owner_user_id` | Identité utilisateur existante, mais pas de lien tenant universel démontré. Ne pas convertir automatiquement owner_user_id en tenant_id. |
+| Missions et planification | `missions`, `disponibilites`, `prestations`, `tarifs` | `missions.client_id`, `missions.intervenant_id`, `prestation_id`; disponibilités par intervenant | Ressources multi-acteurs. Tenant à établir par relation métier validée, pas par l'acteur demandeur seul. Catalogue prestations/tarifs potentiellement global ou segmenté : décision produit requise. |
+| Paiements historiques | `paiements`, `payment_accounts`, `wallets`, `payment_transactions`, `payout_requests`, `payment_webhook_events`, `payment_disputes`, `payment_reconciliation`, `payment_audit`, `payment_wallet_ledger` | Mission, utilisateur, client, intervenant, wallet ; aucun tenant_id explicite dans le schéma consulté | Critique. Le ledger, les wallets et les transactions nécessitent une cartographie de propriété et une réconciliation historique avant tout tenant scope ou activation. |
+| Documents et évaluations | `documents`, `evaluations` | Documents par `user_id`; évaluations par mission/auteur/cible | Données personnelles. Hériter du tenant seulement via une relation parent validée et vérifier l'accès de l'auteur/cible. |
+| Incidents / qualité | `conflits`, `quality_events`, `operational_cases`, `complaints`, `case_actions` | Mission/client/company/intervenant, parfois aucun propriétaire direct | Critique. Une plainte ou un conflit doit être relié à un parent autorisé ; les identifiants reçus ne prouvent jamais la propriété. |
+| Finance / comptabilité | `finance_workspace_entries`, `finance_export_log`, `finance_resolution_cases`, `accounting_ledger`, `business_expenses`, `finance_forecasts` | Utilisateur, références polymorphes, ou aucun propriétaire | Critique. Les références polymorphes ne constituent pas une frontière tenant. Export bloqué tant que l'ensemble des lignes n'est pas prouvé scoped. |
+| Commercial / recrutement | `commercial_prospects`, `commercial_tasks`, `b2b_leads`, `recruitment_candidates`, `recruitment_tasks`, `sales_results` | Certaines tâches ont company/client ; prospects/candidats et résultats sans tenant explicite | Risque de fuite inter-entreprises et de données candidats. Définir tenant organisationnel et règles de confidentialité avant exposition. |
+| Fidélité / opérations | `loyalty_events`, `loyalty_balances`, `action_outbox`, `notification_outbox`, `copilot_briefings`, `copilot_log`, `activity_journal`, `compliance_events` | client/company parfois nullable ; outbox et journaux souvent sans tenant | À scoper via agrégat parent ou identifiant d'organisation explicite ; empêcher les tâches asynchrones de perdre le contexte tenant. |
+| Configuration / catalogue | `platform_settings`, `pricing_policies`, `pricing_travel_policies`, `pricing_holidays`, `métier_catalog`, `metier_suggestions`, `pricing_quotes` | Configuration de plateforme, phase, client_type ou propriétaire utilisateur selon table | Classer explicitement GLOBAL vs TENANT. Ne pas ajouter tenant_id partout par défaut. |
+| Sécurité / exécution | `idempotency_records`, `background_jobs`, `security_rate_limits`, `integration_registry`, `system_config_checks`, `system_checks` | Scope, bucket, type, integration_code ou aucun propriétaire | Les clés d'idempotence, jobs et limites doivent inclure le contexte approprié sans permettre collisions ni fuite de payload. |
+
+## Preuves de routes à traiter
+
+- La recherche du code de `src/index.js` a retrouvé une écriture de plainte qui prend `client_id`, `company_id` et `mission_id` depuis le corps HTTP avant insertion dans `complaints`. Cette route doit rester désactivée tant que le parent et le droit d'accès ne sont pas résolus depuis la session authentifiée.
+- La même recherche a retrouvé une écriture de `quality_events` qui prend `mission_id`, `client_id`, `company_id` et `intervenant_id` depuis le corps HTTP. Tous ces champs doivent être recalculés côté serveur à partir d'une mission autorisée ; rejeter les discordances plutôt que faire confiance au payload.
+- Le hardstop support/réclamations de la PR #715 et le helper de la PR #721 restent des garde-fous distincts : l'existence du helper n'autorise pas à réactiver une route.
+
+## Compléments de l'audit des écritures HTTP
+
+La recherche ciblée des écritures dans `src/index.js` a confirmé d'autres chemins à auditer et à maintenir fermés jusqu'à preuve d'autorisation :
+
+- `complaintCreate` exige un rôle, mais construit l'enregistrement `complaints` avec `client_type`, `client_id`, `company_id` et `mission_id` fournis par le corps HTTP. Le code fabrique ensuite une seconde requête vers `createOperationalCase` avec les mêmes identifiants. Le contrôle de rôle seul ne prouve pas l'accès à la mission ou à l'entreprise. La route de réclamation doit rester sous hardstop tant que la propriété n'est pas résolue côté serveur.
+- `createOperationalCase` insère `client_id`, `company_id`, `intervenant_id` et `mission_id` depuis le corps HTTP dans `operational_cases`, puis journalise une recommandation. Les identifiants doivent être dérivés d'une ressource parent autorisée ; toute discordance doit être rejetée.
+- La création de `quality_events` prend plusieurs identifiants métier du corps HTTP. Elle doit dériver les acteurs de la mission en base et contrôler que l'auteur est un participant autorisé.
+- La création d'une entrée `finance_workspace_entries` lie correctement `user_id` à l'utilisateur authentifié dans l'extrait observé, mais accepte `reference_type` et `reference_id` du corps. Ces références doivent être validées par type, puis résolues dans un périmètre autorisé avant toute lecture, export ou agrégation.
+- La création d'une transaction `payment_transactions` écrit `mission_id`, `client_id` et `intervenant_id` dans le ledger. Avant réouverture de la voie paiement, vérifier dans une transaction cohérente la mission, ses participants, son état, le montant, la devise et l'idempotence ; ne jamais faire confiance aux identifiants ou montants du client. Le verrouillage actuel des paiements reste obligatoire.
+
+Ces constats proviennent d'extraits de recherche ciblés ; ils ne constituent pas une revue complète des fonctions, de leur ordre d'appel, ni de tous les contrôles d'authentification. Les workflows de hardstop existants doivent être conservés et les tests doivent couvrir les routes réelles, pas seulement les helpers.
+
+## Conditions obligatoires avant toute migration de tenant
+
+1. Extraire le schéma réel de chaque environnement depuis un backup chiffré vérifié ; comparer aux migrations canoniques et aux tables réellement présentes.
+2. Produire pour chaque table un dictionnaire de données : clé primaire, clés étrangères réelles, propriétaire fonctionnel, sensibilité, cycle de vie, lectures, écritures, exports et jobs.
+3. Classer chaque table : `GLOBAL`, `TENANT_OWNED`, `PARENT_INHERITED`, `USER_PRIVATE`, `PLATFORM_INTERNAL`. Toute table non classée reste inaccessible aux routes tenant.
+4. Définir une règle déterministe de résolution du tenant pour les ressources multi-acteurs (missions, évaluations, conflits, paiements). Les cas ambigus ou multi-tenant doivent être mis en quarantaine, jamais attribués arbitrairement.
+5. Écrire des rapports de préflight en lecture seule : lignes totales, propriétaires manquants, références orphelines, associations contradictoires, doublons, lignes sans tenant candidat et conflits entre tenants.
+6. Concevoir les migrations additives et backfills dans une base SQLite jetable issue d'un backup ; imposer contraintes, index et triggers après résolution des anomalies. Aucun backfill distant avant approbation distincte.
+7. Tester IDOR sur toutes les méthodes HTTP, lectures unitaires/listes, enfants, pièces jointes, exports, recherches, jobs, webhooks et actions asynchrones avec deux tenants et des utilisateurs multi-membres.
+8. Réconcilier séparément l'historique financier et les paiements ; aucune activation de PSP, payout, wallet ou webhook avant preuves comptables et tests E2E authentifiés.
+
+## Contrat d'intégration du helper
+
+- Les noms de tables/colonnes et les relations parent-enfant doivent être des constantes du code serveur, jamais des valeurs de requête.
+- `sessionId` et `userId` doivent provenir d'une authentification vérifiée, et non de paramètres arbitraires.
+- Le tenant sélectionné et l'appartenance ACTIVE sont résolus dans la même requête SQL que la ressource.
+- Les ressources enfants héritent du tenant depuis un parent dont la clé est unique et dont la relation est prouvée.
+- Les refus, résultats D1 incomplets et erreurs doivent rester fermés ; aucun fallback vers une lecture non scoped.
+- L'intégration doit remplacer la requête métier complète ; ajouter un contrôle scoped puis conserver une seconde requête non scoped est interdit.
+
+## Sources de schéma consultées
+
+- `migrations-preview-canonical/0001_core_business_schema.sql`
+- `migrations-preview-canonical/0008_commercial_recruitment_schema.sql`
+- `migrations-preview-canonical/0009_finance_workspace_schema.sql`
+- `migrations-preview-canonical/0014_operational_schema.sql`
+- `migrations-preview-canonical/0018_consolidated_business_schema.sql`
+- `migrations/0005_payment_runtime_schema.sql`
+- `src/tenant-resource-authorization.js`
+- Extraits de recherche dans `src/index.js` pour les écritures `complaints` et `quality_events`.
+
+**Limite de l'audit :** cette première passe identifie les familles de risques et des exemples de routes, mais ne constitue pas encore l'inventaire exhaustif de tous les endpoints ni une preuve de l'état réel des bases Preview/Production. Aucun changement de base ou de service n'a été effectué.
