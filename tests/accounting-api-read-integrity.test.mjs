@@ -445,3 +445,96 @@ test("trial balance rejects aggregate totals outside the safe integer range", as
     assert.equal((await response.json()).error, "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE");
   } finally { sqlite.close(); }
 });
+
+
+function entityCreateRequest(idempotencyKey) {
+  return new Request("https://api.example.test/api/accounting/entities", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      legal_name: "New Entity",
+      country_code: "FR",
+      base_currency: "EUR",
+      idempotency_key: idempotencyKey
+    })
+  });
+}
+
+test("entity creation requires every persisted identity field and active status to match before 201", async () => {
+  const mismatches = [
+    ["id", "other-entity"],
+    ["tenant_id", "other-tenant"],
+    ["legal_name", "Different Entity"],
+    ["country_code", "US"],
+    ["base_currency", "USD"],
+    ["status", "SUSPENDED"]
+  ];
+  for (const [field, value] of mismatches) {
+    const { DB, sqlite } = fixture();
+    try {
+      const originalPrepare = DB.prepare.bind(DB);
+      let entityReads = 0;
+      DB.prepare = sql => {
+        const statement = originalPrepare(sql);
+        if (sql.includes("FROM accounting_entities WHERE id=? AND tenant_id=? LIMIT 1")) {
+          const originalFirst = statement.first.bind(statement);
+          statement.first = () => {
+            entityReads += 1;
+            const row = originalFirst();
+            return entityReads === 2 && row ? { ...row, [field]: value } : row;
+          };
+        }
+        return statement;
+      };
+      const response = await handleAccountingRoute(
+        entityCreateRequest("entity-readback-" + field),
+        { DB },
+        auth("OWNER")
+      );
+      assert.equal(response.status, 503, field);
+      assert.equal((await response.json()).error, "ACCOUNTING_ENTITY_CREATE_READBACK_UNAVAILABLE", field);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_entities WHERE legal_name='New Entity'").get().n, 1, field);
+    } finally { sqlite.close(); }
+  }
+});
+
+test("entity creation reports ambiguous readback as retryable 503 and reconciles same-key retry", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const originalPrepare = DB.prepare.bind(DB);
+    let entityReads = 0;
+    DB.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (sql.includes("FROM accounting_entities WHERE id=? AND tenant_id=? LIMIT 1")) {
+        const originalFirst = statement.first.bind(statement);
+        statement.first = () => {
+          entityReads += 1;
+          if (entityReads === 2) throw new Error("private entity readback detail");
+          return originalFirst();
+        };
+      }
+      return statement;
+    };
+    const first = await handleAccountingRoute(
+      entityCreateRequest("entity-readback-ambiguous"),
+      { DB },
+      auth("OWNER")
+    );
+    assert.equal(first.status, 503);
+    const firstText = await first.text();
+    assert.equal(JSON.parse(firstText).error, "ACCOUNTING_ENTITY_CREATE_UNCONFIRMED");
+    assert.equal(firstText.includes("private entity readback detail"), false);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_entities WHERE legal_name='New Entity'").get().n, 1);
+
+    const retry = await handleAccountingRoute(
+      entityCreateRequest("entity-readback-ambiguous"),
+      { DB },
+      auth("OWNER")
+    );
+    assert.equal(retry.status, 200);
+    const retryBody = await retry.json();
+    assert.equal(retryBody.idempotent_replay, true);
+    assert.equal(retryBody.entity.legal_name, "New Entity");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_entities WHERE legal_name='New Entity'").get().n, 1);
+  } finally { sqlite.close(); }
+});
