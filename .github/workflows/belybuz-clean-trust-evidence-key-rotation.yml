@@ -10,6 +10,8 @@ on:
       - "tests/test_preview_canonical_migrations.py"
       - "src/tenant-resource-authorization.js"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "src/index.js"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
       - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
 permissions:
   contents: read
@@ -36,3 +38,5 @@ jobs:
         run: python3 tests/test_preview_canonical_migrations.py
       - name: Run tenant resource authorization regression tests
         run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run operational tenant hard-stop regression tests
+        run: node --test tests/operational-tenant-scope-hardstop.test.mjs
