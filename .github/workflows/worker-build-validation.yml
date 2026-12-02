@@ -63,6 +63,8 @@ jobs:
         run: node --test tests/operational-tenant-scope-hardstop.test.mjs
       - name: Run canonical API path regression tests
         run: node --test tests/canonical-route-path.test.mjs
+      - name: Run read-only tenant ownership preflight tests
+        run: python3 tests/test_audit_tenant_ownership.py
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
       - name: Wrangler bundle validation only (no deploy)
