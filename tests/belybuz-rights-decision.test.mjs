@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 const fp=n=>n.toString(16).padStart(64,"0");
@@ -35,3 +36,15 @@ test("strict schemas, malformed fingerprints, sparse arrays and hostile objects 
 
 test("approval identifiers are unique as well as approver identities",()=>{const x=base();x.decision.legalReviewRequired=true;x.approvals.push({...x.approvals[0],approverId:"approver-2",userId:"approver-2",role:"privacy_officer",authorizationFingerprint:fp(22),conflictFingerprint:fp(23)});x.approvals[1].approvalId=x.approvals[0].approvalId;assert.equal(pre(x).code,"APPROVAL_QUORUM_BINDING_INVALID");});
 test("a disagreement cannot choose the same outcome as the recommendation",()=>{const x=base();x.decision.recommendationAccepted=false;x.decision.reasonCode="recommendation_disagreement";x.decision.outcome="grant";x.decision.legalReviewRequired=true;x.approvals.push({...x.approvals[0],approvalId:"approval-2",approverId:"approver-2",userId:"approver-2",role:"privacy_officer",authorizationFingerprint:fp(22),conflictFingerprint:fp(23)});assert.equal(pre(x).code,"DECISION_BINDING_OR_WINDOW_INVALID");});
+
+
+test("BELYBUZ isolated workflow checks out the exact PR head with immutable actions", () => {
+  const workflow = readFileSync(
+    new URL("../.github/workflows/belybuz-rights-recommendation-tests.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(workflow, /ref:\\s*\\$\\{\\{\\s*github\\.event\\.pull_request\\.head\\.sha\\s*\\|\\|\\s*github\\.sha\\s*\\}\\}/);
+  assert.match(workflow, /actions\\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
+  assert.match(workflow, /actions\\/setup-node@a0853c24544627f65ddf259abe73b1d18a591444/);
+  assert.match(workflow, /persist-credentials:\\s*false/);
+});
