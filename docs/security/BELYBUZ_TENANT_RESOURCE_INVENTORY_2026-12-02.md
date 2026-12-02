@@ -1,7 +1,7 @@
 # BELYBUZ — inventaire initial des ressources et frontières tenant
 
 Date de l'audit : 2026-12-02  
-Périmètre : inventaire issu de la chaîne tenant clean-main #719/#721, maintenant regroupée avec les hard-stops et contrôles d’intégrité dans la branche consolidée #724.  
+Périmètre : inventaire conservé et consolidé dans le successeur clean-main #739, avec hard-stops, contrôles d’intégrité et chaîne Preview canonique.  
 Statut : inventaire initial, non exhaustif ; aucun accès D1 distant, aucune migration, aucun déploiement.
 
 ## Décision de sécurité
@@ -98,7 +98,7 @@ Quatre routes globales supplémentaires sont désormais fermées avant D1 et dis
 
 Les initialisateurs de schéma à la demande ont été remplacés par neuf contrôles de readiness strictement en lecture seule : public brand, commercial/recruitment, national continuity, strategic, operational, final hardening, consolidated, master complement et security. Ils vérifient les tables/colonnes attendues par sqlite_master/PRAGMA, échouent fermés sur absence de DB, table, colonne ou erreur SQL, et ne créent ni ne modifient de schéma.
 
-Le Worker ne contient désormais aucun CREATE TABLE/INDEX, ALTER TABLE ni appel ensure*Schema au runtime. Les 32 migrations canoniques restent versionnées et SHA1SUMS-pinnées; les migrations ne sont pas appliquées à distance. Le contrôle de configuration expose les statuts de readiness et ne persiste les résultats internes que si le schéma final-hardening est déjà présent.
+Le Worker ne contient désormais aucun CREATE TABLE/INDEX, ALTER TABLE ni appel ensure*Schema au runtime. Les 33 migrations canoniques restent versionnées et SHA1SUMS-pinnées; les migrations ne sont pas appliquées à distance. Le contrôle de configuration expose les statuts de readiness et ne persiste les résultats internes que si le schéma final-hardening est déjà présent.
 
 Les sauvegardes nationales et leur déclenchement Cron sont désactivés par défaut. BACKUP_AUTOMATION_ENABLED doit être explicitement autorisé avant tout run; les routes manuelles/états globaux restent hard-stoppés jusqu'à validation tenant, chiffrement, restauration et autorisation opérationnelle. Aucun backup, R2 write, job dispatch, audit write ou migration n'a été exécuté.
 
@@ -110,3 +110,19 @@ Le rôle global FINANCE est refusé. Les rôles GERANTE, ADMIN et SUPPORT sont �
 Les curseurs de pagination sont liés au tenant et à l'utilisateur authentifiés; un curseur d'un autre contexte est rejeté avant lecture. Les tests couvrent également la révocation de session après logout et désactivation de compte.
 
 La sauvegarde logique par lecture table-par-table LIMIT/OFFSET est déclarée **non prise en charge** : elle peut omettre ou dupliquer des lignes pendant les écritures concurrentes. runNationalBackup échoue immédiatement avec BACKUP_SNAPSHOT_UNSUPPORTED, sans D1 ni R2; les statuts n'annoncent plus d'automatisation ou de cohérence. Un fournisseur d'instantané/export cohérent et sa restauration isolée doivent être validés avant toute réactivation.
+
+
+## Tenant invitation and creator evidence integrity — 02 décembre 2026
+
+La migration Preview candidate 0032 complète les protections d'invitation :
+
+- Une invitation PENDING ne peut contenir aucune preuve d'acceptation, de révocation ou d'expiration.
+- Une transition ACCEPTED exige un utilisateur, une adresse correspondant à l'invitation (migration 0030), un horodatage valide postérieur à la création et non futur.
+- Une transition REVOKED exige une preuve valide postérieure à la création et non future.
+- Une transition EXPIRED exige une expiration valide, postérieure ou égale à l'échéance initiale et non future.
+- Les preuves terminales sont immuables après la transition.
+- L'identité du créateur du tenant est immuable.
+
+Les protections d'invitation et de créateur auparavant proposées dans la branche historique #548 sont consolidées dans #739 ; ne pas intégrer séparément la variante #548 de la migration 0023. Les tests de migration couvrent les preuves futures, antérieures, malformées, les modifications terminales, les champs préremplis et le changement de créateur.
+
+Cette migration reste une candidate Preview isolée : aucune migration D1 distante, activation de tenant, écriture Production ou autorisation financière n'est effectuée.
