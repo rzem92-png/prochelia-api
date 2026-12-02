@@ -5,8 +5,8 @@ const REQUIRED_TABLES = [
   "accounting_journal_lines"
 ];
 
-const READ_ROLES = ["OWNER", "ADMIN", "MANAGER", "FINANCE", "READ_ONLY"];
-const WRITE_ROLES = ["OWNER", "ADMIN", "FINANCE"];
+const READ_ROLES = ["OWNER", "ADMIN", "MANAGER", "BILLING", "VIEWER", "FINANCE", "READ_ONLY"];
+const WRITE_ROLES = ["OWNER", "ADMIN", "BILLING", "FINANCE"];
 const POST_ROLES = ["OWNER", "ADMIN"];
 const ACCOUNT_TYPES = new Set(["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"]);
 const NORMAL_BALANCES = new Set(["DEBIT", "CREDIT"]);
@@ -291,7 +291,7 @@ async function getJournal(env, tenantId, journalId) {
 
 async function getJournalLines(env, tenantId, journalId) {
   const result = await env.DB.prepare(
-    "SELECT id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
+    "SELECT id,tenant_id,entity_id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
   ).bind(journalId, tenantId).all();
   return result.results || [];
 }
@@ -472,6 +472,51 @@ async function postJournal(request, env, auth, journalId) {
   }
 }
 
+async function exactReversalReplayResponse(env, tenantId, original, journalId, reason, prior) {
+  if (!prior) return null;
+  const headerMatches = prior.source_type === "REVERSAL" &&
+    prior.source_id === journalId &&
+    prior.reversal_of_journal_id === journalId &&
+    prior.entity_id === original.entity_id &&
+    prior.currency === original.currency &&
+    (prior.description || "") === reason &&
+    ["DRAFT", "POSTED"].includes(prior.status);
+  if (!headerMatches) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+
+  let priorLines;
+  let originalLines;
+  try {
+    [priorLines, originalLines] = await Promise.all([
+      getJournalLines(env, tenantId, prior.id),
+      getJournalLines(env, tenantId, journalId)
+    ]);
+  } catch {
+    return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
+  }
+
+  const exactReplay = Array.isArray(originalLines) && originalLines.length >= 2 &&
+    Array.isArray(priorLines) && priorLines.length === originalLines.length &&
+    priorLines.every((line, index) =>
+      line.tenant_id === tenantId &&
+      line.entity_id === original.entity_id &&
+      line.line_number === originalLines[index].line_number &&
+      line.account_id === originalLines[index].account_id &&
+      line.side === (originalLines[index].side === "DEBIT" ? "CREDIT" : "DEBIT") &&
+      Number(line.amount_cents) === Number(originalLines[index].amount_cents) &&
+      line.currency === original.currency &&
+      line.description === "Reversal of " + journalId
+    );
+  if (!exactReplay) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+
+  return reply({
+    ok: true,
+    reversal_journal_id: prior.id,
+    status: prior.status,
+    requires_separate_posting: prior.status === "DRAFT",
+    idempotent_replay: true
+  });
+}
+
 async function reverseJournal(request, env, auth, journalId) {
   if (!roleAllowed(auth, WRITE_ROLES)) return reply({ ok: false, error: "FORBIDDEN" }, 403);
   const parsed = await boundedJson(request, 8192);
@@ -482,43 +527,19 @@ async function reverseJournal(request, env, auth, journalId) {
   const original = await getJournal(env, auth.tenant.id, journalId);
   if (!original) return reply({ ok: false, error: "JOURNAL_NOT_FOUND" }, 404);
   if (original.status !== "POSTED") return reply({ ok: false, error: "ONLY_POSTED_JOURNALS_CAN_BE_REVERSED" }, 409);
+
   const prior = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
-  if (prior) {
-    if (prior.source_type === "REVERSAL" &&
-        prior.reversal_of_journal_id === journalId &&
-        prior.entity_id === original.entity_id &&
-        prior.currency === original.currency &&
-        (prior.description || "") === reason) {
-      const [priorLines, originalLines] = await Promise.all([
-        getJournalLines(env, auth.tenant.id, prior.id),
-        getJournalLines(env, auth.tenant.id, journalId)
-      ]);
-      const exactReplay = originalLines.length >= 2 &&
-        priorLines.length === originalLines.length &&
-        priorLines.every((line, index) =>
-          line.account_id === originalLines[index].account_id &&
-          line.side === (originalLines[index].side === "DEBIT" ? "CREDIT" : "DEBIT") &&
-          Number(line.amount_cents) === Number(originalLines[index].amount_cents) &&
-          line.currency === original.currency
-        );
-      if (exactReplay) {
-        return reply({
-          ok: true,
-          reversal_journal_id: prior.id,
-          status: prior.status,
-          requires_separate_posting: prior.status === "DRAFT",
-          idempotent_replay: true
-        });
-      }
-    }
-    return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
-  }
+  if (prior) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, prior);
+
   const already = await env.DB.prepare(
     "SELECT id FROM accounting_journals WHERE tenant_id=? AND reversal_of_journal_id=? LIMIT 1"
   ).bind(auth.tenant.id, journalId).first();
   if (already) return reply({ ok: false, error: "REVERSAL_ALREADY_EXISTS" }, 409);
+
   const originalLines = await getJournalLines(env, auth.tenant.id, journalId);
-  if (originalLines.length < 2) return reply({ ok: false, error: "ORIGINAL_JOURNAL_LINES_MISSING" }, 409);
+  if (!Array.isArray(originalLines) || originalLines.length < 2) {
+    return reply({ ok: false, error: "ORIGINAL_JOURNAL_LINES_MISSING" }, 409);
+  }
   const reversalId = crypto.randomUUID();
   const today = new Date().toISOString().slice(0, 10);
   const statements = [
@@ -535,8 +556,18 @@ async function reverseJournal(request, env, auth, journalId) {
   }
   try {
     await env.DB.batch(statements);
-    return reply({ ok: true, reversal_journal_id: reversalId, status: "DRAFT", requires_separate_posting: true }, 201);
+    return reply({ ok: true, reversal_journal_id: reversalId, status: "DRAFT", requires_separate_posting: true, idempotent_replay: false }, 201);
   } catch {
+    // A concurrent request may have won the unique tenant/idempotency or
+    // single-reversal constraint. Re-read and return it only after exact replay
+    // verification; never convert a different payload into success.
+    let raced = null;
+    try {
+      raced = await findJournalByIdempotency(env, auth.tenant.id, idempotencyKey);
+    } catch {
+      return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
+    }
+    if (raced) return exactReversalReplayResponse(env, auth.tenant.id, original, journalId, reason, raced);
     return reply({ ok: false, error: "REVERSAL_DRAFT_CREATE_REJECTED" }, 409);
   }
 }
