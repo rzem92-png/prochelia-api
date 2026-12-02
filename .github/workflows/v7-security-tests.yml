@@ -89,3 +89,5 @@ jobs:
         run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
       - name: Run accounting posting integrity regression
         run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run accounting production-route containment guard
+        run: node --experimental-default-type=module --test tests/accounting-route-unmounted-guard.test.mjs
