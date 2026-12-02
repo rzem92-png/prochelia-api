@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -132,40 +134,65 @@ def prepare(source: Path, destination: Path) -> dict[str, int]:
             raise ValueError("One or more application tables have no reproducible CREATE TABLE statement")
 
         destination.parent.mkdir(parents=True, exist_ok=True)
+        # Build beside the destination, then publish with an atomic no-clobber
+        # hard link. A serialization, disk or process failure must never leave a
+        # partial file at the operator-supplied restore path.
+        fd, temporary_name = tempfile.mkstemp(
+            prefix="." + destination_path.name + ".",
+            suffix=".tmp",
+            dir=destination_path.parent,
+        )
+        temporary_path = Path(temporary_name)
         row_count = 0
-        with destination_path.open("x", encoding="utf-8", newline="\n") as output:
-            output.write("-- PROCHÉLIA D1 restore generated from a locally validated SQLite backup.\n")
-            output.write("-- Tables are created first; data is inserted in foreign-key dependency order.\n")
-            output.write("-- Transaction wrappers and transient PRAGMAs are intentionally omitted.\n\n")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as output:
+                output.write("-- PROCHÉLIA D1 restore generated from a locally validated SQLite backup.\n")
+                output.write("-- Tables are created first; data is inserted in foreign-key dependency order.\n")
+                output.write("-- Transaction wrappers and transient PRAGMAs are intentionally omitted.\n\n")
 
-            output.write("-- Schema: tables\n")
-            for table in sorted(tables):
-                output.write(schema_sql[table].rstrip(";") + ";\n")
+                output.write("-- Schema: tables\n")
+                for table in sorted(tables):
+                    output.write(schema_sql[table].rstrip(";") + ";\n")
 
-            output.write("\n-- Data: parent tables before dependent tables\n")
-            for table in order:
-                columns = [str(row["name"]) for row in db.execute(
-                    f"PRAGMA table_info({quote_identifier(table)})"
-                )]
-                if not columns:
-                    raise ValueError(f"Could not inspect columns for table: {table}")
-                column_sql = ", ".join(quote_identifier(column) for column in columns)
-                selected_columns = ", ".join(quote_identifier(column) for column in columns)
-                select_sql = f"SELECT {selected_columns} FROM {quote_identifier(table)}"
-                cursor = db.execute(select_sql)
-                for row in cursor:
-                    values = ", ".join(sql_literal(row[column]) for column in columns)
-                    output.write(
-                        f"INSERT INTO {quote_identifier(table)} ({column_sql}) VALUES ({values});\n"
-                    )
-                    row_count += 1
+                output.write("\n-- Data: parent tables before dependent tables\n")
+                for table in order:
+                    columns = [str(row["name"]) for row in db.execute(
+                        f"PRAGMA table_info({quote_identifier(table)})"
+                    )]
+                    if not columns:
+                        raise ValueError(f"Could not inspect columns for table: {table}")
+                    column_sql = ", ".join(quote_identifier(column) for column in columns)
+                    selected_columns = ", ".join(quote_identifier(column) for column in columns)
+                    select_sql = f"SELECT {selected_columns} FROM {quote_identifier(table)}"
+                    cursor = db.execute(select_sql)
+                    for row in cursor:
+                        values = ", ".join(sql_literal(row[column]) for column in columns)
+                        output.write(
+                            f"INSERT INTO {quote_identifier(table)} ({column_sql}) VALUES ({values});\n"
+                        )
+                        row_count += 1
 
-            output.write("\n-- Schema: indexes, triggers and views (after data import)\n")
-            for row in objects:
-                if row["type"] in ("index", "trigger", "view") and row["sql"]:
-                    output.write(str(row["sql"]).rstrip(";") + ";\n")
+                output.write("\n-- Schema: indexes, triggers and views (after data import)\n")
+                for row in objects:
+                    if row["type"] in ("index", "trigger", "view") and row["sql"]:
+                        output.write(str(row["sql"]).rstrip(";") + ";\n")
+                output.flush()
+                os.fsync(output.fileno())
 
-        return {"tables": len(tables), "rows": row_count, "ordered_tables": len(order)}
+            try:
+                # os.link is atomic and refuses to replace an existing path,
+                # including one created after the initial existence check.
+                os.link(temporary_path, destination_path)
+            except FileExistsError as exc:
+                raise ValueError("DESTINATION_ALREADY_EXISTS") from exc
+            return {"tables": len(tables), "rows": row_count, "ordered_tables": len(order)}
+        finally:
+            try:
+                temporary_path.unlink()
+            except OSError:
+                # The published destination, if any, is already complete. A
+                # temporary-file cleanup failure must not invalidate that result.
+                pass
     finally:
         db.close()
 
