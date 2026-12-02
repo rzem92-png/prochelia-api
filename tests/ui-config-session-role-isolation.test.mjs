@@ -23,3 +23,23 @@ test("UI config is authenticated and bound to the session role", () => {
   assert.match(body, /UI_CONFIG_FORBIDDEN/,
     "unknown or unsupported roles must fail closed");
 });
+
+import worker from "../src/index.js";
+
+test("UI config rejects anonymous callers even when they request a privileged role", async () => {
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      statements.push(sql);
+      throw new Error("UNEXPECTED_DATABASE_QUERY");
+    }
+  };
+  const response = await worker.fetch(
+    new Request("https://example.test/api/ui/config?role=GERANTE"),
+    { DB }
+  );
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  assert.equal(statements.length, 0,
+    "missing session must be rejected before any database query");
+});
