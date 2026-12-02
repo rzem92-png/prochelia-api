@@ -65,7 +65,7 @@ def inspect_database(database: Path, manifest: dict) -> dict:
         for table in tables:
             column_info = {row["name"]: row for row in connection.execute(f"PRAGMA table_info({ident(table)})")}
             columns = set(column_info)
-            foreign_keys = [{"from": row["from"], "table": row["table"], "to": row["to"]}
+            foreign_keys = [{"id": row["id"], "seq": row["seq"], "from": row["from"], "table": row["table"], "to": row["to"]}
                 for row in connection.execute(f"PRAGMA foreign_key_list({ident(table)})")]
             count = int(connection.execute(f"SELECT COUNT(*) FROM {ident(table)}").fetchone()[0])
             entry = manifest.get(table)
@@ -99,9 +99,65 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                     if child_fk in column_info and not column_info[child_fk]["notnull"]:
                         issues.append({"code": "PARENT_COLUMN_NOT_NULL_REQUIRED", "table": table, "column": child_fk})
                     parent_entry = manifest.get(parent, {})
-                    parent_classification = parent_entry.get("classification") if isinstance(parent_entry, dict) else None
+                    if not isinstance(parent_entry, dict):
+                        parent_entry = {}
+                    parent_classification = parent_entry.get("classification")
                     if parent_classification not in ("TENANT_OWNED", "PARENT_INHERITED"):
                         issues.append({"code": "PARENT_NOT_TENANT_SCOPED", "table": table, "parent_table": parent})
+
+                    # If an inherited child redundantly stores tenant identity, a
+                    # separate FK to tenants plus a parent-id FK is insufficient:
+                    # it permits a child tenant to disagree with its parent tenant.
+                    # Require one composite FK so SQLite enforces the pair atomically.
+                    child_tenant_column = entry.get(
+                        "tenant_column", "tenant_id" if "tenant_id" in columns else None
+                    )
+                    parent_tenant_column = parent_entry.get(
+                        "tenant_column", "tenant_id" if "tenant_id" in parent_columns else None
+                    )
+                    if child_tenant_column is not None:
+                        if not isinstance(child_tenant_column, str) or not child_tenant_column:
+                            issues.append({"code": "PARENT_TENANT_COLUMN_INVALID", "table": table})
+                        elif child_tenant_column not in columns:
+                            issues.append({"code": "PARENT_TENANT_COLUMN_MISSING", "table": table, "column": child_tenant_column})
+                        elif not isinstance(parent_tenant_column, str) or not parent_tenant_column:
+                            issues.append({"code": "PARENT_TENANT_SCOPE_COLUMN_REQUIRED", "table": table, "parent_table": parent})
+                        elif parent_tenant_column not in parent_columns:
+                            issues.append({"code": "PARENT_TENANT_PARENT_COLUMN_MISSING", "table": table, "parent_table": parent, "column": parent_tenant_column})
+                        else:
+                            if not column_info[child_tenant_column]["notnull"]:
+                                issues.append({"code": "PARENT_TENANT_COLUMN_NOT_NULL_REQUIRED", "table": table, "column": child_tenant_column})
+                            parent_tenant_info = {row["name"]: row for row in connection.execute(
+                                f"PRAGMA table_info({ident(parent)})"
+                            )}
+                            if not parent_tenant_info[parent_tenant_column]["notnull"]:
+                                issues.append({"code": "PARENT_TENANT_PARENT_COLUMN_NOT_NULL_REQUIRED", "table": table, "parent_table": parent})
+
+                            grouped_foreign_keys = {}
+                            for foreign_key in foreign_keys:
+                                if foreign_key["table"] == parent:
+                                    grouped_foreign_keys.setdefault(foreign_key["id"], []).append(foreign_key)
+                            composite_relation = any(
+                                [row["from"] for row in sorted(group, key=lambda item: item["seq"])] ==
+                                    [child_fk, child_tenant_column] and
+                                [row["to"] for row in sorted(group, key=lambda item: item["seq"])] ==
+                                    [parent_key, parent_tenant_column]
+                                for group in grouped_foreign_keys.values()
+                            )
+                            if not composite_relation:
+                                issues.append({"code": "PARENT_TENANT_COMPOSITE_FOREIGN_KEY_REQUIRED", "table": table, "parent_table": parent})
+
+                            parent_pair_unique = False
+                            for index in connection.execute(f"PRAGMA index_list({ident(parent)})"):
+                                if index["unique"]:
+                                    index_columns = [row["name"] for row in connection.execute(
+                                        f"PRAGMA index_info({ident(index['name'])})"
+                                    )]
+                                    if index_columns == [parent_key, parent_tenant_column]:
+                                        parent_pair_unique = True
+                                        break
+                            if not parent_pair_unique:
+                                issues.append({"code": "PARENT_TENANT_COMPOSITE_KEY_REQUIRED", "table": table, "parent_table": parent})
             elif classification == "USER_PRIVATE":
                 column = entry.get("owner_column", "user_id")
                 if not isinstance(column, str) or not column:
