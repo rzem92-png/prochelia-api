@@ -17,6 +17,21 @@ CREATE TABLE IF NOT EXISTS accounting_entities (
 CREATE INDEX IF NOT EXISTS idx_accounting_entities_tenant_status
   ON accounting_entities(tenant_id, status);
 
+CREATE TRIGGER IF NOT EXISTS trg_accounting_entity_insert_active_tenant
+BEFORE INSERT ON accounting_entities
+WHEN NOT EXISTS (SELECT 1 FROM tenants t WHERE t.id = NEW.tenant_id AND t.status = 'ACTIVE')
+BEGIN
+  SELECT RAISE(ABORT, 'ACCOUNTING_TENANT_NOT_ACTIVE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_accounting_entity_reactivate_active_tenant
+BEFORE UPDATE OF status ON accounting_entities
+WHEN NEW.status = 'ACTIVE'
+  AND NOT EXISTS (SELECT 1 FROM tenants t WHERE t.id = NEW.tenant_id AND t.status = 'ACTIVE')
+BEGIN
+  SELECT RAISE(ABORT, 'ACCOUNTING_TENANT_NOT_ACTIVE');
+END;
+
 CREATE TABLE IF NOT EXISTS accounting_accounts (
   id TEXT PRIMARY KEY NOT NULL,
   tenant_id TEXT NOT NULL,
@@ -33,6 +48,30 @@ CREATE TABLE IF NOT EXISTS accounting_accounts (
 );
 CREATE INDEX IF NOT EXISTS idx_accounting_accounts_tenant_entity_active
   ON accounting_accounts(tenant_id, entity_id, is_active);
+
+CREATE TRIGGER IF NOT EXISTS trg_accounting_account_insert_active_entity
+BEFORE INSERT ON accounting_accounts
+WHEN NOT EXISTS (
+  SELECT 1 FROM accounting_entities e
+  JOIN tenants t ON t.id = e.tenant_id
+   WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id
+     AND e.status = 'ACTIVE' AND t.status = 'ACTIVE'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_accounting_account_update_active_entity
+BEFORE UPDATE OF tenant_id, entity_id ON accounting_accounts
+WHEN NOT EXISTS (
+  SELECT 1 FROM accounting_entities e
+  JOIN tenants t ON t.id = e.tenant_id
+   WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id
+     AND e.status = 'ACTIVE' AND t.status = 'ACTIVE'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE');
+END;
 
 CREATE TABLE IF NOT EXISTS accounting_journals (
   id TEXT PRIMARY KEY NOT NULL,
@@ -69,6 +108,18 @@ CREATE INDEX IF NOT EXISTS idx_accounting_journals_tenant_source
 CREATE UNIQUE INDEX IF NOT EXISTS idx_accounting_journals_one_posted_reversal
   ON accounting_journals(reversal_of_journal_id)
   WHERE reversal_of_journal_id IS NOT NULL AND status = 'POSTED';
+
+CREATE TRIGGER IF NOT EXISTS trg_accounting_journal_insert_active_entity
+BEFORE INSERT ON accounting_journals
+WHEN NOT EXISTS (
+  SELECT 1 FROM accounting_entities e
+  JOIN tenants t ON t.id = e.tenant_id
+   WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id
+     AND e.status = 'ACTIVE' AND t.status = 'ACTIVE'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE');
+END;
 
 CREATE TABLE IF NOT EXISTS accounting_journal_lines (
   id TEXT PRIMARY KEY NOT NULL,
@@ -116,8 +167,10 @@ BEGIN
   ) THEN RAISE(ABORT, 'ACCOUNTING_ACCOUNT_INACTIVE_OR_SCOPE_MISMATCH') END;
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM accounting_entities e
-     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id AND e.status = 'ACTIVE'
-  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_NOT_ACTIVE') END;
+    JOIN tenants t ON t.id = e.tenant_id
+     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id
+       AND e.status = 'ACTIVE' AND t.status = 'ACTIVE'
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_accounting_line_update_draft_only
@@ -138,8 +191,10 @@ BEGIN
   ) THEN RAISE(ABORT, 'ACCOUNTING_ACCOUNT_INACTIVE_OR_SCOPE_MISMATCH') END;
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM accounting_entities e
-     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id AND e.status = 'ACTIVE'
-  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_NOT_ACTIVE') END;
+    JOIN tenants t ON t.id = e.tenant_id
+     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id
+       AND e.status = 'ACTIVE' AND t.status = 'ACTIVE'
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_accounting_journal_identity_immutable_with_lines
@@ -161,8 +216,10 @@ BEGIN
     THEN RAISE(ABORT, 'ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID') END;
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM accounting_entities e
-     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id AND e.status = 'ACTIVE'
-  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_NOT_ACTIVE') END;
+    JOIN tenants t ON t.id = e.tenant_id
+     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id
+       AND e.status = 'ACTIVE' AND t.status = 'ACTIVE'
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_OR_TENANT_NOT_ACTIVE') END;
   SELECT CASE WHEN (SELECT COUNT(*) FROM accounting_journal_lines WHERE journal_id = NEW.id) NOT BETWEEN 2 AND 100
     THEN RAISE(ABORT, 'ACCOUNTING_JOURNAL_REQUIRES_TWO_TO_ONE_HUNDRED_LINES') END;
   SELECT CASE WHEN EXISTS (
