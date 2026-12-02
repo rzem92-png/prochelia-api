@@ -17,3 +17,5 @@ test("nested snapshot and root Proxy get traps are not invoked",async()=>{const 
 test("rejects noncanonical base64url root-key and snapshot-signature encodings",async()=>{let x=await b();x.root.publicKeyBase64Url=noncanonical(x.root.publicKeyBase64Url);assert.equal((await preflight(x)).code,"SIGNATURE_ENCODING_INVALID");x=await b();x.snapshot.snapshotSignature=noncanonical(x.snapshot.snapshotSignature);assert.equal((await preflight(x)).code,"SIGNATURE_ENCODING_INVALID")});
 
 test("root and key snapshot expiry must strictly follow observation",async()=>{let x=await b();x.snapshot.observedAtMs=200;x.snapshot.snapshotExpiresAtMs=190;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID");x=await b();x.root.snapshotObservedAtMs=200;x.root.snapshotExpiresAtMs=190;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID")});
+
+test("root and key snapshot observations cannot precede issuance",async()=>{let x=await b();x.snapshot.issuedAtMs=100;x.snapshot.observedAtMs=90;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID");x=await b();x.root.issuedAtMs=100;x.root.snapshotObservedAtMs=90;assert.equal((await preflight(x)).code,"FRESHNESS_INVALID")});
