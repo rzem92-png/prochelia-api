@@ -55,6 +55,7 @@ on:
       - "tests/operational-tenant-scope-hardstop.test.mjs"
       - "tests/schema-diagnostic-hardstop.test.mjs"
       - "tests/public-brand-identity-redaction.test.mjs"
+      - "tests/support-auto-resolution-untrusted-proof.test.mjs"
       - "tests/public-prestations-catalogue-redaction.test.mjs"
       - "tests/sensitive-route-containment-inventory.test.mjs"
       - "tests/production-rate-limit.test.mjs"
@@ -145,6 +146,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/schema-diagnostic-hardstop.test.mjs
       - name: Run public brand identity redaction regressions
         run: node --experimental-default-type=module --test tests/public-brand-identity-redaction.test.mjs
+      - name: Reject client-forged support execution proof
+        run: node --experimental-default-type=module --test tests/support-auto-resolution-untrusted-proof.test.mjs
       - name: Run public prestations catalogue redaction regressions
         run: node --experimental-default-type=module --test tests/public-prestations-catalogue-redaction.test.mjs
       - name: Run sensitive route containment inventory regressions
