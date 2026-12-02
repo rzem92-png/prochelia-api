@@ -114,6 +114,32 @@ BEGIN
      WHERE a.id = NEW.account_id AND a.tenant_id = NEW.tenant_id
        AND a.entity_id = NEW.entity_id AND a.is_active = 1
   ) THEN RAISE(ABORT, 'ACCOUNTING_ACCOUNT_INACTIVE_OR_SCOPE_MISMATCH') END;
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM accounting_entities e
+     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id AND e.status = 'ACTIVE'
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_NOT_ACTIVE') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_accounting_line_update_draft_only
+BEFORE UPDATE ON accounting_journal_lines
+WHEN NOT EXISTS (
+  SELECT 1 FROM accounting_journals j WHERE j.id = OLD.journal_id AND j.status = 'POSTED'
+)
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM accounting_journals j
+     WHERE j.id = NEW.journal_id AND j.tenant_id = NEW.tenant_id
+       AND j.entity_id = NEW.entity_id AND j.status = 'DRAFT' AND j.currency = NEW.currency
+  ) THEN RAISE(ABORT, 'ACCOUNTING_JOURNAL_NOT_DRAFT_OR_SCOPE_MISMATCH') END;
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM accounting_accounts a
+     WHERE a.id = NEW.account_id AND a.tenant_id = NEW.tenant_id
+       AND a.entity_id = NEW.entity_id AND a.is_active = 1
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ACCOUNT_INACTIVE_OR_SCOPE_MISMATCH') END;
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM accounting_entities e
+     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id AND e.status = 'ACTIVE'
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_NOT_ACTIVE') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_accounting_journal_identity_immutable_with_lines
@@ -133,6 +159,10 @@ BEGIN
     NEW.posted_at IS NULL OR datetime(NEW.posted_at) IS NULL OR
     datetime(NEW.posted_at) > datetime('now') OR NEW.posted_by = NEW.created_by
     THEN RAISE(ABORT, 'ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID') END;
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM accounting_entities e
+     WHERE e.id = NEW.entity_id AND e.tenant_id = NEW.tenant_id AND e.status = 'ACTIVE'
+  ) THEN RAISE(ABORT, 'ACCOUNTING_ENTITY_NOT_ACTIVE') END;
   SELECT CASE WHEN (SELECT COUNT(*) FROM accounting_journal_lines WHERE journal_id = NEW.id) NOT BETWEEN 2 AND 100
     THEN RAISE(ABORT, 'ACCOUNTING_JOURNAL_REQUIRES_TWO_TO_ONE_HUNDRED_LINES') END;
   SELECT CASE WHEN EXISTS (
