@@ -66,7 +66,8 @@ export function evaluateCreatorOfferTransparency(input) {
       !validInt(offer.durationMinutes) || !validInt(offer.deadlineMs) || !validInt(offer.postedAtMs) ||
       !validInt(offer.deliverableCount) || typeof offer.earningsGuaranteed !== "boolean" ||
       typeof offer.manipulativeUrgency !== "boolean" ||
-      !validText(offer.paymentTerms) || !validText(offer.riskDisclosure)) return invalid("OFFER_INVALID");
+      typeof offer.paymentTerms !== "string" || offer.paymentTerms.length > 500 ||
+      typeof offer.riskDisclosure !== "string" || offer.riskDisclosure.length > 500) return invalid("OFFER_INVALID");
 
   if (!currencies.includes(offer.currency)) return { outcome: "blocked", codes: ["CURRENCY_NOT_ALLOWED"] };
   if (skills.length > policy.maxSkillCount || skills.some(skill => typeof skill !== "string" || !/^[a-z][a-z0-9_]{1,39}$/.test(skill)) ||
