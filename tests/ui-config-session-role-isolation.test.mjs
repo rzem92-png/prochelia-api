@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+
+test("UI config is authenticated and bound to the session role", () => {
+  const start = source.indexOf("async function interfaceConfigEndpoint(request,env)");
+  assert.ok(start >= 0, "interfaceConfigEndpoint must exist");
+  const end = source.indexOf("\nasync function ", start + 1);
+  const body = source.slice(start, end < 0 ? source.length : end);
+
+  assert.match(body, /requireAuthRole\(request,env,\['gerante','entreprise','client','intervenant'\]\)/,
+    "only authenticated platform roles may retrieve UI configuration");
+  assert.match(body, /supportRoleNormalize\(gate\.auth\.user\.role\)/,
+    "the role must come from the authenticated session");
+  assert.doesNotMatch(body, /searchParams|get\(['"]role['"]\)/,
+    "a caller-supplied role selector must not be trusted");
+  assert.match(body, /const config=PROCHELIA_UI\[role\]/,
+    "only the current session's interface may be returned");
+  assert.doesNotMatch(body, /interfaces:PROCHELIA_UI/,
+    "the endpoint must not enumerate every role's interface");
+  assert.match(body, /UI_CONFIG_FORBIDDEN/,
+    "unknown or unsupported roles must fail closed");
+});
