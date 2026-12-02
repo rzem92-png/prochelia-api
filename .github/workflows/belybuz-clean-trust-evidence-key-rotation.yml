@@ -3,6 +3,7 @@ name: BELYBUZ clean trust-evidence, key-rotation and retry-approval tests
 on:
   pull_request:
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-*.js"
       - "tests/belybuz-rights-outbox-*.test.mjs"
       - "docs/belybuz/**"
