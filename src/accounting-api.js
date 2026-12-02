@@ -326,6 +326,13 @@ async function accountRowsForLines(env, tenantId, entityId, lines) {
   return { ok: true };
 }
 
+function batchWritesConfirmed(results, expectedCount) {
+  return Array.isArray(results) && results.length === expectedCount &&
+    results.every(result => result && typeof result === "object" &&
+      result.success === true && Number.isSafeInteger(result.meta?.changes) &&
+      result.meta.changes === 1);
+}
+
 async function findJournalByIdempotency(env, tenantId, key) {
   return env.DB.prepare(
     "SELECT * FROM accounting_journals WHERE tenant_id=? AND idempotency_key=? LIMIT 1"
@@ -475,27 +482,38 @@ async function createJournal(request, env, auth) {
       "INSERT INTO accounting_journal_lines(id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency,description) VALUES(?,?,?,?,?,?,?,?,?,?)"
     ).bind(crypto.randomUUID(), tenantId, v.entityId, journalId, line.account_id, i + 1, line.side, line.amount_cents, line.currency, line.description));
   }
+  let batchResults = null;
   try {
-    await env.DB.batch(statements);
-    const journal = await getJournal(env, tenantId, journalId);
-    if (!journal || journal.id !== journalId || journal.tenant_id !== tenantId) {
-      return reply({ ok: false, error: "ACCOUNTING_JOURNAL_CREATE_READBACK_UNAVAILABLE" }, 503);
-    }
-    return reply({ ok: true, journal: publicJournalRow(journal), idempotent_replay: false }, 201);
+    batchResults = await env.DB.batch(statements);
   } catch {
+    // A thrown batch result is ambiguous; reconcile the idempotency key below.
+  }
+  if (batchWritesConfirmed(batchResults, statements.length)) {
     try {
-      const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
-      if (raced) {
-        if (await sameJournalPayload(env, tenantId, raced, v)) {
-          return reply({ ok: true, journal: publicJournalRow(raced), idempotent_replay: true });
-        }
-        return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+      const journal = await getJournal(env, tenantId, journalId);
+      if (journal && journal.id === journalId && journal.tenant_id === tenantId &&
+          await sameJournalPayload(env, tenantId, journal, v)) {
+        return reply({ ok: true, journal: publicJournalRow(journal), idempotent_replay: false }, 201);
       }
     } catch {
-      return reply({ ok: false, error: "ACCOUNTING_DRAFT_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
+      // Do not acknowledge until the complete persisted draft can be verified.
     }
-    return reply({ ok: false, error: "ACCOUNTING_DRAFT_CREATE_REJECTED" }, 409);
   }
+
+  // Batch metadata alone is insufficient: reconcile an ambiguous result against
+  // the exact persisted header and every persisted line before returning success.
+  try {
+    const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
+    if (raced) {
+      if (await sameJournalPayload(env, tenantId, raced, v)) {
+        return reply({ ok: true, journal: publicJournalRow(raced), idempotent_replay: true });
+      }
+      return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+    }
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_DRAFT_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
+  }
+  return reply({ ok: false, error: "ACCOUNTING_JOURNAL_CREATE_UNCONFIRMED", write_enabled: false }, 503);
 }
 
 async function listJournals(request, env, auth) {
@@ -746,12 +764,7 @@ async function reverseJournal(request, env, auth, journalId) {
   } catch {
     // A thrown batch result is ambiguous: reconcile below before acknowledging.
   }
-  const batchConfirmed = Array.isArray(batchResults) &&
-    batchResults.length === statements.length &&
-    batchResults.every(result => result && typeof result === "object" &&
-      result.success === true && Number.isSafeInteger(result.meta?.changes) &&
-      result.meta.changes === 1);
-  if (batchConfirmed) {
+  if (batchWritesConfirmed(batchResults, statements.length)) {
     return reply({ ok: true, reversal_journal_id: reversalId, status: "DRAFT", requires_separate_posting: true, idempotent_replay: false }, 201);
   }
 
