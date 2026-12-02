@@ -19,3 +19,13 @@ Pure, fail-closed sandbox validator for a proposed retry transaction outcome rec
 
 ## Explicit non-claims
 Receipt authenticity, storage authority, atomicity, commit state and source trust are not verified. No storage read, write, mutation, retry, dispatch, payment or external side effect occurs. A structurally valid outcome with a consistent digest is only a candidate for later authoritative reconciliation; retry remains forbidden.
+
+
+## Canonical transaction-plan binding hardening
+
+- Recompute the SHA-256 fingerprint from the exact canonical transaction ID, request/idempotency fingerprints, planned/deadline timestamps and the three ordered operation descriptors.
+- Reject a receipt whose planFingerprint does not match that recomputed plan digest, even if its public receipt digest is recomputed to match the forged value.
+- Require the operation array to be the exact dense native three-element shape: no extra own keys, accessors, sparse indexes, custom prototype or non-writable length descriptor.
+- Crypto unavailability fails closed.
+
+This remains a pure structural candidate. The digest does not authenticate the issuer, prove a database commit, establish storage authority or permit retry/dispatch.
