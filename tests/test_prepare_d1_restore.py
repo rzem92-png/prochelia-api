@@ -106,6 +106,29 @@ class PrepareD1RestoreTests(unittest.TestCase):
             self.assertIn("DESTINATION_ALREADY_EXISTS", result.stderr)
             self.assertEqual(output.read_text(encoding="utf-8"), "preserve-existing-output")
 
+    def test_restore_refuses_dangling_symlink_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            target = root / "not-created.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE safe (id INTEGER PRIMARY KEY)")
+            db.commit()
+            db.close()
+            try:
+                output.symlink_to(target)
+            except (NotImplementedError, OSError) as exc:
+                self.skipTest(f"symlink creation unavailable: {exc}")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(output)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("DESTINATION_SYMLINK_NOT_ALLOWED", result.stderr)
+            self.assertTrue(output.is_symlink())
+            self.assertFalse(target.exists())
+
     def test_circular_foreign_key_graph_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
