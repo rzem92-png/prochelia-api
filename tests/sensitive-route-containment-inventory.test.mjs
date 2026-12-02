@@ -9,7 +9,7 @@ function extractMethodMap(name) {
   const match = source.match(declaration);
   assert.ok(match, "missing pre-dispatch containment map: " + name);
   const entries = new Map();
-  const entryPattern = /(["'])(\\/api\\/[^"']+)\\1\\s*:\\s*\\[([^\\]]*)\\]/g;
+  const entryPattern = /(["'])(\/api\/[^"']+)\\1\\s*:\\s*\\[([^\\]]*)\\]/g;
   let entry;
   while ((entry = entryPattern.exec(match[1])) !== null) {
     const methods = [...entry[3].matchAll(/["'](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)["']/g)].map(item => item[1]);
