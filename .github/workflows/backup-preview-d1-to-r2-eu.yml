@@ -27,17 +27,17 @@ jobs:
           {
             echo "## NO-GO — Preview D1 backup disabled"
             echo
-            echo "No credentials are loaded. No Cloudflare API, D1 export, R2 upload/download, encryption, or storage operation is executed."
+            echo "No credentials are loaded. No Cloudflare API, database dump, R2 upload/download, encryption, or storage operation is executed."
             echo
             echo "Blocking evidence:"
             echo "- The previous workflow checked out obsolete commit 1fc258c9c8d25e5e7b89241504218bf102afbf27 rather than the reviewed current migration chain."
             echo "- The canonical Preview migration inventory now contains 37 SQL files (0000–0036); the prior operational workflow did not verify all current blob pins."
-            echo "- The workflow used a logical D1 export. A local SQLite integrity check does not prove that the export is a transactionally consistent point-in-time snapshot under concurrent writes."
+            echo "- The workflow used a logical database export. A local SQLite integrity check does not prove that the export is a transactionally consistent point-in-time snapshot under concurrent writes."
             echo "- The R2 bucket name differs across provisioning, backup, restore, and Preview deployment workflows; no bucket may be selected by assumption."
             echo
             echo "Required before a replacement workflow can be enabled:"
             echo "1. Pin reviewed source/config and verify every canonical migration filename and Git blob pin."
-            echo "2. Prove a provider-supported consistent D1 snapshot mechanism or formally disable concurrent writes during a controlled snapshot window."
+            echo "2. Prove a provider-supported consistent snapshot mechanism or formally disable concurrent writes during a controlled snapshot window."
             echo "3. Reconcile exact account, D1 identity, R2 bucket name, EU jurisdiction, private access, encryption, retention, and object lifecycle."
             echo "4. Prove encrypted upload/download, authenticated integrity manifest, key handling/rotation, and isolated restoration."
             echo "5. Validate restore in a dedicated isolated target with explicit production-deny assertions."
