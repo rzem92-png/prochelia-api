@@ -12,6 +12,7 @@ on:
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "tests/canonical-json-preflight.test.mjs"
       - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-trial-balance-limit.test.mjs"
       - "tests/accounting-posting-integrity.test.mjs"
       - "tests/tenant-foundation-unmounted-guard.test.mjs"
       - "tests/tenant-route-wiring-safety.test.mjs"
@@ -43,6 +44,7 @@ on:
       - "tests/accounting-api-read-integrity.test.mjs"
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-trial-balance-limit.test.mjs"
       - "tests/accounting-posting-integrity.test.mjs"
       - "tests/tenant-foundation-unmounted-guard.test.mjs"
       - "tests/tenant-route-wiring-safety.test.mjs"
@@ -109,6 +111,8 @@ jobs:
         run: node --test tests/tenant-resource-authorization.test.mjs
       - name: Run candidate accounting trial-balance regressions
         run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
+      - name: Run bounded accounting trial-balance regression
+        run: node --experimental-default-type=module --test tests/accounting-trial-balance-limit.test.mjs
       - name: Run candidate accounting posting-integrity regressions
         run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
       - name: Run accounting API read-integrity regressions
