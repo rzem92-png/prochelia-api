@@ -1,5 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {creatorDataRightsOutboxTransactionOutcomeReconciliationPreflight as preflight} from "../src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js";
+import {canonicalJson} from "../src/belybuz/orbit/canonical-json-preflight.js";
 const wc=globalThis.crypto??(await import("node:crypto")).webcrypto,enc=new TextEncoder();
 const canonical=r=>JSON.stringify({receiptId:r.receiptId,transactionId:r.transactionId,tenantId:r.tenantId,eventId:r.eventId,consumer:r.consumer,requestFingerprint:r.requestFingerprint,idempotencyFingerprint:r.idempotencyFingerprint,planFingerprint:r.planFingerprint,outcome:r.outcome,recordedAtMs:r.recordedAtMs,commitMarker:r.commitMarker,rollbackMarker:r.rollbackMarker,issuerId:r.issuerId});
 const planCanonical=p=>JSON.stringify({transactionId:p.transactionId,requestFingerprint:p.requestFingerprint,idempotencyFingerprint:p.idempotencyFingerprint,plannedAtMs:p.plannedAtMs,deadlineMs:p.deadlineMs,operations:[0,1,2].map(i=>{const o=p.operations[i];return {operation:o.operation,transactionId:o.transactionId,tenantId:o.tenantId,eventId:o.eventId,consumer:o.consumer,requestFingerprint:o.requestFingerprint,idempotencyFingerprint:o.idempotencyFingerprint,order:o.order}})});
@@ -29,3 +30,33 @@ test("receipt Proxy get traps are never invoked",async()=>{const x=await b();let
 test("rejects a forged plan fingerprint even when the attacker recomputes the receipt digest",async()=>{const x=await b();x.receipt.planFingerprint="e".repeat(64);x.receipt.receiptFingerprint=await sha(enc.encode(canonical(x.receipt)));assert.equal((await preflight(x)).code,"PLAN_FINGERPRINT_MISMATCH");});
 test("rejects extra own properties on the operation array",async()=>{const x=await b();x.plan.operations.extra="ignored";assert.equal((await preflight(x)).code,"VALUE_INVALID");});
 test("rejects a non-writable operation-array length descriptor",async()=>{const x=await b();Object.defineProperty(x.plan.operations,"length",{writable:false});assert.equal((await preflight(x)).code,"VALUE_INVALID");});
+
+test("canonical JSON ignores inherited Object and Array toJSON accessors",()=>{
+ const previousObject=Object.getOwnPropertyDescriptor(Object.prototype,"toJSON");
+ const previousArray=Object.getOwnPropertyDescriptor(Array.prototype,"toJSON");
+ let invoked=0,output,error;
+ try{
+  Object.defineProperty(Object.prototype,"toJSON",{configurable:true,get(){invoked++;throw new Error("Object.prototype.toJSON invoked")}});
+  Object.defineProperty(Array.prototype,"toJSON",{configurable:true,get(){invoked++;throw new Error("Array.prototype.toJSON invoked")}});
+  output=canonicalJson({record:{value:"x"},list:[{value:"y"}]});
+ }catch(e){error=e}finally{
+  if(previousObject)Object.defineProperty(Object.prototype,"toJSON",previousObject);else delete Object.prototype.toJSON;
+  if(previousArray)Object.defineProperty(Array.prototype,"toJSON",previousArray);else delete Array.prototype.toJSON;
+ }
+ assert.equal(error,undefined);
+ assert.equal(output,'{"record":{"value":"x"},"list":[{"value":"y"}]}');
+ assert.equal(invoked,0);
+});
+test("canonical JSON rejects accessors, sparse arrays, extra array keys and cycles without invoking getters",()=>{
+ let invoked=false;
+ const record=Object.create(null);
+ Object.defineProperty(record,"value",{enumerable:true,get(){invoked=true;return "x"}});
+ assert.throws(()=>canonicalJson(record),TypeError);
+ assert.equal(invoked,false);
+ const sparse=[];sparse.length=1;
+ assert.throws(()=>canonicalJson({sparse}),TypeError);
+ const extra=["x"];extra.extra=true;
+ assert.throws(()=>canonicalJson({extra}),TypeError);
+ const cyclic={};cyclic.self=cyclic;
+ assert.throws(()=>canonicalJson(cyclic),TypeError);
+});

@@ -29,3 +29,8 @@ Receipt authenticity, storage authority, atomicity, commit state and source trus
 - Crypto unavailability fails closed.
 
 This remains a pure structural candidate. The digest does not authenticate the issuer, prove a database commit, establish storage authority or permit retry/dispatch.
+
+
+## Prototype-safe canonical serialization
+
+All fingerprinted records and nested arrays are cloned from own data descriptors into null-prototype JSON containers before serialization. Inherited `Object.prototype.toJSON` and `Array.prototype.toJSON` hooks cannot change digest bytes. Accessors, sparse arrays, extra array keys, exotic prototypes, cycles and non-JSON values fail closed. This protects deterministic fingerprint computation; it does not authenticate the issuer or prove storage state.

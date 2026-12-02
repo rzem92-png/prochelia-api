@@ -1,3 +1,4 @@
+import {canonicalJson} from "./canonical-json-preflight.js";
 /** Approval-to-transaction binding preflight. It authenticates nothing and executes nothing. */
 import {creatorDataRightsOutboxManualRetryApprovalQuorumPreflight as quorumPreflight} from "./creator-data-rights-outbox-manual-retry-approval-quorum-preflight.js";
 import {creatorDataRightsOutboxApprovalFreshnessRevocationPreflight as freshnessPreflight} from "./creator-data-rights-outbox-approval-freshness-revocation-preflight.js";
@@ -27,7 +28,7 @@ function snapshotDense(v,keys,min,max){try{if(!Array.isArray(v)||Object.getProto
 function snapshotOps(v){return snapshotDense(v,OP,3,3)}
 const id=v=>typeof v==="string"&&ID.test(v),tm=v=>Number.isSafeInteger(v)&&v>=0;
 const sorted=(a,key)=>a.slice().sort((x,y)=>x[key]<y[key]?-1:x[key]>y[key]?1:0);
-const json=v=>JSON.stringify(v);
+const json=v=>canonicalJson(v);
 async function digest(text){if(!globalThis.crypto?.subtle)return null;const bytes=await globalThis.crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));return [...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,"0")).join("")}
 function requestFingerprint(s,r){return json([s.tenantId,s.eventId,s.consumer,r.deadLetterFingerprint,r.approvalFingerprint,r.requestedAction,r.requesterId,r.requestedAtMs,r.expiresAtMs])}
 function approvalCanonical(s,r,b,q,f,record,retention){return json({tenantId:s.tenantId,eventId:s.eventId,consumer:s.consumer,requestId:r.requestId,requesterId:r.requesterId,deadLetterFingerprint:r.deadLetterFingerprint,requestedAction:r.requestedAction,requestedAtMs:r.requestedAtMs,expiresAtMs:r.expiresAtMs,policyFingerprint:b.policyFingerprint,requiredQuorum:b.requiredQuorum,maxAgeMs:b.maxAgeMs,recordFingerprint:record.recordFingerprint,retentionPolicyFingerprint:retention.policyFingerprint,quorumApprovals:sorted(q,"reviewerId").map(v=>({reviewerId:v.reviewerId,role:v.role,deadLetterFingerprint:v.deadLetterFingerprint,decision:v.decision,approvedAtMs:v.approvedAtMs})),freshnessApprovals:sorted(f,"reviewerId").map(v=>({approvalId:v.approvalId,reviewerId:v.reviewerId,policyFingerprint:v.policyFingerprint,approvedAtMs:v.approvedAtMs,expiresAtMs:v.expiresAtMs,revoked:v.revoked,revocationCheckedAtMs:v.revocationCheckedAtMs}))})}
