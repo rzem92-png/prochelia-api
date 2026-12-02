@@ -7,3 +7,5 @@ test("revoked, stale, duplicate and requester approvals block",()=>{let x=b();x.
 test("requires exact policy and quorum",()=>{let x=b();x.policy.policyFingerprint="b".repeat(64);assert.equal(preflight(x).code,"APPROVAL_BINDING_INVALID");x=b();x.approvals.pop();assert.equal(preflight(x).code,"QUORUM_NOT_MET");});
 test("root and approval-array Proxy get traps are never invoked",()=>{let x=b(),called=false;const root=new Proxy(x,{get(){called=true;throw Error("root get")}});assert.equal(preflight(root).outcome,"approval_freshness_candidate");assert.equal(called,false);x=b();called=false;x.approvals=new Proxy(x.approvals,{get(){called=true;throw Error("array get")}});assert.equal(preflight(x).outcome,"approval_freshness_candidate");assert.equal(called,false);});
 test("sparse approval snapshots fail closed",()=>{const x=b();delete x.approvals[0];assert.equal(preflight(x).code,"SHAPE_INVALID");});
+
+test("approval identifiers are unique independently of reviewer identifiers",()=>{const x=b();x.approvals[1].approvalId=x.approvals[0].approvalId;assert.equal(preflight(x).code,"APPROVAL_BINDING_INVALID");});
