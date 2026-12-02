@@ -26,6 +26,6 @@ test("wrong receipt fingerprint is blocked",async()=>{const x=await b();x.receip
 test("digest detects receipt field tampering",async()=>{const x=await b();x.receipt.issuerId="other";assert.equal((await preflight(x)).code,"RECEIPT_FINGERPRINT_INVALID");});
 test("receipt Proxy get traps are never invoked",async()=>{const x=await b();let called=false;x.receipt=new Proxy(x.receipt,{get(){called=true;throw new Error("receipt get trap")}});assert.equal((await preflight(x)).outcome,"transaction_outcome_candidate");assert.equal(called,false);});
 
-test("rejects a receipt plan fingerprint that does not match the canonical transaction plan",async()=>{const x=await b();x.plan.deadlineMs=1100;assert.equal((await preflight(x)).code,"PLAN_FINGERPRINT_MISMATCH");});
+test("rejects a forged plan fingerprint even when the attacker recomputes the receipt digest",async()=>{const x=await b();x.receipt.planFingerprint="e".repeat(64);x.receipt.receiptFingerprint=await sha(enc.encode(canonical(x.receipt)));assert.equal((await preflight(x)).code,"PLAN_FINGERPRINT_MISMATCH");});
 test("rejects extra own properties on the operation array",async()=>{const x=await b();x.plan.operations.extra="ignored";assert.equal((await preflight(x)).code,"VALUE_INVALID");});
 test("rejects a non-writable operation-array length descriptor",async()=>{const x=await b();Object.defineProperty(x.plan.operations,"length",{writable:false});assert.equal((await preflight(x)).code,"VALUE_INVALID");});
