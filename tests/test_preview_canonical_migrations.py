@@ -38,6 +38,8 @@ EXPECTED = [
     "0030_tenant_invitation_acceptor_email_guard.sql",
     "0031_security_rate_limit_retention.sql",
     "0032_tenant_invitation_evidence_integrity.sql",
+    "0033_tenant_scoped_accounting_ledger.sql",
+    "0034_supra_append_only_audit_guards.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -104,6 +106,7 @@ required = {
     "payment_accounts", "wallets", "payment_transactions", "payout_requests", "payment_webhook_events",
     "payment_disputes", "payment_reconciliation", "payment_audit",
     "security_rate_limits", "security_rate_limit_maintenance",
+    "accounting_entities", "accounting_accounts", "accounting_journals", "accounting_journal_lines",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
@@ -511,7 +514,253 @@ assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id=
 db.execute("UPDATE tenants SET status='SUSPENDED' WHERE id='t2'")
 assert db.execute("SELECT COUNT(*) FROM tenant_session_context WHERE session_id='s4'").fetchone()[0] == 0
 
+# Tenant-scoped double-entry ledger: schema constraints and posting invariants.
+db.execute(
+    "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
+    ("entity-a", "t1", "Entity A", "FR", "EUR"),
+)
+# This tenant deliberately has no membership; the accounting FK alone must still prevent orphaning.
+db.execute(
+    "INSERT INTO accounting_entities(id,tenant_id,legal_name,country_code,base_currency,status) VALUES(?,?,?,?,?,'ACTIVE')",
+    ("entity-orphan", "t3", "Orphan Guard Entity", "FR", "EUR"),
+)
+db.execute(
+    "INSERT INTO accounting_accounts(id,tenant_id,entity_id,account_code,account_name,account_type,normal_balance) VALUES(?,?,?,?,?,?,?)",
+    ("acct-cash", "t1", "entity-a", "512", "Bank", "ASSET", "DEBIT"),
+)
+db.execute(
+    "INSERT INTO accounting_accounts(id,tenant_id,entity_id,account_code,account_name,account_type,normal_balance) VALUES(?,?,?,?,?,?,?)",
+    ("acct-capital", "t1", "entity-a", "101", "Capital", "EQUITY", "CREDIT"),
+)
+try:
+    db.execute(
+        "INSERT INTO accounting_accounts(id,tenant_id,entity_id,account_code,account_name,account_type,normal_balance) VALUES(?,?,?,?,?,?,?)",
+        ("acct-cash-duplicate", "t1", "entity-a", "512", "Duplicate bank", "ASSET", "DEBIT"),
+    )
+    raise AssertionError("duplicate account code in an entity unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+
+# Direct insertion as POSTED is prohibited; every journal must begin as DRAFT.
+try:
+    db.execute(
+        """INSERT INTO accounting_journals
+           (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
+            idempotency_key,status,created_by,posted_by,posted_at)
+           VALUES(?,?,?,?,?,?,?,?,?,'POSTED',?,?,CURRENT_TIMESTAMP)""",
+        ("journal-direct-post", "t1", "entity-a", "MANUAL", "2026-01-10", "EUR",
+         "MANUAL", "source-direct", "idem-direct", "u1", "u2"),
+    )
+    raise AssertionError("direct POSTED journal insertion unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_MUST_START_AS_DRAFT" in str(error)
+
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
+        idempotency_key,description,status,created_by)
+       VALUES(?,?,?,?,?,?,?,?,?,?,'DRAFT',?)""",
+    ("journal-posted", "t1", "entity-a", "MANUAL", "2026-01-10", "EUR",
+     "MANUAL", "source-posted", "acct-idem-1", "Opening entry", "u1"),
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES(?,?,?,?,?,?,?,?,?)""",
+    ("al1", "t1", "entity-a", "journal-posted", "acct-cash", 1, "DEBIT", 1000, "EUR"),
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES(?,?,?,?,?,?,?,?,?)""",
+    ("al2", "t1", "entity-a", "journal-posted", "acct-capital", 2, "CREDIT", 1000, "EUR"),
+)
+try:
+    db.execute("UPDATE accounting_journal_lines SET currency='USD' WHERE id='al1'")
+    raise AssertionError("draft line currency mismatch unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_NOT_DRAFT_OR_SCOPE_MISMATCH" in str(error)
+try:
+    db.execute(
+        """INSERT INTO accounting_journal_lines
+           (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+           VALUES(?,?,?,?,?,?,?,?,?)""",
+        ("al-cross-tenant", "t3", "entity-a", "journal-posted", "acct-cash", 3, "DEBIT", 1, "EUR"),
+    )
+    raise AssertionError("cross-tenant accounting line unexpectedly allowed")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u1',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-posted'"""
+    )
+    raise AssertionError("journal creator self-approval unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_POSTING_ACTOR_AND_TIMESTAMP_INVALID" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "DRAFT"
+
+db.execute(
+    """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+       WHERE id='journal-posted'"""
+)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-posted'").fetchone()[0] == "POSTED"
+
+for sql, marker in [
+    ("UPDATE accounting_journal_lines SET description='tampered' WHERE id='al1'", "POSTED_ACCOUNTING_LINES_IMMUTABLE"),
+    ("DELETE FROM accounting_journal_lines WHERE id='al1'", "POSTED_ACCOUNTING_LINES_IMMUTABLE"),
+    ("UPDATE accounting_journals SET description='tampered' WHERE id='journal-posted'", "POSTED_ACCOUNTING_JOURNAL_IMMUTABLE"),
+    ("DELETE FROM accounting_journals WHERE id='journal-posted'", "POSTED_ACCOUNTING_JOURNAL_IMMUTABLE"),
+    ("UPDATE accounting_entities SET base_currency='USD' WHERE id='entity-a'", "POSTED_ACCOUNTING_ENTITY_IDENTITY_IMMUTABLE"),
+    ("UPDATE accounting_accounts SET account_name='Changed bank' WHERE id='acct-cash'", "POSTED_ACCOUNTING_ACCOUNT_CLASSIFICATION_IMMUTABLE"),
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError(f"posted ledger mutation unexpectedly allowed: {sql}")
+    except sqlite3.IntegrityError as error:
+        assert marker in str(error)
+
+# Unbalanced persisted lines cannot be posted even when the caller supplies valid posting evidence.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-unbalanced','t1','entity-a','MANUAL','2026-01-11','EUR','MANUAL','source-unbalanced','acct-idem-2','u1')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('ul1','t1','entity-a','journal-unbalanced','acct-cash',1,'DEBIT',1000,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('ul2','t1','entity-a','journal-unbalanced','acct-capital',2,'CREDIT',900,'EUR')"""
+)
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-unbalanced'"""
+    )
+    raise AssertionError("unbalanced journal unexpectedly posted")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_NOT_BALANCED" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-unbalanced'").fetchone()[0] == "DRAFT"
+
+# A reversal must exactly mirror the posted original, including account, side, amount and currency.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
+        idempotency_key,description,created_by,reversal_of_journal_id)
+       VALUES('journal-reversal','t1','entity-a','REVERSAL','2026-01-12','EUR','REVERSAL',
+              'journal-posted','acct-reversal-1','Exact reversal','u1','journal-posted')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('rl1','t1','entity-a','journal-reversal','acct-cash',1,'CREDIT',1000,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('rl2','t1','entity-a','journal-reversal','acct-capital',2,'DEBIT',1000,'EUR')"""
+)
+db.execute(
+    """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+       WHERE id='journal-reversal'"""
+)
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,
+        idempotency_key,description,created_by,reversal_of_journal_id)
+       VALUES('journal-bad-reversal','t1','entity-a','REVERSAL','2026-01-13','EUR','REVERSAL',
+              'journal-posted','acct-reversal-2','Bad reversal','u1','journal-posted')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('brl1','t1','entity-a','journal-bad-reversal','acct-cash',1,'CREDIT',900,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('brl2','t1','entity-a','journal-bad-reversal','acct-capital',2,'DEBIT',900,'EUR')"""
+)
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-bad-reversal'"""
+    )
+    raise AssertionError("non-matching reversal unexpectedly posted")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_REVERSAL_MUST_EXACTLY_MIRROR_POSTED_JOURNAL" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-bad-reversal'").fetchone()[0] == "DRAFT"
+
+# Entity/account active state is checked again at posting, not only at line creation.
+db.execute(
+    """INSERT INTO accounting_journals
+       (id,tenant_id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,created_by)
+       VALUES('journal-inactive-account','t1','entity-a','MANUAL','2026-01-14','EUR','MANUAL','source-inactive','acct-idem-3','u1')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('ial1','t1','entity-a','journal-inactive-account','acct-cash',1,'DEBIT',1000,'EUR')"""
+)
+db.execute(
+    """INSERT INTO accounting_journal_lines
+       (id,tenant_id,entity_id,journal_id,account_id,line_number,side,amount_cents,currency)
+       VALUES('ial2','t1','entity-a','journal-inactive-account','acct-capital',2,'CREDIT',1000,'EUR')"""
+)
+db.execute("UPDATE accounting_accounts SET is_active=0 WHERE id='acct-cash'")
+try:
+    db.execute(
+        """UPDATE accounting_journals SET status='POSTED',posted_by='u2',posted_at=CURRENT_TIMESTAMP
+           WHERE id='journal-inactive-account'"""
+    )
+    raise AssertionError("journal using an inactive account unexpectedly posted")
+except sqlite3.IntegrityError as error:
+    assert "ACCOUNTING_JOURNAL_LINE_SCOPE_OR_ACCOUNT_INVALID" in str(error)
+assert db.execute("SELECT status FROM accounting_journals WHERE id='journal-inactive-account'").fetchone()[0] == "DRAFT"
+db.execute("UPDATE accounting_accounts SET is_active=1 WHERE id='acct-cash'")
+
+# A tenant with an accounting entity cannot be deleted even if it has no membership.
+try:
+    db.execute("DELETE FROM tenants WHERE id='t3'")
+    raise AssertionError("tenant with an accounting entity unexpectedly deleted")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT tenant_id FROM accounting_entities WHERE id='entity-orphan'").fetchone()[0] == "t3"
+
+# SUPRA root audit and approval requests are append-only; execution remains schema-disabled.
+db.execute(
+    """INSERT INTO supra_audit_events
+       (id,actor_user_id,actor_role,event_type,domain,action,risk,approval_required)
+       VALUES('supra-audit-1','u1','GERANTE','PLAN_CREATED','FINANCE','PLAN_ONLY','LOW',0)"""
+)
+for sql in [
+    "UPDATE supra_audit_events SET action='EXECUTE' WHERE id='supra-audit-1'",
+    "DELETE FROM supra_audit_events WHERE id='supra-audit-1'",
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError("SUPRA audit event mutation unexpectedly allowed")
+    except sqlite3.IntegrityError as error:
+        assert "SUPRA_AUDIT_EVENTS_ARE_APPEND_ONLY" in str(error)
+db.execute(
+    """INSERT INTO supra_approval_requests
+       (id,requester_user_id,tenant_id,action,resource_id,payload_hash,payload_json,
+        reason,risk,required_approvals,expires_at)
+       VALUES('supra-approval-1','u1','t1','PLAN_ONLY','resource-1',?, '{}',
+              'sandbox test','LOW',1,'2099-01-01')""",
+    ("a" * 64,),
+)
+try:
+    db.execute("DELETE FROM supra_approval_requests WHERE id='supra-approval-1'")
+    raise AssertionError("SUPRA approval request deletion unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "APPROVAL_REQUESTS_ARE_APPEND_ONLY" in str(error)
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Tenant fixtures create foreign-key violations: {violations[:10]}"
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty database; tenant invariants, 24h rate-limit retention and foreign_key_check=0.")
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty database; tenant, accounting-ledger, SUPRA append-only, 24h rate-limit and foreign_key_check invariants hold.")
