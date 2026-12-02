@@ -105,3 +105,70 @@ La réouverture exige une matrice d'autorisation par type de job/diagnostic, une
 ## Contrôle CI et traçabilité du candidat
 
 Les modifications de cette passe sont couvertes par des workflows PR qui checkoutent explicitement le SHA de la tête de PR avec `persist-credentials: false`. Le test de hard-stop opérationnel est inclus dans les filtres de chemins Worker et migration SQL, et le document d'inventaire déclenche le workflow BELYBUZ. La normalisation de chemin est centralisée dans `src/canonical-route-path.js` et partagée entre le pré-dispatch et le limiteur HMAC. La migration SQL est vérifiée dans SQLite isolé ; la validation Wrangler utilise exclusivement `--dry-run`. Ces contrôles ne constituent ni un déploiement Preview, ni une migration distante, ni une preuve de validation Production.
+
+
+## Matrice exhaustive des hard-stops pré-dispatch — 02 décembre 2026
+
+**Périmètre exact du candidat : 44 routes**, réparties entre quatre routes support/réclamation et quarante routes opérationnelles, financières, commerciales, de sécurité et de diagnostic. Cette matrice décrit les preuves à produire avant une future réouverture ; elle ne confère aucune autorisation.
+
+| Domaine | Route | Méthode | Preuve obligatoire avant réouverture |
+|---|---|---:|---|
+| Réclamations | `/api/complaints` | POST | Session vérifiée ; mission et client résolus depuis la base ; participant autorisé ; aucun identifiant propriétaire accepté comme preuve depuis le corps. |
+| Support | `/api/support/cases` | GET, POST | Lecture et création limitées au tenant du parent ; liste bornée ; création liée à une mission/case autorisée. |
+| Support | `/api/support/cases/resolve` | POST | Case relue dans le tenant actif ; rôle d'approbation et fraîcheur d'autorité ; transition CAS atomique. |
+| Support | `/api/support/dashboard` | GET | Agrégation tenant-scoped ; aucune statistique globale ni fuite par filtres/cursors. |
+| Opérations | `/api/cases` | POST | Parent mission/incident résolu côté serveur ; participants recalculés ; idempotence tenant-scoped. |
+| Opérations | `/api/cases/approve` | POST | Case et approbateur liés au même tenant ; quorum, séparation des rôles et anti-rejeu. |
+| Opérations | `/api/ops/dashboard` | GET | Agrégats bornés sur les cases du tenant actif ; filtres et pagination scoped en SQL. |
+| Journal | `/api/journal` | GET | Événements liés à un tenant ou à un parent autorisé ; minimisation et rétention définies. |
+| Exécution | `/api/ops/case/execute` | POST | Action allowlistée ; case/mission tenant-scoped ; acteur, lease, idempotence et transition atomique. |
+| Outbox | `/api/ops/outbox/process` | POST | Aucun dispatch global ; lease et claim CAS tenant-scoped ; approval quorum, retry guard, replay protection et destination allowlistée. |
+| Copilot | `/api/copilot/briefing` | GET | Briefing calculé sur les seules ressources du tenant ; finalité, minimisation et provenance des données. |
+| Clients | `/api/clients/score` | POST | Score rattaché à un client autorisé ; signaux et résultats bornés ; aucune agrégation inter-tenant. |
+| Fidélité | `/api/loyalty/update` | POST | Ledger de fidélité atomique ; client et campagne résolus dans le tenant ; idempotence et anti-double-crédit. |
+| Qualité | `/api/quality` | POST | Mission, auteur et participants résolus en base ; rejet de toute discordance avec le payload. |
+| Capacité | `/api/capacity/dashboard` | GET | Disponibilités des intervenants du tenant ; aucune énumération globale ni donnée personnelle inutile. |
+| Finance | `/api/finance/forecast` | POST | Sources comptables tenant-scoped ; hypothèses explicites ; aucun montant ou propriétaire accepté sans validation serveur. |
+| Audit plateforme | `/api/system/audit` | GET | Autorité plateforme dédiée, sortie minimisée, lecture seule et journalisation d'accès sans mutation métier. |
+| Finance | `/api/finance/dashboard` | GET | Ledger et agrégats tenant-scoped ; rôles finance explicites ; aucun fallback global. |
+| Finance | `/api/finance/export` | GET | Export borné et audité ; chaque ligne prouvée scoped ; contrôles de réidentification, rétention et droits d'accès. |
+| Finance | `/api/finance/entry` | POST | Référence typée résolue côté serveur ; écriture atomique au ledger ; montant/devise calculés et validés. |
+| Finance | `/api/finance/problem` | POST | Litige rattaché à une transaction/mission autorisée ; preuve, acteur et idempotence. |
+| Finance | `/api/finance/problem/resolve` | POST | Résolution séparée de la création ; autorité fraîche, approbation et transition atomique. |
+| Finance | `/api/finance/summary` | GET | Agrégation limitée au tenant ; aucune donnée plateforme ou d'un autre compte. |
+| Tarification | `/api/pricing/quote` | POST | Politique classée GLOBAL ou TENANT_OWNED ; client, zone, taxes et devise résolus côté serveur. |
+| Promotions | `/api/strategic/promotions/recommend` | POST | Signaux limités au tenant ou explicitement globaux ; finalité et provenance documentées. |
+| Promotions | `/api/strategic/promotions` | GET, POST | Lecture/création avec propriétaire explicite ; règles de visibilité et dates bornées. |
+| Promotions | `/api/strategic/promotions/activate` | POST | Activation réservée à l'autorité propriétaire ; état, période et budget vérifiés en transaction. |
+| Stratégie | `/api/strategic/dashboard` | GET | KPI classés GLOBAL/TENANT_OWNED ; aucun mélange implicite des tenants. |
+| Configuration | `/api/settings/phase` | POST | Configuration plateforme distincte des paramètres tenant ; rôle plateforme, historique et approbation. |
+| Catalogue | `/api/metiers/suggest` | POST | Catalogue explicitement global ou suggestion tenant-scoped ; aucune donnée d'un autre client. |
+| Répertoire | `/api/clients` | GET | Recherche tenant-scoped ; champs minimisés ; pagination bornée et résistance à l'énumération. |
+| Répertoire | `/api/intervenants` | GET | Intervenants liés au tenant et aux missions autorisées ; minimisation des coordonnées et profils. |
+| Sécurité identité | `/api/security/identity/approve` | POST | Identité, vérificateur, tenant et preuve d'approbation liés ; séparation des tâches et audit append-only. |
+| Sécurité mission | `/api/security/mission/prepare` | POST | Mission et participants vérifiés ; contrôles de sécurité calculés côté serveur ; aucun IDOR. |
+| Sécurité | `/api/security/status` | GET | État limité au tenant ou au périmètre plateforme autorisé ; aucune fuite de configuration/secrets. |
+| Copilot | `/api/copilot/next-actions` | GET | Actions dérivées des ressources visibles ; provenance, finalité et autorisation réévaluées à l'exécution. |
+| Commercial | `/api/copilot/commercial/prospect` | POST | Prospect rattaché à l'organisation ; base légale, source, finalité et durée de conservation. |
+| Commercial | `/api/copilot/commercial/prospect-sheet` | POST | Fiche limitée aux champs autorisés ; droits d'accès, minimisation et traçabilité. |
+| Recrutement | `/api/copilot/recruitment/candidate` | POST | Données candidat séparées des clients ; rôle recruteur, finalité, rétention et droits des personnes. |
+| Copilot | `/api/copilot/growth-dashboard` | GET | KPI tenant-scoped ou explicitement globaux ; aucun détail personnel non nécessaire. |
+| Jobs | `/api/jobs/process` | POST | Job, lease, action, acteur et tenant résolus côté serveur ; idempotence, anti-rejeu et résultat borné. |
+| Audit final | `/api/system/final-audit` | GET | Accès plateforme dédié ; lecture seule ; aucune écriture de journal ou de configuration. |
+| Diagnostic production | `/api/system/production-check` | GET | Configuration non mutante ; secrets jamais retournés ; preuves de release indépendantes. |
+| Info consolidée | `/api/consolidated/info` | GET | Handler sans DDL à l'exécution ; schéma préparé séparément ; sortie globale minimisée et autorisée. |
+
+### Invariants communs aux 44 routes
+
+1. **État actuel : bloqué.** Les méthodes autorisées par le contrat historique retournent 503 avec `read_enabled=false`, `write_enabled=false`, `tenant_scoped=false`. Les autres méthodes retournent 405 et un en-tête `Allow`.
+2. **Ordre pré-dispatch :** canonicalisation du chemin, contrôle de méthode, hard-stop, puis seulement les contrôles généraux. Une route bloquée ne doit pas toucher D1, préparer un schéma, appeler le rate limiter, authentifier via un fallback ou dispatcher un job.
+3. **Propriété :** `client_id`, `company_id`, `mission_id`, `intervenant_id`, `user_id`, `reference_type` et `reference_id` fournis par le client ne prouvent jamais l'appartenance tenant. Résoudre le parent et les participants dans une requête scoped ou une transaction cohérente.
+4. **Classification :** chaque ressource doit être explicitement `GLOBAL`, `TENANT_OWNED`, `PARENT_INHERITED`, `USER_PRIVATE` ou `PLATFORM_INTERNAL`. Toute ressource non classée reste inaccessible.
+5. **Tests minimaux de réouverture :** deux tenants indépendants, utilisateurs multi-membres, IDOR positif/négatif, méthodes et aliases, pagination/cursors, enfants, pièces jointes, exports, webhooks et jobs asynchrones ; zéro requête D1 sur un refus pré-dispatch.
+6. **Aucune réactivation partielle :** le contrôle scoped doit remplacer la requête métier complète. Ajouter un contrôle puis conserver une seconde requête non scoped est interdit.
+
+### Gate HMAC du rate limiter
+
+Le contrôle de release `RATE_LIMIT_HASH_KEY` exige que `RATE_LIMIT_HASH_SECRET` soit présent et respecte la plage de longueur runtime 32–512. La longueur n'établit pas l'entropie : la valeur doit être générée cryptographiquement, non réutilisée, jamais journalisée et soumise à une procédure de rotation. Aucun secret n'est créé ou configuré par ce candidat. L'absence ou une longueur invalide maintient le gate de production fermé.
+
+**Décision :** les 44 routes restent en hard-stop jusqu'à validation indépendante de la propriété, de la base légale/finalité, de la minimisation, de la rétention, des droits des personnes, de l'autorité et des tests E2E multi-tenant. Cette matrice n'autorise ni route wiring, ni migration distante, ni activation financière.
