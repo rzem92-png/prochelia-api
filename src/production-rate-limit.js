@@ -54,6 +54,28 @@ function normalizeIP(value) {
   if (ip.includes(":")) return normalizeIPv6(ip);
   return normalizeIPv4(ip);
 }
+function normalizeRoutePath(path) {
+  if (typeof path !== "string" || path.length > 2048) return null;
+  let value = path;
+  try {
+    for (let i = 0; i < 4; i++) {
+      const decoded = decodeURIComponent(value);
+      if (decoded === value) break;
+      value = decoded;
+    }
+  } catch {
+    return null;
+  }
+  if (/%[0-9a-f]{2}/i.test(value) || value.includes("\\") || value.includes(String.fromCharCode(0))) return null;
+  const segments = [];
+  for (const segment of value.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") segments.pop();
+    else segments.push(segment);
+  }
+  return ("/" + segments.join("/")).toLowerCase();
+}
+
 function isSensitivePath(path) {
   return path.startsWith("/api/auth/") ||
     path.startsWith("/api/security/") ||
@@ -98,7 +120,8 @@ async function hashSubject(ip, secret) {
 export async function productionRateLimit(request, env, json, version, nowSeconds = Math.floor(Date.now() / 1000)) {
   if (!MUTATING_METHODS.has(String(request.method || "").toUpperCase())) return { ok: true };
 
-  const path = new URL(request.url).pathname;
+  const path = normalizeRoutePath(new URL(request.url).pathname);
+  if (!path) return { ok: false, response: json({ ok: false, error: "RATE_LIMIT_INVALID_PATH", version }, 503, { "retry-after": "5" }) };
   const sensitive = isSensitivePath(path);
   const limit = sensitive ? 20 : 120;
   const rawIp = request.headers.get("CF-Connecting-IP") || "";
