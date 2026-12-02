@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8")
 function assertModuleNotMounted(modulePath, exportName) {
   const escaped = modulePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const importPattern = new RegExp(
-    String.raw`(?:from\\s*["'](?:\\./)?${escaped}["']|import\\s*\\(["'](?:\\./)?${escaped}["']\\))`
+    `(?:from\\s*["'](?:\\./)?${escaped}["']|import\\s*\\(\\s*["'](?:\\./)?${escaped}["']\\s*\\))`
   );
   assert.equal(importPattern.test(source), false, modulePath + " must not be imported by the production router");
   assert.equal(source.includes(exportName), false, exportName + " must not be invoked by the production router");
