@@ -89,6 +89,19 @@ Les contrôles de containment ajoutés dans la branche consolidée couvrent éga
 Chaque route renvoie 503 avec read_enabled=false, write_enabled=false et tenant_scoped=false ; les méthodes non autorisées renvoient 405 avec Allow. Les tests adversariaux couvrent les variantes de chemins et vérifient zéro instruction D1. Ces hard-stops ne remplacent pas les futures autorisations scoped : ils maintiennent les routes fermées jusqu'à preuve de propriété, finalité, base légale, minimisation, rétention, droits des personnes et IDOR E2E authentifiés.
 
 
-## Extension du hard-stop P0 — audit et exécution globale
+## Extension P0 — tâches asynchrones et diagnostics globaux — 02 décembre 2026
 
-Quatre routes globales supplémentaires sont désormais fermées avant D1 et dispatch : traitement des jobs, audit final, contrôle de production et informations consolidées. Le worker ne lance aucun job, n'écrit aucun audit, n'exécute aucun contrôle global ni ne publie de statut agrégé sans contrat de tenant et d'autorité vérifié. Les alias encodés et variantes de chemins restent couverts par les tests zéro-D1.
+Quatre routes supplémentaires restent fermées dans le même pré-dispatch normalisé :
+
+- `POST /api/jobs/process` : le processeur global de tâches peut déclencher indirectement des opérations privilégiées. Aucun job ne doit être traité sans tenant, acteur vérifié, type d'action explicitement autorisé, lease tenant-scoped, clé d'idempotence et contrôle anti-rejeu.
+- `GET /api/system/final-audit` et `GET /api/system/production-check` : ces diagnostics agrègent des informations de configuration et de sécurité à l'échelle de la plateforme. L'authentification par rôle ne remplace pas une politique d'accès, de minimisation et de journalisation dédiée.
+- `GET /api/consolidated/info` : le handler historique peut appeler `ensureConsolidatedSchema` avant de répondre ; la route doit donc être arrêtée avant toute préparation de schéma ou requête D1.
+
+Les méthodes non autorisées renvoient 405 avec `Allow`. Les routes autorisées par leur contrat historique renvoient 503 avec `read_enabled=false`, `write_enabled=false` et `tenant_scoped=false`, avant D1, le rate limiter, le middleware d'authentification ou le dispatch. Les variantes encodées, double-encodées, à segments répétés ou à segments `.`/`..` sont testées et doivent conserver le même hard-stop ; les tests vérifient zéro instruction D1.
+
+La réouverture exige une matrice d'autorisation par type de job/diagnostic, une résolution tenant depuis une identité authentifiée et un parent métier validé, des leases et transitions atomiques, des actions allowlistées, des résultats bornés, une journalisation d'acteur immuable, une rétention documentée et des tests IDOR multi-tenant. Aucune exécution de job, migration distante, écriture de production ou activation de paiement n'est autorisée par ce candidat.
+
+
+## Contrôle CI et traçabilité du candidat
+
+Les modifications de cette passe sont couvertes par des workflows PR qui checkoutent explicitement le SHA de la tête de PR avec `persist-credentials: false`. Le test de hard-stop opérationnel est inclus dans les filtres de chemins Worker et migration SQL, et le document d'inventaire déclenche le workflow BELYBUZ. La migration SQL est vérifiée dans SQLite isolé ; la validation Wrangler utilise exclusivement `--dry-run`. Ces contrôles ne constituent ni un déploiement Preview, ni une migration distante, ni une preuve de validation Production.
