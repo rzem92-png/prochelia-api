@@ -84,6 +84,9 @@ def prepare(source: Path, destination: Path) -> dict[str, int]:
     db.row_factory = sqlite3.Row
     try:
         db.execute("PRAGMA query_only=ON")
+        # Pin one read snapshot before inspecting schema or exporting rows. This
+        # prevents concurrent local writers from producing a mixed-time artifact.
+        db.execute("BEGIN")
         fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
         if fk_violations:
             raise ValueError(f"Source SQLite contains {len(fk_violations)} foreign-key violation(s)")
