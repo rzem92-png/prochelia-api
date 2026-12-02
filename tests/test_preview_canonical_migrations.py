@@ -326,6 +326,19 @@ assert db.execute("SELECT status FROM tenant_invitations WHERE id='i1'").fetchon
 db.execute(
     "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i1'"
 )
+db.execute(
+    "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
+    ("i-expired", "t2", "b@example.test", "g" * 64, "MEMBER", "u2", "2000-01-01"),
+)
+try:
+    db.execute(
+        "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-expired'"
+    )
+    raise AssertionError("expired invitation acceptance unexpectedly allowed")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_EXPIRED" in str(error)
+assert db.execute("SELECT status FROM tenant_invitations WHERE id='i-expired'").fetchone()[0] == "PENDING"
+
 try:
     db.execute("UPDATE tenant_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='i1'")
     raise AssertionError("accepted invitation status transition unexpectedly allowed")
