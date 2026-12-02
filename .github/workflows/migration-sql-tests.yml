@@ -17,7 +17,9 @@ on:
       - "tests/test_migrations_sqlite.py"
       - "tests/tenant-resource-authorization.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
+      - "scripts/audit-tenant-ownership.py"
       - "scripts/prepare-d1-restore.py"
+      - "tests/test_audit_tenant_ownership.py"
       - "tests/test_prepare_d1_restore.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
@@ -37,7 +39,9 @@ on:
       - "tests/no-runtime-ddl-regression.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
       - "tests/tenant-resource-authorization.test.mjs"
+      - "scripts/audit-tenant-ownership.py"
       - "scripts/prepare-d1-restore.py"
+      - "tests/test_audit_tenant_ownership.py"
       - "tests/test_prepare_d1_restore.py"
       - "tests/test_migrations_sqlite.py"
       - ".github/workflows/migration-sql-tests.yml"
@@ -66,6 +70,7 @@ jobs:
         run: |
           python3 tests/test_migrations_sqlite.py
           python3 tests/test_preview_canonical_migrations.py
+          python3 tests/test_audit_tenant_ownership.py
           python3 tests/test_prepare_d1_restore.py
           node --test tests/tenant-resource-authorization.test.mjs
           node --test tests/production-rate-limit.test.mjs
