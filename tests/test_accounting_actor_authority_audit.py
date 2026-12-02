@@ -23,7 +23,8 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
             CREATE TABLE accounting_journals (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
                 created_by TEXT NOT NULL, status TEXT NOT NULL,
-                posted_by TEXT, posted_at TEXT
+                posted_by TEXT, posted_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             INSERT INTO users VALUES
                 ('owner-private', 'active'),
@@ -74,7 +75,7 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
             self.make_database(database)
             db = sqlite3.connect(database)
             db.executemany(
-                "INSERT INTO accounting_journals VALUES(?,?,?,?,?,?)",
+                "INSERT INTO accounting_journals(id,tenant_id,created_by,status,posted_by,posted_at) VALUES(?,?,?,?,?,?)",
                 [
                     ("missing-member", "tenant-private", "unknown-user", "DRAFT", None, None),
                     ("inactive-creator", "tenant-private", "inactive-private", "DRAFT", None, None),
@@ -103,7 +104,12 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
                      "owner-private", "2026-01-01 00:00:00"),
                     ("future-posting", "tenant-private", "billing-private", "POSTED",
                      "owner-private", "2999-01-01 00:00:00"),
+                    ("posted-before-created", "tenant-private", "billing-private", "POSTED",
+                     "owner-private", "2000-01-01 00:00:00"),
                 ],
+            )
+            db.execute(
+                "UPDATE accounting_journals SET created_at='2001-01-01 00:00:00' WHERE id='posted-before-created'"
             )
             db.commit()
             db.close()
@@ -111,7 +117,9 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             report = json.loads(result.stdout)
             self.assertEqual(report["invalid_poster_rows"], 3)
+            self.assertEqual(report["invalid_posting_chronology_rows"], 1)
             self.assertFalse(report["poster_authority_and_separation_of_duties"])
+            self.assertFalse(report["posting_chronology_integrity"])
 
     def test_draft_posting_evidence_and_unknown_status_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
