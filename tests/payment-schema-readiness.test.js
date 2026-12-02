@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { paymentSchemaReady, REQUIRED_PAYMENT_TABLES } from "../src/payment-schema-readiness.js";
+import {
+  paymentSchemaReady,
+  PAYMENT_TENANT_SCOPE_GATES,
+  REQUIRED_PAYMENT_TABLES,
+} from "../src/payment-schema-readiness.js";
 
-function dbWithTables(tables, throwOnQuery = false) {
+function dbWithTables(tables) {
   const queries = [];
   return {
     queries,
@@ -13,7 +17,6 @@ function dbWithTables(tables, throwOnQuery = false) {
         bind(name) {
           return {
             async first() {
-              if (throwOnQuery) throw new Error("database unavailable");
               return tables.has(name) ? { name } : null;
             },
           };
@@ -29,23 +32,38 @@ test("payment runtime DDL is removed and guarded routes use read-only readiness"
   assert.ok((source.match(/paymentSchemaReady\(env.DB\)/g) || []).length >= 6);
 });
 
-test("payment schema readiness is read-only and requires all migration-backed tables", async () => {
+test("payment readiness stays closed until every tenant-scope release gate is complete", async () => {
+  assert.deepEqual(Object.keys(PAYMENT_TENANT_SCOPE_GATES), [
+    "authenticatedSessionTenantContext",
+    "tenantScopedReadPredicates",
+    "tenantScopedWritePredicates",
+    "providerWebhookTenantResolution",
+    "legacyFinancialRowBackfillAndReconciliation",
+  ]);
+  assert.ok(Object.values(PAYMENT_TENANT_SCOPE_GATES).every((value) => value === false));
+
+  // Even a database with every legacy payment table must not unlock routes.
   const db = dbWithTables(new Set(REQUIRED_PAYMENT_TABLES));
-  assert.equal(await paymentSchemaReady(db), true);
-  assert.equal(db.queries.length, REQUIRED_PAYMENT_TABLES.length);
-  assert.ok(db.queries.every(sql => /^SELECT\s+name\s+FROM\s+sqlite_master/i.test(sql)));
-  assert.equal(db.queries.some(sql => /CREATE|ALTER|INSERT|DELETE|UPDATE/i.test(sql)), false);
+  assert.equal(await paymentSchemaReady(db), false);
+  assert.equal(db.queries.length, 0, "closed readiness must not query or mutate D1");
 });
 
-test("payment schema readiness fails closed for every missing table", async () => {
-  for (const missing of REQUIRED_PAYMENT_TABLES) {
-    const present = new Set(REQUIRED_PAYMENT_TABLES.filter(table => table !== missing));
-    assert.equal(await paymentSchemaReady(dbWithTables(present)), false, `missing table: ${missing}`);
-  }
-});
-
-test("payment schema readiness fails closed for missing DB and query errors", async () => {
+test("payment readiness fails closed for missing DB bindings", async () => {
   assert.equal(await paymentSchemaReady(null), false);
   assert.equal(await paymentSchemaReady({}), false);
-  assert.equal(await paymentSchemaReady(dbWithTables(new Set(REQUIRED_PAYMENT_TABLES), true)), false);
+});
+
+test("required payment table inventory remains explicit and unique", () => {
+  assert.equal(REQUIRED_PAYMENT_TABLES.length, 8);
+  assert.equal(new Set(REQUIRED_PAYMENT_TABLES).size, REQUIRED_PAYMENT_TABLES.length);
+  assert.deepEqual(REQUIRED_PAYMENT_TABLES, [
+    "payment_accounts",
+    "wallets",
+    "payment_transactions",
+    "payout_requests",
+    "payment_webhook_events",
+    "payment_disputes",
+    "payment_reconciliation",
+    "payment_audit",
+  ]);
 });
