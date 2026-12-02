@@ -20,11 +20,6 @@ const weakSetAdd = WeakSet.prototype.add;
 const weakSetDelete = WeakSet.prototype.delete;
 const apply = Reflect.apply;
 
-/**
- * Clone only JSON primitives, dense native arrays and plain data records.
- * Every returned container has a null prototype, so inherited toJSON hooks
- * cannot alter canonical bytes. Accessor properties and exotic objects fail closed.
- */
 /** Canonical array-index check without mutable RegExp prototype dispatch. */
 function isCanonicalArrayIndex(key, length) {
   if (typeof key !== "string" || key.length === 0) return false;
@@ -37,6 +32,11 @@ function isCanonicalArrayIndex(key, length) {
   return isSafeInteger(numeric) && numeric < length;
 }
 
+/**
+ * Clone only JSON primitives, dense native arrays and plain data records.
+ * Every returned container has a null prototype, so inherited toJSON hooks
+ * cannot alter canonical bytes. Accessor properties and exotic objects fail closed.
+ */
 function copyCanonical(value, ancestors) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
