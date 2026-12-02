@@ -5,7 +5,7 @@ Pure metadata/integrity candidate that binds a supplied Ed25519 root-anchor snap
 ## Checks
 - strict plain-object schemas and allowlisted source labels
 - tenant/event/consumer, issuer, anchor ID and key ID binding
-- root public-key decoding and SHA-256 fingerprint recomputation
+- root public-key decoding is bounded to the exact 43-character base64url representation of a 32-byte Ed25519 key before decoding, then SHA-256 fingerprint is recomputed
 - expected anchor fingerprint pin binding
 - fixed canonical policy-pin payload and SHA-256 recomputation
 - active candidate states, approval chronology, bounded validity, and fresh snapshots (maximum 2 minutes)
