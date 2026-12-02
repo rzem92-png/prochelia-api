@@ -21,3 +21,14 @@ test("accessor fields fail without invoking getter",async()=>{const x=await buil
 test("key snapshot expiry must strictly follow its observation",async()=>{const x=await build();x.input.snapshotEnvelope.observedAtMs=200;x.input.snapshotEnvelope.snapshotExpiresAtMs=190;assert.equal((await preflight(x.input)).code,"SNAPSHOT_TIME_INVALID")});
 
 test("trust-anchor snapshot expiry must strictly follow its observation",async()=>{const x=await build();x.input.trustAnchor.observedAtMs=200;x.input.trustAnchor.snapshotExpiresAtMs=190;assert.equal((await preflight(x.input)).code,"ANCHOR_TIME_INVALID")});
+
+test("signed key snapshot cannot outlive its signer key or signer snapshot",async()=>{
+ let x=await build();
+ x.input.snapshotEnvelope.expiresAtMs=x.input.trustAnchor.expiresAtMs+1;
+ await refingerprint(x);
+ assert.equal((await preflight(x.input)).code,"ANCHOR_NOT_VALID_FOR_SNAPSHOT");
+ x=await build();
+ x.input.snapshotEnvelope.snapshotExpiresAtMs=x.input.trustAnchor.snapshotExpiresAtMs+1;
+ await refingerprint(x);
+ assert.equal((await preflight(x.input)).code,"ANCHOR_NOT_VALID_FOR_SNAPSHOT");
+});
