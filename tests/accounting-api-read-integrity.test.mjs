@@ -191,6 +191,36 @@ test("journal idempotency compares line descriptions instead of silently replayi
 });
 
 
+test("account creation refuses success when tenant-scoped persisted readback is missing", async () => {
+  const { DB, sqlite } = fixture();
+  try {
+    const originalPrepare = DB.prepare.bind(DB);
+    DB.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (sql.includes("FROM accounting_accounts WHERE id=? AND tenant_id=? AND entity_id=?")) {
+        statement.first = () => null;
+      }
+      return statement;
+    };
+    const response = await handleAccountingRoute(
+      new Request("https://api.example.test/api/accounting/accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          entity_id: "entity-a", idempotency_key: "account-readback-missing",
+          account_code: "602", account_name: "Freight",
+          account_type: "EXPENSE", normal_balance: "DEBIT"
+        })
+      }),
+      { DB },
+      { user: { id: "billing-a" }, tenant: { id: "tenant-a", role: "BILLING" } }
+    );
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "ACCOUNTING_ACCOUNT_CREATE_READBACK_UNAVAILABLE");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM accounting_accounts WHERE account_code='602'").get().n, 1);
+  } finally { sqlite.close(); }
+});
+
 test("closed accounting entities remain valid catalogue rows rather than malformed D1 results", async () => {
   const { DB, sqlite } = fixture();
   try {
