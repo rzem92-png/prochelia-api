@@ -416,11 +416,11 @@ assert db.execute("SELECT created_by_user_id FROM tenants WHERE id='t1'").fetcho
 
 db.execute(
     "INSERT INTO tenant_invitations(id,tenant_id,invitee_email,token_hash,role,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?)",
-    ("i-expired", "t2", "expired-legacy@example.test", "7" * 64, "MEMBER", "u2", "2000-01-01"),
+    ("i-expired", "t2", "a@example.test", "7" * 64, "MEMBER", "u1", "2000-01-01"),
 )
 try:
     db.execute(
-        "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i-expired'"
+        "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u1',accepted_at=CURRENT_TIMESTAMP WHERE id='i-expired'"
     )
     raise AssertionError("expired invitation acceptance unexpectedly allowed")
 except sqlite3.IntegrityError as error:
