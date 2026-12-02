@@ -392,10 +392,77 @@ async function postJournal(request, env, auth, journalId) {
   if (journal.created_by === auth.user.id) {
     return reply({ ok: false, error: "SEGREGATION_OF_DUTIES_REQUIRED" }, 409);
   }
+
+  // Revalidate the persisted draft at the posting boundary; never trust that
+  // create-time validation is still true when an independent approver posts it.
   try {
-    const result = await env.DB.prepare(
-      "UPDATE accounting_journals SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='DRAFT'"
-    ).bind(auth.user.id, journalId, auth.tenant.id).run();
+    const entity = await requireEntity(env, auth.tenant.id, journal.entity_id);
+    if (!entity.ok) return entity.response;
+    const lineResult = await env.DB.prepare(
+      "SELECT id,tenant_id,entity_id,account_id,side,amount_cents,currency FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
+    ).bind(journalId, auth.tenant.id).all();
+    if (lineResult?.success !== true || !Array.isArray(lineResult.results)) {
+      return reply({ ok: false, error: "JOURNAL_POSTING_VALIDATION_UNAVAILABLE" }, 503);
+    }
+    const lines = lineResult.results;
+    if (lines.length < 2 || lines.length > 100 ||
+        lines.some(line => line.tenant_id !== auth.tenant.id ||
+          line.entity_id !== journal.entity_id ||
+          !["DEBIT", "CREDIT"].includes(line.side) ||
+          !Number.isSafeInteger(line.amount_cents) || line.amount_cents <= 0 ||
+          line.currency !== journal.currency)) {
+      return reply({ ok: false, error: "JOURNAL_POSTING_LINES_INVALID" }, 409);
+    }
+    let debit = 0;
+    let credit = 0;
+    for (const line of lines) {
+      if (line.side === "DEBIT") debit += line.amount_cents;
+      else credit += line.amount_cents;
+      if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) {
+        return reply({ ok: false, error: "JOURNAL_POSTING_TOTAL_OUT_OF_RANGE" }, 409);
+      }
+    }
+    if (debit !== credit) {
+      return reply({ ok: false, error: "JOURNAL_NOT_BALANCED_AT_POSTING" }, 409);
+    }
+    const accounts = await accountRowsForLines(env, auth.tenant.id, journal.entity_id, lines);
+    if (!accounts.ok) return reply({ ok: false, error: "JOURNAL_POSTING_" + accounts.error }, 409);
+  } catch {
+    return reply({ ok: false, error: "JOURNAL_POSTING_VALIDATION_UNAVAILABLE" }, 503);
+  }
+
+  try {
+    const result = await env.DB.prepare(`
+      UPDATE accounting_journals AS j
+         SET status='POSTED',posted_by=?,posted_at=CURRENT_TIMESTAMP
+       WHERE j.id=? AND j.tenant_id=? AND j.status='DRAFT' AND j.created_by<>?
+         AND EXISTS (
+           SELECT 1 FROM accounting_entities e
+            WHERE e.id=j.entity_id AND e.tenant_id=j.tenant_id AND e.status='ACTIVE'
+         )
+         AND (SELECT COUNT(*) FROM accounting_journal_lines l WHERE l.journal_id=j.id) BETWEEN 2 AND 100
+         AND NOT EXISTS (
+           SELECT 1
+             FROM accounting_journal_lines l
+             LEFT JOIN accounting_accounts a
+               ON a.id=l.account_id AND a.tenant_id=l.tenant_id AND a.entity_id=l.entity_id
+            WHERE l.journal_id=j.id
+              AND (
+                l.tenant_id<>j.tenant_id OR l.entity_id<>j.entity_id OR
+                l.side IS NULL OR l.side NOT IN ('DEBIT','CREDIT') OR
+                typeof(l.amount_cents)<>'integer' OR l.amount_cents<=0 OR
+                l.currency IS NULL OR l.currency<>j.currency OR
+                a.id IS NULL OR a.is_active IS NULL OR a.is_active<>1
+              )
+         )
+         AND (
+           SELECT COALESCE(SUM(CASE WHEN l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0)
+             FROM accounting_journal_lines l WHERE l.journal_id=j.id
+         ) = (
+           SELECT COALESCE(SUM(CASE WHEN l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0)
+             FROM accounting_journal_lines l WHERE l.journal_id=j.id
+         )
+    `).bind(auth.user.id, journalId, auth.tenant.id, auth.user.id).run();
     if (result?.success !== true || Number(result?.meta?.changes || 0) !== 1) {
       return reply({ ok: false, error: "JOURNAL_POSTING_NOT_CONFIRMED" }, 503);
     }
@@ -456,8 +523,8 @@ async function trialBalance(request, env, auth) {
   if (!entity.ok) return entity.response;
   const result = await env.DB.prepare(`
     SELECT a.id AS account_id,a.account_code,a.account_name,a.account_type,a.normal_balance,
-           COALESCE(SUM(CASE WHEN l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0) AS debit_cents,
-           COALESCE(SUM(CASE WHEN l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0) AS credit_cents
+           COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='DEBIT' THEN l.amount_cents ELSE 0 END),0) AS debit_cents,
+           COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.side='CREDIT' THEN l.amount_cents ELSE 0 END),0) AS credit_cents
       FROM accounting_accounts a
       LEFT JOIN accounting_journal_lines l
         ON l.account_id=a.id AND l.tenant_id=a.tenant_id AND l.entity_id=a.entity_id
