@@ -15,7 +15,7 @@ async function evaluate(input){const x=snap(input,INPUT);if(!x)return blocked("I
  if(["tenantId","eventId","consumer"].some(k=>s[k]!==r[k]||s[k]!==p[k])||r.recordId!==p.recordId)return blocked("SCOPE_OR_RECORD_BINDING_INVALID");
  if(r.status!=="dead_letter_candidate"||r.createdAtMs>now+30000||r.firstFailedAtMs<r.createdAtMs||r.lastFailedAtMs<r.firstFailedAtMs||r.lastFailedAtMs>now||p.reviewedAtMs<r.lastFailedAtMs||p.reviewedAtMs>now+30000||now-p.reviewedAtMs>60000)return blocked("RECORD_TIME_INVALID");
  if(p.retentionUntilMs<=now||p.retentionUntilMs<=r.createdAtMs)return blocked("RETENTION_EXPIRED");
- if(r.attempt<1||r.maxAttempts<1||r.attempt<r.maxAttempts||r.attempt>100||r.maxAttempts>100)return blocked("RETRY_NOT_EXHAUSTED");
+ if(r.attempt<1||r.maxAttempts<1||r.attempt!==r.maxAttempts||r.attempt>100||r.maxAttempts>100)return blocked("RETRY_NOT_EXHAUSTED");
  if(p.retryRequested!==true||p.disposition!=="eligible_for_manual_retry_review")return blocked("DISPOSITION_NOT_ELIGIBLE");
  if(!["transient_failure","rate_limited","delivery_timeout","permanent_failure","invalid_payload","authorization_denied"].includes(r.lastFailureCode)||!["retry_exhausted","manual_review"].includes(p.reasonCode))return blocked("DISPOSITION_NOT_ALLOWLISTED");
  if(["permanent_failure","invalid_payload","authorization_denied"].includes(r.lastFailureCode))return blocked("NON_RETRYABLE_FAILURE");
