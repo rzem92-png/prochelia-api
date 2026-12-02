@@ -37,3 +37,7 @@ All public keys, trust anchors, pins, policies, revocation records, receipts and
 The consolidated CI command includes the component tests for source-attestation signature verification, verification-bundle binding, key-snapshot fingerprint/signature, root signature/root-chain, revocation fingerprint, trust-anchor/root-chain, transaction plan, reconciliation, receipt signature, policy binding, transaction binding and key rotation. The workflow path/branch filters are deduplicated and include the new stack.
 
 Draft/sandbox only. No persistence, production write, payment, remote migration, retry, dispatch or deployment.
+
+## Proxy reflection limitation
+
+Descriptor snapshots avoid ordinary property reads and do not invoke caller accessors or Proxy `get` traps. A Proxy may still run `getPrototypeOf`, `ownKeys`, or `getOwnPropertyDescriptor` traps during reflection. Such exceptions fail closed, but any external side effects inside those traps cannot be undone. These preflights are not a sandbox for hostile Proxy code; callers must pass inert data records across the trust boundary.
