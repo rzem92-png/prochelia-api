@@ -162,5 +162,17 @@ class TenantOwnershipPreflightTests(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertIn("PARENT_RELATIONSHIP_REQUIRED", {item["code"] for item in report["issues"]})
 
+    def test_non_object_manifest_table_entry_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); database = root / "snapshot.sqlite"; manifest = root / "manifest.json"
+            self.make_database(database)
+            manifest.write_text(json.dumps({"tables": {
+                "projects": ["TENANT_OWNED", "tenant_id"]
+            }}), encoding="utf-8")
+            result = self.run_audit(database, manifest)
+            self.assertEqual(result.returncode, 2)
+            error = json.loads(result.stderr)
+            self.assertEqual(error["error"], "MANIFEST_TABLE_ENTRY_INVALID")
+
 if __name__ == "__main__":
     unittest.main()
