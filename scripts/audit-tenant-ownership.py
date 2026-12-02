@@ -109,18 +109,22 @@ def inspect_database(database: Path, manifest: dict) -> dict:
                     # separate FK to tenants plus a parent-id FK is insufficient:
                     # it permits a child tenant to disagree with its parent tenant.
                     # Require one composite FK so SQLite enforces the pair atomically.
-                    child_tenant_column = entry.get(
-                        "tenant_column", "tenant_id" if "tenant_id" in columns else None
+                    child_tenant_declared = "tenant_column" in entry or "tenant_id" in columns
+                    parent_tenant_declared = "tenant_column" in parent_entry or "tenant_id" in parent_columns
+                    child_tenant_column = (
+                        entry.get("tenant_column") if "tenant_column" in entry
+                        else ("tenant_id" if "tenant_id" in columns else None)
                     )
-                    parent_tenant_column = parent_entry.get(
-                        "tenant_column", "tenant_id" if "tenant_id" in parent_columns else None
+                    parent_tenant_column = (
+                        parent_entry.get("tenant_column") if "tenant_column" in parent_entry
+                        else ("tenant_id" if "tenant_id" in parent_columns else None)
                     )
-                    if child_tenant_column is not None:
+                    if child_tenant_declared:
                         if not isinstance(child_tenant_column, str) or not child_tenant_column:
                             issues.append({"code": "PARENT_TENANT_COLUMN_INVALID", "table": table})
                         elif child_tenant_column not in columns:
                             issues.append({"code": "PARENT_TENANT_COLUMN_MISSING", "table": table, "column": child_tenant_column})
-                        elif not isinstance(parent_tenant_column, str) or not parent_tenant_column:
+                        elif not parent_tenant_declared or not isinstance(parent_tenant_column, str) or not parent_tenant_column:
                             issues.append({"code": "PARENT_TENANT_SCOPE_COLUMN_REQUIRED", "table": table, "parent_table": parent})
                         elif parent_tenant_column not in parent_columns:
                             issues.append({"code": "PARENT_TENANT_PARENT_COLUMN_MISSING", "table": table, "parent_table": parent, "column": parent_tenant_column})
