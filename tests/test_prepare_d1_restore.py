@@ -61,6 +61,41 @@ class PrepareD1RestoreTests(unittest.TestCase):
             self.assertEqual(restored.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 2)
             restored.close()
 
+    def test_restore_refuses_source_as_destination_without_modifying_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source.sqlite"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE protected (value TEXT)")
+            db.execute("INSERT INTO protected VALUES ('keep-me')")
+            db.commit()
+            db.close()
+            before = source.read_bytes()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(source)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SOURCE_AND_DESTINATION_MUST_DIFFER", result.stderr)
+            self.assertEqual(source.read_bytes(), before)
+
+    def test_restore_refuses_to_overwrite_existing_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE safe (id INTEGER PRIMARY KEY)")
+            db.commit()
+            db.close()
+            output.write_text("preserve-existing-output", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(output)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("DESTINATION_ALREADY_EXISTS", result.stderr)
+            self.assertEqual(output.read_text(encoding="utf-8"), "preserve-existing-output")
+
     def test_circular_foreign_key_graph_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
