@@ -50,7 +50,7 @@ test("global finance summary stays hard-stopped before D1 until a tenant-scoped 
   const mapEnd=source.indexOf("if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)",mapStart);
   assert.ok(mapStart>=0 && mapEnd>mapStart);
   const map=source.slice(mapStart,mapEnd);
-  assert.match(map, /'\\/api\\/finance\\/summary':\\['GET'\\]/);
+  assert.ok(map.includes("'/api/finance/summary':['GET']"));
   const guard=source.indexOf("if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)");
   const downstream=source.indexOf("return __procheliaProductionSafetyHandle(request,env)");
   assert.ok(guard>=0 && downstream>guard);
