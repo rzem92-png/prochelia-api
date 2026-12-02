@@ -157,7 +157,10 @@ async function schemaReadiness(env) {
     const result = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?)"
     ).bind(...REQUIRED_TABLES).all();
-    const found = new Set((result?.results || []).map(row => row.name));
+    if (result?.success !== true || !Array.isArray(result.results)) {
+      return { ok: false, response: reply({ ok: false, error: "ACCOUNTING_SCHEMA_UNAVAILABLE", write_enabled: false }, 503) };
+    }
+    const found = new Set(result.results.filter(row => row && typeof row.name === "string").map(row => row.name));
     const missing = REQUIRED_TABLES.filter(name => !found.has(name));
     if (missing.length) {
       return { ok: false, response: reply({
@@ -184,10 +187,20 @@ async function requireEntity(env, tenantId, entityId) {
 }
 
 async function listEntities(env, tenantId) {
-  const result = await env.DB.prepare(
-    "SELECT id,legal_name,country_code,base_currency,status,created_at,updated_at FROM accounting_entities WHERE tenant_id=? ORDER BY legal_name,id LIMIT 100"
-  ).bind(tenantId).all();
-  return reply({ ok: true, entities: result.results || [] });
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,legal_name,country_code,base_currency,status,created_at,updated_at FROM accounting_entities WHERE tenant_id=? ORDER BY legal_name,id LIMIT 100"
+    ).bind(tenantId).all();
+    if (result?.success !== true || !Array.isArray(result.results) ||
+        result.results.some(row => !row || typeof row.id !== "string" ||
+          typeof row.legal_name !== "string" || typeof row.country_code !== "string" ||
+          typeof row.base_currency !== "string" || !["ACTIVE", "SUSPENDED"].includes(row.status))) {
+      return reply({ ok: false, error: "ACCOUNTING_ENTITIES_UNAVAILABLE" }, 503);
+    }
+    return reply({ ok: true, entities: result.results });
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_ENTITIES_UNAVAILABLE" }, 503);
+  }
 }
 
 async function createEntity(request, env, auth) {
@@ -230,10 +243,21 @@ async function listAccounts(request, env, auth) {
   if (!entityId) return reply({ ok: false, error: "ENTITY_ID_REQUIRED" }, 400);
   const entity = await requireEntity(env, auth.tenant.id, entityId);
   if (!entity.ok) return entity.response;
-  const result = await env.DB.prepare(
-    "SELECT id,entity_id,account_code,account_name,account_type,normal_balance,is_active,created_at FROM accounting_accounts WHERE tenant_id=? AND entity_id=? ORDER BY account_code,id LIMIT 500"
-  ).bind(auth.tenant.id, entityId).all();
-  return reply({ ok: true, accounts: result.results || [] });
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,entity_id,account_code,account_name,account_type,normal_balance,is_active,created_at FROM accounting_accounts WHERE tenant_id=? AND entity_id=? ORDER BY account_code,id LIMIT 500"
+    ).bind(auth.tenant.id, entityId).all();
+    if (result?.success !== true || !Array.isArray(result.results) ||
+        result.results.some(row => !row || typeof row.id !== "string" ||
+          row.entity_id !== entityId || typeof row.account_code !== "string" ||
+          typeof row.account_name !== "string" || !ACCOUNT_TYPES.has(row.account_type) ||
+          !NORMAL_BALANCES.has(row.normal_balance) || ![0, 1].includes(row.is_active))) {
+      return reply({ ok: false, error: "ACCOUNTING_ACCOUNTS_UNAVAILABLE" }, 503);
+    }
+    return reply({ ok: true, accounts: result.results });
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_ACCOUNTS_UNAVAILABLE" }, 503);
+  }
 }
 
 async function createAccount(request, env, auth) {
@@ -271,9 +295,14 @@ async function accountRowsForLines(env, tenantId, entityId, lines) {
   const result = await env.DB.prepare(
     `SELECT id,is_active FROM accounting_accounts WHERE tenant_id=? AND entity_id=? AND id IN (${placeholders})`
   ).bind(tenantId, entityId, ...ids).all();
-  const rows = result.results || [];
-  if (rows.length !== ids.length) return { ok: false, error: "ACCOUNT_NOT_FOUND_OR_TENANT_MISMATCH" };
-  if (rows.some(row => Number(row.is_active) !== 1)) return { ok: false, error: "ACCOUNT_INACTIVE" };
+  if (result?.success !== true || !Array.isArray(result.results) ||
+      result.results.some(row => !row || typeof row.id !== "string" ||
+        ![0, 1].includes(Number(row.is_active)))) {
+    return { ok: false, error: "ACCOUNT_LOOKUP_UNAVAILABLE", status: 503 };
+  }
+  const rows = result.results;
+  if (rows.length !== ids.length) return { ok: false, error: "ACCOUNT_NOT_FOUND_OR_TENANT_MISMATCH", status: 409 };
+  if (rows.some(row => Number(row.is_active) !== 1)) return { ok: false, error: "ACCOUNT_INACTIVE", status: 409 };
   return { ok: true };
 }
 
@@ -289,22 +318,32 @@ async function getJournal(env, tenantId, journalId) {
   ).bind(journalId, tenantId).first();
 }
 
-async function getJournalLines(env, tenantId, journalId) {
+async function getJournalLines(env, tenantId, journalId, entityId = null) {
   const result = await env.DB.prepare(
     "SELECT id,tenant_id,entity_id,account_id,line_number,side,amount_cents,currency,description FROM accounting_journal_lines WHERE journal_id=? AND tenant_id=? ORDER BY line_number"
   ).bind(journalId, tenantId).all();
-  return result.results || [];
+  if (result?.success !== true || !Array.isArray(result.results) ||
+      result.results.some(row => !row || typeof row.id !== "string" ||
+        row.tenant_id !== tenantId || typeof row.entity_id !== "string" ||
+        (entityId !== null && row.entity_id !== entityId) || typeof row.account_id !== "string" || !Number.isSafeInteger(row.line_number) || row.line_number < 1 ||
+        !["DEBIT", "CREDIT"].includes(row.side) || !Number.isSafeInteger(row.amount_cents) ||
+        row.amount_cents <= 0 || !validCurrency(row.currency) ||
+        (row.description !== null && typeof row.description !== "string"))) {
+    throw new Error("ACCOUNTING_JOURNAL_LINES_UNAVAILABLE");
+  }
+  return result.results;
 }
 
 async function sameJournalPayload(env, tenantId, existing, value) {
-  const lines = await getJournalLines(env, tenantId, existing.id);
+  const lines = await getJournalLines(env, tenantId, existing.id, value.entityId);
   const sameHeader = existing.entity_id === value.entityId &&
     existing.journal_date === value.journalDate && existing.currency === value.currency &&
     existing.source_type === value.sourceType && existing.source_id === value.sourceId &&
     (existing.description || "") === value.description;
   const sameLines = lines.length === value.lines.length && lines.every((line, i) =>
-    line.account_id === value.lines[i].account_id && line.side === value.lines[i].side &&
-    Number(line.amount_cents) === value.lines[i].amount_cents && line.currency === value.currency
+    line.entity_id === value.entityId && line.account_id === value.lines[i].account_id &&
+    line.side === value.lines[i].side && Number(line.amount_cents) === value.lines[i].amount_cents &&
+    line.currency === value.currency && (line.description || "") === (value.lines[i].description || "")
   );
   return sameHeader && sameLines;
 }
@@ -323,7 +362,7 @@ async function createJournal(request, env, auth) {
     return reply({ ok: false, error: "FOREIGN_CURRENCY_REQUIRES_APPROVED_FX_MODULE" }, 409);
   }
   const accounts = await accountRowsForLines(env, tenantId, v.entityId, v.lines);
-  if (!accounts.ok) return reply({ ok: false, error: accounts.error }, 409);
+  if (!accounts.ok) return reply({ ok: false, error: accounts.error }, accounts.status || 409);
   const existing = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
   if (existing) {
     if (await sameJournalPayload(env, tenantId, existing, v)) {
@@ -348,9 +387,16 @@ async function createJournal(request, env, auth) {
     const journal = await getJournal(env, tenantId, journalId);
     return reply({ ok: true, journal, idempotent_replay: false }, 201);
   } catch {
-    const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey).catch(() => null);
-    if (raced && await sameJournalPayload(env, tenantId, raced, v)) {
-      return reply({ ok: true, journal: raced, idempotent_replay: true });
+    try {
+      const raced = await findJournalByIdempotency(env, tenantId, v.idempotencyKey);
+      if (raced) {
+        if (await sameJournalPayload(env, tenantId, raced, v)) {
+          return reply({ ok: true, journal: raced, idempotent_replay: true });
+        }
+        return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+      }
+    } catch {
+      return reply({ ok: false, error: "ACCOUNTING_DRAFT_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
     }
     return reply({ ok: false, error: "ACCOUNTING_DRAFT_CREATE_REJECTED" }, 409);
   }
@@ -370,18 +416,32 @@ async function listJournals(request, env, auth) {
   const sql = status
     ? "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? AND status=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?"
     : "SELECT id,entity_id,journal_code,journal_date,currency,source_type,source_id,idempotency_key,description,status,created_by,created_at,posted_by,posted_at,reversal_of_journal_id FROM accounting_journals WHERE tenant_id=? AND entity_id=? ORDER BY journal_date DESC,id DESC LIMIT ? OFFSET ?";
-  const result = status
-    ? await env.DB.prepare(sql).bind(auth.tenant.id, entityId, status, limit, offset).all()
-    : await env.DB.prepare(sql).bind(auth.tenant.id, entityId, limit, offset).all();
-  return reply({ ok: true, journals: result.results || [], limit, offset });
+  try {
+    const result = status
+      ? await env.DB.prepare(sql).bind(auth.tenant.id, entityId, status, limit, offset).all()
+      : await env.DB.prepare(sql).bind(auth.tenant.id, entityId, limit, offset).all();
+    if (result?.success !== true || !Array.isArray(result.results) ||
+        result.results.some(row => !row || typeof row.id !== "string" ||
+          row.entity_id !== entityId || typeof row.journal_code !== "string" ||
+          !validIsoDate(row.journal_date) || !validCurrency(row.currency) ||
+          !["DRAFT", "POSTED"].includes(row.status))) {
+      return reply({ ok: false, error: "ACCOUNTING_JOURNALS_UNAVAILABLE" }, 503);
+    }
+    return reply({ ok: true, journals: result.results, limit, offset });
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_JOURNALS_UNAVAILABLE" }, 503);
+  }
 }
 
 async function readJournal(request, env, auth, journalId) {
   if (!roleAllowed(auth, READ_ROLES)) return reply({ ok: false, error: "FORBIDDEN" }, 403);
   const journal = await getJournal(env, auth.tenant.id, journalId);
   if (!journal) return reply({ ok: false, error: "JOURNAL_NOT_FOUND" }, 404);
-  const lines = await getJournalLines(env, auth.tenant.id, journalId);
-  return reply({ ok: true, journal, lines });
+  const lines = await getJournalLines(env, auth.tenant.id, journalId, journal.entity_id);
+  const publicLines = lines.map(({ id, account_id, line_number, side, amount_cents, currency, description }) => ({
+    id, account_id, line_number, side, amount_cents, currency, description
+  }));
+  return reply({ ok: true, journal, lines: publicLines });
 }
 
 async function postJournal(request, env, auth, journalId) {
@@ -487,8 +547,8 @@ async function exactReversalReplayResponse(env, tenantId, original, journalId, r
   let originalLines;
   try {
     [priorLines, originalLines] = await Promise.all([
-      getJournalLines(env, tenantId, prior.id),
-      getJournalLines(env, tenantId, journalId)
+      getJournalLines(env, tenantId, prior.id, original.entity_id),
+      getJournalLines(env, tenantId, journalId, original.entity_id)
     ]);
   } catch {
     return reply({ ok: false, error: "REVERSAL_REPLAY_VALIDATION_UNAVAILABLE" }, 503);
@@ -536,7 +596,7 @@ async function reverseJournal(request, env, auth, journalId) {
   ).bind(auth.tenant.id, journalId).first();
   if (already) return reply({ ok: false, error: "REVERSAL_ALREADY_EXISTS" }, 409);
 
-  const originalLines = await getJournalLines(env, auth.tenant.id, journalId);
+  const originalLines = await getJournalLines(env, auth.tenant.id, journalId, original.entity_id);
   if (!Array.isArray(originalLines) || originalLines.length < 2) {
     return reply({ ok: false, error: "ORIGINAL_JOURNAL_LINES_MISSING" }, 409);
   }
@@ -632,7 +692,7 @@ async function trialBalance(request, env, auth) {
   }});
 }
 
-export async function handleAccountingRoute(request, env, auth) {
+async function handleAccountingRouteInternal(request, env, auth) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/accounting/")) return null;
   if (!auth?.user?.id || !auth?.tenant?.id) return reply({ ok: false, error: "TENANT_CONTEXT_REQUIRED" }, 403);
@@ -670,4 +730,13 @@ export async function handleAccountingRoute(request, env, auth) {
   const detailMatch = url.pathname.match(/^\/api\/accounting\/journals\/([^/]+)$/);
   if (detailMatch && request.method === "GET") return readJournal(request, env, auth, detailMatch[1]);
   return reply({ ok: false, error: "ACCOUNTING_ROUTE_NOT_FOUND" }, 404);
+}
+
+
+export async function handleAccountingRoute(request, env, auth) {
+  try {
+    return await handleAccountingRouteInternal(request, env, auth);
+  } catch {
+    return reply({ ok: false, error: "ACCOUNTING_UNAVAILABLE", write_enabled: false }, 503);
+  }
 }
