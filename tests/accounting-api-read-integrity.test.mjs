@@ -1,7 +1,65 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { handleAccountingRoute } from "../src/accounting-api.js";
+import { handleAccountingRoute, validateAccountPayload, validateJournalPayload } from "../src/accounting-api.js";
+
+test("journal validator accepts balanced integer-cent entries and rejects imbalanced entries", () => {
+  const balanced = {
+    entity_id: "entity-a", idempotency_key: "journal-validation-1",
+    journal_date: "2026-11-22", currency: "EUR", source_type: "MANUAL",
+    source_id: "manual-1", description: "Opening cash",
+    lines: [
+      { account_id: "cash", side: "DEBIT", amount_cents: 10000 },
+      { account_id: "capital", side: "CREDIT", amount_cents: 10000 }
+    ]
+  };
+  const accepted = validateJournalPayload(balanced);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.value.debit, 10000);
+  assert.equal(accepted.value.credit, 10000);
+  const rejected = validateJournalPayload({
+    ...balanced,
+    lines: [
+      { account_id: "cash", side: "DEBIT", amount_cents: 10001 },
+      { account_id: "capital", side: "CREDIT", amount_cents: 10000 }
+    ]
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.error, "JOURNAL_NOT_BALANCED");
+});
+
+test("journal validator rejects float amounts, invalid dates, missing idempotency and excessive lines", () => {
+  const balanced = {
+    entity_id: "entity-a", idempotency_key: "journal-validation-2",
+    journal_date: "2026-11-22", currency: "EUR", source_type: "MANUAL",
+    source_id: "manual-2",
+    lines: [
+      { account_id: "cash", side: "DEBIT", amount_cents: 100 },
+      { account_id: "capital", side: "CREDIT", amount_cents: 100 }
+    ]
+  };
+  assert.equal(validateJournalPayload({
+    ...balanced,
+    lines: [
+      { account_id: "cash", side: "DEBIT", amount_cents: 1.5 },
+      { account_id: "capital", side: "CREDIT", amount_cents: 1.5 }
+    ]
+  }).error, "JOURNAL_LINE_INVALID");
+  assert.equal(validateJournalPayload({ ...balanced, journal_date: "2026-02-30" }).error, "JOURNAL_DATE_INVALID");
+  assert.equal(validateJournalPayload({ ...balanced, idempotency_key: "" }).error, "IDEMPOTENCY_KEY_REQUIRED");
+  assert.equal(validateJournalPayload({ ...balanced, lines: Array(101).fill(balanced.lines[0]) }).error, "JOURNAL_LINES_INVALID");
+});
+
+test("account validator accepts only supported account types and normal balances", () => {
+  const valid = {
+    entity_id: "entity-a", idempotency_key: "account-validation-1",
+    account_code: "512000", account_name: "Bank",
+    account_type: "ASSET", normal_balance: "DEBIT"
+  };
+  assert.equal(validateAccountPayload(valid).ok, true);
+  assert.equal(validateAccountPayload({ ...valid, account_type: "MAGIC" }).error, "ACCOUNT_TYPE_INVALID");
+  assert.equal(validateAccountPayload({ ...valid, normal_balance: "SIDEWAYS" }).error, "NORMAL_BALANCE_INVALID");
+});
 
 function fixture({ failAllIncludes = null, malformedAllIncludes = null, throwAllIncludes = null } = {}) {
   const sqlite = new DatabaseSync(":memory:");
