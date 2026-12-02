@@ -29,7 +29,8 @@ function dbWithTables(tables) {
 test("payment runtime DDL is removed and guarded routes use read-only readiness", () => {
   const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   assert.equal(source.includes("ensurePaymentSchema"), false);
-  assert.equal(source.split("paymentSchemaReady(env.DB)").length - 1, 6);
+  // Six payment handlers plus the production-readiness audit enforce the same fail-closed gate.
+  assert.equal(source.split("paymentSchemaReady(env.DB)").length - 1, 7);
 });
 
 test("payment readiness stays closed until every tenant-scope release gate is complete", async () => {
