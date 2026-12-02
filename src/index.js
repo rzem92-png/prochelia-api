@@ -3709,7 +3709,12 @@ handle = async function(request,env){
       '/api/quality':['POST'],
       '/api/capacity/dashboard':['GET'],
       '/api/finance/forecast':['POST'],
-      '/api/system/audit':['GET']
+      '/api/system/audit':['GET'],
+      '/api/finance/dashboard':['GET'],
+      '/api/finance/export':['GET'],
+      '/api/finance/entry':['POST'],
+      '/api/finance/problem':['POST'],
+      '/api/finance/problem/resolve':['POST']
     };
     if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
       const allowed=blockedOperationalMethods[supportContainmentPath];
