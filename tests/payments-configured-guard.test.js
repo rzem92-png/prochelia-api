@@ -71,20 +71,20 @@ test("API info does not advertise unregistered payment handlers and explicitly r
   const infoEnd = source.indexOf("return json({ ok: false, error: 'NOT_FOUND'", infoStart);
   assert.ok(infoStart >= 0 && infoEnd > infoStart);
   const infoBlock = source.slice(infoStart, infoEnd);
-  const routesMatch = infoBlock.match(/routes:\\s*\\[([\\s\\S]*?)\\]/);
+  const routesMatch = infoBlock.match(/routes:\s*\[([\s\S]*?)\]/);
   assert.ok(routesMatch);
   const advertised = [...routesMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
   assert.equal(advertised.some(path => path.startsWith("/api/payments/")), false);
-  assert.match(infoBlock, /payments:\\s*\\{[^}]*available:\\s*false/);
-  assert.match(infoBlock, /routes_registered:\\s*false/);
-  assert.match(infoBlock, /sandbox_e2e:\\s*'NOT_VERIFIED'/);
-  assert.match(infoBlock, /live_enabled:\\s*false/);
-  assert.match(infoBlock, /release_gate:\\s*'NO_GO'/);
+  assert.match(infoBlock, /payments:\s*\{[^}]*available:\s*false/);
+  assert.match(infoBlock, /routes_registered:\s*false/);
+  assert.match(infoBlock, /sandbox_e2e:\s*'NOT_VERIFIED'/);
+  assert.match(infoBlock, /live_enabled:\s*false/);
+  assert.match(infoBlock, /release_gate:\s*'NO_GO'/);
 
   const baseStart = source.indexOf("async function handleBase(request, env) {");
-  const baseEnd = source.indexOf("\\n}\\n\\n\\n/*", baseStart);
+  const baseEnd = source.indexOf("\n}\n\n\n/*", baseStart);
   assert.ok(baseStart >= 0 && baseEnd > baseStart);
   const dispatcher = source.slice(baseStart, baseEnd);
-  const dispatched = [...dispatcher.matchAll(/if\\s*\\(\\s*url\\.pathname\\s*===\\s*'([^']+)'\\s*\\)/g)].map(match => match[1]);
+  const dispatched = [...dispatcher.matchAll(/if\s*\(\s*url\.pathname\s*===\s*'([^']+)'\s*\)/g)].map(match => match[1]);
   assert.deepEqual([...advertised].sort(), [...dispatched].sort());
 });
