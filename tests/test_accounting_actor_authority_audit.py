@@ -36,7 +36,7 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
                 ('tenant-private', 'billing-private', 'BILLING', 'ACTIVE'),
                 ('tenant-private', 'inactive-private', 'OWNER', 'ACTIVE'),
                 ('tenant-private', 'admin-private', 'ADMIN', 'ACTIVE');
-            INSERT INTO accounting_journals VALUES
+            INSERT INTO accounting_journals(id,tenant_id,created_by,status,posted_by,posted_at) VALUES
                 ('draft-private', 'tenant-private', 'billing-private', 'DRAFT', NULL, NULL),
                 ('posted-private', 'tenant-private', 'billing-private', 'POSTED',
                  'owner-private', CURRENT_TIMESTAMP);
