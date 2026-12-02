@@ -853,7 +853,7 @@ async function trialBalance(request, env, auth) {
          AND j.status='POSTED' AND j.journal_date<=?
        WHERE a.tenant_id=? AND a.entity_id=?
        GROUP BY a.id,a.account_code,a.account_name,a.account_type,a.normal_balance
-       ORDER BY a.account_code,a.id
+       ORDER BY a.account_code,a.id LIMIT 501
     `).bind(asOf, auth.tenant.id, entityId).all();
   } catch {
     return reply({ ok: false, error: "ACCOUNTING_TRIAL_BALANCE_UNAVAILABLE" }, 503);
