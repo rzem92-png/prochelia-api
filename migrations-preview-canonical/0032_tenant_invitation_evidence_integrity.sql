@@ -66,7 +66,7 @@ BEGIN
   SELECT RAISE(ABORT, 'TENANT_INVITATION_EVIDENCE_INVALID');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_terminal_evidence_immutable
+CREATE TRIGGER IF NOT EXISTS trg_tenant_invitation_evidence_immutability_0032
 BEFORE UPDATE OF status, accepted_by_user_id, accepted_at, revoked_at, expired_at
 ON tenant_invitations
 WHEN OLD.status <> 'PENDING'
@@ -79,4 +79,12 @@ WHEN OLD.status <> 'PENDING'
   )
 BEGIN
   SELECT RAISE(ABORT, 'TENANT_INVITATION_TERMINAL_EVIDENCE_IMMUTABLE');
+END;
+
+-- Tenant creator identity is an authority/audit anchor and cannot be rewritten.
+CREATE TRIGGER IF NOT EXISTS trg_tenant_creator_identity_immutable_0032
+BEFORE UPDATE OF created_by_user_id ON tenants
+WHEN NEW.created_by_user_id IS NOT OLD.created_by_user_id
+BEGIN
+  SELECT RAISE(ABORT, 'TENANT_CREATOR_IMMUTABLE');
 END;
