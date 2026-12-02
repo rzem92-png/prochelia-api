@@ -2199,6 +2199,10 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   checks.push({code:'COMMERCIAL_RECRUITMENT_SCHEMA',status:await commercialRecruitmentSchemaReady(env.DB)?'OK':'MISSING'});
   checks.push({code:'MASTER_COMPLEMENT_SCHEMA',status:await masterComplementSchemaReady(env.DB)?'OK':'MISSING'});
   checks.push({code:'PUBLIC_BRAND_SCHEMA',status:await publicBrandSchemaReady(env.DB)?'OK':'MISSING'});
+  // Schema presence is never sufficient to authorize payments: tenant ownership,
+  // authenticated scope and historical reconciliation are separate hard gates.
+  checks.push({code:'PAYMENT_TENANT_SCOPE',status:await paymentSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'RATE_LIMIT_HASH_KEY',status:typeof env?.RATE_LIMIT_HASH_SECRET==='string'&&env.RATE_LIMIT_HASH_SECRET.length>=32&&env.RATE_LIMIT_HASH_SECRET.length<=512?'OK':'NOT_CONFIGURED'});
   const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
@@ -2211,7 +2215,7 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   const usefulMissionCols=['id','client_id','intervenant_id'];
   checks.push({code:'MISSION_CORE_COLUMNS',status:usefulMissionCols.every(x=>missionCols.includes(x))?'OK':'INCOMPLETE',missing:usefulMissionCols.filter(x=>!missionCols.includes(x))});
   const blocking=checks.filter(x=>['MISSING','INCOMPLETE'].includes(x.status));
-  const externalNotConfigured=checks.filter(x=>x.status==='NOT_CONFIGURED' && ['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET'].includes(x.code));
+  const externalNotConfigured=checks.filter(x=>x.status==='NOT_CONFIGURED' && ['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','RATE_LIMIT_HASH_KEY'].includes(x.code));
   const overall=blocking.length===0 && externalNotConfigured.length===0;
   const finalHardeningReady=checks.some(x=>x.code==='FINAL_HARDENING_SCHEMA' && x.status==='OK');
   // Internal persistence is skipped unless the migration-backed audit schema is already present.
