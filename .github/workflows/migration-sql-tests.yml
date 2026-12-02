@@ -38,11 +38,6 @@ on:
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
-      - ".github/workflows/apply-preview-d1-migrations.yml"
-      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
-      - ".github/workflows/provision-preview-r2-eu.yml"
-      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
-      - ".github/workflows/deploy-preview-worker-manual.yml"
       - ".github/workflows/migration-sql-tests.yml"
   push:
     branches: [main]
@@ -74,6 +69,11 @@ on:
       - "tests/test_accounting_actor_authority_audit.py"
       - "tests/test_accounting_posting_chronology.py"
       - "tests/test_migrations_sqlite.py"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
+      - ".github/workflows/provision-preview-r2-eu.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/deploy-preview-worker-manual.yml"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
