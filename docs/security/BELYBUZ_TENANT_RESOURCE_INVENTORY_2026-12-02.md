@@ -73,3 +73,17 @@ Ces constats proviennent d'extraits de recherche ciblés ; ils ne constituent pa
 - Extraits de recherche dans `src/index.js` pour les écritures `complaints` et `quality_events`.
 
 **Limite de l'audit :** cette première passe identifie les familles de risques et des exemples de routes, mais ne constitue pas encore l'inventaire exhaustif de tous les endpoints ni une preuve de l'état réel des bases Preview/Production. Aucun changement de base ou de service n'a été effectué.
+
+
+## Extension du hard-stop P0 — 02 décembre 2026
+
+Les contrôles de containment ajoutés dans la branche consolidée couvrent également, avant toute lecture D1, authentification ou dispatch :
+
+- Finance global : résumé.
+- Tarification et promotion : devis, recommandation, création, liste et activation de promotions.
+- Configuration stratégique : dashboard, changement de phase et suggestions de métiers.
+- Répertoires de données personnelles : listes globales clients et intervenants.
+- Opérations de sécurité privilégiées : approbation d'identité, préparation de sécurité mission et statut global.
+- Copilot et données commerciales/recrutement : next-actions, création de prospect, fiche prospect, création de candidature et growth dashboard.
+
+Chaque route renvoie 503 avec read_enabled=false, write_enabled=false et tenant_scoped=false ; les méthodes non autorisées renvoient 405 avec Allow. Les tests adversariaux couvrent les variantes de chemins et vérifient zéro instruction D1. Ces hard-stops ne remplacent pas les futures autorisations scoped : ils maintiennent les routes fermées jusqu'à preuve de propriété, finalité, base légale, minimisation, rétention, droits des personnes et IDOR E2E authentifiés.
