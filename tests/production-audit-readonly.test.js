@@ -36,6 +36,12 @@ test("GET production audit handlers are read-only", () => {
   assert.match(strictAudit, /GET production-check is read-only/);
 });
 
+test("systemAudit GET handler is read-only", () => {
+  const body = functionBody("systemAudit");
+  assert.doesNotMatch(body, /\b(?:INSERT|UPDATE|DELETE)\b/i);
+  assert.doesNotMatch(body, /await journal\(/);
+});
+
 test("production traffic gate requires independent release evidence, PSP adapter and HMAC key", () => {
   const body = functionBody("strictProductionAudit", "\n// Normalize fail-closed");
   for (const code of [

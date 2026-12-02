@@ -2142,7 +2142,7 @@ async function systemAudit(request, env) {
   const paymentCols=await tableColumns(env,'payment_transactions');
   checks.push({check:'payment_schema',status:['gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents'].every(x=>paymentCols.includes(x))?'OK':'INCOMPLETE',columns:paymentCols});
   const overall=checks.every(x=>x.status==='OK');
-  await env.DB.prepare(`INSERT INTO system_checks(id,check_type,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),'PRODUCTION_READINESS',overall?'OK':'ATTENTION',JSON.stringify(checks)).run();
+  // GET audit remains read-only; durable audit writes require an explicit mutation workflow.
   return json({ok:true,version:VERSION,production_readiness:overall?'OK':'ATTENTION',checks});
 }
 
