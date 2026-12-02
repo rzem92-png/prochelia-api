@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList } from "../src/index.js";
+import worker, { directoryList } from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -116,4 +116,29 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+test("direct operational-case creation fails closed before any D1 access", async () => {
+  const statements = [];
+  const env = { DB: { prepare(sql) { statements.push(sql); return { bind() { return this; }, async all() { return { success: true, results: [] }; }, async first() { return null; }, async run() { return { success: true }; } }; } } };
+  const attemptedBodies = [
+    { case_type: "absence_intervenant", impact_level: "LOW", mission_id: "foreign-mission", client_id: "foreign-client" },
+    { case_type: "client_complaint", impact_level: "CRITICAL", company_id: "foreign-company" },
+    { case_type: "quality_issue", impact_level: "LOW", intervenant_id: "foreign-provider" }
+  ];
+  for (const body of attemptedBodies) {
+    const response = await worker.fetch(new Request("https://example.test/api/cases", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    }), env);
+    assert.equal(response.status, 503);
+    const payload = await response.json();
+    assert.equal(payload.ok, false);
+    assert.equal(payload.error, "CASE_SCOPE_NOT_READY");
+    assert.equal(payload.write_enabled, false);
+    assert.equal(typeof payload.version, "string");
+  }
+  assert.equal(statements.length, 0, "case POST must not run rate-limit queries, runtime DDL or business SQL");
 });
