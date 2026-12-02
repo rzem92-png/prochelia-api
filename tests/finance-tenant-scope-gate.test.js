@@ -43,3 +43,16 @@ test("finance resolution lookup and update both retain the authenticated owner p
   assert.equal(resolve.includes("const manager="),false);
   assert.equal(resolve.includes("if(!owner&&!manager)"),false);
 });
+
+
+test("global finance summary stays hard-stopped before D1 until a tenant-scoped read model is proven",()=>{
+  const mapStart=source.indexOf("const blockedOperationalMethods");
+  const mapEnd=source.indexOf("if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)",mapStart);
+  assert.ok(mapStart>=0 && mapEnd>mapStart);
+  const map=source.slice(mapStart,mapEnd);
+  assert.match(map, /'\\/api\\/finance\\/summary':\\['GET'\\]/);
+  const guard=source.indexOf("if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)");
+  const downstream=source.indexOf("return __procheliaProductionSafetyHandle(request,env)");
+  assert.ok(guard>=0 && downstream>guard);
+  assert.match(source.slice(guard,downstream), /OPERATIONAL_TENANT_SCOPE_NOT_READY/);
+});
