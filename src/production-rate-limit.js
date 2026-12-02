@@ -75,16 +75,24 @@ function sensitiveFamily(path) {
   return "SENSITIVE:OTHER";
 }
 
-async function hashSubject(ip) {
-  const bytes = new TextEncoder().encode(ip);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+async function hashSubject(ip, secret) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(ip));
   return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
 }
 
 /**
  * Production request limiter. It performs no schema DDL and uses a single
  * atomic UPSERT/RETURNING statement so concurrent requests cannot race the
- * counter. Only the Cloudflare edge-provided CF-Connecting-IP is accepted;
+ * counter. The subject is HMAC-SHA-256 keyed by RATE_LIMIT_HASH_SECRET. Only
+ * the Cloudflare edge-provided CF-Connecting-IP is accepted;
  * X-Forwarded-For is intentionally ignored.
  */
 export async function productionRateLimit(request, env, json, version, nowSeconds = Math.floor(Date.now() / 1000)) {
@@ -100,6 +108,12 @@ export async function productionRateLimit(request, env, json, version, nowSecond
       ok: false, error: "RATE_LIMIT_TRUSTED_IP_UNAVAILABLE", version
     }, 503, { "retry-after": "5" }) };
   }
+  const hashSecret = env?.RATE_LIMIT_HASH_SECRET;
+  if (typeof hashSecret !== "string" || hashSecret.length < 32 || hashSecret.length > 512) {
+    return { ok: false, response: json({
+      ok: false, error: "RATE_LIMIT_HASH_KEY_UNAVAILABLE", version
+    }, 503, { "retry-after": "5" }) };
+  }
   if (!env?.DB || typeof env.DB.prepare !== "function") {
     return { ok: false, response: json({
       ok: false, error: "RATE_LIMIT_STORAGE_UNAVAILABLE", version
@@ -111,7 +125,7 @@ export async function productionRateLimit(request, env, json, version, nowSecond
   // otherwise creates unbounded unique D1 rows. One family counter is sufficient.
   const start = new Date(Math.floor(nowSeconds / WINDOW_SECONDS) * WINDOW_SECONDS * 1000).toISOString();
   try {
-    const subject = await hashSubject(ip);
+    const subject = await hashSubject(ip, hashSecret);
     const row = await env.DB.prepare(`INSERT INTO security_rate_limits
       (id,bucket,subject_hash,window_start,request_count)
       VALUES(?,?,?,?,1)
