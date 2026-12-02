@@ -72,7 +72,14 @@ def foreign_key_order(db: sqlite3.Connection, tables: list[str]) -> list[str]:
 
 
 def prepare(source: Path, destination: Path) -> dict[str, int]:
-    uri = source.resolve().as_uri() + "?mode=ro"
+    source_path = source.resolve()
+    destination_path = destination.resolve()
+    if source_path == destination_path:
+        raise ValueError("SOURCE_AND_DESTINATION_MUST_DIFFER")
+    if destination_path.exists():
+        raise ValueError("DESTINATION_ALREADY_EXISTS")
+
+    uri = source_path.as_uri() + "?mode=ro"
     db = sqlite3.connect(uri, uri=True)
     db.row_factory = sqlite3.Row
     try:
