@@ -43,3 +43,51 @@ test("UI config rejects anonymous callers even when they request a privileged ro
   assert.equal(statements.length, 0,
     "missing session must be rejected before any database query");
 });
+
+test("UI config ignores requested role and returns only the authenticated user's interface", async () => {
+  const token = "opaque-test-session-token";
+  let statement = "";
+  let bound = [];
+  const DB = {
+    prepare(sql) {
+      statement = sql;
+      return {
+        bind(...values) {
+          bound = values;
+          return {
+            async first() {
+              return {
+                id: "user-client-1",
+                role: "client",
+                email: "client@example.test",
+                first_name: "Client",
+                last_name: "Test",
+                phone: null,
+                status: "active",
+                created_at: "2026-01-01",
+                updated_at: "2026-01-01",
+                session_id: "session-client-1"
+              };
+            }
+          };
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(
+    new Request("https://example.test/api/ui/config?role=GERANTE", {
+      headers: { cookie: "prochelia_session=" + token }
+    }),
+    { DB }
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+  const payload = await response.json();
+  assert.equal(payload.role, "CLIENT");
+  assert.equal(payload.config.label, "Client");
+  assert.equal(Object.hasOwn(payload, "interfaces"), false);
+  assert.equal(JSON.stringify(payload).includes("Gérante"), false);
+  assert.match(statement, /s\.token_hash\s*=\s*\?/);
+  assert.equal(bound.length, 1);
+  assert.notEqual(bound[0], token, "session token must be hashed before lookup");
+  assert.match(bound[0], /^[A-Za-z0-9_-]{43}$/);
+});
