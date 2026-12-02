@@ -35,6 +35,7 @@ EXPECTED = [
     "0027_payment_transaction_payout_schema.sql",
     "0028_tenant_membership_user_identity_immutable.sql",
     "0029_tenant_membership_tenant_identity_immutable.sql",
+    "0030_tenant_invitation_acceptor_email_guard.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -264,6 +265,14 @@ try:
     raise AssertionError("duplicate pending invitation unexpectedly allowed")
 except sqlite3.IntegrityError:
     pass
+try:
+    db.execute(
+        "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u3',accepted_at=CURRENT_TIMESTAMP WHERE id='i1'"
+    )
+    raise AssertionError("invitation accepted by a different account email")
+except sqlite3.IntegrityError as error:
+    assert "TENANT_INVITATION_ACCEPTOR_EMAIL_MISMATCH" in str(error)
+assert db.execute("SELECT status FROM tenant_invitations WHERE id='i1'").fetchone()[0] == "PENDING"
 db.execute(
     "UPDATE tenant_invitations SET status='ACCEPTED',accepted_by_user_id='u2',accepted_at=CURRENT_TIMESTAMP WHERE id='i1'"
 )
