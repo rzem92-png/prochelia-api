@@ -51,6 +51,10 @@ test("BELYBUZ continuity records live infrastructure blockers without enabling o
   assert.match(continuity, /payment audit tables without a `tenant_id` column/i);
   assert.match(continuity, /does not itself reconcile the existing legacy `accounting_ledger` table/i);
   assert.match(continuity, /migration `0036` is not cleared for application/i);
+  assert.match(continuity, /all four workflows completed successfully on that exact SHA/i);
+  assert.match(continuity, /Cloudflare with `SQLITE_AUTH`/i);
+  assert.match(continuity, /main.protected=false/i);
+  assert.match(continuity, /corrected exact-head run is green/i);
   assert.match(continuity, /production remains NO-GO/i);
   assert.match(adr, /one product lineage, not a second platform/i);
   assert.match(adr, /Do not create a parallel BELYBUZ production Worker/i);
