@@ -39,6 +39,17 @@ test("runtime payout DDL enforces positive integer amounts and supported request
   assert.match(runtime,/PAYOUT_IDENTITY_INVALID/);
 });
 
+test("runtime payout schema freezes request rows until an atomic lifecycle exists",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payout_request_no_update/);
+  assert.match(runtime,/trg_payout_request_no_delete/);
+  assert.match(runtime,/PAYOUT_REQUEST_IMMUTABLE/);
+  const migration=readFileSync(new URL("../migrations/0009_payout_request_immutable_lifecycle.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE UPDATE ON payout_requests/);
+  assert.match(migration,/BEFORE DELETE ON payout_requests/);
+  assert.match(migration,/PAYOUT_REQUEST_IMMUTABLE/);
+});
+
 test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
   assert.match(source,/trg_payment_dispute_validate_insert/);
   assert.match(source,/PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID/);
