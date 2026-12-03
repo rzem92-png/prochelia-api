@@ -1693,7 +1693,8 @@ async function processActionOutbox(request, env) {
   const rows=await env.DB.prepare(`SELECT * FROM action_outbox WHERE status='PENDING' ORDER BY created_at ASC LIMIT 50`).all();
   const processed=[];
   for(const row of (rows.results||[])) {
-    const payload=row.payload_json?JSON.parse(row.payload_json):{};
+    // The processor only classifies records; it never needs to deserialize untrusted payloads.
+    // Malformed legacy payloads must not abort the entire batch or block later rows.
     // Provider-dependent actions stay queued until the corresponding adapter/secret is configured.
     const external = ['PSP_REFUND_REVIEW','NOTIFY_CLIENT','SEARCH_REPLACEMENT','RESCHEDULE_MISSION','ASSIGN_REPLACEMENT','MISSION_VERIFY_AND_NOTIFY'].includes(String(row.action_type));
     const knownInternal=[];
