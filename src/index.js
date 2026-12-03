@@ -3251,8 +3251,16 @@ async function financeExport(request,env) {
   const validDate=value=>!value || (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/.test(value) && !Number.isNaN(Date.parse(value)));
   if(!validDate(start)||!validDate(end)||(start&&end&&Date.parse(start)>Date.parse(end))) return json({ok:false,error:'INVALID_EXPORT_PERIOD',version:VERSION},400);
   const rows=await financeRowsForUser(env,auth.user);
-  const payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
-  const ledger=rows.ledger.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
+  const startMs=start?Date.parse(start):null;
+  const endDateOnly=!!end && /^\\d{4}-\\d{2}-\\d{2}$/.test(end);
+  const endMs=end?Date.parse(end)+(endDateOnly?86400000:0):null;
+  const inPeriod=value=>{
+    const timestamp=Date.parse(value);
+    return Number.isFinite(timestamp) && (startMs===null||timestamp>=startMs) &&
+      (endMs===null||(endDateOnly?timestamp<endMs:timestamp<=endMs));
+  };
+  const payments=rows.payments.filter(x=>inPeriod(x.created_at));
+  const ledger=rows.ledger.filter(x=>inPeriod(x.created_at));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
     montant_brut_eur:financeMoney(x.gross_cents), remboursement_eur:financeMoney(x.refund_cents),
