@@ -211,9 +211,13 @@ async function getPrestations(env) {
 }
 
 async function health(env) {
-  if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
-  const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  if (!env.DB) return json({ ok: false }, 503);
+  try {
+    const result = await env.DB.prepare('SELECT 1 AS ok').first();
+    return result?.ok === 1 ? json({ ok: true }) : json({ ok: false }, 503);
+  } catch {
+    return json({ ok: false }, 503);
+  }
 }
 
 async function coreAccountsSchema(request, env) {
