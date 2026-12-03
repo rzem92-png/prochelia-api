@@ -1534,6 +1534,46 @@ async function copilotRecommend(env, input) {
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
 }
 
+async function resolveOperationalActorScope(env,auth,missionId=null){
+  const role=auth?.user?.role, userId=auth?.user?.id;
+  if(!role||!userId) return {ok:false,status:401,error:'UNAUTHENTICATED'};
+  if(role==='gerante'){
+    if(!missionId) return {ok:true,client_id:null,company_id:null,intervenant_id:null,mission_id:null};
+    const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+    if(!mission) return {ok:false,status:404,error:'MISSION_NOT_FOUND'};
+    return {ok:true,client_id:mission.client_id,company_id:null,intervenant_id:mission.intervenant_id,mission_id:mission.id};
+  }
+  if(role==='client'){
+    const client=await env.DB.prepare('SELECT id FROM clients WHERE user_id=? LIMIT 1').bind(userId).first();
+    if(!client) return {ok:false,status:403,error:'CLIENT_PROFILE_NOT_FOUND'};
+    if(!missionId) return {ok:true,client_id:client.id,company_id:null,intervenant_id:null,mission_id:null};
+    const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? AND client_id=? LIMIT 1').bind(missionId,client.id).first();
+    if(!mission) return {ok:false,status:404,error:'MISSION_NOT_FOUND'};
+    return {ok:true,client_id:client.id,company_id:null,intervenant_id:mission.intervenant_id,mission_id:mission.id};
+  }
+  if(role==='intervenant'){
+    const intervenant=await env.DB.prepare('SELECT id FROM intervenants WHERE user_id=? LIMIT 1').bind(userId).first();
+    if(!intervenant) return {ok:false,status:403,error:'INTERVENANT_PROFILE_NOT_FOUND'};
+    if(!missionId) return {ok:true,client_id:null,company_id:null,intervenant_id:intervenant.id,mission_id:null};
+    const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? AND intervenant_id=? LIMIT 1').bind(missionId,intervenant.id).first();
+    if(!mission) return {ok:false,status:404,error:'MISSION_NOT_FOUND'};
+    return {ok:true,client_id:mission.client_id,company_id:null,intervenant_id:intervenant.id,mission_id:mission.id};
+  }
+  if(role==='entreprise'){
+    let profiles;
+    try{
+      profiles=await env.DB.prepare("SELECT id FROM business_profiles WHERE owner_user_id=? AND status='active' ORDER BY created_at DESC LIMIT 2").bind(userId).all();
+    }catch{
+      return {ok:false,status:503,error:'COMPANY_SCOPE_NOT_VERIFIED'};
+    }
+    const rows=profiles.results||[];
+    if(rows.length!==1) return {ok:false,status:403,error:'COMPANY_PROFILE_NOT_UNIQUE'};
+    if(missionId) return {ok:false,status:403,error:'COMPANY_MISSION_LINK_NOT_VERIFIED'};
+    return {ok:true,client_id:null,company_id:rows[0].id,intervenant_id:null,mission_id:null};
+  }
+  return {ok:false,status:403,error:'ROLE_SCOPE_NOT_SUPPORTED'};
+}
+
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
   const body=await readJson(request)||{};
