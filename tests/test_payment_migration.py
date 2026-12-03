@@ -6,6 +6,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0005_payment_runtime_schema.sql"
 LEGACY_LEDGER_MIGRATION = ROOT / "migrations-preview-canonical" / "0004_atomic_wallet_ledger.sql"
 
+LOYALTY_IDEMPOTENCY_MIGRATION = ROOT / "migrations" / "0007_loyalty_idempotency.sql"
+LOYALTY_BALANCE_SCOPE_MIGRATION = ROOT / "migrations" / "0008_loyalty_balance_scope_unique.sql"
+
 class PaymentMigrationTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -38,6 +41,74 @@ class PaymentMigrationTests(unittest.TestCase):
             self.assertIsNone(re.search(forbidden, sql, flags=re.MULTILINE))
         # The sole UPDATE is the AFTER INSERT ledger trigger applying a signed balance delta.
         self.assertEqual(len(re.findall(r"\bUPDATE\s+WALLETS\b", sql)), 1)
+
+
+    def test_payout_request_trigger_is_all_or_nothing(self):
+        sql = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
+        self.db.executescript(sql)
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-p','user-p','EUR',5000)")
+        self.db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES('payout-ok','idem-ok','wallet-p','user-p',2500,'EUR','standard','psp_adapter','requested')")
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-p'").fetchone(), (2500,2500))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-ok' AND idempotency_key='payout-reserve:idem-ok'").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payout-request:idem-ok' AND payout_id='payout-ok'").fetchone()[0], 1)
+        self.db.execute("INSERT INTO payment_audit(id,event_type,result) VALUES('payout-request:idem-fail','SEED','OK')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES('payout-fail','idem-fail','wallet-p','user-p',1000,'EUR','standard','psp_adapter','requested')")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payout_requests WHERE id='payout-fail'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-fail'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-p'").fetchone(), (2500,2500))
+
+    def test_dispute_insert_hold_and_audit_are_all_or_nothing(self):
+        base = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
+        self.db.executescript(base)
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-ok','tx-idem','mission-ok','client-1','worker-1','CHARGE','paid',5000)")
+        migration = (ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8")
+        self.db.executescript(migration)
+        self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES('dispute-ok','mission-ok','tx-ok','client-1','worker-1','client-user','open','quality',1000)")
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-ok'").fetchone()[0], "held")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payment-dispute:dispute-ok' AND user_id='client-user'").fetchone()[0], 1)
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-fail','tx-idem-fail','mission-fail','client-2','worker-2','CHARGE','paid',5000)")
+        self.db.execute("INSERT INTO payment_audit(id,event_type,result) VALUES('payment-dispute:dispute-fail','SEED','OK')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES('dispute-fail','mission-fail','tx-fail','client-2','worker-2','manager-user','open','quality',1000)")
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-fail'").fetchone()[0], "paid")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE id='dispute-fail'").fetchone()[0], 0)
+
+    def test_dispute_requires_nonblank_actor_and_rolls_back_everything(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-no-actor','tx-no-actor-idem','mission-no-actor','client-1','worker-1','CHARGE','paid',5000)")
+        for actor in (None, ""):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_ACTOR_REQUIRED"):
+                self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?, 'open','quality',1000)", (f"dispute-no-actor-{actor!s}", "mission-no-actor", "tx-no-actor", "client-1", "worker-1", actor))
+            self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-no-actor'").fetchone()[0], "paid")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-no-actor'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE transaction_id='tx-no-actor'").fetchone()[0], 0)
+
+    def test_dispute_trigger_rejects_direct_sql_scope_actor_and_duplicate_bypasses(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-guard','tx-guard-idem','mission-guard','client-guard','worker-guard','CHARGE','paid',5000)")
+        migration = (ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8")
+        self.db.executescript(migration)
+
+        valid = ("dispute-guard","mission-guard","tx-guard","client-guard","worker-guard","client-user","open","quality",1000)
+        self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)", valid)
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-guard'").fetchone()[0], "held")
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_ALREADY_OPEN"):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("dispute-duplicate","mission-guard","tx-guard","client-guard","worker-guard","client-user","open","duplicate",1000))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-guard'").fetchone()[0], 1)
+
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-scope','tx-scope-idem','mission-scope','client-real','worker-real','CHARGE','paid',5000)")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID"):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("dispute-scope","mission-scope","tx-scope","client-attacker","worker-real","client-user","open","scope",1000))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_ACTOR_REQUIRED"):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("dispute-no-actor","mission-scope","tx-scope","client-real","worker-real",None,"open","no actor",1000))
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-scope'").fetchone()[0], "paid")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-scope'").fetchone()[0], 0)
 
     def test_unique_idempotency_constraints(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
@@ -82,6 +153,106 @@ class PaymentMigrationTests(unittest.TestCase):
             self.db.execute("UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='ledger-1'")
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='ledger-1'")
+
+
+    def test_loyalty_idempotency_is_actor_scoped_and_retry_safe(self):
+        # The operational base schema exists before this additive migration.
+        self.db.execute("""
+            CREATE TABLE loyalty_events (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, event_type TEXT NOT NULL,
+              points INTEGER NOT NULL DEFAULT 0, amount_cents INTEGER NOT NULL DEFAULT 0,
+              metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        self.db.execute("""
+            INSERT INTO loyalty_events(id,client_id,company_id,event_type,points)
+            VALUES('legacy-event','client-1',NULL,'MANUAL',5)
+        """)
+        self.db.executescript(LOYALTY_IDEMPOTENCY_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("""
+            CREATE TABLE loyalty_balances (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, points INTEGER NOT NULL DEFAULT 0,
+              tier TEXT NOT NULL DEFAULT 'STANDARD', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        insert_event = """
+            INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,actor_id,idempotency_key)
+            VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+        """
+        self.db.execute(insert_event, ('event-1','client-1',None,'MANUAL',25,0,'manager-1','request-12345'))
+        self.db.execute("""
+            INSERT INTO loyalty_balances(id,client_id,company_id,points)
+            SELECT 'balance-1','client-1',NULL,0
+            WHERE EXISTS (SELECT 1 FROM loyalty_events WHERE id='event-1')
+              AND NOT EXISTS (SELECT 1 FROM loyalty_balances WHERE client_id IS 'client-1' AND company_id IS NULL)
+        """)
+        self.db.execute("""
+            UPDATE loyalty_balances SET points=points+25
+            WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS 'client-1' AND company_id IS NULL LIMIT 1)
+              AND EXISTS (SELECT 1 FROM loyalty_events WHERE id='event-1')
+        """)
+        # A retry with a different generated event ID cannot create a second event or credit.
+        self.db.execute(insert_event, ('event-2','client-1',None,'MANUAL',25,0,'manager-1','request-12345'))
+        self.db.execute("""
+            UPDATE loyalty_balances SET points=points+25
+            WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS 'client-1' AND company_id IS NULL LIMIT 1)
+              AND EXISTS (SELECT 1 FROM loyalty_events WHERE id='event-2')
+        """)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE actor_id='manager-1' AND idempotency_key='request-12345'").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT points FROM loyalty_balances WHERE id='balance-1'").fetchone()[0], 25)
+        # Idempotency keys are scoped to the authenticated actor, not globally shared.
+        self.db.execute(insert_event, ('event-3','client-1',None,'MANUAL',7,0,'manager-2','request-12345'))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE idempotency_key='request-12345'").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE id='legacy-event'").fetchone()[0], 1)
+
+
+    def test_loyalty_balance_scope_index_is_null_safe_and_runtime_order_safe(self):
+        # Runtime-first schema: the worker may have created the table and index before
+        # the standalone migration is applied. 0008 must remain safe in either order.
+        self.db.execute("""
+            CREATE TABLE loyalty_balances (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT,
+              points INTEGER NOT NULL DEFAULT 0, tier TEXT NOT NULL DEFAULT 'STANDARD',
+              updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        index_sql = """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_balances_scope_unique
+            ON loyalty_balances(COALESCE(client_id, X'00'), COALESCE(company_id, X'00'))
+        """
+        self.db.execute(index_sql)
+        migration = LOYALTY_BALANCE_SCOPE_MIGRATION.read_text(encoding="utf-8")
+        self.db.executescript(migration)
+        self.db.executescript(migration)
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b1','client-1',NULL,10)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b2','client-1',NULL,99)")
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b3','client-2',NULL,20)")
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b4','client-1','company-1',30)")
+        self.assertEqual(self.db.execute("SELECT points FROM loyalty_balances WHERE id='b1'").fetchone()[0], 10)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_balances").fetchone()[0], 3)
+
+    def test_loyalty_balance_scope_migration_fails_closed_on_legacy_duplicates(self):
+        self.db.execute("""
+            CREATE TABLE loyalty_balances (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT,
+              points INTEGER NOT NULL DEFAULT 0, tier TEXT NOT NULL DEFAULT 'STANDARD',
+              updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('dup-1','client-legacy',NULL,10)")
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('dup-2','client-legacy',NULL,25)")
+        migration = LOYALTY_BALANCE_SCOPE_MIGRATION.read_text(encoding="utf-8")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.executescript(migration)
+        self.assertEqual(
+            self.db.execute("SELECT id,points FROM loyalty_balances ORDER BY id").fetchall(),
+            [("dup-1", 10), ("dup-2", 25)]
+        )
+        self.assertIsNone(self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_loyalty_balances_scope_unique'"
+        ).fetchone())
 
 if __name__ == "__main__":
     unittest.main()

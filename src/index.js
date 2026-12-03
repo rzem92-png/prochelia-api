@@ -958,6 +958,77 @@ async function ensurePaymentSchema(env) {
       BEFORE UPDATE ON payment_wallet_ledger BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_validate_insert
+      BEFORE INSERT ON payment_disputes BEGIN
+        SELECT CASE WHEN NEW.opened_by_user_id IS NULL OR length(trim(NEW.opened_by_user_id))=0
+          THEN RAISE(ABORT,'PAYMENT_DISPUTE_ACTOR_REQUIRED') END;
+        SELECT CASE WHEN NEW.status<>'open' OR NEW.amount_cents<=0
+          THEN RAISE(ABORT,'PAYMENT_DISPUTE_INVALID_STATE_OR_AMOUNT') END;
+        SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM payment_disputes d
+          WHERE d.transaction_id=NEW.transaction_id AND d.status='open'
+        ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_ALREADY_OPEN') END;
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_transactions tx
+          WHERE tx.id=NEW.transaction_id AND tx.status='paid'
+            AND tx.mission_id IS NEW.mission_id
+            AND tx.client_id IS NEW.client_id
+            AND tx.intervenant_id IS NEW.intervenant_id
+            AND NEW.amount_cents<=tx.gross_cents
+        ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID') END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_atomic_hold_audit
+      AFTER INSERT ON payment_disputes BEGIN
+        UPDATE payment_transactions
+          SET status='held',updated_at=CURRENT_TIMESTAMP
+          WHERE id=NEW.transaction_id AND status='paid';
+        SELECT CASE WHEN changes()<>1
+          THEN RAISE(ABORT,'PAYMENT_DISPUTE_HOLD_ATOMIC_FAILED') END;
+        INSERT INTO payment_audit
+          (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        VALUES (
+          'payment-dispute:'||NEW.id,'PAYMENT_DISPUTE_OPENED',NEW.transaction_id,NULL,
+          NEW.mission_id,NEW.opened_by_user_id,'OK',
+          json_object('amount_cents',NEW.amount_cents,'reason',NEW.reason)
+        );
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_audit
+          WHERE id='payment-dispute:'||NEW.id
+            AND transaction_id=NEW.transaction_id
+            AND user_id=NEW.opened_by_user_id AND result='OK'
+        ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED') END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payout_request_atomic_ledger_audit
+      AFTER INSERT ON payout_requests BEGIN
+        INSERT INTO payment_wallet_ledger
+          (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
+           available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
+        SELECT 'payout-ledger:'||NEW.id,'payout-reserve:'||NEW.idempotency_key,NULL,
+          NEW.id,NEW.user_id,'PAYOUT_RESERVED',-NEW.amount_cents,0,NEW.amount_cents,0,
+          NEW.currency,json_object('amount_cents',NEW.amount_cents,'mode',NEW.mode)
+        FROM wallets w
+        WHERE w.id=NEW.wallet_id AND w.user_id=NEW.user_id
+          AND w.currency=NEW.currency AND w.available_cents>=NEW.amount_cents;
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_wallet_ledger
+          WHERE payout_id=NEW.id AND user_id=NEW.user_id
+            AND idempotency_key='payout-reserve:'||NEW.idempotency_key
+        ) THEN RAISE(ABORT,'PAYOUT_LEDGER_ATOMIC_INSERT_FAILED') END;
+        INSERT INTO payment_audit
+          (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        SELECT 'payout-request:'||NEW.idempotency_key,'PAYOUT_REQUESTED',NULL,NEW.id,NULL,
+          NEW.user_id,'OK',json_object('amount_cents',NEW.amount_cents,'mode',NEW.mode)
+        WHERE EXISTS (
+          SELECT 1 FROM payment_wallet_ledger
+          WHERE payout_id=NEW.id AND user_id=NEW.user_id
+            AND idempotency_key='payout-reserve:'||NEW.idempotency_key
+        );
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_audit
+          WHERE id='payout-request:'||NEW.idempotency_key
+            AND payout_id=NEW.id AND user_id=NEW.user_id AND result='OK'
+        ) THEN RAISE(ABORT,'PAYOUT_AUDIT_ATOMIC_INSERT_FAILED') END;
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
       BEFORE DELETE ON payment_wallet_ledger BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
@@ -1034,7 +1105,7 @@ async function createMissionPayment(request, env) {
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
   if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
-  const idem=clean(request.headers.get('idempotency-key'))||clean(body?.idempotency_key);
+  const idem=clean(request.headers.get('Idempotency-Key'))||clean(body?.idempotency_key);
   if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
   const old=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first();
   if(old) return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
@@ -1063,42 +1134,34 @@ async function finalizeMissionPayment(request, env) {
 
 export async function reservePayoutAtomically(env, input) {
   const { payoutId, idempotencyKey, walletId, userId, amountCents, mode, provider } = input;
-  if (!env?.DB?.batch || !payoutId || !idempotencyKey || !walletId || !userId ||
+  if (!env?.DB?.prepare || !payoutId || !idempotencyKey || !walletId || !userId ||
       !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
       !['standard', 'express'].includes(mode)) {
     return { ok: false, reason: 'INVALID_INPUT' };
   }
-  const ledgerKey = `payout-reserve:${idempotencyKey}`;
-  const statements = [
-    env.DB.prepare(`INSERT INTO payout_requests
-      (id,idempotency_key,wallet_id,user_id,amount_cents,mode,provider,status)
-      SELECT ?,?,?,?, ?,?,?, 'requested'
-      FROM wallets
-      WHERE id=? AND user_id=? AND currency='EUR' AND available_cents>=?
-        AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
-    `).bind(payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,walletId,userId,amountCents,idempotencyKey),
-    env.DB.prepare(`INSERT INTO payment_wallet_ledger
-      (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
-       available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
-      SELECT ?,?,NULL,?,?,'PAYOUT_RESERVED',?,0,?,0,w.currency,?
+
+  // One INSERT is the transaction boundary. Database triggers create the
+  // reservation ledger entry and mandatory audit in the same SQLite statement.
+  // Any trigger constraint failure aborts the parent INSERT and rolls back all
+  // side effects; no interpretation of DB.batch meta.changes is required.
+  try {
+    const result = await env.DB.prepare(`INSERT INTO payout_requests
+      (id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status)
+      SELECT ?,?,?,?,?,w.currency,?,?, 'requested'
       FROM wallets w
-      WHERE w.id=? AND w.user_id=? AND w.currency='EUR' AND w.available_cents>=?
-        AND EXISTS (SELECT 1 FROM payout_requests p WHERE p.id=? AND p.user_id=? AND p.idempotency_key=?)
-    `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,-amountCents,amountCents,
-      JSON.stringify({amount_cents:amountCents,mode}),walletId,userId,amountCents,
-      payoutId,userId,idempotencyKey),
-    env.DB.prepare(`INSERT INTO payment_audit
-      (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
-      SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
-    `).bind(`payout-request:${idempotencyKey}`,payoutId,userId,
-      JSON.stringify({amount_cents:amountCents,mode,ledger_idempotency_key:ledgerKey}),ledgerKey)
-  ];
-  const results = await env.DB.batch(statements);
-  const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
-  const ledgered = Number(results?.[1]?.meta?.changes || 0) === 1;
-  const audited = Number(results?.[2]?.meta?.changes || 0) === 1;
-  return { ok: inserted && ledgered && audited, reason: inserted && ledgered && audited ? null : 'NOT_RESERVED' };
+      WHERE w.id=? AND w.user_id=? AND w.currency='EUR'
+        AND w.available_cents>=?
+        AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
+    `).bind(
+      payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,
+      walletId,userId,amountCents,idempotencyKey
+    ).run();
+    const inserted = Number(result?.meta?.changes || 0) === 1;
+    return { ok: inserted, reason: inserted ? null : 'NOT_RESERVED' };
+  } catch (error) {
+    console.error('PAYOUT_ATOMIC_RESERVATION_ABORTED', error?.name || 'D1_ERROR');
+    return { ok: false, reason: 'ATOMIC_RESERVATION_FAILED' };
+  }
 }
 
 async function payoutRequest(request, env) {
@@ -1118,7 +1181,7 @@ async function payoutRequest(request, env) {
   const existing = await env.DB.prepare('SELECT * FROM payout_requests WHERE idempotency_key=? AND user_id=? LIMIT 1').bind(idem,auth.user.id).first();
   if (existing) {
     if (Number(existing.amount_cents) !== amount || existing.mode !== mode) {
-      return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
+      return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
     }
     const ledger = await env.DB.prepare('SELECT id FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? LIMIT 1')
       .bind(`payout-reserve:${idem}`,existing.id,auth.user.id).first();
@@ -1244,38 +1307,36 @@ async function openPaymentDispute(request, env) {
   const missionId = clean(body?.mission_id);
   const reason = clean(body?.reason);
   const amount = moneyCents(body?.amount_eur);
-  if (!missionId || !reason || reason.length > 1000 || amount === null) {
+  if (!missionId || !reason || reason.length > 1000 || amount === null || amount <= 0) {
     return json({ok:false,error:'INVALID_DISPUTE',version:VERSION},400);
   }
-  const tx = await env.DB.prepare('SELECT * FROM payment_transactions WHERE mission_id=? ORDER BY created_at DESC LIMIT 1').bind(missionId).first();
-  if (!tx) return json({ok:false,error:'PAYMENT_NOT_FOUND_FOR_MISSION',version:VERSION},404);
-  if (auth.user.role === 'client' && tx.client_id !== auth.user.id) {
-    return json({ok:false,error:'PAYMENT_NOT_FOUND_FOR_MISSION',version:VERSION},404);
-  }
-  if (amount <= 0 || amount > Number(tx.gross_cents || 0)) {
-    return json({ok:false,error:'DISPUTE_AMOUNT_OUT_OF_RANGE',version:VERSION},400);
-  }
-  if (tx.status !== 'paid') {
-    return json({ok:false,error:'PAYMENT_NOT_DISPUTABLE_IN_CURRENT_STATE',version:VERSION,status:tx.status},409);
-  }
+
+  // A single INSERT is the transaction boundary. Its trigger moves the paid
+  // transaction to held and writes the audit row; trigger failures abort this
+  // INSERT and roll back the dispute, status transition and audit together.
   const id = crypto.randomUUID();
-  const results = await env.DB.batch([
-    env.DB.prepare("UPDATE payment_transactions SET status='held',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='paid'").bind(tx.id),
-    env.DB.prepare(`INSERT INTO payment_disputes
-      (id,mission_id,transaction_id,client_id,intervenant_id,status,reason,amount_cents)
-      SELECT ?,?,?,?,?,?,?,?
-      WHERE EXISTS (SELECT 1 FROM payment_transactions WHERE id=? AND status='held')`)
-      .bind(id,missionId,tx.id,tx.client_id,tx.intervenant_id,'open',reason,amount,tx.id),
-    env.DB.prepare(`INSERT INTO payment_audit
-      (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
-      SELECT ?, 'PAYMENT_DISPUTE_OPENED', ?, NULL, ?, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payment_disputes WHERE id=? AND status='open')`)
-      .bind(crypto.randomUUID(),tx.id,missionId,auth.user.id,JSON.stringify({amount_cents:amount,reason}),id)
-  ]);
-  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
-    return json({ok:false,error:'PAYMENT_STATE_CONFLICT',version:VERSION},409);
+  try {
+    const result = await env.DB.prepare(`INSERT INTO payment_disputes
+      (id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents)
+      SELECT ?,tx.mission_id,tx.id,tx.client_id,tx.intervenant_id,?,'open',?,?
+      FROM payment_transactions tx
+      WHERE tx.id=(
+          SELECT latest.id FROM payment_transactions latest
+          WHERE latest.mission_id=? ORDER BY latest.created_at DESC LIMIT 1
+        )
+        AND tx.status='paid'
+        AND ? <= tx.gross_cents
+        AND (?='gerante' OR tx.client_id=?)
+      LIMIT 1`)
+      .bind(id,auth.user.id,reason,amount,missionId,amount,auth.user.role,auth.user.id).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return json({ok:false,error:'PAYMENT_NOT_DISPUTABLE_OR_NOT_OWNED',version:VERSION},409);
+    }
+    return json({ok:true,version:VERSION,dispute_id:id,status:'open',payment_status:'held'},201);
+  } catch (error) {
+    console.error('PAYMENT_DISPUTE_ATOMIC_ABORTED', error?.name || 'D1_ERROR');
+    return json({ok:false,error:'PAYMENT_DISPUTE_ATOMIC_FAILED',version:VERSION},503);
   }
-  return json({ok:true,version:VERSION,dispute_id:id,status:'open',payment_status:'held'},201);
 }
 
 async function paymentAdminResolve(request, env) {
@@ -1620,6 +1681,7 @@ async function resolveOperationalActorScope(env,auth,missionId=null){
 
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const body=await readJson(request)||{};
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   const scope=await resolveOperationalActorScope(env,gate.auth,clean(body.mission_id)||null);
@@ -1631,14 +1693,21 @@ async function createOperationalCase(request, env) {
   // Case creation is never an execution approval. Even low-impact cases stay
   // open until an authenticated manager explicitly approves the action.
   const rec={...suggested,mode:'MANAGER_APPROVAL',solution:{...(suggested.solution||{}),automatic:false,requires_manager:true}};
-  const id=crypto.randomUUID();
+  const id=crypto.randomUUID(),copilotLogId=crypto.randomUUID(),journalId=crypto.randomUUID();
   const requiresManager=1;
   const status='OPEN';
-  await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,caseType,'API',phase,priority,status,rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
-  await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode).run();
-  await journal(env,'copilot',null,'CASE_CREATED','operational_case',id,'OK',{caseType,impact});
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,caseType,'API',phase,priority,status,rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager),
+    env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
+      .bind(copilotLogId,id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'copilot',null,'CASE_CREATED','operational_case',id,'OK',JSON.stringify({caseType,impact}))
+  ]);
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('OPERATIONAL_CASE_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'OPERATIONAL_CASE_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:'WAITING_MANAGER',execution_enabled:false},201);
 }
 
@@ -1748,33 +1817,72 @@ async function processActionOutbox(request, env) {
 async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {
   const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
   if(!c)return {ok:false,error:'CASE_NOT_FOUND'};
-  if(c.status==='RESOLVED')return {ok:true,already:true};
+  if(c.status==='RESOLVED')return {ok:true,already:true,status:'RESOLVED'};
+  if(c.status==='WAITING_ACTION')return {ok:true,already:true,status:'WAITING_ACTION'};
+  if(c.status==='APPROVING')return {ok:false,error:'CASE_APPROVAL_IN_PROGRESS'};
+  if(c.status!=='OPEN')return {ok:false,error:'CASE_NOT_APPROVABLE'};
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
-  const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
-  // A queued outbox row is not a completed business action. Only a trusted
-  // downstream adapter may return an explicit verified execution result.
-  const verified=businessResults.length>0 && businessResults.every(x =>
-    x?.verified===true && ['EXECUTED','COMPLETED'].includes(String(x.status||'').toUpperCase())
-  );
-  const status=verified?'RESOLVED':'WAITING_ACTION';
-  const resolution={
-    executed:verified,
-    queued:!verified,
-    automatic,
-    action:rec.action||'RESOLVE',
-    steps:rec.solution?.steps||[],
-    business_results:businessResults,
-    executed_at:verified?new Date().toISOString():null
-  };
-  await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER',verified?'COMPLETED':'QUEUED',JSON.stringify(rec),JSON.stringify(resolution),verified?new Date().toISOString():null).run();
-  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
-    .bind(status,JSON.stringify(resolution),verified?0:1,verified?new Date().toISOString():null,caseId).run();
-  await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`)
-    .bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
-  await journal(env,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolution);
-  return {ok:true,case_id:caseId,status,resolution};
+
+  // Claim the case before producing any side effects. Concurrent approvals
+  // must not enqueue or journal the same case in parallel.
+  const claim=await env.DB.prepare(`UPDATE operational_cases SET status='APPROVING',updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND status='OPEN'`).bind(caseId).run();
+  if(Number(claim?.meta?.changes||0)!==1)
+    return {ok:false,error:'CASE_APPROVAL_ALREADY_CLAIMED'};
+
+  try {
+    const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
+    // A queued outbox row is not a completed business action. Only a trusted
+    // downstream adapter may return an explicit verified execution result.
+    const verified=businessResults.length>0 && businessResults.every(x =>
+      x?.verified===true && ['EXECUTED','COMPLETED'].includes(String(x.status||'').toUpperCase())
+    );
+    const status=verified?'RESOLVED':'WAITING_ACTION';
+    const resolution={
+      executed:verified,
+      queued:!verified,
+      automatic,
+      action:rec.action||'RESOLVE',
+      steps:rec.solution?.steps||[],
+      business_results:businessResults,
+      executed_at:verified?new Date().toISOString():null
+    };
+    const resolutionJson=JSON.stringify(resolution);
+    const completedAt=verified?new Date().toISOString():null;
+    const journalId=crypto.randomUUID();
+    const writes=await env.DB.batch([
+      env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER',verified?'COMPLETED':'QUEUED',JSON.stringify(rec),resolutionJson,completedAt),
+      env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=? AND status='APPROVING'`)
+        .bind(status,resolutionJson,verified?0:1,completedAt,caseId),
+      env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`)
+        .bind(approverId,resolutionJson,caseId,caseId),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+        .bind(journalId,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolutionJson)
+    ]);
+    // The operational case, case action and audit row are mandatory.
+    // copilot_log is an optional legacy projection: a missing historical row
+    // must not roll back an otherwise valid approval and leave the case wedged.
+    const requiredWrites=[0,1,3];
+    if(!Array.isArray(writes)||writes.length!==4||
+      writes.some(x=>x?.success!==true)||
+      requiredWrites.some(i=>Number(writes[i]?.meta?.changes||0)!==1))
+      throw new Error('CASE_APPROVAL_FINALIZATION_FAILED');
+    return {ok:true,case_id:caseId,status,resolution};
+  } catch(error) {
+    // Outbox enqueue is idempotent, so a safe retry may replay it. Release only
+    // our own still-active claim; never overwrite a later state transition.
+    try {
+      const reset=await env.DB.prepare(`UPDATE operational_cases SET status='OPEN',updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='APPROVING'`).bind(caseId).run();
+      if(Number(reset?.meta?.changes||0)!==1)
+        console.error('CASE_APPROVAL_CLAIM_RELEASE_NOT_CONFIRMED');
+    } catch {
+      console.error('CASE_APPROVAL_CLAIM_RELEASE_FAILED');
+    }
+    throw error;
+  }
 }
 
 async function approveOperationalCase(request, env) {
@@ -1817,9 +1925,18 @@ async function metiers(request, env) {
 
 async function suggestMetier(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  await ensureStrategicSchema(env); await ensureOperationalSchema(env);
   const body=await readJson(request)||{};const label=clean(body.label);if(!label)return json({ok:false,error:'LABEL_REQUIRED',version:VERSION},400);
-  const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO metier_suggestions(id,label,reason,source) VALUES(?,?,?,?)').bind(id,label,clean(body.reason)||'Opportunité détectée par le Copilote',clean(body.source)||'copilot').run();
-  await journal(env,'gerante',gate.auth.user.id,'METIER_SUGGESTED','metier_suggestion',id,'OK');
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare('INSERT INTO metier_suggestions(id,label,reason,source) VALUES(?,?,?,?)').bind(id,label,clean(body.reason)||'Opportunité détectée par le Copilote',clean(body.source)||'copilot'),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'gerante',gate.auth.user.id,'METIER_SUGGESTED','metier_suggestion',id,'OK',JSON.stringify({source:clean(body.source)||'copilot'}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('METIER_SUGGESTION_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'METIER_SUGGESTION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,id,status:'proposed'},201);
 }
 
@@ -1986,6 +2103,7 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const b=await readJson(request)||{};
   const category=clean(b.category),missionId=clean(b.mission_id)||null;
   const severity=String(b.severity||'LOW').toUpperCase(),description=String(b.description||'');
@@ -1993,19 +2111,31 @@ async function complaintCreate(request, env) {
   if(category.length>80||description.length>5000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_COMPLAINT',version:VERSION},400);
   const scope=await resolveOperationalActorScope(env,gate.auth,missionId);
   if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
-  const clientType=gate.auth.user.role==='entreprise'?'B2B':'B2C';
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(id,clientType,scope.client_id,scope.company_id,scope.mission_id,category,severity,description||null).run();
+
+  // Complaint, linked operational case, Copilot recommendation and audit
+  // are one D1 batch: never leave an orphan complaint or an orphan case.
+  const complaintId=crypto.randomUUID(),caseId=crypto.randomUUID();
+  const copilotLogId=crypto.randomUUID(),journalId=crypto.randomUUID();
   const caseType=SIMPLE_CASES.has(category)?category:'reclamation_client';
-  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({
-    case_type:caseType,client_id:scope.client_id,company_id:scope.company_id,
-    intervenant_id:scope.intervenant_id,mission_id:scope.mission_id,
-    description,impact_level:severity,context:{complaint_id:id}
-  })});
-  const caseResponse=await createOperationalCase(fakeReq,env);const caseJson=await caseResponse.json();
-  if(caseJson.case_id)await env.DB.prepare('UPDATE complaints SET resolution_case_id=? WHERE id=?').bind(caseJson.case_id,id).run();
-  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null,status:'OPEN'},201);
+  const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
+  const suggested=await copilotRecommend(env,{caseType,impact:severity,phase,context:{complaint_id:complaintId}});
+  const rec={...suggested,mode:'MANAGER_APPROVAL',solution:{...(suggested.solution||{}),automatic:false,requires_manager:true}};
+  const clientType=gate.auth.user.role==='entreprise'?'B2B':'B2C';
+  const writes=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(complaintId,clientType,scope.client_id,scope.company_id,scope.mission_id,category,severity,description||null,caseId),
+    env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(caseId,caseType,'API',phase,CASE_PRIORITIES[severity]||10,'OPEN',rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,severity,description||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(rec),1),
+    env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
+      .bind(copilotLogId,caseId,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,gate.auth.user.role,gate.auth.user.id,'COMPLAINT_AND_CASE_CREATED','operational_case',caseId,'OK',JSON.stringify({complaint_id:complaintId,category,severity}))
+  ]);
+  if(!Array.isArray(writes)||writes.length!==4||writes.some(x=>x?.success!==true||Number(x?.meta?.changes||0)!==1)){
+    console.error('COMPLAINT_CASE_CREATION_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'COMPLAINT_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
+  return json({ok:true,version:VERSION,complaint_id:complaintId,resolution_case_id:caseId,copilot:rec,status:'OPEN'},201);
 }
 
 async function setPhase(request, env) {
@@ -2295,7 +2425,7 @@ async function recommendPromotions(request, env) {
 async function createPromotion(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  await ensureStrategicSchema(env); await ensureOperationalSchema(env);
 
   const b = await readJson(request) || {};
   const code = clean(b.code);
@@ -2311,29 +2441,34 @@ async function createPromotion(request, env) {
     return json({ok:false,error:'INVALID_DISCOUNT',version:VERSION},400);
   }
 
-  const id = crypto.randomUUID();
+  const id = crypto.randomUUID(),journalId=crypto.randomUUID();
   const autoApply = b.auto_apply === true ? 1 : 0;
   const requiresManager = b.requires_manager === false ? 0 : 1;
-
-  await env.DB.prepare(`INSERT INTO promotions
-    (id,code,name,type,phase,client_type,service_code,zone_code,discount_type,
-     discount_value,min_amount_cents,max_discount_cents,budget_cents,target_margin_percent,
-     intervenant_protection_cents,starts_at,ends_at,status,auto_apply,requires_manager,
-     rationale,rules_json,created_by)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(
-      id, code, name, type, phase, String(b.client_type || 'ALL').toUpperCase(),
-      clean(b.service_code)||null, clean(b.zone_code)||null,
-      String(b.discount_type || 'PERCENT').toUpperCase(), discount,
-      Number(b.min_amount_cents || 0), b.max_discount_cents == null ? null : Number(b.max_discount_cents),
-      b.budget_cents == null ? null : Number(b.budget_cents),
-      Number(b.target_margin_percent || 15), Number(b.intervenant_protection_cents || 0),
-      clean(b.starts_at) || new Date().toISOString(), clean(b.ends_at) || new Date(Date.now()+86400000).toISOString(),
-      'DRAFT', autoApply, requiresManager, clean(b.rationale)||null,
-      JSON.stringify(b.rules || {}), gate.auth.user.id
-    ).run();
-
-  await journal(env, 'gerante', gate.auth.user.id, 'PROMOTION_CREATED', 'promotion', id, 'OK', {code,type,phase});
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO promotions
+      (id,code,name,type,phase,client_type,service_code,zone_code,discount_type,
+       discount_value,min_amount_cents,max_discount_cents,budget_cents,target_margin_percent,
+       intervenant_protection_cents,starts_at,ends_at,status,auto_apply,requires_manager,
+       rationale,rules_json,created_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(
+        id, code, name, type, phase, String(b.client_type || 'ALL').toUpperCase(),
+        clean(b.service_code)||null, clean(b.zone_code)||null,
+        String(b.discount_type || 'PERCENT').toUpperCase(), discount,
+        Number(b.min_amount_cents || 0), b.max_discount_cents == null ? null : Number(b.max_discount_cents),
+        b.budget_cents == null ? null : Number(b.budget_cents),
+        Number(b.target_margin_percent || 15), Number(b.intervenant_protection_cents || 0),
+        clean(b.starts_at) || new Date().toISOString(), clean(b.ends_at) || new Date(Date.now()+86400000).toISOString(),
+        'DRAFT', autoApply, requiresManager, clean(b.rationale)||null,
+        JSON.stringify(b.rules || {}), gate.auth.user.id
+      ),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'gerante',gate.auth.user.id,'PROMOTION_CREATED','promotion',id,'OK',JSON.stringify({code,type,phase}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('PROMOTION_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'PROMOTION_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,promotion_id:id,status:'DRAFT'},201);
 }
 
@@ -2352,7 +2487,7 @@ async function promotionList(request, env) {
 async function activatePromotion(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  await ensureStrategicSchema(env); await ensureOperationalSchema(env);
   const b = await readJson(request) || {};
   if (!b.promotion_id) return json({ok:false,error:'PROMOTION_ID_REQUIRED',version:VERSION},400);
 
@@ -2363,8 +2498,19 @@ async function activatePromotion(request, env) {
     return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
   }
 
-  await env.DB.prepare(`UPDATE promotions SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(p.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'PROMOTION_ACTIVATED','promotion',p.id,'OK',{code:p.code});
+  const journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`UPDATE promotions SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='DRAFT'`).bind(p.id),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`)
+      .bind(journalId,'gerante',gate.auth.user.id,'PROMOTION_ACTIVATED','promotion',p.id,'OK',JSON.stringify({code:p.code}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)){
+    console.error('PROMOTION_ACTIVATION_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'PROMOTION_ACTIVATION_UNAVAILABLE',version:VERSION},503);
+  }
+  if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1)
+    return json({ok:false,error:'PROMOTION_STATE_CONFLICT',version:VERSION},409);
   return json({ok:true,version:VERSION,promotion_id:p.id,status:'ACTIVE'},200);
 }
 
@@ -2434,6 +2580,11 @@ async function handleStrategic(request, env) {
 
 async function ensureOperationalSchema(env) {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS activity_journal (
+      id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
+      entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
     `CREATE TABLE IF NOT EXISTS action_outbox (
       id TEXT PRIMARY KEY, case_id TEXT, action_type TEXT NOT NULL, entity_type TEXT,
       entity_id TEXT, idempotency_key TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'PENDING',
@@ -2453,6 +2604,7 @@ async function ensureOperationalSchema(env) {
     `CREATE TABLE IF NOT EXISTS loyalty_events (
       id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, event_type TEXT NOT NULL,
       points INTEGER NOT NULL DEFAULT 0, amount_cents INTEGER NOT NULL DEFAULT 0,
+      actor_id TEXT, idempotency_key TEXT,
       metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE TABLE IF NOT EXISTS loyalty_balances (
@@ -2491,6 +2643,22 @@ async function ensureOperationalSchema(env) {
     )`
   ];
   for (const sql of statements) await env.DB.prepare(sql).run();
+  const loyaltyInfo = await env.DB.prepare('PRAGMA table_info(loyalty_events)').all();
+  let loyaltyColumns = (loyaltyInfo.results || []).map(x => String(x.name));
+  if (!loyaltyColumns.includes('actor_id')) {
+    await env.DB.prepare('ALTER TABLE loyalty_events ADD COLUMN actor_id TEXT').run();
+    loyaltyColumns.push('actor_id');
+  }
+  if (!loyaltyColumns.includes('idempotency_key')) {
+    await env.DB.prepare('ALTER TABLE loyalty_events ADD COLUMN idempotency_key TEXT').run();
+    loyaltyColumns.push('idempotency_key');
+  }
+  await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_events_actor_idempotency
+    ON loyalty_events(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL`).run();
+  // Normalize nullable tenant keys so SQLite cannot create duplicate (client, company) balances.
+  // Existing duplicates intentionally fail closed; they require audited reconciliation.
+  await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_balances_scope_unique
+    ON loyalty_balances(COALESCE(client_id, X'00'), COALESCE(company_id, X'00'))`).run();
   const actionInfo = await env.DB.prepare('PRAGMA table_info(action_outbox)').all();
   const actionColumns = (actionInfo.results || []).map(x => String(x.name));
   if (!actionColumns.includes('case_id')) await env.DB.prepare('ALTER TABLE action_outbox ADD COLUMN case_id TEXT').run();
@@ -2600,20 +2768,80 @@ async function scoreClients(request, env) {
 async function loyaltyUpdate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env);
-  const b=await readJson(request)||{}; if(!b.client_id&&!b.company_id)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
-  const points=Math.max(-100000,Math.min(100000,Number(b.points||0)));
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,metadata_json) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,b.client_id||null,b.company_id||null,b.event_type||'MANUAL',points,Number(b.amount_cents||0),JSON.stringify(b)).run();
-  const existing=await env.DB.prepare('SELECT * FROM loyalty_balances WHERE client_id IS ? AND company_id IS ? LIMIT 1').bind(b.client_id||null,b.company_id||null).first();
-  const total=Number(existing?.points||0)+points;
-  const tier=total>=1000?'PLATINUM':total>=500?'GOLD':total>=200?'SILVER':'STANDARD';
-  if(existing) await env.DB.prepare(`UPDATE loyalty_balances SET points=?,tier=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(total,tier,existing.id).run();
-  else await env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),b.client_id||null,b.company_id||null,total,tier).run();
-  await journal(env,'gerante',gate.auth.user.id,'LOYALTY_UPDATED','client',b.client_id||b.company_id,'OK',{points,tier});
-  return json({ok:true,version:VERSION,points:total,tier});
-}
+  const b=await readJson(request)||{};
+  const clientId=clean(b.client_id)||null,companyId=clean(b.company_id)||null;
+  if(!clientId&&!companyId)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
 
+  // A stable caller key makes retries safe after a lost response.
+  const idempotencyKey=clean(request.headers.get('Idempotency-Key')||b.idempotency_key);
+  if(typeof idempotencyKey!=='string'||idempotencyKey.length<8||idempotencyKey.length>200)
+    return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
+  const idempotencyHash=await sha256Base64url(idempotencyKey);
+
+  const pointsInput=b.points===undefined?0:Number(b.points);
+  const amountInput=b.amount_cents===undefined?0:Number(b.amount_cents);
+  if(!Number.isSafeInteger(pointsInput)||pointsInput < -100000||pointsInput > 100000||
+     !Number.isSafeInteger(amountInput)||amountInput<0)
+    return json({ok:false,error:'INVALID_LOYALTY_ADJUSTMENT',version:VERSION},400);
+  const points=pointsInput,id=crypto.randomUUID(),balanceId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const eventType=clean(b.event_type)||'MANUAL';
+  if(eventType.length>40)return json({ok:false,error:'INVALID_LOYALTY_EVENT_TYPE',version:VERSION},400);
+  const actorId=gate.auth.user.id;
+  const metadata={source:'authenticated-api',actor_role:gate.auth.user.role};
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,actor_id,idempotency_key,metadata_json)
+      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`)
+      .bind(id,clientId,companyId,eventType,points,amountInput,actorId,idempotencyHash,JSON.stringify(metadata)),
+    env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier)
+      SELECT ?,?,?,0,'STANDARD'
+      WHERE EXISTS (SELECT 1 FROM loyalty_events WHERE id=?)
+        AND NOT EXISTS (SELECT 1 FROM loyalty_balances WHERE client_id IS ? AND company_id IS ?)`)
+      .bind(balanceId,clientId,companyId,id,clientId,companyId),
+    env.DB.prepare(`UPDATE loyalty_balances SET points=points+?,
+      tier=CASE WHEN points+?>=1000 THEN 'PLATINUM' WHEN points+?>=500 THEN 'GOLD'
+        WHEN points+?>=200 THEN 'SILVER' ELSE 'STANDARD' END,
+      updated_at=CURRENT_TIMESTAMP
+      WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1)
+        AND EXISTS (SELECT 1 FROM loyalty_events WHERE id=?)`)
+      .bind(points,points,points,points,clientId,companyId,id),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,'OK',? WHERE EXISTS (SELECT 1 FROM loyalty_events WHERE id=?)`)
+      .bind(journalId,gate.auth.user.role,actorId,'LOYALTY_UPDATED','loyalty_balance',clientId||companyId,JSON.stringify({points,event_id:id}),id)
+  ]);
+
+  if(!Array.isArray(results)||results.length!==4||results.some(r=>r?.success!==true)||
+     ![0,1].includes(Number(results[0]?.meta?.changes||0))||
+     ![0,1].includes(Number(results[1]?.meta?.changes||0))||
+     ![0,1].includes(Number(results[2]?.meta?.changes||0))||
+     ![0,1].includes(Number(results[3]?.meta?.changes||0))){
+    console.error('LOYALTY_UPDATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
+  }
+
+  if(Number(results[0]?.meta?.changes||0)===0){
+    const prior=await env.DB.prepare(`SELECT client_id,company_id,event_type,points,amount_cents
+      FROM loyalty_events WHERE actor_id=? AND idempotency_key=? LIMIT 1`).bind(actorId,idempotencyHash).first();
+    if(!prior)return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+    if((prior.client_id||null)!==clientId||(prior.company_id||null)!==companyId||
+       prior.event_type!==eventType||Number(prior.points)!==points||Number(prior.amount_cents)!==amountInput)
+      return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
+    const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
+      WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
+    if(!balance||!Number.isSafeInteger(Number(balance.points)))
+      return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+    return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier,idempotent_replay:true});
+  }
+
+  if(Number(results[2]?.meta?.changes||0)!==1||Number(results[3]?.meta?.changes||0)!==1){
+    console.error('LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY');
+    return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
+  }
+  const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
+    WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
+  if(!balance||!Number.isSafeInteger(Number(balance.points)))
+    return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+  return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier,idempotent_replay:false});
+}
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env); const b=await readJson(request)||{};
@@ -2626,9 +2854,17 @@ async function qualityCreate(request, env) {
   const category=clean(b.category)||'GENERAL',comment=String(b.comment||'');
   const severity=String(b.severity||'LOW').toUpperCase();
   if(category.length>80||comment.length>2000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_QUALITY_EVENT',version:VERSION},400);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,scope.mission_id,scope.client_id,scope.company_id,scope.intervenant_id,rating,category,comment,severity,JSON.stringify({source:'authenticated-api',actor_role:gate.auth.user.role})).run();
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,scope.mission_id,scope.client_id,scope.company_id,scope.intervenant_id,rating,category,comment,severity,JSON.stringify({source:'authenticated-api',actor_role:gate.auth.user.role})),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,gate.auth.user.role,gate.auth.user.id,'QUALITY_EVENT_CREATED','quality_event',id,'OK',JSON.stringify({mission_id:scope.mission_id,severity,category}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('QUALITY_EVENT_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'QUALITY_EVENT_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,id});
 }
 
@@ -2837,25 +3073,54 @@ async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
 async function processBackgroundJobs(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureFinalHardeningSchema(env); await ensureOperationalSchema(env);
-  const rows=await env.DB.prepare(`SELECT * FROM background_jobs WHERE status='PENDING' AND run_after<=CURRENT_TIMESTAMP ORDER BY created_at LIMIT 25`).all();
+  // Expired RUNNING jobs are reclaimable only with a fresh fencing token.
+  // Jobs that exhausted their retry budget are terminally failed first.
+  await env.DB.prepare(`UPDATE background_jobs SET status='FAILED',last_error='JOB_LEASE_EXPIRED_MAX_ATTEMPTS',updated_at=CURRENT_TIMESTAMP
+    WHERE status='RUNNING' AND locked_at<=datetime('now','-30 minutes') AND attempts>=max_attempts`).run();
+  const rows=await env.DB.prepare(`SELECT * FROM background_jobs
+    WHERE (status='PENDING' AND run_after<=CURRENT_TIMESTAMP AND attempts<max_attempts)
+       OR (status='RUNNING' AND locked_at<=datetime('now','-30 minutes') AND attempts<max_attempts)
+    ORDER BY created_at LIMIT 25`).all();
   const results=[];
   for(const job of rows.results||[]) {
+    const claimToken=crypto.randomUUID();
+    const claimJson=JSON.stringify({claim_token:claimToken});
     try {
-      await env.DB.prepare(`UPDATE background_jobs SET status='RUNNING',locked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'`).bind(job.id).run();
+      const claim=await env.DB.prepare(`UPDATE background_jobs SET status='RUNNING',locked_at=CURRENT_TIMESTAMP,
+        result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND attempts<max_attempts AND
+          ((status='PENDING' AND run_after<=CURRENT_TIMESTAMP) OR
+           (status='RUNNING' AND locked_at<=datetime('now','-30 minutes')))`)
+        .bind(claimJson,job.id).run();
+      if(Number(claim?.meta?.changes||0)!==1) {
+        results.push({id:job.id,status:'ALREADY_CLAIMED_OR_CHANGED'});
+        continue;
+      }
+      const attempt=Number(job.attempts||0)+1;
       let result={performed:false,reason:'JOB_TYPE_NOT_IMPLEMENTED'};
       const payload=JSON.parse(job.payload_json||'{}');
-      if(job.job_type==='PROCESS_ACTION_OUTBOX') result={performed:true,delegation:'Use /api/ops/outbox/process'};
+      // A route hand-off is not execution. Keep delegated jobs visibly pending
+      // until the dedicated endpoint has actually completed and recorded its work.
+      if(job.job_type==='PROCESS_ACTION_OUTBOX') result={performed:false,reason:'OUTBOX_PROCESSOR_DELEGATION_REQUIRED',delegation:'/api/ops/outbox/process'};
       else if(job.job_type==='PRODUCTION_AUDIT') result=await productionConfigCheck(env,{persist:true});
-      else if(job.job_type==='COPILOT_BRIEFING') result={performed:true,delegation:'Use /api/copilot/briefing'};
+      else if(job.job_type==='COPILOT_BRIEFING') result={performed:false,reason:'BRIEFING_ENDPOINT_DELEGATION_REQUIRED',delegation:'/api/copilot/briefing'};
       const done=result.performed===true || result.overall===true;
-      await env.DB.prepare(`UPDATE background_jobs SET status=?,result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,completed_at=? WHERE id=?`)
-        .bind(done?'DONE':'WAITING_PROVIDER',JSON.stringify(result),done?new Date().toISOString():null,job.id).run();
+      const finalized=await env.DB.prepare(`UPDATE background_jobs SET status=?,result_json=?,last_error=NULL,
+        updated_at=CURRENT_TIMESTAMP,completed_at=? WHERE id=? AND status='RUNNING' AND result_json=?`)
+        .bind(done?'DONE':'WAITING_PROVIDER',JSON.stringify(result),done?new Date().toISOString():null,job.id,claimJson).run();
+      if(Number(finalized?.meta?.changes||0)!==1) {
+        results.push({id:job.id,status:'LEASE_LOST_OR_ALREADY_FINALIZED'});
+        continue;
+      }
       results.push({id:job.id,status:done?'DONE':'WAITING_PROVIDER',result});
     } catch(e) {
-      const attempts=Number(job.attempts||0)+1;
-      const status=attempts>=Number(job.max_attempts||5)?'FAILED':'PENDING';
-      await env.DB.prepare(`UPDATE background_jobs SET status=?,attempts=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,attempts,String(e.message||e),job.id).run();
-      results.push({id:job.id,status,error:String(e.message||e)});
+      const attempt=Number(job.attempts||0)+1;
+      const status=attempt>=Number(job.max_attempts||5)?'FAILED':'PENDING';
+      const failed=await env.DB.prepare(`UPDATE background_jobs SET status=?,last_error=?,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='RUNNING' AND result_json=?`)
+        .bind(status,String(e.message||e),job.id,claimJson).run();
+      const changed=Number(failed?.meta?.changes||0)===1;
+      results.push({id:job.id,status:changed?status:'LEASE_LOST_OR_ALREADY_FINALIZED',...(changed?{error:String(e.message||e)}:{})});
     }
   }
   await journal(env,'gerante',gate.auth.user.id,'BACKGROUND_JOBS_PROCESSED','system',null,'OK',{count:results.length});
@@ -2890,6 +3155,7 @@ function securityOriginAllowed(request,env){
 async function ensureCommercialRecruitmentSchema(env){
   if(!env.DB) throw new Error('DATABASE_REQUIRED');
   const sql=[
+    `CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL, entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS commercial_prospects (
       id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'B2B', company_name TEXT, contact_name TEXT,
       email TEXT, phone TEXT, website TEXT, sector TEXT, city TEXT, postal_code TEXT,
@@ -2988,11 +3254,18 @@ function makeSalesKit(body){
 
 async function commercialProspectCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
-  const id=crypto.randomUUID(); const kind=String(b?.kind||'B2B').toUpperCase();
+  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request)||{};
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const kind=String(b?.kind||'B2B').toUpperCase();
   const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
-  await env.DB.prepare(`INSERT INTO commercial_prospects(id,kind,company_name,contact_name,email,phone,website,sector,city,postal_code,source,need,estimated_potential_cents,score,next_action,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,kind,clean(b?.company_name)||null,clean(b?.contact_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.website)||null,clean(b?.sector)||null,clean(b?.city)||null,clean(b?.postal_code)||null,clean(b?.source)||'COPILOTE',clean(b?.need)||null,Number.isFinite(Number(b?.estimated_potential_cents))?Math.max(0,Math.round(Number(b.estimated_potential_cents))):null,score,clean(b?.next_action)||'PREMIER_CONTACT',clean(b?.notes)||null).run();
-  await journal(env,'gerante',gate.auth.user.id,'PROSPECT_CREATED','commercial_prospect',id,'OK',{kind,score});
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO commercial_prospects(id,kind,company_name,contact_name,email,phone,website,sector,city,postal_code,source,need,estimated_potential_cents,score,next_action,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,kind,clean(b?.company_name)||null,clean(b?.contact_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.website)||null,clean(b?.sector)||null,clean(b?.city)||null,clean(b?.postal_code)||null,clean(b?.source)||'COPILOTE',clean(b?.need)||null,Number.isFinite(Number(b?.estimated_potential_cents))?Math.max(0,Math.round(Number(b.estimated_potential_cents))):null,score,clean(b?.next_action)||'PREMIER_CONTACT',clean(b?.notes)||null),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`).bind(journalId,'gerante',gate.auth.user.id,'PROSPECT_CREATED','commercial_prospect',id,'OK',JSON.stringify({kind,score}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('COMMERCIAL_PROSPECT_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'COMMERCIAL_PROSPECT_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,prospect_id:id,score,next_action:clean(b?.next_action)||'PREMIER_CONTACT'},201);
 }
 
@@ -3029,11 +3302,16 @@ async function recruitmentCandidateCreate(request,env){
   const radiusInput=b?.radius_km===undefined||b.radius_km===null||b.radius_km===''?null:Number(b.radius_km);
   if(radiusInput!==null&&(!Number.isFinite(radiusInput)||radiusInput<0||radiusInput>500)) return json({ok:false,error:'INVALID_CANDIDATE_RADIUS',version:VERSION},400);
   const id=crypto.randomUUID(),metierCode=clean(b?.metier_code)||null;
-  await env.DB.batch([
+  const taskId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,fullName,email,clean(b?.phone)||null,metierCode,clean(b?.city)||null,radiusInput,JSON.stringify(qualifications),score,clean(b?.notes)||null),
-    env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,metierCode,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${fullName} puis vérifier identité, qualifications et documents.`)
+    env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(taskId,id,metierCode,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${fullName} puis vérifier identité, qualifications et documents.`),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`).bind(journalId,'gerante',gate.auth.user.id,'RECRUITMENT_CANDIDATE_CREATED','recruitment_candidate',id,'OK',JSON.stringify({score}))
   ]);
-  await journal(env,'gerante',gate.auth.user.id,'RECRUITMENT_CANDIDATE_CREATED','recruitment_candidate',id,'OK',{score});
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('RECRUITMENT_CANDIDATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'RECRUITMENT_CANDIDATE_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,candidate_id:id,score,next_step:'SCREENING_AND_DOCUMENT_CHECK'},201);
 }
 
@@ -3063,6 +3341,11 @@ async function growthDashboard(request,env){
 async function ensureFinanceWorkspaceSchema(env) {
   if (!env.DB) throw new Error('DATABASE_REQUIRED');
   const sql = [
+    `CREATE TABLE IF NOT EXISTS activity_journal (
+      id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
+      entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
     `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -3304,10 +3587,17 @@ async function financeExport(request,env) {
     motif:x.reason||''
   }));
   const summary=financeSummaryFromRows({payments,ledger},auth.user);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,format,start,end,data.length).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.user.role,format,start,end,data.length),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',JSON.stringify({format,row_count:data.length,from:start,to:end}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('FINANCE_EXPORT_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_EXPORT_LOG_UNAVAILABLE',version:VERSION},503);
+  }
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
   if(format==='html') {
@@ -3336,10 +3626,17 @@ async function financeEntryCreate(request,env) {
   const amount=typeof amountInput==='number' && Number.isFinite(amountInput) && Number.isSafeInteger(Math.round(amountInput*100)) ? Math.round(amountInput*100) : NaN;
   const direction=String(b.direction||'').toUpperCase();
   if(!Number.isSafeInteger(amount)||amount<=0||!clean(b.entry_type)||!['IN','OUT'].includes(direction)) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',JSON.stringify({entry_type:b.entry_type}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('FINANCE_ENTRY_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_ENTRY_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3353,10 +3650,17 @@ async function financeProblemCreate(request,env) {
   if(amountCents!==null&&(!Number.isSafeInteger(amountCents)||amountCents<0)) return json({ok:false,error:'INVALID_FINANCE_CASE_AMOUNT',version:VERSION},400);
   const metadata=b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{};
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,amountCents,clean(b.reference_id)||null,JSON.stringify(metadata)).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,amountCents,clean(b.reference_id)||null,JSON.stringify(metadata)),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,JSON.stringify({issue_type:issueType,auto}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('FINANCE_PROBLEM_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_PROBLEM_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
 
@@ -3375,9 +3679,22 @@ async function financeProblemResolve(request,env) {
   if(['RESOLVED','CANCELLED'].includes(String(row.status||'').toUpperCase())) return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status).run();
-  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  const journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (
+        SELECT 1 FROM finance_resolution_cases WHERE id=? AND status=?
+      )`).bind(journalId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}),id,row.status),
+    env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status)
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)){
+    console.error('FINANCE_PROBLEM_RESOLVE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_PROBLEM_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  }
+  if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1){
+    console.error('FINANCE_PROBLEM_RESOLVE_STATE_CONFLICT');
+    return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
+  }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
@@ -3634,6 +3951,11 @@ async function ensureProcheliaMasterComplementSchema(env){
     `CREATE TABLE IF NOT EXISTS interface_profiles (id TEXT PRIMARY KEY, role TEXT NOT NULL UNIQUE, config_json TEXT NOT NULL, version TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS support_cases (id TEXT PRIMARY KEY, source_role TEXT NOT NULL, requester_id TEXT, company_id TEXT, mission_id TEXT, complaint_id TEXT, category TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'LOW', status TEXT NOT NULL DEFAULT 'OPEN', description TEXT, proposed_resolution TEXT, resolution TEXT, requires_manager INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT)`,
     `CREATE TABLE IF NOT EXISTS support_case_events (id TEXT PRIMARY KEY, case_id TEXT NOT NULL, actor_role TEXT, actor_id TEXT, event_type TEXT NOT NULL, details_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS activity_journal (
+      id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
+      entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
     `CREATE TABLE IF NOT EXISTS copilot_resolution_rules (id TEXT PRIMARY KEY, scenario_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL, severity TEXT NOT NULL, auto_allowed INTEGER NOT NULL DEFAULT 0, manager_approval_required INTEGER NOT NULL DEFAULT 1, steps_json TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE INDEX IF NOT EXISTS idx_support_cases_status ON support_cases(status,severity,created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_support_case_events_case ON support_case_events(case_id,created_at)`,
@@ -3689,11 +4011,6 @@ async function supportAuth(request,env){
   const role=supportRoleNormalize(auth.user.role);
   if(!supportRoleAllowed(role)) return {response:json({ok:false,error:'FORBIDDEN',version:VERSION},403)};
   return {auth,role};
-}
-
-async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
-  await env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json) VALUES(?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),caseId,actorRole||null,actorId||null,eventType,JSON.stringify(details||{})).run();
 }
 
 async function brandIdentityEndpoint(request,env){
@@ -3774,36 +4091,65 @@ async function supportCreate(request,env){
   if(a.role==='SOCIETE'&&!companyId) return json({ok:false,error:'COMPANY_CONTEXT_REQUIRED',version:VERSION},400);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
-  const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
-  const id=crypto.randomUUID();
+  const id=crypto.randomUUID(),eventId=crypto.randomUUID(),journalId=crypto.randomUUID();
   let proposed={steps:['collect_evidence','manager_review_required','notify','audit']};
   if(rule){try{const parsed=JSON.parse(rule.steps_json||'[]');if(Array.isArray(parsed))proposed={steps:parsed};else if(Array.isArray(parsed?.steps))proposed={steps:parsed.steps};}catch(_){/* Corrupt rule data must fall back to the conservative manager-review plan. */}}
-  await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,companyId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
-  await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
-  let autoResult=null;
-  if(auto){
-    autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+  const initialStatus='OPEN';
+  const requiresManager=1; // No trusted downstream executor is wired; every case remains reviewable.
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,a.role,a.auth.user.id,companyId,missionId,complaintId,category,severity,initialStatus,clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager),
+    env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json)
+      SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM support_cases WHERE id=?)`)
+      .bind(eventId,id,a.role,a.auth.user.id,'CREATED',JSON.stringify({scenario,auto,requiresManager}),id),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,'OK',? WHERE EXISTS (SELECT 1 FROM support_cases WHERE id=?)`)
+      .bind(journalId,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,JSON.stringify({scenario,severity,auto}),id)
+  ]);
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true)||results.some(r=>Number(r?.meta?.changes||0)!==1)){
+    console.error('SUPPORT_CASE_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'SUPPORT_CASE_CREATE_UNAVAILABLE',version:VERSION},503);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_triage:!!auto,automatic_resolution:false,auto_result:autoResult,manager_approval_required:true});
+  let autoResult=null;
+  if(auto) autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_triage:!!autoResult?.ok,automatic_resolution:false,auto_result:autoResult,manager_approval_required:true});
 }
 
 async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
-  // Never trust caller-supplied completion claims from the requester payload.
-  // No authenticated downstream executor is wired here.
-  // Keep the case open until a manager explicitly reviews and resolves it.
+  // No trusted downstream executor exists: triage can only move to a manager-review state.
   const resolution={
     scenario,
     actions:['verify_context','manager_review_required','notify_requester','journal'],
     status:'ACTION_REQUIRED'
   };
-  await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL,requires_manager=1 WHERE id=?`)
-    .bind(JSON.stringify(resolution),caseId).run();
-  await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
-  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
+  const eventId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  let results;
+  try{
+    results=await env.DB.batch([
+      env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL,requires_manager=1 WHERE id=? AND status='OPEN'`)
+        .bind(JSON.stringify(resolution),caseId),
+      env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json)
+        SELECT ?,?,?,?,?,? WHERE changes()=1`)
+        .bind(eventId,caseId,actorRole||null,actorId||null,'AUTO_CHECKED_WAITING_ACTION',JSON.stringify(resolution)),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+        SELECT ?,?,?,?,?,?,'WAITING_ACTION',? WHERE EXISTS (SELECT 1 FROM support_case_events WHERE id=?)`)
+        .bind(journalId,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,JSON.stringify({scenario}),eventId)
+    ]);
+  }catch(error){
+    console.error('SUPPORT_CASE_AUTO_TRIAGE_ATOMIC_BATCH_FAILED');
+    return {ok:false,status:'REVIEW_PENDING',reason:'ATOMIC_TRIAGE_UPDATE_FAILED'};
+  }
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true)){
+    console.error('SUPPORT_CASE_AUTO_TRIAGE_ATOMIC_BATCH_FAILED');
+    return {ok:false,status:'REVIEW_PENDING',reason:'ATOMIC_TRIAGE_UPDATE_FAILED'};
+  }
+  if(Number(results[0]?.meta?.changes||0)!==1) return {ok:false,status:'REVIEW_PENDING',reason:'CASE_STATE_CONFLICT'};
+  if(Number(results[1]?.meta?.changes||0)!==1||Number(results[2]?.meta?.changes||0)!==1){
+    console.error('SUPPORT_CASE_AUTO_TRIAGE_AUDIT_INCOMPLETE');
+    return {ok:false,status:'REVIEW_PENDING',reason:'ATOMIC_TRIAGE_AUDIT_INCOMPLETE'};
+  }
   return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'TRUSTED_DOWNSTREAM_EXECUTION_NOT_IMPLEMENTED'};
 }
 
@@ -3831,10 +4177,29 @@ async function supportResolve(request,env){
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   if(['RESOLVED','CANCELLED'].includes(String(row.status||'').toUpperCase())) return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
   const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
-  const update=await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND status=?`).bind(resolution,id,row.status).run();
-  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
-  await supportEvent(env,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution});
+  const eventId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  let results;
+  try{
+    results=await env.DB.batch([
+      env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND status=? AND status NOT IN ('RESOLVED','CANCELLED')`).bind(resolution,id,row.status),
+      env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json)
+        SELECT ?,?,?,?,?,? WHERE changes()=1`)
+        .bind(eventId,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',JSON.stringify({resolution})),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+        SELECT ?,?,?,?,?,?,'RESOLVED',? WHERE EXISTS (SELECT 1 FROM support_case_events WHERE id=?)`)
+        .bind(journalId,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,JSON.stringify({resolution}),eventId)
+    ]);
+  }catch(error){
+    console.error('SUPPORT_CASE_RESOLVE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'SUPPORT_CASE_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  }
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true))
+    return json({ok:false,error:'SUPPORT_CASE_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  if(Number(results[0]?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
+  if(Number(results[1]?.meta?.changes||0)!==1||Number(results[2]?.meta?.changes||0)!==1){
+    console.error('SUPPORT_CASE_RESOLVE_AUDIT_INCOMPLETE');
+    return json({ok:false,error:'SUPPORT_CASE_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
 }
 
