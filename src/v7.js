@@ -1398,18 +1398,24 @@ function v7PreMissionCheck({
     }
   }
 
-  if (payment) {
-    // A caller-supplied payment object is not proof of PSP settlement.
-    // Keep the pre-mission gate closed until server-side verified settlement
-    // evidence is connected to this mission.
-    checks.push(
-      v7Result(
-        false,
-        { paymentConfirmed: false },
-        "PSP_VERIFIED_SETTLEMENT_REQUIRED"
-      )
-    );
-  }
+  // This helper only receives caller-controlled data. It has no trusted
+  // server-side mission record or reconciled PSP settlement evidence, so it
+  // must never issue a positive mission authorization (including for an
+  // empty payload or when the caller omits payment entirely).
+  checks.push(
+    v7Result(
+      false,
+      { missionAuthorized: false },
+      "SERVER_SIDE_MISSION_VALIDATION_REQUIRED"
+    )
+  );
+  checks.push(
+    v7Result(
+      false,
+      { paymentConfirmed: false },
+      "PSP_VERIFIED_SETTLEMENT_REQUIRED"
+    )
+  );
 
   const failed =
     checks.filter(
