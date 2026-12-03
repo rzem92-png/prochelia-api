@@ -149,3 +149,11 @@ test("client and worker payment reads resolve ownership through their profile ro
   assert.match(body, /where = '1=0'/);
   assert.doesNotMatch(body, /where = 'intervenant_id=\?'|where = 'client_id=\?'/);
 });
+
+test("payment ownership joins qualify all selected transaction columns to avoid ambiguous SQL", () => {
+  const start = source.indexOf("async function financeRowsForUser(env, user) {");
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
+  const body = source.slice(start, end);
+  assert.match(body, /SELECT p\.id,p\.mission_id,p\.client_id,p\.intervenant_id/);
+  assert.match(body, /ORDER BY p\.created_at DESC/);
+});
