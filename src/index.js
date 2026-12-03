@@ -3280,7 +3280,12 @@ async function financeExport(request,env) {
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
   if(!['csv','json','html'].includes(format)) return json({ok:false,error:'UNSUPPORTED_EXPORT_FORMAT',version:VERSION},400);
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const validDate=value=>!value || (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/.test(value) && !Number.isNaN(Date.parse(value)));
+  const validDate=value=>{
+    if(!value) return true;
+    const match=/^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/.exec(value);
+    if(!match||Number.isNaN(Date.parse(value))) return false;
+    return new Date(`${match[1]}T00:00:00Z`).toISOString().slice(0,10)===match[1];
+  };
   if(!validDate(start)||!validDate(end)||(start&&end&&Date.parse(start)>Date.parse(end))) return json({ok:false,error:'INVALID_EXPORT_PERIOD',version:VERSION},400);
   const rows=await financeRowsForUser(env,auth.user);
   const startMs=start?Date.parse(start):null;
