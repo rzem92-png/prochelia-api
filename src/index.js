@@ -1312,7 +1312,8 @@ async function paymentWebhook(request, env) {
   const provider = clean(event?.provider) || paymentProvider(env);
   if (provider !== paymentProvider(env)) return json({ok:false,error:'WEBHOOK_PROVIDER_MISMATCH',version:VERSION},400);
   const eventId = clean(event?.id), type = clean(event?.type);
-  if (!eventId || !type || typeof event !== 'object' || Array.isArray(event)) {
+  if (!eventId || eventId.length>200 || !type || type.length>64 || provider.length>64 ||
+      typeof event !== 'object' || Array.isArray(event)) {
     return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
   }
   // Do not accept financial state transitions until the settlement ledger can
@@ -1327,19 +1328,19 @@ async function paymentWebhook(request, env) {
   await ensurePaymentSchema(env);
   const payloadHash=await sha256Base64url(raw);
   const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_events (id,provider,event_id,event_type,signature_valid,payload_hash) VALUES (?,?,?,?,1,?)`).bind(crypto.randomUUID(),provider,eventId,type,payloadHash).run();
+  const auditId=`psp-webhook:${provider}:${eventId}`;
   if(!inserted.meta?.changes) {
-    const prior=await env.DB.prepare('SELECT event_type,payload_hash FROM payment_webhook_events WHERE provider=? AND event_id=? LIMIT 1').bind(provider,eventId).first();
+    const prior=await env.DB.prepare('SELECT event_type,payload_hash,processed FROM payment_webhook_events WHERE provider=? AND event_id=? LIMIT 1').bind(provider,eventId).first();
     if(!prior) return json({ok:false,error:'WEBHOOK_DEDUP_STATE_UNAVAILABLE',version:VERSION,retryable:true},503);
     if(prior.event_type!==type || prior.payload_hash!==payloadHash) {
       return json({ok:false,error:'WEBHOOK_EVENT_ID_PAYLOAD_CONFLICT',version:VERSION},409);
     }
+    const audit=await env.DB.prepare("SELECT id FROM payment_audit WHERE id=? AND event_type='PSP_WEBHOOK_PROCESSED' AND result='OK' LIMIT 1").bind(auditId).first();
+    if(Number(prior.processed)!==1 || !audit) return json({ok:false,error:'WEBHOOK_AUDIT_INTEGRITY_FAILURE',version:VERSION,retryable:true},503);
     return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
   }
-  // Non-financial notifications may be recorded. Financial events have already
-  // returned 503 above until an atomic PSP-to-ledger settlement adapter exists.
-  const txId=clean(event?.data?.transaction_id), payoutId=clean(event?.data?.payout_id);
-  await env.DB.prepare('UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=?').bind(provider,eventId).run();
-  await paymentAudit(env,'PSP_WEBHOOK_PROCESSED',{transaction_id:txId,payout_id:payoutId,metadata:{provider,event_id:eventId,event_type:type}},'OK');
+  // The AFTER INSERT trigger commits the processed marker and audit row in the
+  // same SQLite statement. Financial events were rejected above.
   return json({ok:true,version:VERSION,processed:true,event_id:eventId},200);
 }
 
