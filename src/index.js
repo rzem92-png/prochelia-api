@@ -3799,7 +3799,10 @@ async function productionRateLimit(request,env){
     path==='/api/complaints' ||
     path==='/api/jobs/process' ||
     path==='/api/system/backup/run';
-  const limit=sensitive ? 20 : 120;
+  const limit =
+    path === '/api/auth/login' ? 10 :
+    path === '/api/auth/bootstrap' ? 5 :
+    sensitive ? 20 : 120;
   const windowSeconds=60;
   const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
   const subject=await productionSubjectHash(request,path);
