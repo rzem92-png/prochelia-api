@@ -3168,11 +3168,11 @@ async function financeRowsForUser(env, user) {
   // into plausible-looking zero balances. Every source is required; any
   // failed query rejects the whole read and lets the outer handler fail closed.
   const paymentResult = await env.DB.prepare(
-    `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
-            provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
-            provider_payment_id,provider_payout_id,reason,created_at,updated_at
+    `SELECT p.id,p.mission_id,p.client_id,p.intervenant_id,p.type,p.status,p.gross_cents,p.commission_cents,
+            p.provider_fee_cents,p.refund_cents,p.net_intervenant_cents,p.currency,p.provider,
+            p.provider_payment_id,p.provider_payout_id,p.reason,p.created_at,p.updated_at
        FROM ${paymentFrom} WHERE ${where}
-      ORDER BY created_at DESC LIMIT 5000`
+      ORDER BY p.created_at DESC LIMIT 5000`
   ).bind(...params).all();
   const payments = paymentResult.results || [];
 
