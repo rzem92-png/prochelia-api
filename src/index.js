@@ -3300,12 +3300,16 @@ async function financeEntryCreate(request,env) {
 async function financeProblemCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{}, [issueType,solution]=financeProblemSolution(b.issue_type);
-  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(String(b.severity||'').toUpperCase())?String(b.severity).toUpperCase():'LOW';
-  const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'].includes(issueType);
+  const requestedSeverity=String(b.severity||'HIGH').toUpperCase();
+  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(requestedSeverity)?requestedSeverity:'HIGH';
+  const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING'].includes(issueType);
+  const amountCents=b.amount_cents===undefined||b.amount_cents===null?null:b.amount_cents;
+  if(amountCents!==null&&(!Number.isSafeInteger(amountCents)||amountCents<0)) return json({ok:false,error:'INVALID_FINANCE_CASE_AMOUNT',version:VERSION},400);
+  const metadata=b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{};
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
+    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,amountCents,clean(b.reference_id)||null,JSON.stringify(metadata)).run();
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
