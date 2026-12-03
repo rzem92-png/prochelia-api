@@ -14,11 +14,14 @@ const workflows = [
   ".github/workflows/restore-production-backup-isolated-test.yml",
   ".github/workflows/provision-preview-r2-eu.yml",
   ".github/workflows/deploy-supra-preview-manual.yml",
-  ".github/workflows/preview-directory-e2e-acceptance.yml"
+  ".github/workflows/preview-directory-e2e-acceptance.yml",
+  ".github/workflows/compare-preview-test-d1-readonly.yml",
+  ".github/workflows/verify-restore-v2-integrity.yml",
+  ".github/workflows/verify-restored-d1-test.yml"
 ];
 
 for (const path of workflows) {
-  test(`${path} refuses all unqualified remote operations`, async () => {
+  test(`${path} refuses unqualified remote operations or data exports`, async () => {
     const source = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
     assert.match(source, /HARD STOP/);
     assert.match(source, /workflow_dispatch:/);
