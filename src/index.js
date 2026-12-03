@@ -2389,29 +2389,34 @@ async function createPromotion(request, env) {
     return json({ok:false,error:'INVALID_DISCOUNT',version:VERSION},400);
   }
 
-  const id = crypto.randomUUID();
+  const id = crypto.randomUUID(),journalId=crypto.randomUUID();
   const autoApply = b.auto_apply === true ? 1 : 0;
   const requiresManager = b.requires_manager === false ? 0 : 1;
-
-  await env.DB.prepare(`INSERT INTO promotions
-    (id,code,name,type,phase,client_type,service_code,zone_code,discount_type,
-     discount_value,min_amount_cents,max_discount_cents,budget_cents,target_margin_percent,
-     intervenant_protection_cents,starts_at,ends_at,status,auto_apply,requires_manager,
-     rationale,rules_json,created_by)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(
-      id, code, name, type, phase, String(b.client_type || 'ALL').toUpperCase(),
-      clean(b.service_code)||null, clean(b.zone_code)||null,
-      String(b.discount_type || 'PERCENT').toUpperCase(), discount,
-      Number(b.min_amount_cents || 0), b.max_discount_cents == null ? null : Number(b.max_discount_cents),
-      b.budget_cents == null ? null : Number(b.budget_cents),
-      Number(b.target_margin_percent || 15), Number(b.intervenant_protection_cents || 0),
-      clean(b.starts_at) || new Date().toISOString(), clean(b.ends_at) || new Date(Date.now()+86400000).toISOString(),
-      'DRAFT', autoApply, requiresManager, clean(b.rationale)||null,
-      JSON.stringify(b.rules || {}), gate.auth.user.id
-    ).run();
-
-  await journal(env, 'gerante', gate.auth.user.id, 'PROMOTION_CREATED', 'promotion', id, 'OK', {code,type,phase});
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO promotions
+      (id,code,name,type,phase,client_type,service_code,zone_code,discount_type,
+       discount_value,min_amount_cents,max_discount_cents,budget_cents,target_margin_percent,
+       intervenant_protection_cents,starts_at,ends_at,status,auto_apply,requires_manager,
+       rationale,rules_json,created_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(
+        id, code, name, type, phase, String(b.client_type || 'ALL').toUpperCase(),
+        clean(b.service_code)||null, clean(b.zone_code)||null,
+        String(b.discount_type || 'PERCENT').toUpperCase(), discount,
+        Number(b.min_amount_cents || 0), b.max_discount_cents == null ? null : Number(b.max_discount_cents),
+        b.budget_cents == null ? null : Number(b.budget_cents),
+        Number(b.target_margin_percent || 15), Number(b.intervenant_protection_cents || 0),
+        clean(b.starts_at) || new Date().toISOString(), clean(b.ends_at) || new Date(Date.now()+86400000).toISOString(),
+        'DRAFT', autoApply, requiresManager, clean(b.rationale)||null,
+        JSON.stringify(b.rules || {}), gate.auth.user.id
+      ),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'gerante',gate.auth.user.id,'PROMOTION_CREATED','promotion',id,'OK',JSON.stringify({code,type,phase}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('PROMOTION_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'PROMOTION_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,promotion_id:id,status:'DRAFT'},201);
 }
 
@@ -2441,8 +2446,19 @@ async function activatePromotion(request, env) {
     return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
   }
 
-  await env.DB.prepare(`UPDATE promotions SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(p.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'PROMOTION_ACTIVATED','promotion',p.id,'OK',{code:p.code});
+  const journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`UPDATE promotions SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='DRAFT'`).bind(p.id),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`)
+      .bind(journalId,'gerante',gate.auth.user.id,'PROMOTION_ACTIVATED','promotion',p.id,'OK',JSON.stringify({code:p.code}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)){
+    console.error('PROMOTION_ACTIVATION_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'PROMOTION_ACTIVATION_UNAVAILABLE',version:VERSION},503);
+  }
+  if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1)
+    return json({ok:false,error:'PROMOTION_STATE_CONFLICT',version:VERSION},409);
   return json({ok:true,version:VERSION,promotion_id:p.id,status:'ACTIVE'},200);
 }
 
