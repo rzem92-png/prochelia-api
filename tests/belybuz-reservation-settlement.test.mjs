@@ -152,3 +152,35 @@ test("persisted consumed record rejects actual currency mismatch", () => {
   const malformed = { ...first.reservation, actual: { ...first.reservation.actual, currency: "USD" } };
   assert.equal(settleReservation({ ...input, reservation: malformed, expectedVersion: 0 }).code, "RECORD_ACTUAL_INVALID");
 });
+
+
+test("settlement remains safe when mutable built-in dispatch is poisoned", () => {
+  const input = settlementBase();
+  const saved = {
+    arrayIsArray: Array.isArray, some: Array.prototype.some, includes: Array.prototype.includes,
+    every: Array.prototype.every, slice: Array.prototype.slice, trim: String.prototype.trim,
+    regexpTest: RegExp.prototype.test, ownKeys: Reflect.ownKeys,
+    getPrototypeOf: Object.getPrototypeOf, getOwnPropertyDescriptor: Object.getOwnPropertyDescriptor,
+    hasOwn: Object.hasOwn, isSafeInteger: Number.isSafeInteger
+  };
+  const poison = () => { throw new Error("POISONED_INTRINSIC_DISPATCH"); };
+  let result;
+  try {
+    Array.isArray = poison; Array.prototype.some = poison; Array.prototype.includes = poison;
+    Array.prototype.every = poison; Array.prototype.slice = poison; String.prototype.trim = poison;
+    RegExp.prototype.test = poison; Reflect.ownKeys = poison; Object.getPrototypeOf = poison;
+    Object.getOwnPropertyDescriptor = poison; Object.hasOwn = poison; Number.isSafeInteger = poison;
+    result = settleReservation(input);
+  } finally {
+    Array.isArray = saved.arrayIsArray; Array.prototype.some = saved.some;
+    Array.prototype.includes = saved.includes; Array.prototype.every = saved.every;
+    Array.prototype.slice = saved.slice; String.prototype.trim = saved.trim;
+    RegExp.prototype.test = saved.regexpTest; Reflect.ownKeys = saved.ownKeys;
+    Object.getPrototypeOf = saved.getPrototypeOf;
+    Object.getOwnPropertyDescriptor = saved.getOwnPropertyDescriptor;
+    Object.hasOwn = saved.hasOwn; Number.isSafeInteger = saved.isSafeInteger;
+  }
+  assert.equal(result.outcome, "transition");
+  assert.equal(result.reservation.status, "consumed");
+  assert.equal(result.reservation.version, 4);
+});
