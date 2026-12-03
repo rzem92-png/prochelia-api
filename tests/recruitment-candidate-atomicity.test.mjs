@@ -120,3 +120,24 @@ test("loyalty event, balance increment and audit are one checked D1 batch", () =
   assert.doesNotMatch(body, /await journal/);
   assert.match(body, /INVALID_LOYALTY_ADJUSTMENT/);
 });
+
+
+test("operational schema guarantees activity journal before operational mutations", () => {
+  const start = source.indexOf("async function ensureOperationalSchema(env)");
+  const end = source.indexOf("\nasync function tableExists", start);
+  assert.ok(start >= 0 && end > start);
+  assert.match(source.slice(start, end), /CREATE TABLE IF NOT EXISTS activity_journal/);
+});
+
+test("quality event and mandatory audit are inserted in one checked D1 batch", () => {
+  const start = source.indexOf("async function qualityCreate(request, env) {");
+  const end = source.indexOf("\nasync function scoreClients", start);
+  assert.ok(start >= 0 && end > start, "quality handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO quality_events/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==2"));
+  assert.ok(body.includes("QUALITY_EVENT_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
