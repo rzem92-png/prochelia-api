@@ -195,3 +195,23 @@ test("finance forecast margin does not double-count commission already included 
   assert.match(body, /const margin=revenue-payout-provider-refunds/);
   assert.doesNotMatch(body, /revenue-commission\*0\+payout\*-1\+commission/);
 });
+
+
+test("legacy finance summary counts revenue fields only from paid transactions", () => {
+  const start = source.indexOf("async function financeSummary(request, env) {");
+  const end = source.indexOf("\nasync function complaintCreate", start);
+  const body = source.slice(start, end);
+  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN gross_cents ELSE 0 END)"));
+  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN commission_cents ELSE 0 END)"));
+  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN provider_fee_cents ELSE 0 END)"));
+  assert.ok(body.includes("WHERE lower(status) IN ('pending','processing','held')"));
+  assert.ok(body.includes("WHERE lower(status)='paid'"));
+});
+
+test("legacy finance summary fails closed when dispute data cannot be read", () => {
+  const start = source.indexOf("async function financeSummary(request, env) {");
+  const end = source.indexOf("\nasync function complaintCreate", start);
+  const body = source.slice(start, end);
+  assert.ok(body.includes("FROM payment_disputes WHERE lower(status) IN"));
+  assert.ok(!body.includes(".catch("));
+});
