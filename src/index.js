@@ -815,7 +815,60 @@ async function ensurePaymentSchema(env) {
       id TEXT PRIMARY KEY, event_type TEXT NOT NULL, transaction_id TEXT, payout_id TEXT,
       mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
+    )`,
+    `CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
+      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
+      transaction_id TEXT, payout_id TEXT, user_id TEXT NOT NULL, entry_type TEXT NOT NULL,
+      available_delta_cents INTEGER NOT NULL DEFAULT 0, pending_delta_cents INTEGER NOT NULL DEFAULT 0,
+      reserved_delta_cents INTEGER NOT NULL DEFAULT 0, paid_delta_cents INTEGER NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'EUR', metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_wallet_ledger_user_date ON payment_wallet_ledger(user_id,created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_wallet_ledger_tx ON payment_wallet_ledger(transaction_id,entry_type)`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_require_wallet
+      BEFORE INSERT ON payment_wallet_ledger BEGIN
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM wallets WHERE user_id=NEW.user_id AND currency=NEW.currency
+        ) THEN RAISE(ABORT,'PAYMENT_WALLET_NOT_FOUND_OR_CURRENCY_MISMATCH') END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances
+      BEFORE INSERT ON payment_wallet_ledger BEGIN
+        SELECT CASE
+          WHEN NOT EXISTS (SELECT 1 FROM wallets WHERE user_id=NEW.user_id)
+            THEN RAISE(ABORT,'PAYMENT_WALLET_NOT_FOUND')
+          WHEN typeof((SELECT available_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.available_delta_cents) <> 'integer'
+            OR typeof((SELECT pending_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.pending_delta_cents) <> 'integer'
+            OR typeof((SELECT reserved_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.reserved_delta_cents) <> 'integer'
+            OR typeof((SELECT paid_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.paid_delta_cents) <> 'integer'
+            THEN RAISE(ABORT,'PAYMENT_WALLET_INTEGER_OVERFLOW')
+          WHEN (SELECT pending_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.pending_delta_cents < 0
+            OR (SELECT reserved_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.reserved_delta_cents < 0
+            OR (SELECT paid_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.paid_delta_cents < 0
+            THEN RAISE(ABORT,'PAYMENT_WALLET_NEGATIVE_PROTECTED_BALANCE')
+          WHEN NEW.entry_type='PAYOUT_RESERVED'
+            AND (SELECT available_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.available_delta_cents < 0
+            THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
+        END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply
+      AFTER INSERT ON payment_wallet_ledger BEGIN
+        UPDATE wallets SET
+          available_cents=available_cents+NEW.available_delta_cents,
+          pending_cents=pending_cents+NEW.pending_delta_cents,
+          reserved_cents=reserved_cents+NEW.reserved_delta_cents,
+          paid_cents=paid_cents+NEW.paid_delta_cents,
+          updated_at=CURRENT_TIMESTAMP
+        WHERE user_id=NEW.user_id;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_update
+      BEFORE UPDATE ON payment_wallet_ledger BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
+      BEFORE DELETE ON payment_wallet_ledger BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
+      END`
   ];
   for (const sql of statements) await env.DB.prepare(sql).run();
 }
@@ -919,29 +972,38 @@ export async function reservePayoutAtomically(env, input) {
       !['standard', 'express'].includes(mode)) {
     return { ok: false, reason: 'INVALID_INPUT' };
   }
+  const ledgerKey = `payout-reserve:${idempotencyKey}`;
   const statements = [
     env.DB.prepare(`INSERT INTO payout_requests
       (id,idempotency_key,wallet_id,user_id,amount_cents,mode,provider,status)
       SELECT ?,?,?,?, ?,?,?, 'requested'
       FROM wallets
-      WHERE id=? AND user_id=? AND available_cents>=?
+      WHERE id=? AND user_id=? AND currency='EUR' AND available_cents>=?
         AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
     `).bind(payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,walletId,userId,amountCents,idempotencyKey),
-    env.DB.prepare(`UPDATE wallets
-      SET available_cents=available_cents-?,reserved_cents=reserved_cents+?,updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND user_id=? AND available_cents>=?
-        AND EXISTS (SELECT 1 FROM payout_requests WHERE id=? AND user_id=? AND idempotency_key=?)
-    `).bind(amountCents,amountCents,walletId,userId,amountCents,payoutId,userId,idempotencyKey),
-    env.DB.prepare(`INSERT INTO payment_audit
+    env.DB.prepare(`INSERT INTO payment_wallet_ledger
+      (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
+       available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
+      SELECT ?,?,NULL,?,?,'PAYOUT_RESERVED',?,0,?,0,w.currency,?
+      FROM wallets w
+      WHERE w.id=? AND w.user_id=? AND w.currency='EUR' AND w.available_cents>=?
+        AND EXISTS (SELECT 1 FROM payout_requests p WHERE p.id=? AND p.user_id=? AND p.idempotency_key=?)
+        AND NOT EXISTS (SELECT 1 FROM payment_wallet_ledger l WHERE l.idempotency_key=?)
+    `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,-amountCents,amountCents,
+      JSON.stringify({amount_cents:amountCents,mode}),walletId,userId,amountCents,
+      payoutId,userId,idempotencyKey,ledgerKey),
+    env.DB.prepare(`INSERT OR IGNORE INTO payment_audit
       (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
       SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payout_requests WHERE id=? AND user_id=? AND idempotency_key=?)
-    `).bind(crypto.randomUUID(),payoutId,userId,JSON.stringify({amount_cents:amountCents,mode}),payoutId,userId,idempotencyKey)
+      WHERE EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
+    `).bind(`payout-request:${idempotencyKey}`,payoutId,userId,
+      JSON.stringify({amount_cents:amountCents,mode,ledger_idempotency_key:ledgerKey}),ledgerKey)
   ];
   const results = await env.DB.batch(statements);
   const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
-  const debited = Number(results?.[1]?.meta?.changes || 0) === 1;
-  return { ok: inserted && debited, reason: inserted && debited ? null : 'NOT_RESERVED' };
+  const ledgered = Number(results?.[1]?.meta?.changes || 0) === 1;
+  const audited = Number(results?.[2]?.meta?.changes || 0) === 1;
+  return { ok: inserted && ledgered && audited, reason: inserted && ledgered && audited ? null : 'NOT_RESERVED' };
 }
 
 async function payoutRequest(request, env) {
@@ -970,6 +1032,7 @@ async function payoutRequest(request, env) {
   }
   const wallet = await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if (!wallet) return json({ok:false,error:'WALLET_NOT_FOUND',version:VERSION},409);
+  if (wallet.currency !== 'EUR') return json({ok:false,error:'UNSUPPORTED_WALLET_CURRENCY',version:VERSION},409);
 
   const payoutId = crypto.randomUUID();
   let reservation;
@@ -1018,8 +1081,11 @@ export async function verifyWebhookSignature(request, env, rawBody) {
 
 export function requiresAtomicFinancialSettlement(eventType) {
   return new Set([
-    'payment_succeeded','charge_succeeded','payment_failed','charge_failed',
-    'payment_refunded','payout_paid','payout_failed','payout_canceled'
+    'payment_succeeded','charge_succeeded','payment_failed','charge_failed','payment_refunded',
+    'payout_processing','payout_paid','payout_failed','payout_canceled',
+    'payment_intent.succeeded','payment_intent.payment_failed','payment_intent.canceled',
+    'charge.succeeded','charge.failed','charge.refunded','refund.created','refund.updated',
+    'payout.created','payout.updated','payout.paid','payout.failed','payout.canceled'
   ]).has(String(eventType || '').trim());
 }
 
