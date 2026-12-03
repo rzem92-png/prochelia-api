@@ -3736,9 +3736,30 @@ function financeSummaryFromRows(rows,user) {
     if(!Number.isSafeInteger(next)) throw new Error('FINANCE_TOTAL_OVERFLOW');
     return next;
   };
+
+  // A local payment status is not evidence of PSP settlement. Until a reviewed
+  // signed-webhook + reconciliation flow supplies server-owned verified IDs,
+  // keep every payment amount out of recognized revenue and expose paid rows
+  // only as unverified operational amounts for manual reconciliation.
+  const verifiedIds=new Set((rows.verifiedSettlements||[]).map(x=>String(x.transaction_id||'')));
   let gross=0, refunds=0, commission=0, psp=0, netIntervenant=0, count=0;
+  let reportedPaid=0, unverifiedPaidCount=0, unsettled=0, unsettledCount=0;
   for(const x of rows.payments){
-    if(String(x.status||'').toLowerCase()==='failed') continue;
+    const status=String(x.status||'').toLowerCase();
+    if(status==='paid' && !verifiedIds.has(String(x.id))) {
+      reportedPaid=addCents(reportedPaid,x.gross_cents);
+      unverifiedPaidCount++;
+      continue;
+    }
+    if(!verifiedIds.has(String(x.id))) {
+      if(['pending','processing','held','disputed'].includes(status)) {
+        unsettled=addCents(unsettled,x.gross_cents);
+        unsettledCount++;
+      }
+      continue;
+    }
+    // A verified ID must still refer to a locally paid row; otherwise fail closed.
+    if(status!=='paid') throw new Error('FINANCE_SETTLEMENT_STATUS_MISMATCH');
     gross=addCents(gross,x.gross_cents);
     refunds=addCents(refunds,x.refund_cents);
     commission=addCents(commission,x.commission_cents);
@@ -3764,6 +3785,11 @@ function financeSummaryFromRows(rows,user) {
     net_intervenant_cents:netIntervenant, net_intervenant_eur:financeMoney(netIntervenant),
     client_net_cents:clientNet, client_net_eur:financeMoney(clientNet),
     platform_net_cents:platformNet, platform_net_eur:financeMoney(platformNet),
+    verified_settlement_transactions:count,
+    reported_paid_cents:reportedPaid,
+    unverified_paid_transactions:unverifiedPaidCount,
+    unsettled_cents:unsettled,
+    unsettled_transactions:unsettledCount,
     manual_ledger_in_cents:ledgerIn, manual_ledger_out_cents:ledgerOut,
     manual_ledger_balance_cents:ledgerBalance
   };
