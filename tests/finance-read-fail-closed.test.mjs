@@ -160,14 +160,17 @@ test("payment ownership joins qualify all selected transaction columns to avoid 
 });
 
 
-test("finance forecast uses settled payment rows only and excludes pending, held and failed transactions", () => {
+test("finance forecast does not derive revenue from local paid status without verified PSP evidence", () => {
   const start = source.indexOf("async function financeForecast(request, env) {");
   const end = source.indexOf("\nasync function copilotBriefing", start);
   assert.notEqual(start, -1, "financeForecast must exist");
   assert.notEqual(end, -1, "financeForecast must have a stable boundary");
   const body = source.slice(start, end);
-  assert.match(body, /FROM payment_transactions WHERE created_at>=datetime\('now','-90 day'\) AND status='paid'/);
-  assert.match(body, /source_payment_status:'paid'/);
+  assert.match(body, /source_payment_status:'unverified_local_paid_status'/);
+  assert.match(body, /reported_paid_90d_cents:Number\(reported\?\.gross\|\|0\)/);
+  assert.match(body, /verified_settlement_transactions:0/);
+  assert.match(body, /const revenue=0, commission=0, payout=0, provider=0, refunds=0/);
+  assert.match(body, /confidence:0/);
 });
 
 test("finance forecast persistence is idempotent per BASE month and does not create random duplicate rows", () => {
@@ -188,24 +191,25 @@ test("finance forecast month count is finite and bounded", () => {
 });
 
 
-test("finance forecast margin does not double-count commission already included in gross revenue", () => {
+test("finance forecast does not calculate margin from unverified local payment statuses", () => {
   const start = source.indexOf("async function financeForecast(request, env) {");
   const end = source.indexOf("\nasync function copilotBriefing", start);
   const body = source.slice(start, end);
-  assert.match(body, /const margin=revenue-payout-provider-refunds/);
-  assert.doesNotMatch(body, /revenue-commission\*0\+payout\*-1\+commission/);
+  assert.match(body, /const margin=0/);
+  assert.match(body, /const revenue=0, commission=0, payout=0, provider=0, refunds=0/);
+  assert.match(body, /awaiting_verified_psp_settlement_evidence/);
 });
 
 
-test("legacy finance summary counts revenue fields only from paid transactions", () => {
+test("legacy finance summary keeps local paid status outside recognized revenue without verified PSP evidence", () => {
   const start = source.indexOf("async function financeSummary(request, env) {");
   const end = source.indexOf("\nasync function complaintCreate", start);
   const body = source.slice(start, end);
-  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN gross_cents ELSE 0 END)"));
-  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN commission_cents ELSE 0 END)"));
-  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN provider_fee_cents ELSE 0 END)"));
-  assert.ok(body.includes("WHERE lower(status) IN ('pending','processing','held')"));
-  assert.ok(body.includes("WHERE lower(status)='paid'"));
+  assert.match(body, /gross_cents:0,commission_cents:0,provider_fee_cents:0,refund_cents:0,intervenant_cents:0/);
+  assert.match(body, /reported_paid_cents:Number\(reported\?\.gross\|\|0\)/);
+  assert.match(body, /verified_settlement_transactions:0/);
+  assert.match(body, /ledger_source:'manual_accounting_ledger'/);
+  assert.match(body, /'pending','processing','held','disputed'/);
 });
 
 test("legacy finance summary fails closed when dispute data cannot be read", () => {
@@ -214,4 +218,30 @@ test("legacy finance summary fails closed when dispute data cannot be read", () 
   const body = source.slice(start, end);
   assert.ok(body.includes("FROM payment_disputes WHERE lower(status) IN"));
   assert.ok(!body.includes(".catch("));
+});
+
+
+test("finance dashboard and export do not recognize paid status without server-owned verified settlement evidence", () => {
+  const start = source.indexOf("function financeSummaryFromRows(rows,user) {");
+  const end = source.indexOf("\nfunction financeProblemSolution", start);
+  const body = source.slice(start, end);
+  assert.match(body, /rows\.verifiedSettlements\|\|\[\]/);
+  assert.match(body, /reportedPaid=addCents\(reportedPaid,x\.gross_cents\)/);
+  assert.match(body, /unverified_paid_transactions:unverifiedPaidCount/);
+  assert.match(body, /verified_settlement_transactions:count/);
+  assert.match(body, /if\(status!=='paid'\) throw new Error\('FINANCE_SETTLEMENT_STATUS_MISMATCH'\)/);
+  assert.match(body, /\['pending','processing','held','disputed'\]/);
+  assert.doesNotMatch(body, /if\(String\(x\.status\|\|'\'\)\.toLowerCase\(\)==='failed'\) continue/);
+});
+
+test("finance dashboard and exports fail closed when no verified settlement set is supplied", () => {
+  const start = source.indexOf("async function financeRowsForUser(env, user) {");
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
+  const readBody = source.slice(start, end);
+  assert.doesNotMatch(readBody, /verifiedSettlements\s*:/);
+  const summaryStart = source.indexOf("function financeSummaryFromRows(rows,user) {");
+  const summaryEnd = source.indexOf("\nfunction financeProblemSolution", summaryStart);
+  const summaryBody = source.slice(summaryStart, summaryEnd);
+  assert.match(summaryBody, /const verifiedIds=new Set\(\(rows\.verifiedSettlements\|\|\[\]\)/);
+  assert.match(summaryBody, /gross_cents:gross/);
 });
