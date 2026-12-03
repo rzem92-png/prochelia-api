@@ -137,3 +137,15 @@ test("finance export date filters reject impossible calendar dates", () => {
   assert.match(body, /const validDate=value=>/);
   assert.match(body, /new Date\(\`\$\{match\[1\]\}T00:00:00Z\`\)\.toISOString\(\)\.slice\(0,10\)===match\[1\]/);
 });
+
+test("client and worker payment reads resolve ownership through their profile rows, never raw user-id equality", () => {
+  const start = source.indexOf("async function financeRowsForUser(env, user) {");
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
+  const body = source.slice(start, end);
+  assert.match(body, /JOIN intervenants finance_intervenant ON finance_intervenant\.id=p\.intervenant_id/);
+  assert.match(body, /finance_intervenant\.user_id=\?/);
+  assert.match(body, /JOIN clients finance_client ON finance_client\.id=p\.client_id/);
+  assert.match(body, /finance_client\.user_id=\?/);
+  assert.match(body, /where = '1=0'/);
+  assert.doesNotMatch(body, /where = 'intervenant_id=\?'|where = 'client_id=\?'/);
+});
