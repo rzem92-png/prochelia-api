@@ -7,6 +7,7 @@ MIGRATION = ROOT / "migrations" / "0005_payment_runtime_schema.sql"
 LEGACY_LEDGER_MIGRATION = ROOT / "migrations-preview-canonical" / "0004_atomic_wallet_ledger.sql"
 
 LOYALTY_IDEMPOTENCY_MIGRATION = ROOT / "migrations" / "0007_loyalty_idempotency.sql"
+LOYALTY_BALANCE_SCOPE_MIGRATION = ROOT / "migrations" / "0008_loyalty_balance_scope_unique.sql"
 
 class PaymentMigrationTests(unittest.TestCase):
     def setUp(self):
@@ -204,6 +205,54 @@ class PaymentMigrationTests(unittest.TestCase):
         self.db.execute(insert_event, ('event-3','client-1',None,'MANUAL',7,0,'manager-2','request-12345'))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE idempotency_key='request-12345'").fetchone()[0], 2)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE id='legacy-event'").fetchone()[0], 1)
+
+
+    def test_loyalty_balance_scope_index_is_null_safe_and_runtime_order_safe(self):
+        # Runtime-first schema: the worker may have created the table and index before
+        # the standalone migration is applied. 0008 must remain safe in either order.
+        self.db.execute("""
+            CREATE TABLE loyalty_balances (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT,
+              points INTEGER NOT NULL DEFAULT 0, tier TEXT NOT NULL DEFAULT 'STANDARD',
+              updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        index_sql = """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_balances_scope_unique
+            ON loyalty_balances(COALESCE(client_id, X'00'), COALESCE(company_id, X'00'))
+        """
+        self.db.execute(index_sql)
+        migration = LOYALTY_BALANCE_SCOPE_MIGRATION.read_text(encoding="utf-8")
+        self.db.executescript(migration)
+        self.db.executescript(migration)
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b1','client-1',NULL,10)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b2','client-1',NULL,99)")
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b3','client-2',NULL,20)")
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('b4','client-1','company-1',30)")
+        self.assertEqual(self.db.execute("SELECT points FROM loyalty_balances WHERE id='b1'").fetchone()[0], 10)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_balances").fetchone()[0], 3)
+
+    def test_loyalty_balance_scope_migration_fails_closed_on_legacy_duplicates(self):
+        self.db.execute("""
+            CREATE TABLE loyalty_balances (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT,
+              points INTEGER NOT NULL DEFAULT 0, tier TEXT NOT NULL DEFAULT 'STANDARD',
+              updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('dup-1','client-legacy',NULL,10)")
+        self.db.execute("INSERT INTO loyalty_balances(id,client_id,company_id,points) VALUES('dup-2','client-legacy',NULL,25)")
+        migration = LOYALTY_BALANCE_SCOPE_MIGRATION.read_text(encoding="utf-8")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.executescript(migration)
+        self.assertEqual(
+            self.db.execute("SELECT id,points FROM loyalty_balances ORDER BY id").fetchall(),
+            [("dup-1", 10), ("dup-2", 25)]
+        )
+        self.assertIsNone(self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_loyalty_balances_scope_unique'"
+        ).fetchone())
 
 if __name__ == "__main__":
     unittest.main()
