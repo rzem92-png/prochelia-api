@@ -1918,13 +1918,26 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
-  const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
-  const id=crypto.randomUUID();await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`).bind(id,String(b.client_type||'B2C'),b.client_id||null,b.company_id||null,b.mission_id||null,b.category,String(b.severity||'LOW'),b.description||null).run();
-  const caseType=SIMPLE_CASES.has(b.category)?b.category:'reclamation_client';
-  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({case_type:caseType,client_id:b.client_id,company_id:b.company_id,mission_id:b.mission_id,description:b.description,impact_level:b.severity||'LOW',context:{complaint_id:id}})});
+  const b=await readJson(request)||{};
+  const category=clean(b.category),missionId=clean(b.mission_id)||null;
+  const severity=String(b.severity||'LOW').toUpperCase(),description=String(b.description||'');
+  if(!category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  if(category.length>80||description.length>5000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_COMPLAINT',version:VERSION},400);
+  const scope=await resolveOperationalActorScope(env,gate.auth,missionId);
+  if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  const clientType=gate.auth.user.role==='entreprise'?'B2B':'B2C';
+  const id=crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`)
+    .bind(id,clientType,scope.client_id,scope.company_id,scope.mission_id,category,severity,description||null).run();
+  const caseType=SIMPLE_CASES.has(category)?category:'reclamation_client';
+  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({
+    case_type:caseType,client_id:scope.client_id,company_id:scope.company_id,
+    intervenant_id:scope.intervenant_id,mission_id:scope.mission_id,
+    description,impact_level:severity,context:{complaint_id:id}
+  })});
   const caseResponse=await createOperationalCase(fakeReq,env);const caseJson=await caseResponse.json();
   if(caseJson.case_id)await env.DB.prepare('UPDATE complaints SET resolution_case_id=? WHERE id=?').bind(caseJson.case_id,id).run();
-  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null},201);
+  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null,status:'OPEN'},201);
 }
 
 async function setPhase(request, env) {
