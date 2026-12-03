@@ -63,3 +63,16 @@ test("finance exports validate formats and periods, scope ledger totals to the s
   assert.match(body, /if\(\/\^\[\\s\\u0000-\\u001f\]\*\[=\+@-\]\/\.test\(text\)\)/);
   assert.match(body, /join\('\\r\\n'\)/);
 });
+
+test("uncertain finance incidents default to human review and reject unsafe amount values", () => {
+  const start = source.indexOf("async function financeProblemCreate(request,env) {");
+  const end = source.indexOf("\nasync function financeProblemResolve", start);
+  assert.notEqual(start, -1, "financeProblemCreate must exist");
+  assert.notEqual(end, -1, "financeProblemCreate must have a stable boundary");
+  const body = source.slice(start, end);
+  assert.match(body, /String\(b\.severity\|\|'HIGH'\)/);
+  assert.match(body, /\['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING'\]\.includes\(issueType\)/);
+  assert.doesNotMatch(body, /\['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'\]/);
+  assert.match(body, /Number\.isSafeInteger\(amountCents\)/);
+  assert.match(body, /INVALID_FINANCE_CASE_AMOUNT/);
+});
