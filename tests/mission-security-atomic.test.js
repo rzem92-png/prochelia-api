@@ -41,6 +41,8 @@ test("end code atomically completes mission and security state",async()=>{
   assert.equal(DB.calls.length,2);
   assert.match(DB.calls[0].sql,/UPDATE missions SET status='completed'/);
   assert.match(DB.calls[0].sql,/status='in_progress'/);
+  assert.match(DB.calls[0].sql,/current_mission\.client_id=ms\.client_id/);
+  assert.match(DB.calls[0].sql,/current_mission\.intervenant_id=ms\.intervenant_id/);
   assert.match(DB.calls[1].sql,/UPDATE mission_security SET end_used_at=CURRENT_TIMESTAMP/);
   assert.match(DB.calls[1].sql,/end_used_at IS NULL/);
   assert.match(DB.calls[1].sql,/m\.status='completed'/);
