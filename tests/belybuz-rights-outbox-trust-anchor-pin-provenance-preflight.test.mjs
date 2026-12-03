@@ -33,3 +33,12 @@ test("rejects padded non-canonical base64url encodings",async()=>{
  const x=b();x.anchor.publicKeyBase64Url+="=";
  assert.equal((await preflight(x)).code,"ANCHOR_KEY_ENCODING_INVALID");
 });
+
+test("fails closed when hostile Proxy reflection traps throw",async()=>{
+ const x=b();
+ const outer=new Proxy(x,{ownKeys(){throw new Error("hostile ownKeys");}});
+ assert.equal((await preflight(outer)).code,"INPUT_SHAPE");
+ const nested=b();
+ nested.scope=new Proxy(nested.scope,{getPrototypeOf(){throw new Error("hostile prototype");}});
+ assert.equal((await preflight(nested)).code,"SHAPE_INVALID");
+});
