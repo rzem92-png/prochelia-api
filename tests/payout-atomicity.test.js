@@ -16,7 +16,7 @@ function fakeDb(results) {
   };
 }
 
-test("payout reservation batches insert, conditional debit and audit atomically", async () => {
+test("payout reservation batches request, ledger movement and mandatory audit atomically", async () => {
   const DB = fakeDb([{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}]);
   const result = await reservePayoutAtomically({DB}, {
     payoutId:"payout-1",idempotencyKey:"idem-1",walletId:"wallet-1",userId:"user-1",
@@ -30,8 +30,9 @@ test("payout reservation batches insert, conditional debit and audit atomically"
   assert.match(DB.calls[1].sql,/PAYOUT_RESERVED/);
   assert.match(DB.calls[1].sql,/available_delta_cents/);
   assert.match(DB.calls[1].sql,/reserved_delta_cents/);
-  assert.match(DB.calls[1].sql,/NOT EXISTS \(SELECT 1 FROM payment_wallet_ledger/);
-  assert.match(DB.calls[2].sql,/INSERT OR IGNORE INTO payment_audit/);
+  assert.doesNotMatch(DB.calls[1].sql,/NOT EXISTS \(SELECT 1 FROM payment_wallet_ledger/);
+  assert.match(DB.calls[2].sql,/INSERT INTO payment_audit/);
+  assert.doesNotMatch(DB.calls[2].sql,/INSERT OR IGNORE/);
 });
 
 test("payout reservation fails closed when conditional insert or debit changes no row", async () => {
