@@ -67,15 +67,31 @@ test("background job route delegation is never reported as completed work",()=>{
   assert.doesNotMatch(jobs,/delegation:'Use \/api\/copilot\/briefing'\s*\}/);
 });
 
-test("background jobs execute only after winning the conditional claim",()=>{
+test("background jobs use expiring leases and unique fencing tokens before execution",()=>{
   const jobs=section("processBackgroundJobs","isMutatingMethod");
-  assert.match(jobs,/const claim=await env\.DB\.prepare/);
-  assert.match(jobs,/WHERE id=\? AND status='PENDING'/);
+  assert.match(jobs,/locked_at<=datetime\('now','-30 minutes'\)/);
+  assert.match(jobs,/attempts<max_attempts/);
+  assert.match(jobs,/const claimToken=crypto\.randomUUID\(\)/);
+  assert.match(jobs,/result_json=\?/);
+  assert.match(jobs,/status='PENDING'.*status='RUNNING'/s);
   assert.match(jobs,/Number\(claim\?\.meta\?\.changes\|\|0\)!==1/);
   assert.match(jobs,/ALREADY_CLAIMED_OR_CHANGED/);
   assert.ok(jobs.indexOf("ALREADY_CLAIMED_OR_CHANGED")<jobs.indexOf("const payload=JSON.parse"));
 });
 
+test("expired background jobs at their retry limit are terminally failed",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/JOB_LEASE_EXPIRED_MAX_ATTEMPTS/);
+  assert.match(jobs,/status='RUNNING'.*locked_at<=datetime\('now','-30 minutes'\).*attempts>=max_attempts/s);
+});
+
+test("background job finalization and failure are fenced by the current lease token",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/WHERE id=\? AND status='RUNNING' AND result_json=\?/);
+  assert.match(jobs,/LEASE_LOST_OR_ALREADY_FINALIZED/);
+  assert.match(jobs,/const finalized=await env\.DB\.prepare/);
+  assert.match(jobs,/const failed=await env\.DB\.prepare/);
+});
 test("background job terminal and retry transitions require the active RUNNING claim",()=>{
   const jobs=section("processBackgroundJobs","isMutatingMethod");
   assert.match(jobs,/WHERE id=\? AND status='RUNNING'/);
