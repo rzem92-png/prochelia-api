@@ -32,3 +32,4 @@ test("signed key snapshot cannot outlive its signer key or signer snapshot",asyn
  await refingerprint(x);
  assert.equal((await preflight(x.input)).code,"ANCHOR_NOT_VALID_FOR_SNAPSHOT");
 });
+// The implementation's canonical JSON dependency is shared with the clean trust-evidence stack.
