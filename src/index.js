@@ -3137,6 +3137,11 @@ async function growthDashboard(request,env){
 async function ensureFinanceWorkspaceSchema(env) {
   if (!env.DB) throw new Error('DATABASE_REQUIRED');
   const sql = [
+    `CREATE TABLE IF NOT EXISTS activity_journal (
+      id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
+      entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
     `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -3410,10 +3415,17 @@ async function financeEntryCreate(request,env) {
   const amount=typeof amountInput==='number' && Number.isFinite(amountInput) && Number.isSafeInteger(Math.round(amountInput*100)) ? Math.round(amountInput*100) : NaN;
   const direction=String(b.direction||'').toUpperCase();
   if(!Number.isSafeInteger(amount)||amount<=0||!clean(b.entry_type)||!['IN','OUT'].includes(direction)) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',JSON.stringify({entry_type:b.entry_type}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('FINANCE_ENTRY_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_ENTRY_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3427,10 +3439,17 @@ async function financeProblemCreate(request,env) {
   if(amountCents!==null&&(!Number.isSafeInteger(amountCents)||amountCents<0)) return json({ok:false,error:'INVALID_FINANCE_CASE_AMOUNT',version:VERSION},400);
   const metadata=b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{};
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,amountCents,clean(b.reference_id)||null,JSON.stringify(metadata)).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,amountCents,clean(b.reference_id)||null,JSON.stringify(metadata)),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,JSON.stringify({issue_type:issueType,auto}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('FINANCE_PROBLEM_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_PROBLEM_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
 
@@ -3449,9 +3468,18 @@ async function financeProblemResolve(request,env) {
   if(['RESOLVED','CANCELLED'].includes(String(row.status||'').toUpperCase())) return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status).run();
-  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  const journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (
+        SELECT 1 FROM finance_resolution_cases WHERE id=? AND status=?
+      )`).bind(journalId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}),id,row.status),
+    env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status)
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)||Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1){
+    console.error('FINANCE_PROBLEM_RESOLVE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
+  }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
