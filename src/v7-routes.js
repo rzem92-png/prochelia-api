@@ -490,24 +490,18 @@ export async function handleV7Route(
       method === "POST"
     ) {
 
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.checkPayment(
-          body.payment
-        );
-
+      // Caller-supplied payment status is never settlement evidence.
+      // Only a signed PSP webhook, reconciled against the server-side ledger,
+      // may confirm a financial transaction.
       return Response.json(
-
-        result,
-
         {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+          ok: false,
+          version: procheliaV7.version,
+          paymentConfirmed: false,
+          write_enabled: false,
+          error: "PSP_VERIFIED_SETTLEMENT_REQUIRED"
+        },
+        { status: 409 }
       );
     }
 
