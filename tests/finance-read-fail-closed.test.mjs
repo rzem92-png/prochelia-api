@@ -129,3 +129,11 @@ test("financial aggregate calculations detect integer-cent overflow", () => {
   assert.match(body, /const ledgerBalance = addCents/);
   assert.match(body, /const platformNet = addCents/);
 });
+
+test("finance export date filters reject impossible calendar dates", () => {
+  const start = source.indexOf("async function financeExport(request,env) {");
+  const end = source.indexOf("\nasync function financeEntryCreate", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const validDate=value=>/);
+  assert.match(body, /new Date\(\`\$\{match\[1\]\}T00:00:00Z\`\)\.toISOString\(\)\.slice\(0,10\)===match\[1\]/);
+});
