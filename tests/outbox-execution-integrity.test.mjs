@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
 function section(name,next){
   const start=source.indexOf(`async function ${name}(`);
-  const end=source.indexOf(`\nasync function ${next}(`,start+1);
+  const asyncEnd=source.indexOf(`\nasync function ${next}(`,start+1);
+  const syncEnd=source.indexOf(`\nfunction ${next}(`,start+1);
+  const end=asyncEnd===-1?syncEnd:(syncEnd===-1?asyncEnd:Math.min(asyncEnd,syncEnd));
   assert.notEqual(start,-1,`${name} exists`);
   assert.notEqual(end,-1,`${next} boundary exists`);
   return source.slice(start,end);
@@ -52,4 +54,50 @@ test("case retains manager approval until downstream verification succeeds",()=>
   assert.match(execution,/requires_manager=\?/);
   assert.match(execution,/verified\?0:1/);
   assert.match(execution,/const status=verified\?'RESOLVED':'WAITING_ACTION'/);
+});
+
+test("background job route delegation is never reported as completed work",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/OUTBOX_PROCESSOR_DELEGATION_REQUIRED/);
+  assert.match(jobs,/BRIEFING_ENDPOINT_DELEGATION_REQUIRED/);
+  assert.match(jobs,/performed:false,reason:/);
+  assert.match(jobs,/const done=result\.performed===true \|\| result\.overall===true/);
+  assert.match(jobs,/done\?'DONE':'WAITING_PROVIDER'/);
+  assert.doesNotMatch(jobs,/delegation:'Use \/api\/ops\/outbox\/process'\s*\}/);
+  assert.doesNotMatch(jobs,/delegation:'Use \/api\/copilot\/briefing'\s*\}/);
+});
+
+test("background jobs use expiring leases and unique fencing tokens before execution",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/locked_at<=datetime\('now','-30 minutes'\)/);
+  assert.match(jobs,/attempts<max_attempts/);
+  assert.match(jobs,/const claimToken=crypto\.randomUUID\(\)/);
+  assert.match(jobs,/result_json=\?/);
+  assert.match(jobs,/status='PENDING'.*status='RUNNING'/s);
+  assert.match(jobs,/Number\(claim\?\.meta\?\.changes\|\|0\)!==1/);
+  assert.match(jobs,/ALREADY_CLAIMED_OR_CHANGED/);
+  assert.ok(jobs.indexOf("ALREADY_CLAIMED_OR_CHANGED")<jobs.indexOf("const payload=JSON.parse"));
+});
+
+test("expired background jobs at their retry limit are terminally failed",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/JOB_LEASE_EXPIRED_MAX_ATTEMPTS/);
+  assert.match(jobs,/status='RUNNING'.*locked_at<=datetime\('now','-30 minutes'\).*attempts>=max_attempts/s);
+});
+
+test("background job finalization and failure are fenced by the current lease token",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/WHERE id=\? AND status='RUNNING' AND result_json=\?/);
+  assert.match(jobs,/LEASE_LOST_OR_ALREADY_FINALIZED/);
+  assert.match(jobs,/const finalized=await env\.DB\.prepare/);
+  assert.match(jobs,/const failed=await env\.DB\.prepare/);
+});
+test("background job terminal and retry transitions require the active RUNNING claim",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/WHERE id=\? AND status='RUNNING'/);
+  assert.match(jobs,/const finalized=await env\.DB\.prepare/);
+  assert.match(jobs,/const failed=await env\.DB\.prepare/);
+  assert.match(jobs,/Number\(finalized\?\.meta\?\.changes\|\|0\)!==1/);
+  assert.match(jobs,/Number\(failed\?\.meta\?\.changes\|\|0\)===1/);
+  assert.match(jobs,/ALREADY_CLAIMED_OR_CHANGED/);
 });
