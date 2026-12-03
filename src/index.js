@@ -2717,7 +2717,7 @@ async function loyaltyUpdate(request, env) {
   if(!clientId&&!companyId)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
 
   // A stable caller key makes retries safe after a lost response.
-  const idempotencyKey=clean(request.headers.get('idempotency-key')||b.idempotency_key);
+  const idempotencyKey=clean(request.headers.get('Idempotency-Key')||b.idempotency_key);
   if(typeof idempotencyKey!=='string'||idempotencyKey.length<8||idempotencyKey.length>200)
     return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
   const idempotencyHash=await sha256Base64url(idempotencyKey);
@@ -2768,7 +2768,7 @@ async function loyaltyUpdate(request, env) {
     if(!prior)return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
     if((prior.client_id||null)!==clientId||(prior.company_id||null)!==companyId||
        prior.event_type!==eventType||Number(prior.points)!==points||Number(prior.amount_cents)!==amountInput)
-      return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
+      return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
     const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
       WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
     if(!balance||!Number.isSafeInteger(Number(balance.points)))
@@ -2783,7 +2783,7 @@ async function loyaltyUpdate(request, env) {
   const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
     WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
   if(!balance||!Number.isSafeInteger(Number(balance.points)))
-    return json({ok:false,error:'LOYALTY_BALANCE_UNAVAILABLE',version:VERSION},503);
+    return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
   return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier,idempotent_replay:false});
 }
 async function qualityCreate(request, env) {
