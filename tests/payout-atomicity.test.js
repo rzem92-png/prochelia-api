@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { reservePayoutAtomically } from "../src/index.js";
 
 function fakeDb(results) {
@@ -52,4 +53,17 @@ test("invalid payout input never reaches the database", async () => {
   });
   assert.deepEqual(result,{ok:false,reason:"INVALID_INPUT"});
   assert.equal(DB.calls.length,0);
+});
+
+
+test("runtime payment schema installs the same non-negative available-balance trigger as the migration", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function ensurePaymentSchema(env)");
+  const end = source.indexOf("\\nexport async function reservePayoutAtomically", start);
+  assert.notEqual(start, -1, "ensurePaymentSchema must exist");
+  assert.notEqual(end, -1, "runtime schema boundary must exist");
+  const schema = source.slice(start, end);
+  assert.match(schema, /trg_payment_wallet_ledger_available_balance_guard/);
+  assert.match(schema, /PAYMENT_WALLET_NEGATIVE_AVAILABLE_BALANCE/);
+  assert.match(schema, /available_cents\+NEW\\.available_delta_cents>=0/);
 });
