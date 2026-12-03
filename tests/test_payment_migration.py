@@ -37,7 +37,7 @@ class PaymentMigrationTests(unittest.TestCase):
                           r"\bDELETE\s+FROM\b"):
             self.assertIsNone(re.search(forbidden, sql, flags=re.MULTILINE))
         # The sole UPDATE is the AFTER INSERT ledger trigger applying a signed balance delta.
-        self.assertEqual(len(re.findall(r"\\bUPDATE\\s+WALLETS\\b", sql)), 1)
+        self.assertEqual(len(re.findall(r"\bUPDATE\s+WALLETS\b", sql)), 1)
 
     def test_unique_idempotency_constraints(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
