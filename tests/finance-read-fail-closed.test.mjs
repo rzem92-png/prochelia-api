@@ -37,3 +37,15 @@ test("manual ledger writes are restricted to finance managers and require explic
   assert.match(body, /Number\.isSafeInteger\(amount\)/);
   assert.match(body, /FINANCE_WRITE_FORBIDDEN/);
 });
+
+test("finance case resolution requires manager approval and uses a compare-and-set transition", () => {
+  const start = source.indexOf("async function financeProblemResolve(request,env) {");
+  const end = source.indexOf("\nasync function handleFinanceWorkspace", start);
+  assert.notEqual(start, -1, "financeProblemResolve must exist");
+  assert.notEqual(end, -1, "financeProblemResolve must have a stable boundary");
+  const body = source.slice(start, end);
+  assert.match(body, /if\(approved&&!manager\) return json\(\{ok:false,error:'MANAGER_APPROVAL_REQUIRED'/);
+  assert.match(body, /WHERE id=\? AND status=\?/);
+  assert.match(body, /CASE_STATE_CONFLICT/);
+  assert.match(body, /CASE_ALREADY_CLOSED/);
+});
