@@ -83,6 +83,7 @@ on:
   push:
     branches:
       - "belybuz/receipt-canonical-fingerprint-clean-stack-20261201"
+      - "belybuz/key-snapshot-signature-integrated-clean-20261203"
       - "belybuz/creator-data-rights-review-recommendation-hardening-20261201"
       - "belybuz/creator-data-rights-decision-preflight-clean-20261201"
       - "belybuz/creator-data-rights-authority-snapshot-preflight-20261201"
