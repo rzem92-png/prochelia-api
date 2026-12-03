@@ -37,6 +37,6 @@ test("public health endpoint does not expose database binding or build metadata"
   assert.notEqual(start, -1);
   const body = source.slice(start, end);
   assert.match(body, /SELECT 1 AS ok/);
-  assert.match(body, /return json\(\{ ok: true \}\)/);
+  assert.match(body, /result\?\.ok === 1 \? json\(\{ ok: true \}\) : json\(\{ ok: false \}, 503\)/);
   assert.doesNotMatch(body, /database:|service:|version:|D1|env\.DB\s*\}/);
 });
