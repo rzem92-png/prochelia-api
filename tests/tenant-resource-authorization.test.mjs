@@ -318,4 +318,19 @@ test("tenant resource reads survive hostile mutable RegExp, Array and Set protot
   assert.deepEqual(queries[0].params, ["s1", "u1", "a1", "OWNER"]);
   assert.deepEqual(queries[1].params, ["s1", "u1", "", "OWNER", "", "", 3]);
 });
-\ntest("hostile D1 result-array get traps are not invoked when snapshotting its length and rows", async () => {\n  let getCalls = 0;\n  const validRow = { __tenant_id: "t1", __tenant_role: "OWNER", id: "a1", tenant_id: "t1", title: "A-1" };\n  const hostileRows = new Proxy([validRow], {\n    get(target, property, receiver) {\n      getCalls++;\n      throw new Error("HOSTILE_ARRAY_GET_TRAP:" + String(property));\n    }\n  });\n  const d1 = {\n    prepare() { return { bind() { return this; }, all() { return { success: true, results: hostileRows }; } }; }\n  };\n  assert.deepEqual(await readTenantResource(d1, { ...base, resourceId: "a1" }), { id: "a1", tenant_id: "t1", title: "A-1" });\n  assert.equal(getCalls, 0, "array length and row slots must be read from own data descriptors");\n});\n
+
+test("hostile D1 result-array get traps are not invoked when snapshotting its length and rows", async () => {
+  let getCalls = 0;
+  const validRow = { __tenant_id: "t1", __tenant_role: "OWNER", id: "a1", tenant_id: "t1", title: "A-1" };
+  const hostileRows = new Proxy([validRow], {
+    get(target, property, receiver) {
+      getCalls++;
+      throw new Error("HOSTILE_ARRAY_GET_TRAP:" + String(property));
+    }
+  });
+  const d1 = {
+    prepare() { return { bind() { return this; }, all() { return { success: true, results: hostileRows }; } }; }
+  };
+  assert.deepEqual(await readTenantResource(d1, { ...base, resourceId: "a1" }), { id: "a1", tenant_id: "t1", title: "A-1" });
+  assert.equal(getCalls, 0, "array length and row slots must be read from own data descriptors");
+});
