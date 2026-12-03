@@ -195,3 +195,16 @@ test("finance forecast margin does not double-count commission already included 
   assert.match(body, /const margin=revenue-payout-provider-refunds/);
   assert.doesNotMatch(body, /revenue-commission\*0\+payout\*-1\+commission/);
 });
+
+test("legacy finance summary excludes failed transactions from every gross component, matching finance workspace semantics", () => {
+  const start = source.indexOf("async function financeSummary(request, env) {");
+  const end = source.indexOf("\\nasync function complaintCreate", start);
+  assert.notEqual(start, -1, "financeSummary must exist");
+  assert.notEqual(end, -1, "financeSummary must have a stable boundary");
+  const body = source.slice(start, end);
+  assert.match(body, /FROM payment_transactions WHERE LOWER\\(status\\)<>'failed'/);
+  const workspaceStart = source.indexOf("function financeSummaryFromRows(rows,user) {");
+  const workspaceEnd = source.indexOf("\\nfunction financeProblemSolution", workspaceStart);
+  const workspace = source.slice(workspaceStart, workspaceEnd);
+  assert.match(workspace, /String\\(x\\.status\\|\\|''\\)\\.toLowerCase\\(\\)==='failed'\\) continue/);
+});
