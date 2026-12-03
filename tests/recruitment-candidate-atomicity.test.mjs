@@ -131,7 +131,7 @@ test("operational schema guarantees activity journal before operational mutation
 
 test("quality event and mandatory audit are inserted in one checked D1 batch", () => {
   const start = source.indexOf("async function qualityCreate(request, env) {");
-  const end = source.indexOf("\nasync function capacitySnapshot", start);
+  const end = source.indexOf("\nasync function capacityDashboard", start);
   assert.ok(start >= 0 && end > start, "quality handler must exist");
   const body = source.slice(start, end);
   assert.match(body, /env\.DB\.batch\(\[/);
