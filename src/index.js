@@ -1886,9 +1886,18 @@ async function metiers(request, env) {
 
 async function suggestMetier(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  await ensureStrategicSchema(env); await ensureOperationalSchema(env);
   const body=await readJson(request)||{};const label=clean(body.label);if(!label)return json({ok:false,error:'LABEL_REQUIRED',version:VERSION},400);
-  const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO metier_suggestions(id,label,reason,source) VALUES(?,?,?,?)').bind(id,label,clean(body.reason)||'Opportunité détectée par le Copilote',clean(body.source)||'copilot').run();
-  await journal(env,'gerante',gate.auth.user.id,'METIER_SUGGESTED','metier_suggestion',id,'OK');
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare('INSERT INTO metier_suggestions(id,label,reason,source) VALUES(?,?,?,?)').bind(id,label,clean(body.reason)||'Opportunité détectée par le Copilote',clean(body.source)||'copilot'),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'gerante',gate.auth.user.id,'METIER_SUGGESTED','metier_suggestion',id,'OK',JSON.stringify({source:clean(body.source)||'copilot'}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('METIER_SUGGESTION_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'METIER_SUGGESTION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,id,status:'proposed'},201);
 }
 
