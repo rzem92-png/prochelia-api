@@ -175,6 +175,19 @@ BEGIN
   END;
 END;
 
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_payout_reserve_guard
+BEFORE INSERT ON payment_wallet_ledger
+WHEN NEW.entry_type='PAYOUT_RESERVED'
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM wallets
+      WHERE user_id=NEW.user_id AND currency=NEW.currency
+        AND available_cents+NEW.available_delta_cents>=0
+    ) THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
+  END;
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply
 AFTER INSERT ON payment_wallet_ledger
 BEGIN
