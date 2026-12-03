@@ -900,6 +900,36 @@ async function ensurePaymentSchema(env) {
       mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_webhook_validate_insert
+      BEFORE INSERT ON payment_webhook_events BEGIN
+        SELECT CASE WHEN NEW.signature_valid<>1 OR NEW.event_type NOT IN ('account.updated','customer.updated')
+            OR NEW.processed<>0 OR NEW.processed_at IS NOT NULL
+          THEN RAISE(ABORT,'PAYMENT_WEBHOOK_EVENT_NOT_ALLOWED') END;
+        SELECT CASE WHEN length(trim(NEW.provider))=0 OR length(NEW.provider)>64
+            OR length(trim(NEW.event_id))=0 OR length(NEW.event_id)>200
+          THEN RAISE(ABORT,'PAYMENT_WEBHOOK_IDENTITY_INVALID') END;
+        SELECT CASE WHEN NEW.payload_hash IS NULL OR length(NEW.payload_hash)<>43
+            OR NEW.payload_hash GLOB '*[^A-Za-z0-9_-]*'
+          THEN RAISE(ABORT,'PAYMENT_WEBHOOK_PAYLOAD_HASH_INVALID') END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_webhook_atomic_processed_audit
+      AFTER INSERT ON payment_webhook_events BEGIN
+        UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP
+          WHERE id=NEW.id AND processed=0;
+        SELECT CASE WHEN changes()<>1
+          THEN RAISE(ABORT,'PAYMENT_WEBHOOK_PROCESSING_ATOMIC_FAILED') END;
+        INSERT INTO payment_audit
+          (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        VALUES (
+          'psp-webhook:'||NEW.provider||':'||NEW.event_id,'PSP_WEBHOOK_PROCESSED',NULL,NULL,NULL,NULL,'OK',
+          json_object('provider',NEW.provider,'event_id',NEW.event_id,'event_type',NEW.event_type,'payload_hash',NEW.payload_hash)
+        );
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_audit
+          WHERE id='psp-webhook:'||NEW.provider||':'||NEW.event_id
+            AND event_type='PSP_WEBHOOK_PROCESSED' AND result='OK'
+        ) THEN RAISE(ABORT,'PAYMENT_WEBHOOK_AUDIT_ATOMIC_FAILED') END;
+      END`,
     `CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
       id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
       transaction_id TEXT, payout_id TEXT, user_id TEXT NOT NULL, entry_type TEXT NOT NULL,
@@ -1282,7 +1312,8 @@ async function paymentWebhook(request, env) {
   const provider = clean(event?.provider) || paymentProvider(env);
   if (provider !== paymentProvider(env)) return json({ok:false,error:'WEBHOOK_PROVIDER_MISMATCH',version:VERSION},400);
   const eventId = clean(event?.id), type = clean(event?.type);
-  if (!eventId || !type || typeof event !== 'object' || Array.isArray(event)) {
+  if (!eventId || eventId.length>200 || !type || type.length>64 || provider.length>64 ||
+      typeof event !== 'object' || Array.isArray(event)) {
     return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
   }
   // Do not accept financial state transitions until the settlement ledger can
@@ -1297,19 +1328,19 @@ async function paymentWebhook(request, env) {
   await ensurePaymentSchema(env);
   const payloadHash=await sha256Base64url(raw);
   const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_events (id,provider,event_id,event_type,signature_valid,payload_hash) VALUES (?,?,?,?,1,?)`).bind(crypto.randomUUID(),provider,eventId,type,payloadHash).run();
+  const auditId=`psp-webhook:${provider}:${eventId}`;
   if(!inserted.meta?.changes) {
-    const prior=await env.DB.prepare('SELECT event_type,payload_hash FROM payment_webhook_events WHERE provider=? AND event_id=? LIMIT 1').bind(provider,eventId).first();
+    const prior=await env.DB.prepare('SELECT event_type,payload_hash,processed FROM payment_webhook_events WHERE provider=? AND event_id=? LIMIT 1').bind(provider,eventId).first();
     if(!prior) return json({ok:false,error:'WEBHOOK_DEDUP_STATE_UNAVAILABLE',version:VERSION,retryable:true},503);
     if(prior.event_type!==type || prior.payload_hash!==payloadHash) {
       return json({ok:false,error:'WEBHOOK_EVENT_ID_PAYLOAD_CONFLICT',version:VERSION},409);
     }
+    const audit=await env.DB.prepare("SELECT id FROM payment_audit WHERE id=? AND event_type='PSP_WEBHOOK_PROCESSED' AND result='OK' LIMIT 1").bind(auditId).first();
+    if(Number(prior.processed)!==1 || !audit) return json({ok:false,error:'WEBHOOK_AUDIT_INTEGRITY_FAILURE',version:VERSION,retryable:true},503);
     return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
   }
-  // Non-financial notifications may be recorded. Financial events have already
-  // returned 503 above until an atomic PSP-to-ledger settlement adapter exists.
-  const txId=clean(event?.data?.transaction_id), payoutId=clean(event?.data?.payout_id);
-  await env.DB.prepare('UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=?').bind(provider,eventId).run();
-  await paymentAudit(env,'PSP_WEBHOOK_PROCESSED',{transaction_id:txId,payout_id:payoutId,metadata:{provider,event_id:eventId,event_type:type}},'OK');
+  // The AFTER INSERT trigger commits the processed marker and audit row in the
+  // same SQLite statement. Financial events were rejected above.
   return json({ok:true,version:VERSION,processed:true,event_id:eventId},200);
 }
 

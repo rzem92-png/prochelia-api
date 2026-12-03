@@ -62,9 +62,11 @@ except sqlite3.IntegrityError:
     pass
 
 # PSP event deduplication.
-DB.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('e1','psp','evt-1','payment.succeeded')")
+DB.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES('e1','psp','evt-1','account.updated',1,?)", ("a" * 43,))
+assert DB.execute("SELECT processed FROM payment_webhook_events WHERE id='e1'").fetchone()[0] == 1
+assert DB.execute("SELECT COUNT(*) FROM payment_audit WHERE id='psp-webhook:psp:evt-1' AND result='OK'").fetchone()[0] == 1
 try:
-    DB.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('e2','psp','evt-1','payment.succeeded')")
+    DB.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES('e2','psp','evt-1','account.updated',1,?)", ("a" * 43,))
     raise AssertionError("duplicate PSP event unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
