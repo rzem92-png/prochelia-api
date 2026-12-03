@@ -58,6 +58,30 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-fail'").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-p'").fetchone(), (2500,2500))
 
+    def test_payout_sql_guard_rejects_nonpositive_noninteger_and_unsupported_requests(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-guard','user-guard','EUR',5000)")
+        invalid = [
+            ("zero", 0, "EUR", "standard", "idem-zero", "PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER"),
+            ("negative", -100, "EUR", "standard", "idem-negative", "PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER"),
+            ("fractional", 12.5, "EUR", "standard", "idem-fractional", "PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER"),
+            ("bad-mode", 100, "EUR", "instant", "idem-bad-mode", "PAYOUT_MODE_INVALID"),
+            ("bad-currency", 100, "USD", "standard", "idem-bad-currency", "PAYOUT_CURRENCY_UNSUPPORTED"),
+            ("blank-idem", 100, "EUR", "standard", "   ", "PAYOUT_IDENTITY_INVALID"),
+            ("long-idem", 100, "EUR", "standard", "x" * 201, "PAYOUT_IDENTITY_INVALID"),
+        ]
+        for suffix, amount, currency, mode, idem, expected in invalid:
+            with self.subTest(suffix=suffix):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, expected):
+                    self.db.execute(
+                        "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (f"payout-{suffix}", idem, "wallet-guard", "user-guard", amount, currency, mode, "psp_adapter", "requested")
+                    )
+                self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payout_requests WHERE id=?", (f"payout-{suffix}",)).fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-guard'").fetchone(), (5000, 0))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-guard'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE user_id='user-guard'").fetchone()[0], 0)
+
     def test_dispute_insert_hold_and_audit_are_all_or_nothing(self):
         base = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
         self.db.executescript(base)
