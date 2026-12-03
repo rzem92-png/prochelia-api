@@ -30,6 +30,15 @@ test("runtime payment_disputes DDL includes the actor column required by its tri
   assert.match(table[1],/\bopened_by_user_id\s+TEXT\b/);
 });
 
+test("runtime payout DDL enforces positive integer amounts and supported request scope",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payout_request_validate_insert/);
+  assert.match(runtime,/PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER/);
+  assert.match(runtime,/PAYOUT_CURRENCY_UNSUPPORTED/);
+  assert.match(runtime,/PAYOUT_MODE_INVALID/);
+  assert.match(runtime,/PAYOUT_IDENTITY_INVALID/);
+});
+
 test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
   assert.match(source,/trg_payment_dispute_validate_insert/);
   assert.match(source,/PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID/);

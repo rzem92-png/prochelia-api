@@ -227,6 +227,22 @@ BEGIN
   SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
 END;
 
+-- Enforce payout invariants in SQLite too; API validation is not a security boundary.
+CREATE TRIGGER IF NOT EXISTS trg_payout_request_validate_insert
+BEFORE INSERT ON payout_requests
+BEGIN
+  SELECT CASE WHEN typeof(NEW.amount_cents)<>'integer' OR NEW.amount_cents<=0
+    THEN RAISE(ABORT,'PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER') END;
+  SELECT CASE WHEN NEW.currency<>'EUR'
+    THEN RAISE(ABORT,'PAYOUT_CURRENCY_UNSUPPORTED') END;
+  SELECT CASE WHEN NEW.mode NOT IN ('standard','express')
+    THEN RAISE(ABORT,'PAYOUT_MODE_INVALID') END;
+  SELECT CASE WHEN length(trim(NEW.id))=0 OR length(trim(NEW.user_id))=0
+      OR length(trim(NEW.wallet_id))=0 OR length(trim(NEW.idempotency_key))=0
+      OR length(NEW.idempotency_key)>200
+    THEN RAISE(ABORT,'PAYOUT_IDENTITY_INVALID') END;
+END;
+
 -- A payout request, its immutable reservation ledger entry, and its audit row
 -- are one SQLite statement via this trigger. RAISE(ABORT) rolls back the parent
 -- INSERT and all trigger side effects if any mandatory child row is absent.
