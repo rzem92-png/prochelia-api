@@ -10,6 +10,7 @@ const SECURITY_CODE_TTL_SECONDS = 15 * 60;
 const SECURITY_MAX_ATTEMPTS = 5;
 const SECURITY_LOCK_SECONDS = 15 * 60;
 const SECURITY_DEVICE_TTL_SECONDS = 60 * 60 * 24 * 30;
+const SECURITY_PRESENCE_TTL_SECONDS = 5 * 60;
 const SESSION_COOKIE = 'prochelia_session';
 const PBKDF2_ITERATIONS = 100000;
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -660,8 +661,11 @@ async function securityPresence(request, env) {
   if(!await requireVerifiedIntervenant(env,auth.user.id)) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
   const body=await readJson(request),missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
-  const sec=await env.DB.prepare(`SELECT ms.* FROM mission_security ms
+  const sec=await env.DB.prepare(`SELECT ms.*,
+      CASE WHEN ms.last_presence_at >= datetime('now', '-5 minutes') THEN 1 ELSE 0 END AS presence_fresh
+    FROM mission_security ms
     INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
+      AND m.status IN ('confirmed','accepted','in_progress')
     INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
     WHERE ms.mission_id=? LIMIT 1`).bind(auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
@@ -741,9 +745,9 @@ async function securityVerifyCode(request, env) {
     await securityAudit(env,'SECURITY_IDENTITY_RECHECK_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{});
     return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
   }
-  if(!sec.last_presence_at){
-    await securityAudit(env,'SECURITY_PRESENCE_REQUIRED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
-    return json({ok:false,error:'PRESENCE_CHECK_REQUIRED',version:VERSION},428);
+  if(!sec.last_presence_at || Number(sec.presence_fresh)!==1){
+    await securityAudit(env,'SECURITY_PRESENCE_REQUIRED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose,presence_ttl_seconds:SECURITY_PRESENCE_TTL_SECONDS});
+    return json({ok:false,error:'FRESH_PRESENCE_CHECK_REQUIRED',version:VERSION,presence_ttl_seconds:SECURITY_PRESENCE_TTL_SECONDS},428);
   }
   const device=await deviceHash(request,auth.user.id);
   const trusted=await env.DB.prepare("SELECT id,status,expires_at FROM trusted_devices WHERE user_id=? AND device_hash=? AND status='active' AND expires_at>CURRENT_TIMESTAMP LIMIT 1").bind(auth.user.id,device).first();
