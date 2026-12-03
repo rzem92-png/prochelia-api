@@ -64,3 +64,12 @@ test("background job route delegation is never reported as completed work",()=>{
   assert.doesNotMatch(jobs,/delegation:'Use \/api\/ops\/outbox\/process'\s*\}/);
   assert.doesNotMatch(jobs,/delegation:'Use \/api\/copilot\/briefing'\s*\}/);
 });
+
+test("background jobs execute only after winning the conditional claim",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/const claim=await env\.DB\.prepare/);
+  assert.match(jobs,/WHERE id=\? AND status='PENDING'/);
+  assert.match(jobs,/Number\(claim\?\.meta\?\.changes\|\|0\)!==1/);
+  assert.match(jobs,/ALREADY_CLAIMED_OR_CHANGED/);
+  assert.ok(jobs.indexOf("ALREADY_CLAIMED_OR_CHANGED")<jobs.indexOf("const payload=JSON.parse"));
+});
