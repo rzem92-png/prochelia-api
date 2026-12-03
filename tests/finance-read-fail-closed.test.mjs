@@ -23,7 +23,8 @@ test("finance role scopes remain explicit for global and user-owned records", ()
   assert.match(body, /\['GERANTE','ADMIN','FINANCE'\]\.includes\(role\)/);
   assert.match(body, /finance_intervenant\.user_id=\?/);
   assert.match(body, /finance_client\.user_id=\?/);
-  assert.match(body, /WHERE user_id=\?/);\n  assert.match(body, /where = '1=0'/);
+  assert.match(body, /WHERE user_id=\?/);
+  assert.match(body, /where = '1=0'/);
 });
 
 test("manual ledger writes are restricted to finance managers and require explicit valid direction", () => {
