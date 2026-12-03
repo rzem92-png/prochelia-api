@@ -26,3 +26,27 @@ test("valid encoded session cookie is decoded without changing the token", () =>
 test("missing session cookie remains unauthenticated", () => {
   assert.equal(getCookie(request("other=x"), "prochelia_session"), null);
 });
+
+test("session cookie is host-scoped, HttpOnly, Secure and SameSite=Lax", () => {
+  const start = source.indexOf("function sessionCookie(token, maxAge = SESSION_TTL_SECONDS) {");
+  const end = source.indexOf("\n}\n", start);
+  assert.notEqual(start, -1, "sessionCookie must exist");
+  assert.notEqual(end, -1, "sessionCookie must be complete");
+  const body = source.slice(start, end + 3);
+  assert.match(body, /Path=\//);
+  assert.match(body, /HttpOnly/);
+  assert.match(body, /Secure/);
+  assert.match(body, /SameSite=Lax/);
+  assert.match(body, /Max-Age=\$\{maxAge\}/);
+});
+
+test("session resolver rejects expired sessions and inactive accounts", () => {
+  const start = source.indexOf("async function getSessionUser(request, env) {");
+  const end = source.indexOf("\n}\n", start);
+  assert.notEqual(start, -1, "getSessionUser must exist");
+  assert.notEqual(end, -1, "getSessionUser must be complete");
+  const body = source.slice(start, end + 3);
+  assert.match(body, /s\.expires_at > CURRENT_TIMESTAMP/);
+  assert.match(body, /if \(row\.status !== 'active'\) return null/);
+  assert.match(body, /s\.token_hash = \?/);
+});
