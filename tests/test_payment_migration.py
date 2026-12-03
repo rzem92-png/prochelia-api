@@ -70,6 +70,14 @@ class PaymentMigrationTests(unittest.TestCase):
                 VALUES('ledger-2','reserve-2','payout-2','user-1','PAYOUT_RESERVED',-3000,3000,'EUR')
             """)
         self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE user_id='user-1'").fetchone(), (2500,2500))
+        # The database invariant applies to every ledger entry type, not only payout reservations.
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WALLET_NEGATIVE_AVAILABLE_BALANCE"):
+            self.db.execute("""
+                INSERT INTO payment_wallet_ledger
+                  (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+                VALUES('ledger-3','adjustment-1','user-1','MANUAL_ADJUSTMENT',-2501,'EUR')
+            """)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE user_id='user-1'").fetchone(), (2500,2500))
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='ledger-1'")
         with self.assertRaises(sqlite3.IntegrityError):
