@@ -24,7 +24,7 @@ test("backup status does not advertise automation or consistency while unsupport
   assert.ok(body.includes("automatic:false"));
   assert.ok(body.includes("consistency:'UNSUPPORTED'"));
   const scaleStart=source.indexOf("async function nationalScaleStatus");
-  const scaleEnd=source.indexOf("\\nasync function backupStatus",scaleStart);
+  const scaleEnd=source.indexOf("\nasync function backupStatus",scaleStart);
   const scaleBody=source.slice(scaleStart,scaleEnd);
   assert.ok(scaleBody.includes("encryptedAtRestByApplication:false"));
   assert.equal(scaleBody.includes("encryptedAtRestByApplication:true"),false);
