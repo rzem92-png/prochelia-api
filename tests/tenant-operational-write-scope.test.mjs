@@ -31,7 +31,7 @@ test("case creation never trusts caller party identifiers or auto-executes a cas
 });
 
 test("quality events use only the verified mission participant scope", () => {
-  const quality = bodyOf("qualityCreate", "complaintCreate");
+  const quality = bodyOf("qualityCreate", "capacityDashboard");
   assert.match(quality, /resolveOperationalActorScope\(env,gate\.auth,missionId\)/);
   assert.match(quality, /scope\.client_id,scope\.company_id,scope\.intervenant_id/);
   assert.doesNotMatch(quality, /b\.(client_id|company_id|intervenant_id)/);
