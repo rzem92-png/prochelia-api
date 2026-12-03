@@ -146,7 +146,14 @@ function getCookie(request, name) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
-    if (key === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (key !== name) continue;
+    // Cookie headers are attacker-controlled. A malformed percent escape must
+    // be treated as an invalid credential, never allowed to throw through auth.
+    try {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      return null;
+    }
   }
   return null;
 }
