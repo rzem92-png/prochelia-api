@@ -32,6 +32,12 @@ test("mission charges and payout reservations fail closed before any schema or l
   }
 });
 
+test("payout idempotent replays require a matching ledger reservation", () => {
+  const count = (source.match(/SELECT id FROM payment_wallet_ledger WHERE idempotency_key=\? AND payout_id=\? AND user_id=\? LIMIT 1/g) || []).length;
+  assert.equal(count, 2, "both initial and race-recovery replay paths verify the ledger");
+  assert.match(source, /PAYOUT_LEDGER_INTEGRITY_FAILURE/);
+});
+
 test("webhook event identity cannot be reused across providers or payloads", () => {
   assert.match(source, /WEBHOOK_PROVIDER_MISMATCH/);
   assert.match(source, /WEBHOOK_EVENT_ID_PAYLOAD_CONFLICT/);
