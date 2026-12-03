@@ -158,3 +158,40 @@ test("payment ownership joins qualify all selected transaction columns to avoid 
   assert.match(body, /SELECT p\.id,p\.mission_id,p\.client_id,p\.intervenant_id/);
   assert.match(body, /ORDER BY p\.created_at DESC/);
 });
+
+
+test("finance forecast uses settled payment rows only and excludes pending, held and failed transactions", () => {
+  const start = source.indexOf("async function financeForecast(request, env) {");
+  const end = source.indexOf("\nasync function copilotBriefing", start);
+  assert.notEqual(start, -1, "financeForecast must exist");
+  assert.notEqual(end, -1, "financeForecast must have a stable boundary");
+  const body = source.slice(start, end);
+  assert.match(body, /FROM payment_transactions WHERE created_at>=datetime\('now','-90 day'\) AND status='paid'/);
+  assert.match(body, /source_payment_status:'paid'/);
+});
+
+test("finance forecast persistence is idempotent per BASE month and does not create random duplicate rows", () => {
+  const start = source.indexOf("async function financeForecast(request, env) {");
+  const end = source.indexOf("\nasync function copilotBriefing", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const forecastId=\`finance-forecast:BASE:\$\{key\}\`/);
+  assert.match(body, /ON CONFLICT\(id\) DO UPDATE SET/);
+  assert.doesNotMatch(body, /bind\(crypto\.randomUUID\(\),key,'BASE'/);
+});
+
+test("finance forecast month count is finite and bounded", () => {
+  const start = source.indexOf("async function financeForecast(request, env) {");
+  const end = source.indexOf("\nasync function copilotBriefing", start);
+  const body = source.slice(start, end);
+  assert.match(body, /Number\.isFinite\(requestedMonths\)/);
+  assert.match(body, /Math\.max\(1,Math\.min\(12,Math\.trunc\(requestedMonths\)\)\)/);
+});
+
+
+test("finance forecast margin does not double-count commission already included in gross revenue", () => {
+  const start = source.indexOf("async function financeForecast(request, env) {");
+  const end = source.indexOf("\nasync function copilotBriefing", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const margin=revenue-payout-provider-refunds/);
+  assert.doesNotMatch(body, /revenue-commission\*0\+payout\*-1\+commission/);
+});
