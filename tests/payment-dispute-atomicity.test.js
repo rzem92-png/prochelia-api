@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+
+function bodyOf(name,nextMarker){
+  const start=source.indexOf(`async function ${name}(`);
+  const end=source.indexOf(nextMarker,start+1);
+  assert.notEqual(start,-1,`${name} exists`);
+  assert.notEqual(end,-1,`boundary after ${name} exists`);
+  return source.slice(start,end);
+}
+
+test("dispute request is a single conditional insert with actor-bound ownership",()=>{
+  const body=bodyOf("openPaymentDispute","async function paymentAdminResolve");
+  assert.match(body,/INSERT INTO payment_disputes/);
+  assert.match(body,/FROM payment_transactions tx/);
+  assert.match(body,/tx\.status='paid'/);
+  assert.match(body,/(\?='gerante' OR tx\.client_id=\?)/);
+  assert.match(body,/opened_by_user_id/);
+  assert.doesNotMatch(body,/DB\.batch/);
+  assert.doesNotMatch(body,/UPDATE payment_transactions/);
+});
+
+test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
+  assert.match(source,/trg_payment_dispute_atomic_hold_audit/);
+  assert.match(source,/PAYMENT_DISPUTE_HOLD_ATOMIC_FAILED/);
+  assert.match(source,/PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED/);
+  assert.match(source,/NEW\.opened_by_user_id/);
+});
