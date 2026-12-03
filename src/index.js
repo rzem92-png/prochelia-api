@@ -1302,10 +1302,14 @@ async function openPaymentDispute(request, env) {
       (id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents)
       SELECT ?,tx.mission_id,tx.id,tx.client_id,tx.intervenant_id,?,'open',?,?
       FROM payment_transactions tx
-      WHERE tx.mission_id=? AND tx.status='paid'
+      WHERE tx.id=(
+          SELECT latest.id FROM payment_transactions latest
+          WHERE latest.mission_id=? ORDER BY latest.created_at DESC LIMIT 1
+        )
+        AND tx.status='paid'
         AND ? <= tx.gross_cents
         AND (?='gerante' OR tx.client_id=?)
-      ORDER BY tx.created_at DESC LIMIT 1`)
+      LIMIT 1`)
       .bind(id,auth.user.id,reason,amount,missionId,amount,auth.user.role,auth.user.id).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return json({ok:false,error:'PAYMENT_NOT_DISPUTABLE_OR_NOT_OWNED',version:VERSION},409);
