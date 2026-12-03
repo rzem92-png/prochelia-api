@@ -215,3 +215,29 @@ test("legacy finance summary fails closed when dispute data cannot be read", () 
   assert.ok(body.includes("FROM payment_disputes WHERE lower(status) IN"));
   assert.ok(!body.includes(".catch("));
 });
+
+
+test("finance dashboard and export do not recognize paid status without server-owned verified settlement evidence", () => {
+  const start = source.indexOf("function financeSummaryFromRows(rows,user) {");
+  const end = source.indexOf("\nfunction financeProblemSolution", start);
+  const body = source.slice(start, end);
+  assert.match(body, /rows\.verifiedSettlements\|\|\[\]/);
+  assert.match(body, /reportedPaid=addCents\(reportedPaid,x\.gross_cents\)/);
+  assert.match(body, /unverified_paid_transactions:unverifiedPaidCount/);
+  assert.match(body, /verified_settlement_transactions:count/);
+  assert.match(body, /if\(status!=='paid'\) throw new Error\('FINANCE_SETTLEMENT_STATUS_MISMATCH'\)/);
+  assert.match(body, /\['pending','processing','held','disputed'\]/);
+  assert.doesNotMatch(body, /if\(String\(x\.status\|\|'\'\)\.toLowerCase\(\)==='failed'\) continue/);
+});
+
+test("finance dashboard and exports fail closed when no verified settlement set is supplied", () => {
+  const start = source.indexOf("async function financeRowsForUser(env, user) {");
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
+  const readBody = source.slice(start, end);
+  assert.doesNotMatch(readBody, /verifiedSettlements\s*:/);
+  const summaryStart = source.indexOf("function financeSummaryFromRows(rows,user) {");
+  const summaryEnd = source.indexOf("\nfunction financeProblemSolution", summaryStart);
+  const summaryBody = source.slice(summaryStart, summaryEnd);
+  assert.match(summaryBody, /const verifiedIds=new Set\(\(rows\.verifiedSettlements\|\|\[\]\)/);
+  assert.match(summaryBody, /gross_cents:gross/);
+});
