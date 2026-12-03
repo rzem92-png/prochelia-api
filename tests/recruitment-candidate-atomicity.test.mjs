@@ -158,3 +158,19 @@ test("operational case, Copilot record and audit are one checked D1 batch", () =
   assert.ok(body.includes("OPERATIONAL_CASE_CREATE_ATOMIC_BATCH_FAILED"));
   assert.doesNotMatch(body, /await journal/);
 });
+
+
+test("profession suggestion and audit are one checked D1 batch", () => {
+  const start = source.indexOf("async function suggestMetier(request, env) {");
+  const end = source.indexOf("\n/* ==================== V14 FINANCE STRATEGIC CORE", start);
+  assert.ok(start >= 0 && end > start, "profession suggestion handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /await ensureStrategicSchema\(env\)/);
+  assert.match(body, /await ensureOperationalSchema\(env\)/);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO metier_suggestions/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==2"));
+  assert.ok(body.includes("METIER_SUGGESTION_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
