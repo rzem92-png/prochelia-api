@@ -164,10 +164,11 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
   } catch {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
-  let success;
+
   let results;
+  let resultCount;
   try {
-    success = readOwnDataProperty(result, "success");
+    const success = readOwnDataProperty(result, "success");
     results = readOwnDataProperty(result, "results");
     if (success !== true || !arrayIsArray(results)) {
       throw new Error("TENANT_RESOURCE_QUERY_FAILED");
@@ -175,26 +176,25 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
     // Snapshot the array length through its own data descriptor. Reading
     // results.length directly can invoke a hostile Proxy get trap or observe
     // a changing value between the bound check and iteration.
-    const resultCount = readOwnDataProperty(results, "length");
+    resultCount = readOwnDataProperty(results, "length");
     if (!numberIsInteger(resultCount) || resultCount < 0 || resultCount > maxRows) {
       throw new Error("TENANT_RESOURCE_QUERY_FAILED");
     }
-    const rows = [];
-    for (let i = 0; i < resultCount; i++) {
-      let row;
-      try {
-        row = readOwnDataProperty(results, String(i));
-      } catch {
-        throw new Error("TENANT_RESOURCE_QUERY_FAILED");
-      }
-      rows[rows.length] = validateReturnedRow(row, columns);
-    }
-    return rows;
-  } catch (error) {
-    if (error?.message === "TENANT_RESOURCE_QUERY_FAILED" ||
-        error?.message === "TENANT_RESOURCE_RESULT_INVALID") throw error;
+  } catch {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
+
+  const rows = [];
+  for (let i = 0; i < resultCount; i++) {
+    let row;
+    try {
+      row = readOwnDataProperty(results, String(i));
+    } catch {
+      throw new Error("TENANT_RESOURCE_QUERY_FAILED");
+    }
+    rows[rows.length] = validateReturnedRow(row, columns);
+  }
+  return rows;
 }
 
 /**
