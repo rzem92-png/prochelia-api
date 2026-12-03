@@ -3111,10 +3111,15 @@ async function capacityDashboard(request, env) {
 
 async function financeForecast(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const months=Math.max(1,Math.min(12,Number((await readJson(request)||{}).months||3)));
-  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions WHERE created_at>=datetime('now','-90 day')`).first();
+  const body=await readJson(request)||{};
+  const requestedMonths=Number(body.months??3);
+  const months=Number.isFinite(requestedMonths)?Math.max(1,Math.min(12,Math.trunc(requestedMonths))):3;
+  // Only settled payments are eligible for a revenue forecast. Pending,
+  // processing, held/disputed and failed rows are not confirmed free cash.
+  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions WHERE created_at>=datetime('now','-90 day') AND status='paid'`).first();
   const base=Number(tx?.gross||0)/3;
   const rows=[];
+  const now=new Date();
   for(let i=1;i<=months;i++){
     const revenue=Math.round(base*(1+0.03*i));
     const commission=Math.round(Number(tx?.commission||0)/3*(1+0.03*i));
@@ -3122,12 +3127,19 @@ async function financeForecast(request, env) {
     const provider=Math.round(Number(tx?.provider_fee||0)/3*(1+0.03*i));
     const refunds=Math.round(Number(tx?.refunds||0)/3*(1+0.03*i));
     const margin=revenue-commission*0+payout*-1+commission-provider-refunds;
-    const period=new Date(); period.setMonth(period.getMonth()+i); const key=period.toISOString().slice(0,7);
-    await env.DB.prepare(`INSERT INTO finance_forecasts(id,period,scenario,revenue_cents,commission_cents,payout_cents,provider_fee_cents,refund_cents,estimated_margin_cents,confidence) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),key,'BASE',revenue,commission,payout,provider,refunds,margin,0.55).run();
+    const period=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+i,1));
+    const key=period.toISOString().slice(0,7);
+    const forecastId=`finance-forecast:BASE:${key}`;
+    await env.DB.prepare(`INSERT INTO finance_forecasts(id,period,scenario,revenue_cents,commission_cents,payout_cents,provider_fee_cents,refund_cents,estimated_margin_cents,confidence) VALUES(?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET period=excluded.period,scenario=excluded.scenario,
+      revenue_cents=excluded.revenue_cents,commission_cents=excluded.commission_cents,
+      payout_cents=excluded.payout_cents,provider_fee_cents=excluded.provider_fee_cents,
+      refund_cents=excluded.refund_cents,estimated_margin_cents=excluded.estimated_margin_cents,
+      confidence=excluded.confidence`)
+      .bind(forecastId,key,'BASE',revenue,commission,payout,provider,refunds,margin,0.55).run();
     rows.push({period:key,revenue_cents:revenue,commission_cents:commission,payout_cents:payout,provider_fee_cents:provider,refund_cents:refunds,estimated_margin_cents:margin,confidence:0.55});
   }
-  return json({ok:true,version:VERSION,method:'rolling_90_day_projection',rows});
+  return json({ok:true,version:VERSION,method:'rolling_90_day_projection',source_payment_status:'paid',rows});
 }
 
 async function copilotBriefing(request, env) {
