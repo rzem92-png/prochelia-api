@@ -153,5 +153,56 @@ class PaymentMigrationTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='ledger-1'")
 
+
+    def test_loyalty_idempotency_is_actor_scoped_and_retry_safe(self):
+        self.db.execute("""
+            CREATE TABLE loyalty_events (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, event_type TEXT NOT NULL,
+              points INTEGER NOT NULL DEFAULT 0, amount_cents INTEGER NOT NULL DEFAULT 0,
+              metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        self.db.execute("""
+            INSERT INTO loyalty_events(id,client_id,company_id,event_type,points)
+            VALUES('legacy-event','client-1',NULL,'MANUAL',5)
+        """)
+        self.db.executescript(LOYALTY_IDEMPOTENCY_MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("""
+            CREATE TABLE loyalty_balances (
+              id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, points INTEGER NOT NULL DEFAULT 0,
+              tier TEXT NOT NULL DEFAULT 'STANDARD', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        insert_event = """
+            INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,actor_id,idempotency_key)
+            VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+        """
+        self.db.execute(insert_event, ('event-1','client-1',None,'MANUAL',25,0,'manager-1','request-12345'))
+        self.db.execute("""
+            INSERT INTO loyalty_balances(id,client_id,company_id,points)
+            SELECT 'balance-1','client-1',NULL,0
+            WHERE EXISTS (SELECT 1 FROM loyalty_events WHERE id='event-1')
+              AND NOT EXISTS (SELECT 1 FROM loyalty_balances WHERE client_id IS 'client-1' AND company_id IS NULL)
+        """)
+        self.db.execute("""
+            UPDATE loyalty_balances SET points=points+25
+            WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS 'client-1' AND company_id IS NULL LIMIT 1)
+              AND EXISTS (SELECT 1 FROM loyalty_events WHERE id='event-1')
+        """)
+        # A retry with a different generated event ID cannot create a second event or credit.
+        self.db.execute(insert_event, ('event-2','client-1',None,'MANUAL',25,0,'manager-1','request-12345'))
+        self.db.execute("""
+            UPDATE loyalty_balances SET points=points+25
+            WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS 'client-1' AND company_id IS NULL LIMIT 1)
+              AND EXISTS (SELECT 1 FROM loyalty_events WHERE id='event-2')
+        """)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE actor_id='manager-1' AND idempotency_key='request-12345'").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT points FROM loyalty_balances WHERE id='balance-1'").fetchone()[0], 25)
+        # Idempotency keys are scoped to the authenticated actor, not globally shared.
+        self.db.execute(insert_event, ('event-3','client-1',None,'MANUAL',7,0,'manager-2','request-12345'))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE idempotency_key='request-12345'").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM loyalty_events WHERE id='legacy-event'").fetchone()[0], 1)
+
 if __name__ == "__main__":
     unittest.main()
