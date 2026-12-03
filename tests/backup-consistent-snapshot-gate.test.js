@@ -29,3 +29,21 @@ test("backup status does not advertise automation or consistency while unsupport
   assert.ok(scaleBody.includes("encryptedAtRestByApplication:false"));
   assert.equal(scaleBody.includes("encryptedAtRestByApplication:true"),false);
 });
+
+test("legacy scheduled Preview backup and remote restore paths are hard-stopped",()=>{
+  const files=[
+    "../.github/workflows/backup-preview-d1.yml",
+    "../.github/workflows/restore-preview-d1-test-v2.yml",
+    "../.github/workflows/restore-preview-d1-test.yml"
+  ];
+  for (const relative of files) {
+    const workflow=readFileSync(new URL(relative,import.meta.url),"utf8");
+    assert.match(workflow,/HARD STOP/);
+    assert.match(workflow,/exit 1/);
+    assert.doesNotMatch(workflow,/secrets\\./);
+    assert.doesNotMatch(workflow,/wrangler@4 d1 (export|execute)/);
+    assert.doesNotMatch(workflow,/gh run download/);
+  }
+  const legacyBackup=readFileSync(new URL(files[0],import.meta.url),"utf8");
+  assert.doesNotMatch(legacyBackup,/schedule:/);
+});
