@@ -2874,9 +2874,10 @@ async function processBackgroundJobs(request,env) {
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
 function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
-  // Les clients non-navigateur peuvent ne pas envoyer Origin. Les requêtes navigateur
-  // avec Origin doivent correspondre à une origine explicitement autorisée.
-  if(!origin) return true;
+  // Cookie-authenticated writes without Origin are ambiguous and can enable
+  // cross-site request forgery from clients that omit the header. Require an
+  // explicit trusted Origin whenever a browser session cookie accompanies a write.
+  if(!origin) return !(isMutatingMethod(request.method) && !!getCookie(request,SESSION_COOKIE));
   const configured=clean(env?.CORS_ORIGIN);
   const defaults=[
     'https://prochelia.pages.dev',
@@ -3781,7 +3782,9 @@ async function productionSafetySchema(env){
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
+  // CF-Connecting-IP is supplied by the trusted Cloudflare edge. Never fall
+  // back to client-controlled X-Forwarded-For for a security decision.
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
   return sha256Hex(`${ip}|${route}`);
 }
 
