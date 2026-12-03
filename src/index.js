@@ -1180,6 +1180,10 @@ export function requiresAtomicFinancialSettlement(eventType) {
   ]).has(String(eventType || '').trim());
 }
 
+export function isSupportedNonFinancialWebhookEvent(eventType) {
+  return new Set(['account.updated','customer.updated']).has(String(eventType || '').trim());
+}
+
 async function paymentWebhook(request, env) {
   // Reject unauthenticated and malformed events before any D1 schema access.
   // This prevents arbitrary callers from triggering CREATE TABLE/INDEX writes.
@@ -1197,6 +1201,10 @@ async function paymentWebhook(request, env) {
   // atomically deduplicate by transaction/payout, not only by provider event ID.
   if (requiresAtomicFinancialSettlement(type)) {
     return json({ok:false,error:'ATOMIC_SETTLEMENT_LEDGER_REQUIRED',version:VERSION,retryable:true},503);
+  }
+  // Unknown provider events are not assumed to be harmless/non-financial.
+  if (!isSupportedNonFinancialWebhookEvent(type)) {
+    return json({ok:false,error:'UNSUPPORTED_WEBHOOK_EVENT',version:VERSION,retryable:true},503);
   }
   await ensurePaymentSchema(env);
   const payloadHash=await sha256Base64url(raw);
