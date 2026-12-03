@@ -160,14 +160,17 @@ test("payment ownership joins qualify all selected transaction columns to avoid 
 });
 
 
-test("finance forecast uses settled payment rows only and excludes pending, held and failed transactions", () => {
+test("finance forecast does not derive revenue from local paid status without verified PSP evidence", () => {
   const start = source.indexOf("async function financeForecast(request, env) {");
   const end = source.indexOf("\nasync function copilotBriefing", start);
   assert.notEqual(start, -1, "financeForecast must exist");
   assert.notEqual(end, -1, "financeForecast must have a stable boundary");
   const body = source.slice(start, end);
-  assert.match(body, /FROM payment_transactions WHERE created_at>=datetime\('now','-90 day'\) AND status='paid'/);
-  assert.match(body, /source_payment_status:'paid'/);
+  assert.match(body, /source_payment_status:'unverified_local_paid_status'/);
+  assert.match(body, /reported_paid_90d_cents:Number\(reported\?\.gross\|\|0\)/);
+  assert.match(body, /verified_settlement_transactions:0/);
+  assert.match(body, /const revenue=0, commission=0, payout=0, provider=0, refunds=0/);
+  assert.match(body, /confidence:0/);
 });
 
 test("finance forecast persistence is idempotent per BASE month and does not create random duplicate rows", () => {
@@ -197,15 +200,15 @@ test("finance forecast margin does not double-count commission already included 
 });
 
 
-test("legacy finance summary counts revenue fields only from paid transactions", () => {
+test("legacy finance summary keeps local paid status outside recognized revenue without verified PSP evidence", () => {
   const start = source.indexOf("async function financeSummary(request, env) {");
   const end = source.indexOf("\nasync function complaintCreate", start);
   const body = source.slice(start, end);
-  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN gross_cents ELSE 0 END)"));
-  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN commission_cents ELSE 0 END)"));
-  assert.ok(body.includes("SUM(CASE WHEN lower(status)='paid' THEN provider_fee_cents ELSE 0 END)"));
-  assert.ok(body.includes("WHERE lower(status) IN ('pending','processing','held')"));
-  assert.ok(body.includes("WHERE lower(status)='paid'"));
+  assert.match(body, /gross_cents:0,commission_cents:0,provider_fee_cents:0,refund_cents:0,intervenant_cents:0/);
+  assert.match(body, /reported_paid_cents:Number\(reported\?\.gross\|\|0\)/);
+  assert.match(body, /verified_settlement_transactions:0/);
+  assert.match(body, /ledger_source:'manual_accounting_ledger'/);
+  assert.match(body, /'pending','processing','held','disputed'/);
 });
 
 test("legacy finance summary fails closed when dispute data cannot be read", () => {
