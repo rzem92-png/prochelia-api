@@ -76,3 +76,13 @@ test("uncertain finance incidents default to human review and reject unsafe amou
   assert.match(body, /Number\.isSafeInteger\(amountCents\)/);
   assert.match(body, /INVALID_FINANCE_CASE_AMOUNT/);
 });
+
+test("finance dashboard removes provider identifiers and internal failure codes from non-manager responses", () => {
+  const start = source.indexOf("async function financeDashboard(request,env) {");
+  const end = source.indexOf("\nasync function financeExport", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const privileged=\['GERANTE','ADMIN','FINANCE'\]/);
+  assert.match(body, /provider_payment_id,provider_payout_id,reason/);
+  assert.match(body, /provider_payout_id,failure_code/);
+  assert.match(body, /payments,\s*payouts,/);
+});
