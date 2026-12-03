@@ -124,6 +124,23 @@ class AccountingActorAuthorityAuditTests(unittest.TestCase):
             self.assertFalse(report["poster_authority_and_separation_of_duties"])
             self.assertFalse(report["posting_chronology_integrity"])
 
+    def test_posted_journal_with_malformed_creation_time_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            database = Path(temp) / "snapshot.sqlite"
+            self.make_database(database)
+            db = sqlite3.connect(database)
+            db.execute(
+                "UPDATE accounting_journals SET created_at='not-a-time' WHERE id='posted-private'"
+            )
+            db.commit()
+            db.close()
+            result = self.run_audit(database)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["invalid_posting_chronology_rows"], 1)
+            self.assertFalse(report["posting_chronology_integrity"])
+            self.assertNotIn("posted-private", result.stdout)
+
     def test_draft_posting_evidence_and_unknown_status_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             database = Path(temp) / "snapshot.sqlite"
