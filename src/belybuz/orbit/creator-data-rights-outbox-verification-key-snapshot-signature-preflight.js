@@ -8,16 +8,17 @@ const HASH=/^[a-f0-9]{64}$/;
 const B64=/^[A-Za-z0-9_-]+$/;
 const tm=v=>Number.isSafeInteger(v)&&v>=0;
 const blocked=code=>({outcome:"blocked",code,keySnapshotSignatureVerified:false,snapshotFingerprintConsistent:false,keyFingerprintConsistent:false,anchorPinMatched:false,trustAnchorProvenanceVerified:false,keyTrustVerified:false,issuerAuthorized:false,revocationVerified:false,mutationPerformed:false,dispatchAttempted:false,executionAllowed:false});
-function exact(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return false;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return false;return keys.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&Object.hasOwn(d,"value")&&d.enumerable})}catch{return false}}
+function snapshot(v,keys){try{if(!v||typeof v!=="object"||Array.isArray(v))return null;const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return null;const own=Reflect.ownKeys(v);if(own.length!==keys.length||!own.every(k=>typeof k==="string"&&keys.includes(k)))return null;const out=Object.create(null);for(const k of keys){const d=Object.getOwnPropertyDescriptor(v,k);if(!d||!Object.hasOwn(d,"value")||!d.enumerable)return null;out[k]=d.value}return out}catch{return null}}
 const id=v=>typeof v==="string"&&ID.test(v),hash=v=>typeof v==="string"&&HASH.test(v);
 function decode(v){try{if(typeof v!=="string"||!B64.test(v))return null;const padded=v.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(v.length/4)*4,"=");const bin=atob(padded);const out=Uint8Array.from(bin,c=>c.charCodeAt(0));const canonical=btoa(String.fromCharCode(...out)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");return canonical===v?out:null}catch{return null}}
 function fpCanonical(k){return JSON.stringify({issuer:k.issuer,keyId:k.keyId,tenantId:k.tenantId,eventId:k.eventId,consumer:k.consumer,algorithm:k.algorithm,publicKeyBase64Url:k.publicKeyBase64Url,keyFingerprint:k.keyFingerprint,status:k.status,policyFingerprint:k.policyFingerprint,issuedAtMs:k.issuedAtMs,expiresAtMs:k.expiresAtMs,observedAtMs:k.observedAtMs,snapshotExpiresAtMs:k.snapshotExpiresAtMs})}
 function signedCanonical(k){return JSON.stringify({schemaVersion:1,issuer:k.issuer,keyId:k.keyId,tenantId:k.tenantId,eventId:k.eventId,consumer:k.consumer,algorithm:k.algorithm,publicKeyBase64Url:k.publicKeyBase64Url,keyFingerprint:k.keyFingerprint,status:k.status,policyFingerprint:k.policyFingerprint,issuedAtMs:k.issuedAtMs,expiresAtMs:k.expiresAtMs,observedAtMs:k.observedAtMs,snapshotExpiresAtMs:k.snapshotExpiresAtMs,signerKeyId:k.signerKeyId,snapshotFingerprint:k.snapshotFingerprint})}
 async function sha256(bytes){const d=await globalThis.crypto.subtle.digest("SHA-256",bytes);return [...new Uint8Array(d)].map(v=>v.toString(16).padStart(2,"0")).join("")}
 async function evaluate(x){
- if(!exact(x,INPUT))return blocked("INPUT_SHAPE");
- const {scope:s,snapshotEnvelope:k,trustAnchor:a,expectedAnchorFingerprint:expectedAnchor,expectedSnapshotFingerprint:expectedSnapshot,nowMs}=x;
- if(!exact(s,SCOPE)||!exact(k,SNAP)||!exact(a,ANCHOR))return blocked("SHAPE_INVALID");
+ const root=snapshot(x,INPUT);if(!root)return blocked("INPUT_SHAPE");
+ const s=snapshot(root.scope,SCOPE),k=snapshot(root.snapshotEnvelope,SNAP),a=snapshot(root.trustAnchor,ANCHOR);
+ const expectedAnchor=root.expectedAnchorFingerprint,expectedSnapshot=root.expectedSnapshotFingerprint,nowMs=root.nowMs;
+ if(!s||!k||!a)return blocked("SHAPE_INVALID");
  const ids=[s.tenantId,s.eventId,s.consumer,s.purpose,k.issuer,k.keyId,k.tenantId,k.eventId,k.consumer,k.algorithm,k.status,k.signerKeyId,a.anchorId,a.issuer,a.keyId,a.tenantId,a.eventId,a.consumer,a.algorithm,a.status,a.purpose];
  const hashes=[k.keyFingerprint,k.policyFingerprint,k.snapshotFingerprint,a.fingerprint,expectedAnchor,expectedSnapshot];
  const times=[k.issuedAtMs,k.expiresAtMs,k.observedAtMs,k.snapshotExpiresAtMs,a.issuedAtMs,a.expiresAtMs,a.observedAtMs,a.snapshotExpiresAtMs,nowMs];
