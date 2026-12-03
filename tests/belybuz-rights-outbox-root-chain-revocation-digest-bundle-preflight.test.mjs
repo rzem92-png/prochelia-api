@@ -7,7 +7,7 @@ const build=()=>({
  rootChainCandidate:{rootChainBound:true,signatureVerified:true,keySnapshotFingerprintConsistent:true,rootSignatureVerified:true,keySnapshotFingerprint:"b".repeat(64),rootTrustVerified:false,keyTrustVerified:false,revocationVerified:false,sourceAuthorized:false},
  keyRef:{issuer:"i-1",keyId:"k-1",tenantId:"t-1",eventId:"e-1",consumer:"c-1",keyFingerprint:"a".repeat(64),snapshotFingerprint:"b".repeat(64)},
  revocationSnapshot:{issuer:"i-1",keyId:"k-1",tenantId:"t-1",eventId:"e-1",consumer:"c-1",keyFingerprint:"a".repeat(64),status:"not_revoked",checkedAtMs:100,expiresAtMs:200,policyVersion:"p1",revocationFingerprint:"c".repeat(64)},
- revocationDigestCandidate:{revocationFingerprintConsistent:true,revocationVerified:false,authorityVerified:false,statusCandidate:"not_revoked",revocationFingerprint:"c".repeat(64),scopeBound:true},
+ revocationDigestCandidate:{outcome:"revocation_snapshot_fingerprint_candidate",revocationFingerprintConsistent:true,revocationVerified:false,authorityVerified:false,statusCandidate:"not_revoked",revocationFingerprint:"c".repeat(64),scopeBound:true,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false},
  nowMs:150
 });
 test("bundle candidate binds root key snapshot and revocation digest without granting trust",()=>{
