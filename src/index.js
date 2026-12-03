@@ -960,6 +960,8 @@ async function ensurePaymentSchema(env) {
       END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_atomic_hold_audit
       AFTER INSERT ON payment_disputes BEGIN
+        SELECT CASE WHEN NEW.opened_by_user_id IS NULL OR length(trim(NEW.opened_by_user_id))=0
+          THEN RAISE(ABORT,'PAYMENT_DISPUTE_ACTOR_REQUIRED') END;
         UPDATE payment_transactions
           SET status='held',updated_at=CURRENT_TIMESTAMP
           WHERE id=NEW.transaction_id AND status='paid';
