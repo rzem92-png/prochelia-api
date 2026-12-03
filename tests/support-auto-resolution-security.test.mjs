@@ -29,7 +29,7 @@ test("support cases are never reported as automatically resolved without a trust
   const createStart = source.indexOf("async function supportCreate(");
   const createEnd = source.indexOf("\nasync function supportAutoResolve(", createStart);
   const createBody = source.slice(createStart, createEnd);
-  assert.match(createBody, /automatic_triage:!!auto/);
+  assert.match(createBody, /automatic_triage:!!autoResult\?\.ok/);
   assert.match(createBody, /automatic_resolution:false/);
   assert.match(createBody, /manager_approval_required:true/);
 });
@@ -51,6 +51,53 @@ test("support incident severity is allowlisted and malformed resolution rules fa
   assert.match(body, /\?requestedSeverity:'HIGH'/);
   assert.match(body, /manager_review_required/);
   assert.match(body, /catch\(_\)/);
+});
+
+
+test("support case creation and mandatory audit are one checked D1 batch", () => {
+  const createStart = source.indexOf("async function supportCreate(");
+  const createEnd = source.indexOf("\nasync function supportAutoResolve(", createStart);
+  const body = source.slice(createStart, createEnd);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO support_cases/);
+  assert.match(body, /INSERT INTO support_case_events/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.match(body, /results.length!==3/);
+  assert.match(body, /SUPPORT_CASE_CREATE_ATOMIC_BATCH_FAILED/);
+  assert.doesNotMatch(body, /await journal|supportEvent\(/);
+});
+
+test("support auto-triage state, event and audit transition atomically", () => {
+  const autoStart = source.indexOf("async function supportAutoResolve(");
+  const autoEnd = source.indexOf("\nasync function supportList(", autoStart);
+  const body = source.slice(autoStart, autoEnd);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /status='WAITING_ACTION'[\s\S]*?WHERE id=\? AND status='OPEN'/);
+  assert.match(body, /INSERT INTO support_case_events/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.match(body, /WHERE changes\(\)=1/);
+  assert.match(body, /ATOMIC_TRIAGE_UPDATE_FAILED/);
+  assert.doesNotMatch(body, /await journal|supportEvent\(/);
+});
+
+test("manager support resolution and both audit records are atomic", () => {
+  const resolveStart = source.indexOf("async function supportResolve(");
+  const resolveEnd = source.indexOf("\nasync function supportDashboard(", resolveStart);
+  const body = source.slice(resolveStart, resolveEnd);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /UPDATE support_cases SET status='RESOLVED'[\s\S]*?WHERE id=\? AND status=\?/);
+  assert.match(body, /INSERT INTO support_case_events/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.match(body, /CASE_STATE_CONFLICT/);
+  assert.match(body, /SUPPORT_CASE_RESOLVE_ATOMIC_BATCH_FAILED/);
+  assert.doesNotMatch(body, /await journal|supportEvent\(/);
+});
+
+test("support schema provisions its mandatory audit table before writes", () => {
+  const schemaStart = source.indexOf("async function ensureProcheliaMasterComplementSchema(");
+  const schemaEnd = source.indexOf("\nfunction supportRoleAllowed(", schemaStart);
+  const body = source.slice(schemaStart, schemaEnd);
+  assert.match(body, /CREATE TABLE IF NOT EXISTS activity_journal/);
 });
 
 test("support case references are bound to the authenticated tenant and participant", () => {
