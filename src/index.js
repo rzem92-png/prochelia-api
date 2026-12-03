@@ -2552,8 +2552,11 @@ async function ensureOperationalSchema(env) {
     `CREATE TABLE IF NOT EXISTS loyalty_events (
       id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, event_type TEXT NOT NULL,
       points INTEGER NOT NULL DEFAULT 0, amount_cents INTEGER NOT NULL DEFAULT 0,
+      actor_id TEXT, idempotency_key TEXT,
       metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_events_actor_idempotency
+      ON loyalty_events(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS loyalty_balances (
       id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, points INTEGER NOT NULL DEFAULT 0,
       tier TEXT NOT NULL DEFAULT 'STANDARD', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
