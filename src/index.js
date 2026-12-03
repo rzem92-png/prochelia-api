@@ -2319,22 +2319,28 @@ async function pricingQuote(request, env) {
 
 async function financeSummary(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  // Recognize revenue only from settled transactions; keep unsettled rows in risk buckets.
-  const tx=await env.DB.prepare(`SELECT
+  // No server-owned signed-PSP settlement evidence source is wired yet.
+  // Local paid statuses are exposed for reconciliation, never recognized as revenue.
+  const reported=await env.DB.prepare(`SELECT
     COALESCE(SUM(CASE WHEN lower(status)='paid' THEN gross_cents ELSE 0 END),0) gross,
-    COALESCE(SUM(CASE WHEN lower(status)='paid' THEN commission_cents ELSE 0 END),0) commission,
-    COALESCE(SUM(CASE WHEN lower(status)='paid' THEN provider_fee_cents ELSE 0 END),0) provider_fee,
-    COALESCE(SUM(CASE WHEN lower(status)='paid' THEN refund_cents ELSE 0 END),0) refunds,
-    COALESCE(SUM(CASE WHEN lower(status)='paid' THEN net_intervenant_cents ELSE 0 END),0) intervenant
+    COUNT(CASE WHEN lower(status)='paid' THEN 1 END) n
     FROM payment_transactions`).first();
   const ledger=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first();
   const expenses=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first();
-  const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE lower(status) IN ('pending','processing','held')`).first();
-  const paid=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE lower(status)='paid'`).first();
+  const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE lower(status) IN ('pending','processing','held','disputed')`).first();
   const payouts=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE lower(status) IN ('requested','processing')`).first();
   // Missing dispute data is an integrity failure, not a zero-dispute result.
   const disputed=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE lower(status) IN ('open','pending')`).first();
-  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  return json({ok:true,version:VERSION,finance:{
+    gross_cents:0,commission_cents:0,provider_fee_cents:0,refund_cents:0,intervenant_cents:0,
+    verified_settlement_transactions:0,
+    reported_paid_cents:Number(reported?.gross||0),reported_paid_transactions:Number(reported?.n||0),
+    ledger_balance_cents:Number(ledger?.balance||0),ledger_source:'manual_accounting_ledger',
+    expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),
+    pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),
+    payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),
+    disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)
+  },models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
 }
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
@@ -3121,20 +3127,15 @@ async function financeForecast(request, env) {
   const body=await readJson(request)||{};
   const requestedMonths=Number(body.months??3);
   const months=Number.isFinite(requestedMonths)?Math.max(1,Math.min(12,Math.trunc(requestedMonths))):3;
-  // Only settled payments are eligible for a revenue forecast. Pending,
-  // processing, held/disputed and failed rows are not confirmed free cash.
-  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions WHERE created_at>=datetime('now','-90 day') AND status='paid'`).first();
-  const base=Number(tx?.gross||0)/3;
+  // Local status='paid' is not a verified PSP settlement. Keep it as a
+  // reconciliation metric, but do not derive revenue forecasts from it.
+  const reported=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COUNT(*) n
+    FROM payment_transactions WHERE created_at>=datetime('now','-90 day') AND lower(status)='paid'`).first();
   const rows=[];
   const now=new Date();
   for(let i=1;i<=months;i++){
-    const revenue=Math.round(base*(1+0.03*i));
-    const commission=Math.round(Number(tx?.commission||0)/3*(1+0.03*i));
-    const payout=Math.round(Number(tx?.intervenant||0)/3*(1+0.03*i));
-    const provider=Math.round(Number(tx?.provider_fee||0)/3*(1+0.03*i));
-    const refunds=Math.round(Number(tx?.refunds||0)/3*(1+0.03*i));
-    // Gross revenue already contains the platform commission; subtract the intervenant net, PSP fees and refunds once.
-    const margin=revenue-payout-provider-refunds;
+    const revenue=0, commission=0, payout=0, provider=0, refunds=0;
+    const margin=0;
     const period=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+i,1));
     const key=period.toISOString().slice(0,7);
     const forecastId=`finance-forecast:BASE:${key}`;
@@ -3144,12 +3145,14 @@ async function financeForecast(request, env) {
       payout_cents=excluded.payout_cents,provider_fee_cents=excluded.provider_fee_cents,
       refund_cents=excluded.refund_cents,estimated_margin_cents=excluded.estimated_margin_cents,
       confidence=excluded.confidence`)
-      .bind(forecastId,key,'BASE',revenue,commission,payout,provider,refunds,margin,0.55).run();
-    rows.push({period:key,revenue_cents:revenue,commission_cents:commission,payout_cents:payout,provider_fee_cents:provider,refund_cents:refunds,estimated_margin_cents:margin,confidence:0.55});
+      .bind(forecastId,key,'BASE',revenue,commission,payout,provider,refunds,margin,0).run();
+    rows.push({period:key,revenue_cents:revenue,commission_cents:commission,payout_cents:payout,provider_fee_cents:provider,refund_cents:refunds,estimated_margin_cents:margin,confidence:0});
   }
-  return json({ok:true,version:VERSION,method:'rolling_90_day_projection',source_payment_status:'paid',rows});
+  return json({ok:true,version:VERSION,method:'awaiting_verified_psp_settlement_evidence',
+    source_payment_status:'unverified_local_paid_status',
+    reported_paid_90d_cents:Number(reported?.gross||0),reported_paid_90d_transactions:Number(reported?.n||0),
+    verified_settlement_transactions:0,rows});
 }
-
 async function copilotBriefing(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureConsolidatedSchema(env); await ensureStrategicSchema(env); await ensureOperationalSchema(env);
