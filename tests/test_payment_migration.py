@@ -170,9 +170,9 @@ class PaymentMigrationTests(unittest.TestCase):
         self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('t1','same','CHARGE','PENDING')")
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('t2','same','CHARGE','PENDING')")
-        self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('w1','provider','evt1','payment')")
+        self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES('w1','provider','evt1','account.updated',1,?)", ("a" * 43,))
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('w2','provider','evt1','payment')")
+            self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES('w2','provider','evt1','account.updated',1,?)", ("a" * 43,))
 
     def test_wallet_ledger_triggers_apply_atomically_and_protect_payout_reservations(self):
         # Simulate an existing database with the original trigger names already installed.
