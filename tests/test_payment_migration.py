@@ -553,5 +553,59 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM wallets WHERE id='wallet-atomic'").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='audit-atomic'").fetchone()[0], 0)
 
+
+    def test_legacy_payment_accounts_are_preserved_and_quarantined_before_lock_is_restored(self):
+        quarantine_migration = (ROOT / "migrations" / "0017_payment_account_legacy_quarantine.sql").read_text(encoding="utf-8")
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute(
+            """INSERT INTO payment_accounts
+               (id,user_id,provider,provider_account_id,status,onboarding_status,
+                payouts_enabled,charges_enabled,currency,created_at,updated_at)
+               VALUES('legacy-active','legacy-user','psp_adapter','acct_legacy',
+                      'active','complete',1,1,'USD','2024-01-02','2024-02-03')"""
+        )
+        self.db.execute(
+            "INSERT INTO payment_accounts(id,user_id,provider) VALUES('clean-pending','clean-user','psp_adapter')"
+        )
+        self.db.executescript((ROOT / "migrations" / "0016_payment_account_unverified_state_lock.sql").read_text(encoding="utf-8"))
+
+        self.db.executescript(quarantine_migration)
+        self.db.executescript(quarantine_migration)
+
+        self.assertEqual(
+            self.db.execute(
+                """SELECT provider_account_id,status,onboarding_status,payouts_enabled,
+                          charges_enabled,currency
+                   FROM payment_accounts WHERE id='legacy-active'"""
+            ).fetchone(),
+            (None,"pending","required",0,0,"EUR")
+        )
+        self.assertEqual(
+            self.db.execute(
+                """SELECT user_id,provider,provider_account_id,prior_status,
+                          prior_onboarding_status,prior_payouts_enabled,
+                          prior_charges_enabled,prior_currency,prior_created_at,
+                          prior_updated_at
+                   FROM payment_account_legacy_quarantine WHERE account_id='legacy-active'"""
+            ).fetchone(),
+            ("legacy-user","psp_adapter","acct_legacy","active","complete",1,1,"USD","2024-01-02","2024-02-03")
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM payment_account_legacy_quarantine").fetchone()[0],
+            1
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM payment_account_legacy_quarantine WHERE account_id='clean-pending'"
+            ).fetchone()[0],
+            0
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_ACCOUNT_IMMUTABLE_UNTIL_VERIFIED_WEBHOOK"):
+            self.db.execute("UPDATE payment_accounts SET payouts_enabled=1 WHERE id='legacy-active'")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_ACCOUNT_QUARANTINE_APPEND_ONLY"):
+            self.db.execute("UPDATE payment_account_legacy_quarantine SET prior_status='rewritten' WHERE account_id='legacy-active'")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_ACCOUNT_QUARANTINE_APPEND_ONLY"):
+            self.db.execute("DELETE FROM payment_account_legacy_quarantine WHERE account_id='legacy-active'")
+
 if __name__ == "__main__":
     unittest.main()
