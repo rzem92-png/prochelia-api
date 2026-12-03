@@ -119,7 +119,8 @@ on:
       - "belybuz/outbox-manual-retry-atomic-transaction-plan-preflight-20261201"
       - "belybuz/outcome-reconciliation-clean-stack-20261201"
       - "belybuz/revocation-snapshot-fingerprint-clean-20261203"
-      - "belybuz/root-chain-revocation-binding-clean-20261203"      - "belybuz/trust-anchor-pin-provenance-clean-20261203"
+      - "belybuz/root-chain-revocation-binding-clean-20261203"
+      - "belybuz/trust-anchor-pin-provenance-clean-20261203"
 
     paths:
       - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"
