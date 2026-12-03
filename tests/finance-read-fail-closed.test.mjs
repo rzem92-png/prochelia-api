@@ -25,3 +25,15 @@ test("finance role scopes remain explicit for global and user-owned records", ()
   assert.match(body, /client_id=\?/);
   assert.match(body, /WHERE user_id=\?/);
 });
+
+test("manual ledger writes are restricted to finance managers and require explicit valid direction", () => {
+  const start = source.indexOf("async function financeEntryCreate(request,env) {");
+  const end = source.indexOf("\nasync function financeProblemCreate", start);
+  assert.notEqual(start, -1, "financeEntryCreate must exist");
+  assert.notEqual(end, -1, "financeEntryCreate must have a stable boundary");
+  const body = source.slice(start, end);
+  assert.match(body, /!\['GERANTE','ADMIN','FINANCE'\]\.includes\(role\)/);
+  assert.match(body, /\['IN','OUT'\]\.includes\(direction\)/);
+  assert.match(body, /Number\.isSafeInteger\(amount\)/);
+  assert.match(body, /FINANCE_WRITE_FORBIDDEN/);
+});
