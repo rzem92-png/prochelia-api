@@ -1,4 +1,4 @@
-# PROCHÉLIA — Inventaire initial des routes API
+# BELYBUZ — Inventaire initial des routes API
 
 **Statut :** inventaire statique initial, non exhaustif.  
 **Source inspectée :** `src/index.js` sur la branche de travail BELYBUZ.  
