@@ -3383,10 +3383,17 @@ async function financeExport(request,env) {
     motif:x.reason||''
   }));
   const summary=financeSummaryFromRows({payments,ledger},auth.user);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,format,start,end,data.length).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.user.role,format,start,end,data.length),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',JSON.stringify({format,row_count:data.length,from:start,to:end}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('FINANCE_EXPORT_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_EXPORT_LOG_UNAVAILABLE',version:VERSION},503);
+  }
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
   if(format==='html') {
@@ -3476,8 +3483,12 @@ async function financeProblemResolve(request,env) {
       )`).bind(journalId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}),id,row.status),
     env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status)
   ]);
-  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)||Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1){
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true)){
     console.error('FINANCE_PROBLEM_RESOLVE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'FINANCE_PROBLEM_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  }
+  if(Number(results[0]?.meta?.changes||0)!==1||Number(results[1]?.meta?.changes||0)!==1){
+    console.error('FINANCE_PROBLEM_RESOLVE_STATE_CONFLICT');
     return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
   }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
