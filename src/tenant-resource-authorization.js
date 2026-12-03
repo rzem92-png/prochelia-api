@@ -13,6 +13,7 @@ const regexpTest = RegExp.prototype.test;
 const arrayIsArray = Array.isArray;
 const numberIsInteger = Number.isInteger;
 const objectHasOwn = Object.hasOwn;
+const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const stringTrim = String.prototype.trim;
 const stringStartsWith = String.prototype.startsWith;
 const ROLES = ["OWNER", "ADMIN", "MANAGER", "BILLING", "MEMBER", "VIEWER"];
@@ -121,18 +122,37 @@ function buildTenantResourceSql(table, columns, list = false, allowedRoles = nul
   return "SELECT " + projection + ", " + internal + "\n    FROM \"" + table + "\" AS r\n    " + TENANT_AUTH_JOIN + "\n    WHERE " + (list ? "r.id > ?" : "r.id = ?") + roleGuard + cursorGuard + "\n    " + (list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 1");
 }
 
-function validateReturnedRow(row, columns) {
-  if (!row || typeof row !== "object" || arrayIsArray(row) ||
-      typeof row.__tenant_id !== "string" || !row.__tenant_id ||
-      !hasRole(row.__tenant_role) ||
-      typeof row.id !== "string" || !row.id ||
-      typeof row.tenant_id !== "string" || row.tenant_id !== row.__tenant_id ||
-      false) {
+function readOwnDataProperty(object, key) {
+  const descriptor = reflectApply(objectGetOwnPropertyDescriptor, Object, [object, key]);
+  if (!descriptor || !objectHasOwn(descriptor, "value")) {
     throw new Error("TENANT_RESOURCE_RESULT_INVALID");
   }
-  const output = {};
-  for (let i = 0; i < columns.length; i++) output[columns[i]] = row[columns[i]];
-  return output;
+  return descriptor.value;
+}
+
+function validateReturnedRow(row, columns) {
+  try {
+    if (!row || typeof row !== "object" || arrayIsArray(row)) {
+      throw new Error("TENANT_RESOURCE_RESULT_INVALID");
+    }
+    const tenantId = readOwnDataProperty(row, "__tenant_id");
+    const tenantRole = readOwnDataProperty(row, "__tenant_role");
+    const id = readOwnDataProperty(row, "id");
+    const rowTenantId = readOwnDataProperty(row, "tenant_id");
+    if (typeof tenantId !== "string" || !tenantId ||
+        !hasRole(tenantRole) ||
+        typeof id !== "string" || !id ||
+        typeof rowTenantId !== "string" || rowTenantId !== tenantId) {
+      throw new Error("TENANT_RESOURCE_RESULT_INVALID");
+    }
+    const output = {};
+    for (let i = 0; i < columns.length; i++) {
+      output[columns[i]] = readOwnDataProperty(row, columns[i]);
+    }
+    return output;
+  } catch {
+    throw new Error("TENANT_RESOURCE_RESULT_INVALID");
+  }
 }
 
 async function queryTenantResources(db, sql, params, columns, maxRows) {
