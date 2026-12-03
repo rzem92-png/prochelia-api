@@ -47,3 +47,18 @@ test("persistent rate limiting increments atomically under concurrent requests",
   assert.doesNotMatch(body, /SELECT request_count FROM security_rate_limits/);
   assert.doesNotMatch(body, /UPDATE security_rate_limits SET request_count=\?/);
 });
+
+test("cookie-authenticated writes without Origin are rejected", () => {
+  const start = source.indexOf("function securityOriginAllowed(request,env)");
+  const end = source.indexOf("\n\n", start + 1);
+  assert.notEqual(start, -1);
+  const body = source.slice(start, end);
+  assert.match(body, /if\(!origin\) return !\(isMutatingMethod\(request\.method\) && !!getCookie\(request,SESSION_COOKIE\)\)/);
+});
+
+test("rate-limit identity never trusts a client-supplied X-Forwarded-For fallback", () => {
+  const body = bodyOf("productionSubjectHash", "async function productionRateLimit");
+  assert.match(body, /CF-Connecting-IP/);
+  assert.match(body, /\|\| 'unknown'/);
+  assert.doesNotMatch(body, /X-Forwarded-For/);
+});
