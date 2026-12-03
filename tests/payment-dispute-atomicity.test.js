@@ -23,6 +23,13 @@ test("dispute request is a single conditional insert with actor-bound ownership"
   assert.doesNotMatch(body,/UPDATE payment_transactions/);
 });
 
+test("runtime payment_disputes DDL includes the actor column required by its triggers",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  const table=runtime.match(/CREATE TABLE IF NOT EXISTS payment_disputes \(([\s\S]*?)\n    \)`/);
+  assert.ok(table,"runtime payment_disputes table DDL exists");
+  assert.match(table[1],/\bopened_by_user_id\s+TEXT\b/);
+});
+
 test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
   assert.match(source,/trg_payment_dispute_validate_insert/);
   assert.match(source,/PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID/);
