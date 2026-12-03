@@ -992,7 +992,7 @@ export async function reservePayoutAtomically(env, input) {
     `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,-amountCents,amountCents,
       JSON.stringify({amount_cents:amountCents,mode}),walletId,userId,amountCents,
       payoutId,userId,idempotencyKey),
-    env.DB.prepare(`INSERT OR IGNORE INTO payment_audit
+    env.DB.prepare(`INSERT INTO payment_audit
       (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
       SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
       WHERE EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
