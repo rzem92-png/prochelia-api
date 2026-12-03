@@ -113,6 +113,36 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-guard'").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE user_id='user-guard'").fetchone()[0], 0)
 
+    def test_webhook_evidence_is_immutable_after_one_way_atomic_processing(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0013_payment_webhook_event_immutable_evidence.sql").read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES(?,?,?,?,1,?)",
+            ("webhook-immutable", "psp_adapter", "evt-immutable", "account.updated", "a" * 43)
+        )
+        self.assertEqual(
+            self.db.execute("SELECT processed,processed_at IS NOT NULL FROM payment_webhook_events WHERE id='webhook-immutable'").fetchone(),
+            (1, 1)
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='psp-webhook:psp_adapter:evt-immutable' AND result='OK'").fetchone()[0],
+            1
+        )
+        for statement in (
+            "UPDATE payment_webhook_events SET event_type='payment_succeeded' WHERE id='webhook-immutable'",
+            "UPDATE payment_webhook_events SET payload_hash='" + "b" * 43 + "' WHERE id='webhook-immutable'",
+            "UPDATE payment_webhook_events SET signature_valid=0 WHERE id='webhook-immutable'",
+            "UPDATE payment_webhook_events SET processed=0,processed_at=NULL WHERE id='webhook-immutable'",
+            "DELETE FROM payment_webhook_events WHERE id='webhook-immutable'",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WEBHOOK_EVENT_IMMUTABLE"):
+                    self.db.execute(statement)
+        self.assertEqual(
+            self.db.execute("SELECT event_type,signature_valid,payload_hash,processed FROM payment_webhook_events WHERE id='webhook-immutable'").fetchone(),
+            ("account.updated", 1, "a" * 43, 1)
+        )
+
     def test_payment_audit_is_append_only(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.executescript((ROOT / "migrations" / "0012_payment_audit_append_only.sql").read_text(encoding="utf-8"))
