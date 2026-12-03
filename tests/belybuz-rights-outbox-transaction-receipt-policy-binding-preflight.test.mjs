@@ -4,6 +4,7 @@ import {webcrypto} from "node:crypto";
 import {creatorDataRightsOutboxTransactionReceiptPolicyBindingPreflight as preflight} from "../src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-policy-binding-preflight.js";
 const wc=webcrypto,enc=new TextEncoder(),b64=b=>Buffer.from(b).toString("base64url");
 const hash=async s=>[...new Uint8Array(await wc.subtle.digest("SHA-256",enc.encode(s)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+const hashBytes=async b=>[...new Uint8Array(await wc.subtle.digest("SHA-256",b))].map(x=>x.toString(16).padStart(2,"0")).join("");
 const receiptCanon=r=>"prochelia-api:belybuz:receipt-canonical-fingerprint:v0.1\n"+JSON.stringify({receiptId:r.receiptId,transactionId:r.transactionId,tenantId:r.tenantId,eventId:r.eventId,consumer:r.consumer,requestFingerprint:r.requestFingerprint,idempotencyFingerprint:r.idempotencyFingerprint,planFingerprint:r.planFingerprint,outcome:r.outcome,recordedAtMs:r.recordedAtMs,commitMarker:r.commitMarker,rollbackMarker:r.rollbackMarker,issuerId:r.issuerId});
 const keyCanon=k=>JSON.stringify({issuer:k.issuer,keyId:k.keyId,tenantId:k.tenantId,eventId:k.eventId,consumer:k.consumer,algorithm:k.algorithm,publicKeyBase64Url:k.publicKeyBase64Url,keyFingerprint:k.keyFingerprint,status:k.status,policyFingerprint:k.policyFingerprint,issuedAtMs:k.issuedAtMs,expiresAtMs:k.expiresAtMs,observedAtMs:k.observedAtMs,snapshotExpiresAtMs:k.snapshotExpiresAtMs});
 const revCanon=v=>JSON.stringify({issuer:v.issuer,keyId:v.keyId,tenantId:v.tenantId,eventId:v.eventId,consumer:v.consumer,keyFingerprint:v.keyFingerprint,status:v.status,checkedAtMs:v.checkedAtMs,expiresAtMs:v.expiresAtMs,policyVersion:v.policyVersion});
@@ -13,7 +14,7 @@ const policyCanon=p=>JSON.stringify({policyId:p.policyId,tenantId:p.tenantId,eve
 async function build(){
  const policy={policyId:"policy-1",tenantId:"t-1",eventId:"e-1",consumer:"c-1",issuer:"issuer-1",version:"v1",status:"active",effectiveAtMs:900,expiresAtMs:5000,observedAtMs:950,snapshotExpiresAtMs:2000,rulesFingerprint:"a".repeat(64),policyFingerprint:"0".repeat(64)};
  policy.policyFingerprint=await hash(policyCanon(policy));
- const kp=await wc.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]),pub=await wc.subtle.exportKey("raw",kp.publicKey),pub64=b64(pub),keyFp=await hash(String.fromCharCode(...pub));
+ const kp=await wc.subtle.generateKey({name:"Ed25519"},true,["sign","verify"]),pub=await wc.subtle.exportKey("raw",kp.publicKey),pub64=b64(pub),keyFp=await hashBytes(pub);
  const scope={tenantId:"t-1",eventId:"e-1",consumer:"c-1",purpose:"creator_data_rights_outbox_transaction_receipt_signature_preflight"};
  const receipt={receiptId:"rcpt-1",transactionId:"tx-1",tenantId:"t-1",eventId:"e-1",consumer:"c-1",requestFingerprint:"a".repeat(64),idempotencyFingerprint:"b".repeat(64),planFingerprint:"c".repeat(64),outcome:"committed",recordedAtMs:1000,commitMarker:true,rollbackMarker:false,issuerId:"issuer-1",receiptFingerprint:"0".repeat(64)};
  receipt.receiptFingerprint=await hash(receiptCanon(receipt));
