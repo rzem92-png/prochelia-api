@@ -26,6 +26,20 @@ test("settlement consumes reservation with actual usage and increments version",
   assert.equal(r.overrun, false);
 });
 
+test("consumption is accepted only strictly before the reservation expiry", () => {
+  const before = settlementBase();
+  before.nowMs = before.reservation.expiresAtMs - 1;
+  assert.equal(settleReservation(before).outcome, "transition");
+
+  const at = settlementBase();
+  at.nowMs = at.reservation.expiresAtMs;
+  assert.equal(settleReservation(at).outcome, "expired");
+
+  const after = settlementBase();
+  after.nowMs = after.reservation.expiresAtMs + 1;
+  assert.equal(settleReservation(after).outcome, "expired");
+});
+
 test("settlement detects estimate overrun and records it for reconciliation", () => {
   const input = settlementBase();
   input.actual = { costMinor: 101, units: 5, durationSeconds: 61, currency: "EUR" };
