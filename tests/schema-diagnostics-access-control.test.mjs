@@ -6,7 +6,7 @@ const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8")
 
 function functionBody(name, nextName) {
   const start = source.indexOf(`async function ${name}(`);
-  const end = source.indexOf(`\nasync function ${nextName}(`, start + 1);
+  const end = source.search(new RegExp(`\\n(?:async )?function ${nextName}\\(`));
   assert.notEqual(start, -1, `${name} exists`);
   assert.notEqual(end, -1, `${nextName} boundary exists`);
   return source.slice(start, end);
