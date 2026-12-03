@@ -86,3 +86,14 @@ test("finance dashboard removes provider identifiers and internal failure codes 
   assert.match(body, /provider_payout_id,failure_code/);
   assert.match(body, /payments,\s*payouts,/);
 });
+
+test("date-only export end bounds include the entire final calendar day", () => {
+  const start = source.indexOf("async function financeExport(request,env) {");
+  const end = source.indexOf("\nasync function financeEntryCreate", start);
+  const body = source.slice(start, end);
+  assert.match(body, /endDateOnly=!!end/);
+  assert.match(body, /endDateOnly\?86400000:0/);
+  assert.match(body, /endDateOnly\?timestamp<endMs:timestamp<=endMs/);
+  assert.match(body, /rows\.payments\.filter\(x=>inPeriod\(x\.created_at\)\)/);
+  assert.match(body, /rows\.ledger\.filter\(x=>inPeriod\(x\.created_at\)\)/);
+});
