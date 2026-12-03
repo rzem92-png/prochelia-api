@@ -62,3 +62,20 @@ test("strict own-data-property schemas reject unknown keys, accessors and hostil
  assert.equal(preflight(hostile).code,"INPUT_SHAPE");
  assert.equal(preflight(null).code,"INPUT_SHAPE");
 });
+
+test("revocation digest preflight output composes directly into the root-chain bundle",async()=>{
+ const wc=globalThis.crypto??(await import("node:crypto")).webcrypto;
+ const snapshot={issuer:"i-1",keyId:"k-1",tenantId:"t-1",eventId:"e-1",consumer:"c-1",keyFingerprint:"a".repeat(64),status:"not_revoked",checkedAtMs:100,expiresAtMs:200,policyVersion:"p1",revocationFingerprint:"0".repeat(64)};
+ const canonical=JSON.stringify({issuer:snapshot.issuer,keyId:snapshot.keyId,tenantId:snapshot.tenantId,eventId:snapshot.eventId,consumer:snapshot.consumer,keyFingerprint:snapshot.keyFingerprint,status:snapshot.status,checkedAtMs:snapshot.checkedAtMs,expiresAtMs:snapshot.expiresAtMs,policyVersion:snapshot.policyVersion});
+ snapshot.revocationFingerprint=[...new Uint8Array(await wc.subtle.digest("SHA-256",new TextEncoder().encode(canonical)))].map(v=>v.toString(16).padStart(2,"0")).join("");
+ const {creatorDataRightsOutboxRevocationSnapshotCanonicalFingerprintPreflight}=await import("../src/belybuz/orbit/creator-data-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.js");
+ const digest=await creatorDataRightsOutboxRevocationSnapshotCanonicalFingerprintPreflight({
+  scope:{tenantId:"t-1",eventId:"e-1",consumer:"c-1",purpose:"creator_data_rights_outbox_revocation_snapshot_canonical_fingerprint_preflight"},
+  snapshot,expectedFingerprint:snapshot.revocationFingerprint,nowMs:150
+ });
+ assert.equal(digest.revocationFingerprint,snapshot.revocationFingerprint);
+ const x=build();
+ x.revocationSnapshot=snapshot;
+ x.revocationDigestCandidate=digest;
+ assert.equal(preflight(x).outcome,"root_chain_revocation_digest_bundle_candidate");
+});
