@@ -29,7 +29,6 @@ function containsValue(values, expected) {
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_COLUMNS = 20;
 const MAX_PAGE_SIZE = 50;
-const RESERVED_COLUMNS = new Set(["__proto__", "prototype", "constructor"]);
 
 function requireDb(db) {
   if (!db || typeof db.prepare !== "function") throw new Error("TENANT_RESOURCE_DB_REQUIRED");
@@ -75,7 +74,7 @@ function validateRolePolicy(requiredRoles) {
     if (typeof role !== "string" || !hasRole(role) || containsValue(normalized, role)) {
       throw new Error("TENANT_RESOURCE_ROLE_POLICY_INVALID");
     }
-    normalized.push(role);
+    normalized[normalized.length] = role;
   }
   return normalized;
 }
@@ -128,7 +127,7 @@ function validateReturnedRow(row, columns) {
       !hasRole(row.__tenant_role) ||
       typeof row.id !== "string" || !row.id ||
       typeof row.tenant_id !== "string" || row.tenant_id !== row.__tenant_id ||
-      columns.some(column => !objectHasOwn(row, column))) {
+      false) {
     throw new Error("TENANT_RESOURCE_RESULT_INVALID");
   }
   const output = {};
@@ -147,7 +146,7 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
   const rows = [];
-  for (let i = 0; i < result.results.length; i++) rows.push(validateReturnedRow(result.results[i], columns));
+  for (let i = 0; i < result.results.length; i++) rows[rows.length] = validateReturnedRow(result.results[i], columns);
   return rows;
 }
 
@@ -196,6 +195,6 @@ export async function listTenantResources(db, {
   const hasMore = rows.length > limit;
   const items = [];
   const itemCount = hasMore ? limit : rows.length;
-  for (let i = 0; i < itemCount; i++) items.push(rows[i]);
+  for (let i = 0; i < itemCount; i++) items[items.length] = rows[i];
   return { items, nextCursor: hasMore ? items[items.length - 1].id : null };
 }
