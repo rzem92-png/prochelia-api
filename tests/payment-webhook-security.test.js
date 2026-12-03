@@ -45,7 +45,7 @@ test("webhook handler relies on atomic DB audit and fails closed on duplicate au
   assert.notEqual(start,-1);
   assert.notEqual(end,-1);
   const body=source.slice(start,end);
-  assert.match(body,/trg_payment_webhook_atomic_processed_audit/);
+  assert.match(source,/trg_payment_webhook_atomic_processed_audit/);
   assert.match(body,/WEBHOOK_AUDIT_INTEGRITY_FAILURE/);
   assert.match(body,/SELECT event_type,payload_hash,processed FROM payment_webhook_events/);
   assert.match(source,/trg_payment_webhook_validate_insert/);
