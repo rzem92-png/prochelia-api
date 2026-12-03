@@ -8,6 +8,7 @@ This isolated candidate binds a cryptographically verified transaction-receipt s
 - Tenant, event, consumer and issuer binding to the signer snapshot.
 - Active policy requirement and strict effective/expiry/observation/snapshot-expiry ordering.
 - Snapshot freshness bounded to 120 seconds.
+- Requires policy and receipt-signature preflights to use the exact same caller-supplied clock value; clock divergence is rejected.
 - Delegates receipt signature verification to the preceding signature preflight.
 - Requires a valid signature candidate; tests include a real Ed25519 signed receipt and negative/adversarial cases.
 
