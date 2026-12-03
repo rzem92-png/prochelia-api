@@ -1073,6 +1073,15 @@ async function ensurePaymentSchema(env) {
             AND payout_id=NEW.id AND user_id=NEW.user_id AND result='OK'
         ) THEN RAISE(ABORT,'PAYOUT_AUDIT_ATOMIC_INSERT_FAILED') END;
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payout_request_no_update
+      BEFORE UPDATE ON payout_requests BEGIN
+        SELECT RAISE(ABORT,'PAYOUT_REQUEST_IMMUTABLE');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payout_request_no_delete
+      BEFORE DELETE ON payout_requests BEGIN
+        SELECT RAISE(ABORT,'PAYOUT_REQUEST_IMMUTABLE');
+      END`,
+
     `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
       BEFORE DELETE ON payment_wallet_ledger BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
