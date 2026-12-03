@@ -10,7 +10,7 @@ test("finance dashboard reads all payment, ledger and payout sources without swa
   assert.notEqual(start, -1, "financeRowsForUser must exist");
   assert.notEqual(end, -1, "financeRowsForUser must have a stable boundary");
   const body = source.slice(start, end);
-  assert.match(body, /await env\.DB\.prepare\([\s\S]*?FROM \\$\{paymentFrom\} WHERE \\$\{where\}/);
+  assert.match(body, /await env\.DB\.prepare\([\s\S]*?FROM \$\{paymentFrom\} WHERE \$\{where\}/);
   assert.match(body, /await ledgerQuery\.all\(\)/);
   assert.match(body, /await payoutQuery\.all\(\)/);
   assert.doesNotMatch(body, /catch\s*\(/, "database read errors must propagate instead of becoming zero totals");
