@@ -933,6 +933,17 @@ async function ensurePaymentSchema(env) {
           ) THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
         END;
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_available_balance_guard
+      BEFORE INSERT ON payment_wallet_ledger BEGIN
+        SELECT CASE
+          WHEN NOT EXISTS (
+            SELECT 1 FROM wallets
+            WHERE user_id=NEW.user_id
+              AND currency=NEW.currency
+              AND available_cents+NEW.available_delta_cents>=0
+          ) THEN RAISE(ABORT,'PAYMENT_WALLET_NEGATIVE_AVAILABLE_BALANCE')
+        END;
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply
       AFTER INSERT ON payment_wallet_ledger BEGIN
         UPDATE wallets SET
