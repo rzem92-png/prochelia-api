@@ -117,7 +117,7 @@ test("loyalty event, balance increment and audit are atomic and retry-safe", () 
   assert.match(body, /IDEMPOTENCY_KEY_PAYLOAD_CONFLICT/);
   assert.match(body, /LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY/);
   assert.match(body, /WHERE EXISTS \(SELECT 1 FROM loyalty_events WHERE id=\?/);
-  assert.match(body, /INSERT INTO loyalty_balances[\s\S]*?WHERE EXISTS[\s\S]*?WHERE NOT EXISTS/);
+  assert.match(body, /INSERT INTO loyalty_balances[\s\S]*?WHERE EXISTS[\s\S]*?AND NOT EXISTS/);
   assert.match(body, /UPDATE loyalty_balances SET points=points\+\?/);
   assert.match(body, /INSERT INTO activity_journal/);
   assert.ok(body.includes("results.length!==4"));
