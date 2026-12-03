@@ -677,8 +677,19 @@ export async function handleV7Route(
 
   } catch (error) {
 
-    // Do not expose parser, database, or internal exception details to callers.
-    // Keep diagnostics in platform logs; the public response stays generic.
+    // Malformed JSON is a client error; never disclose parser details.
+    if (error instanceof SyntaxError) {
+      return Response.json(
+        {
+          ok: false,
+          version: procheliaV7.version,
+          error: "INVALID_JSON"
+        },
+        { status: 400 }
+      );
+    }
+
+    // Do not expose database, parser, or internal exception details.
     return Response.json(
       {
         ok: false,
