@@ -1442,40 +1442,21 @@ async function handleBase(request, env) {
   }
 
   if (url.pathname === '/api/readiness') {
-    if (request.method !== 'GET') return json({ ok: false, ready: false, database: false, version: VERSION }, 503);
-    if (!env.DB) return json({ ok: false, ready: false, database: false, version: VERSION }, 503);
-    const h = await env.DB.prepare('SELECT 1 AS ok').first();
-    const s = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='missions';").first();
-    const u = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users';").first();
-    return json({
-      ok: true,
-      ready: h?.ok === 1 && !!s?.sql && !!u?.sql,
-      database: h?.ok === 1,
-      missions_schema: !!s?.sql,
-      users_schema: !!u?.sql,
-      writes: false,
-      version: VERSION
-    });
+    if (request.method !== 'GET') return json({ ok: false, ready: false }, 503);
+    if (!env.DB) return json({ ok: false, ready: false }, 503);
+    try {
+      const result = await env.DB.prepare('SELECT 1 AS ok').first();
+      return json({ ok: result?.ok === 1, ready: result?.ok === 1 });
+    } catch {
+      return json({ ok: false, ready: false }, 503);
+    }
   }
 
   if (url.pathname === '/api/info') {
-    return json({
-      ok: true,
-      service: 'PROCHÉLIA API',
-      version: VERSION,
-      database: !!env.DB,
-      routes: [
-        '/api/health','/api/prestations','/api/core/schema',
-        '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
-      ],
-      writes: { missions: false, bootstrap: true },
-      status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
-    });
+    return json({ ok: true, service: 'BELYBUZ', status: 'AVAILABLE' });
   }
 
-  return json({ ok: false, error: 'NOT_FOUND', service: 'PROCHÉLIA API', version: VERSION }, 404);
+  return json({ ok: false, error: 'NOT_FOUND', service: 'BELYBUZ' }, 404);
 }
 
 
