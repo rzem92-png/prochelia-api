@@ -3183,6 +3183,20 @@ async function financeRowsForUser(env, user) {
   const payoutResult = await payoutQuery.all();
   const payouts = payoutResult.results || [];
 
+  const validCents=value=>value===null||value===undefined||(Number.isSafeInteger(Number(value))&&Number(value)>=0);
+  const paymentMoneyFields=['gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents'];
+  for(const row of payments){
+    if(paymentMoneyFields.some(field=>!validCents(row[field]))) throw new Error('FINANCE_DATA_INVALID');
+    if(row.currency&&!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+  }
+  for(const row of ledger){
+    if(!validCents(row.amount_cents)||!['IN','OUT'].includes(String(row.direction||'').toUpperCase())) throw new Error('FINANCE_DATA_INVALID');
+    if(row.currency&&!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+  }
+  for(const row of payouts){
+    if(!validCents(row.amount_cents)||!row.currency||!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+  }
+
   return {payments,ledger,payouts};
 }
 
