@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const workflow = await readFile(new URL("../.github/workflows/backup-preview-d1-to-r2-eu.yml", import.meta.url), "utf8");
+const workflow = await readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/backup-preview-d1-to-r2-eu.yml", import.meta.url), "utf8");
 
 test("Preview R2 backup is manually gated to main and pinned to the reviewed EU Preview D1 config", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
