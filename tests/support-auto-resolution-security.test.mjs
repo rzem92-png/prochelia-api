@@ -52,3 +52,15 @@ test("support incident severity is allowlisted and malformed resolution rules fa
   assert.match(body, /manager_review_required/);
   assert.match(body, /catch\(_\)/);
 });
+
+test("support case references are bound to the authenticated tenant and participant", () => {
+  const createStart = source.indexOf("async function supportCreate(");
+  const createEnd = source.indexOf("\nasync function supportAutoResolve(", createStart);
+  const body = source.slice(createStart, createEnd);
+  assert.match(body, /JOIN clients c ON c\.id=m\.client_id WHERE m\.id=\? AND c\.user_id=\?/);
+  assert.match(body, /JOIN intervenants i ON i\.id=m\.intervenant_id WHERE m\.id=\? AND i\.user_id=\?/);
+  assert.match(body, /owner_user_id=\?/);
+  assert.match(body, /SUPPORT_REFERENCE_FORBIDDEN/);
+  assert.match(body, /companyId,missionId,complaintId/);
+  assert.doesNotMatch(body, /b\.company_id\|\|null,b\.mission_id\|\|null,b\.complaint_id\|\|null/);
+});
