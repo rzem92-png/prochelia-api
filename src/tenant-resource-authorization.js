@@ -122,7 +122,7 @@ function buildTenantResourceSql(table, columns, list = false, allowedRoles = nul
 }
 
 function validateReturnedRow(row, columns) {
-  if (!row || typeof row !== "object" || Array.isArray(row) ||
+  if (!row || typeof row !== "object" || arrayIsArray(row) ||
       typeof row.__tenant_id !== "string" || !row.__tenant_id ||
       !hasRole(row.__tenant_role) ||
       typeof row.id !== "string" || !row.id ||
@@ -144,7 +144,7 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
   } catch {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
-  if (result?.success !== true || !Array.isArray(result.results) || result.results.length > maxRows) {
+  if (result?.success !== true || !arrayIsArray(result.results) || result.results.length > maxRows) {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
   const rows = [];
