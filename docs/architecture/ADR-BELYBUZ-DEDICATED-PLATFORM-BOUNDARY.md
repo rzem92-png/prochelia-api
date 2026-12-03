@@ -119,3 +119,19 @@ Required reconciliation before any merge consideration:
 5. Keep all migration, backup, restore, payment, dispatch, and deployment workflows disabled until separately approved operational evidence exists.
 
 This addendum records observations; it does not change repository settings, resolve divergence, authorize a merge, or grant production approval.
+
+
+## Audit addendum — 2026-12-03 03:59 CET exact-head refresh
+
+A fresh read-only comparison was performed against the live `main` ref and the open Draft PR metadata:
+
+- PR #739 remains open, Draft, unmerged, and GitHub currently reports it mergeable.
+- Exact candidate HEAD remains `68b162e0984b2856e2866ba88647116565767988`.
+- Live `main` comparison reports **diverged: 601 commits ahead, 2 commits behind**; merge base remains `27f6d9dc271f29584fcb7e960010ca7a49d86a05`.
+- The earlier addendum's 600-ahead figure is superseded by this fresh comparison. The stored PR base SHA is not a substitute for comparing against the live branch.
+- Exact-head PR CI for this SHA is confirmed 4/4 successful: BELYBUZ trust-evidence, Worker build, migration SQL, and V7 security.
+- The complete paginated changed-file inventory contains 214 paths, with no duplicate path entries and eight workflow files. This is a path inventory only; semantic duplication still requires code-level review.
+- Draft chain #740–#748 remains open. #740 is currently non-mergeable; #752 is also open and non-mergeable. Do not infer dependency safety from the mergeable flags of their successors.
+- Preserve the two mainline commits and the direct-main-change/revert history. No automatic rebase, retarget, merge, or history rewrite is authorized by this audit.
+
+The repository branch-protection evidence recorded above remains an unresolved administrator-owned P0. This refresh does not modify repository settings or authorize any operational side effect.
