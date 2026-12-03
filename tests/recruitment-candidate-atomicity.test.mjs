@@ -103,3 +103,20 @@ test("finance schema guarantees the audit table before finance mutations", () =>
   assert.ok(start >= 0 && end > start);
   assert.match(source.slice(start, end), /CREATE TABLE IF NOT EXISTS activity_journal/);
 });
+
+
+test("loyalty event, balance increment and audit are one checked D1 batch", () => {
+  const start = source.indexOf("async function loyaltyUpdate(request, env) {");
+  const end = source.indexOf("\nasync function qualityCreate", start);
+  assert.ok(start >= 0 && end > start, "loyalty handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO loyalty_events/);
+  assert.match(body, /INSERT INTO loyalty_balances[\s\S]*?WHERE NOT EXISTS/);
+  assert.match(body, /UPDATE loyalty_balances SET points=points\+\?/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==4"));
+  assert.ok(body.includes("LOYALTY_UPDATE_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+  assert.match(body, /INVALID_LOYALTY_ADJUSTMENT/);
+});
