@@ -30,3 +30,13 @@ test("public info does not enumerate protected routes or infrastructure state", 
 test("not-found response uses the current BELYBUZ service identity", () => {
   assert.match(source, /error: 'NOT_FOUND', service: 'BELYBUZ'/);
 });
+
+test("public health endpoint does not expose database binding or build metadata", () => {
+  const start = source.indexOf("async function health(env)");
+  const end = source.indexOf("\n}", start) + 2;
+  assert.notEqual(start, -1);
+  const body = source.slice(start, end);
+  assert.match(body, /SELECT 1 AS ok/);
+  assert.match(body, /return json\(\{ ok: true \}\)/);
+  assert.doesNotMatch(body, /database:|service:|version:|D1|env\.DB\s*\}/);
+});
