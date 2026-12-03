@@ -53,3 +53,14 @@ test("case retains manager approval until downstream verification succeeds",()=>
   assert.match(execution,/verified\?0:1/);
   assert.match(execution,/const status=verified\?'RESOLVED':'WAITING_ACTION'/);
 });
+
+test("background job route delegation is never reported as completed work",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/OUTBOX_PROCESSOR_DELEGATION_REQUIRED/);
+  assert.match(jobs,/BRIEFING_ENDPOINT_DELEGATION_REQUIRED/);
+  assert.match(jobs,/performed:false,reason:/);
+  assert.match(jobs,/const done=result\.performed===true \|\| result\.overall===true/);
+  assert.match(jobs,/done\?'DONE':'WAITING_PROVIDER'/);
+  assert.doesNotMatch(jobs,/delegation:'Use \/api\/ops\/outbox\/process'\s*\}/);
+  assert.doesNotMatch(jobs,/delegation:'Use \/api\/copilot\/briefing'\s*\}/);
+});
