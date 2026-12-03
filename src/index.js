@@ -2495,6 +2495,11 @@ async function handleStrategic(request, env) {
 
 async function ensureOperationalSchema(env) {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS activity_journal (
+      id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
+      entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
     `CREATE TABLE IF NOT EXISTS action_outbox (
       id TEXT PRIMARY KEY, case_id TEXT, action_type TEXT NOT NULL, entity_type TEXT,
       entity_id TEXT, idempotency_key TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'PENDING',
@@ -2715,9 +2720,17 @@ async function qualityCreate(request, env) {
   const category=clean(b.category)||'GENERAL',comment=String(b.comment||'');
   const severity=String(b.severity||'LOW').toUpperCase();
   if(category.length>80||comment.length>2000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_QUALITY_EVENT',version:VERSION},400);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,scope.mission_id,scope.client_id,scope.company_id,scope.intervenant_id,rating,category,comment,severity,JSON.stringify({source:'authenticated-api',actor_role:gate.auth.user.role})).run();
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,scope.mission_id,scope.client_id,scope.company_id,scope.intervenant_id,rating,category,comment,severity,JSON.stringify({source:'authenticated-api',actor_role:gate.auth.user.role})),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,gate.auth.user.role,gate.auth.user.id,'QUALITY_EVENT_CREATED','quality_event',id,'OK',JSON.stringify({mission_id:scope.mission_id,severity,category}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('QUALITY_EVENT_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'QUALITY_EVENT_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,id});
 }
 
