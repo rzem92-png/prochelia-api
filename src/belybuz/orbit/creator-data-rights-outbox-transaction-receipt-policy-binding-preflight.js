@@ -1,6 +1,8 @@
 /** Policy snapshot binding for signed transaction receipt candidates. Never grants issuer trust or execution authority. */
 import {creatorDataRightsOutboxTransactionReceiptSignaturePreflight as receiptSignaturePreflight} from "./creator-data-rights-outbox-transaction-receipt-signature-preflight.js";
 const INPUT=["receiptInput","policySnapshot","expectedPolicy","nowMs"];
+const RECEIPT_INPUT=["scope","receipt","expectedReceipt","signatureEnvelope","signerSnapshot","revocationSnapshot","trustBundle","expectedTrust","nowMs"];
+const KEY=["issuer","keyId","tenantId","eventId","consumer","algorithm","publicKeyBase64Url","keyFingerprint","status","policyFingerprint","issuedAtMs","expiresAtMs","observedAtMs","snapshotExpiresAtMs","snapshotFingerprint"];
 const POLICY=["policyId","tenantId","eventId","consumer","issuer","version","status","effectiveAtMs","expiresAtMs","observedAtMs","snapshotExpiresAtMs","rulesFingerprint","policyFingerprint"];
 const EXPECTED=["policyId","version","rulesFingerprint","policyFingerprint"];
 const ID=/^[A-Za-z0-9._:-]{1,128}$/,HASH=/^[a-f0-9]{64}$/;
@@ -16,10 +18,11 @@ async function evaluate(x){
  if(p.status!=="active")return blocked("POLICY_NOT_ACTIVE");
  if(p.effectiveAtMs>now||p.expiresAtMs<=now||p.observedAtMs>now||p.snapshotExpiresAtMs<=now||p.snapshotExpiresAtMs-p.observedAtMs>120000||p.snapshotExpiresAtMs>p.expiresAtMs)return blocked("POLICY_STALE_OR_EXPIRED");
  if(e.policyId!==p.policyId||e.version!==p.version||e.rulesFingerprint!==p.rulesFingerprint||e.policyFingerprint!==p.policyFingerprint)return blocked("EXPECTED_POLICY_MISMATCH");
- const sig=await receiptSignaturePreflight(root.receiptInput);
+ const ri=snap(root.receiptInput,RECEIPT_INPUT);if(!ri)return blocked("RECEIPT_INPUT_SHAPE_INVALID");
+ const key=snap(ri.signerSnapshot,KEY);if(!key)return blocked("SIGNER_SNAPSHOT_SHAPE_INVALID");
+ const sig=await receiptSignaturePreflight(ri);
  if(sig.outcome!=="receipt_signature_candidate")return blocked("RECEIPT_SIGNATURE_CANDIDATE_REQUIRED");
- const key=root.receiptInput?.signerSnapshot;
- if(!key||key.policyFingerprint!==p.policyFingerprint||key.tenantId!==p.tenantId||key.eventId!==p.eventId||key.consumer!==p.consumer||key.issuer!==p.issuer)return blocked("SIGNER_POLICY_BINDING_INVALID");
+ if(key.policyFingerprint!==p.policyFingerprint||key.tenantId!==p.tenantId||key.eventId!==p.eventId||key.consumer!==p.consumer||key.issuer!==p.issuer)return blocked("SIGNER_POLICY_BINDING_INVALID");
  try{if(!globalThis.crypto?.subtle||!globalThis.TextEncoder)return blocked("CRYPTO_UNAVAILABLE");if(await digest(canonical(p))!==p.policyFingerprint)return blocked("POLICY_FINGERPRINT_MISMATCH")}catch{return blocked("POLICY_FINGERPRINT_FAILED")}
  return {outcome:"receipt_policy_binding_candidate",policyFingerprintConsistent:true,policyBound:true,policyCurrent:true,receiptSignatureVerified:true,receiptAuthenticityVerified:false,issuerAuthorized:false,revocationVerified:false,sourceAuthorized:false,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false};
 }
