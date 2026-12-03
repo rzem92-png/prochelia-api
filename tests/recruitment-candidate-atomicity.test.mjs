@@ -30,3 +30,18 @@ test("candidate and initial screening task are inserted in one D1 batch", () => 
   assert.doesNotMatch(body, /await journal/);
   assert.doesNotMatch(body, /INSERT INTO recruitment_candidates[\s\S]*?\.run\(\)[\s\S]*?INSERT INTO recruitment_tasks/);
 });
+
+
+test("commercial prospect and mandatory audit are inserted in one checked D1 batch", () => {
+  const start = source.indexOf("async function commercialProspectCreate(request,env){");
+  const end = source.indexOf("\nasync function commercialProspectSheet", start);
+  assert.ok(start >= 0 && end > start, "commercial prospect handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO commercial_prospects/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==2"));
+  assert.ok(body.includes("results.some"));
+  assert.doesNotMatch(body, /await journal/);
+  assert.match(source, /CREATE TABLE IF NOT EXISTS activity_journal/);
+});
