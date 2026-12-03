@@ -30,3 +30,11 @@ test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
   assert.match(source,/NEW\.opened_by_user_id/);
   assert.match(source,/user_id=NEW\.opened_by_user_id AND result='OK'/);
 });
+
+
+test("fresh runtime dispute schema includes the actor column required by its trigger",()=>{
+  const start=source.indexOf("CREATE TABLE IF NOT EXISTS payment_disputes");
+  const end=source.indexOf(")",start);
+  assert.notEqual(start,-1,"runtime dispute table exists");
+  assert.match(source.slice(start,end),/opened_by_user_id TEXT/);
+});
