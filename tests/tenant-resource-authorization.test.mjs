@@ -57,8 +57,9 @@ function makeD1() {
       return {
         bind(...values) { params = values; return this; },
         all() {
-          queries.push({ sql, params: [...params] });
-          return { success: true, results: sqlite.prepare(sql).all(...params) };
+          queries.push({ sql, params: params.slice() });
+          const statement = sqlite.prepare(sql);
+          return { success: true, results: Reflect.apply(statement.all, statement, params) };
         }
       };
     }
@@ -173,7 +174,8 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
     slice: Array.prototype.slice,
     setHas: Set.prototype.has,
     setAdd: Set.prototype.add,
-    setValues: Set.prototype.values
+    setValues: Set.prototype.values,
+    arrayIterator: Array.prototype[Symbol.iterator]
   };
   let single;
   let listed;
@@ -184,6 +186,7 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
     Array.prototype.includes = poison;
     Array.prototype.map = poison;
     Array.prototype.slice = poison;
+    Array.prototype[Symbol.iterator] = poison;
     Set.prototype.has = poison;
     Set.prototype.add = poison;
     Set.prototype.values = poison;
@@ -200,6 +203,7 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
     Array.prototype.includes = original.includes;
     Array.prototype.map = original.map;
     Array.prototype.slice = original.slice;
+    Array.prototype[Symbol.iterator] = original.arrayIterator;
     Set.prototype.has = original.setHas;
     Set.prototype.add = original.setAdd;
     Set.prototype.values = original.setValues;
