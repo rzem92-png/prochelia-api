@@ -596,55 +596,54 @@ async function deliverSecurityCodes(env, payload) {
 }
 
 async function securityPrepareMission(request, env) {
-  const auth = await getSessionUser(request, env);
-  if (!requireRole(auth, ['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user?403:401);
+  const auth=await getSessionUser(request,env);
+  if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
-  const body = await readJson(request);
-  const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
-  if(!missionId||!clientId||!intervenantId) return json({ok:false,error:'MISSION_SECURITY_FIELDS_REQUIRED',version:VERSION},400);
-  const verified = await requireVerifiedIntervenant(env,intervenantId);
-  if(!verified) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},409);
+  const body=await readJson(request),missionId=clean(body?.mission_id);
+  if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id,status FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+  if(!mission) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  if(!mission.client_id||!mission.intervenant_id) return json({ok:false,error:'MISSION_PARTIES_NOT_ASSIGNED',version:VERSION},409);
+  if(!['confirmed','accepted','in_progress'].includes(String(mission.status||'').toLowerCase())) return json({ok:false,error:'MISSION_NOT_READY_FOR_SECURITY',version:VERSION,status:mission.status},409);
+  const assigned=await env.DB.prepare('SELECT id,user_id FROM intervenants WHERE id=? LIMIT 1').bind(mission.intervenant_id).first();
+  if(!assigned?.user_id) return json({ok:false,error:'ASSIGNED_INTERVENANT_PROFILE_NOT_FOUND',version:VERSION},409);
+  if(!await requireVerifiedIntervenant(env,assigned.user_id)) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},409);
   const existing=await env.DB.prepare('SELECT id,status FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
   if(existing) return json({ok:false,error:'MISSION_SECURITY_ALREADY_PREPARED',version:VERSION,status:existing.status},409);
-  const arrival=securityCode(), end=securityCode();
-  const now=Date.now(), arrivalExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(), endExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString();
-  const id=crypto.randomUUID();
-  await env.DB.prepare(
-    `INSERT INTO mission_security (id,mission_id,client_id,intervenant_id,risk_level,arrival_code_hash,arrival_expires_at,end_code_hash,end_expires_at)
-     VALUES (?,?,?,?,?,?,?,?,?)`
-  ).bind(id,missionId,clientId,intervenantId,clean(body?.risk_level)||'standard',await sha256Base64url(arrival),arrivalExpiry,await sha256Base64url(end),endExpiry).run();
-  await securityAudit(env,'MISSION_SECURITY_PREPARED',missionId,auth.user.id,auth.user.role,'OK',{intervenant_id:intervenantId,risk_level:clean(body?.risk_level)||'standard'});
-  const delivery = await deliverSecurityCodes(env, {
-    mission_id: missionId,
-    client_id: clientId,
-    arrival_code: arrival,
-    arrival_expires_at: arrivalExpiry,
-    end_code: end,
-    end_expires_at: endExpiry
-  });
-  if (!delivery.ok) {
-    await env.DB.prepare('DELETE FROM mission_security WHERE id=?').bind(id).run();
-    await securityAudit(env,'MISSION_SECURITY_PREPARE_DELIVERY_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{reason:delivery.error});
-    return json({ok:false,error:'SECURITY_CODE_DELIVERY_FAILED',version:VERSION,details:delivery.error},503);
+  const arrival=securityCode(),end=securityCode(),now=Date.now();
+  const arrivalExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(),endExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(),id=crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO mission_security (id,mission_id,client_id,intervenant_id,risk_level,arrival_code_hash,arrival_expires_at,end_code_hash,end_expires_at) VALUES (?,?,?,?,?,?,?,?,?)`)
+    .bind(id,mission.id,mission.client_id,mission.intervenant_id,clean(body?.risk_level)||'standard',await sha256Base64url(arrival),arrivalExpiry,await sha256Base64url(end),endExpiry).run();
+  await securityAudit(env,'MISSION_SECURITY_PREPARED',mission.id,auth.user.id,auth.user.role,'OK',{intervenant_profile_id:mission.intervenant_id,risk_level:clean(body?.risk_level)||'standard'});
+  const delivery=await deliverSecurityCodes(env,{mission_id:mission.id,client_id:mission.client_id,arrival_code:arrival,arrival_expires_at:arrivalExpiry,end_code:end,end_expires_at:endExpiry});
+  if(!delivery.ok){
+    await env.DB.prepare("DELETE FROM mission_security WHERE id=? AND status='prepared' AND arrival_used_at IS NULL AND end_used_at IS NULL").bind(id).run();
+    await securityAudit(env,'MISSION_SECURITY_PREPARE_DELIVERY_FAILED',mission.id,auth.user.id,auth.user.role,'DENIED',{reason:delivery.error});
+    return json({ok:false,error:'SECURITY_CODE_DELIVERY_FAILED',version:VERSION},503);
   }
-  await securityAudit(env,'SECURITY_CODES_DELIVERED',missionId,auth.user.id,auth.user.role,'OK',{channel:delivery.channel});
-  return json({ok:true,version:VERSION,mission_id:missionId,status:'prepared',arrival:{expires_at:arrivalExpiry},end:{expires_at:endExpiry},delivery:{channel:delivery.channel,delivered:true},security_note:'Les codes en clair ne sont jamais renvoyés par l’API.'},201);
+  await securityAudit(env,'SECURITY_CODES_DELIVERED',mission.id,auth.user.id,auth.user.role,'OK',{channel:delivery.channel});
+  return json({ok:true,version:VERSION,mission_id:mission.id,status:'prepared',arrival:{expires_at:arrivalExpiry},end:{expires_at:endExpiry},delivery:{channel:delivery.channel,delivered:true},security_note:'Les codes en clair ne sont jamais renvoyés par l’API.'},201);
 }
 
 async function securityPresence(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
-  const identity = await requireVerifiedIntervenant(env, auth.user.id);
-  if(!identity) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
-  const body=await readJson(request), missionId=clean(body?.mission_id);
+  if(!await requireVerifiedIntervenant(env,auth.user.id)) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
+  const body=await readJson(request),missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
+  const sec=await env.DB.prepare(`SELECT ms.* FROM mission_security ms
+    INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
+    INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
+    WHERE ms.mission_id=? LIMIT 1`).bind(auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   const device=await deviceHash(request,auth.user.id);
-  await env.DB.prepare(`INSERT INTO trusted_devices (id,user_id,device_hash,expires_at) VALUES (?,?,?,datetime('now',?)) ON CONFLICT(user_id,device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,status='active'`)
+  await env.DB.prepare(`INSERT INTO trusted_devices (id,user_id,device_hash,expires_at) VALUES (?,?,?,datetime('now',?))
+    ON CONFLICT(user_id,device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,status='active'`)
     .bind(crypto.randomUUID(),auth.user.id,device,`+${SECURITY_DEVICE_TTL_SECONDS} seconds`).run();
-  await env.DB.prepare(`UPDATE mission_security SET last_presence_at=CURRENT_TIMESTAMP,last_device_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(device,sec.id).run();
+  const update=await env.DB.prepare(`UPDATE mission_security SET last_presence_at=CURRENT_TIMESTAMP,last_device_id=?,updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND status IN ('prepared','in_progress')`).bind(device,sec.id).run();
+  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'MISSION_PRESENCE_STATE_CONFLICT',version:VERSION},409);
   await securityAudit(env,'MISSION_PRESENCE_RECORDED',missionId,auth.user.id,auth.user.role,'OK',{device_bound:true});
   return json({ok:true,version:VERSION,mission_id:missionId,presence:'RECORDED',device_bound:true},200);
 }
@@ -675,38 +674,35 @@ async function securityVerifyCode(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
-  const body=await readJson(request), missionId=clean(body?.mission_id), purpose=clean(body?.purpose), code=clean(body?.code);
+  const body=await readJson(request),missionId=clean(body?.mission_id),purpose=clean(body?.purpose),code=clean(body?.code);
   if(!missionId||!['ARRIVAL','END'].includes(purpose)||!/^[0-9]{6}$/.test(code)) return json({ok:false,error:'INVALID_SECURITY_CODE_REQUEST',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
+  const sec=await env.DB.prepare(`SELECT ms.* FROM mission_security ms
+    INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
+    INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
+    WHERE ms.mission_id=? LIMIT 1`).bind(auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
-  const identity = await requireVerifiedIntervenant(env, auth.user.id);
-  if(!identity) {
+  if(!await requireVerifiedIntervenant(env,auth.user.id)){
     await securityAudit(env,'SECURITY_IDENTITY_RECHECK_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{});
     return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
   }
-  if(!sec.last_presence_at) {
+  if(!sec.last_presence_at){
     await securityAudit(env,'SECURITY_PRESENCE_REQUIRED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
-    return json({ok:false,error:'PRESENCE_CHECK_REQUIRED',version:VERSION,message:'La présence de l’intervenant doit être enregistrée avant la validation du code.'},428);
+    return json({ok:false,error:'PRESENCE_CHECK_REQUIRED',version:VERSION},428);
   }
   const device=await deviceHash(request,auth.user.id);
-  const trusted = await env.DB.prepare(`SELECT id,status,expires_at FROM trusted_devices WHERE user_id=? AND device_hash=? AND status='active' AND expires_at>CURRENT_TIMESTAMP LIMIT 1`).bind(auth.user.id,device).first();
-  if(!trusted || sec.last_device_id !== device) {
-    await securityAudit(env,'SECURITY_DEVICE_RECHECK_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
-    return json({ok:false,error:'DEVICE_NOT_TRUSTED_FOR_MISSION',version:VERSION},403);
-  }
+  const trusted=await env.DB.prepare("SELECT id,status,expires_at FROM trusted_devices WHERE user_id=? AND device_hash=? AND status='active' AND expires_at>CURRENT_TIMESTAMP LIMIT 1").bind(auth.user.id,device).first();
+  if(!trusted||sec.last_device_id!==device) return json({ok:false,error:'DEVICE_NOT_TRUSTED_FOR_MISSION',version:VERSION},403);
   const now=new Date().toISOString();
-  if(sec.locked_until && sec.locked_until>now) return json({ok:false,error:'SECURITY_TEMPORARILY_LOCKED',version:VERSION,locked_until:sec.locked_until},423);
-  const used=purpose==='ARRIVAL'?sec.arrival_used_at:sec.end_used_at;
-  const expires=purpose==='ARRIVAL'?sec.arrival_expires_at:sec.end_expires_at;
-  const stored=purpose==='ARRIVAL'?sec.arrival_code_hash:sec.end_code_hash;
+  if(sec.locked_until&&sec.locked_until>now) return json({ok:false,error:'SECURITY_TEMPORARILY_LOCKED',version:VERSION,locked_until:sec.locked_until},423);
+  const used=purpose==='ARRIVAL'?sec.arrival_used_at:sec.end_used_at,expires=purpose==='ARRIVAL'?sec.arrival_expires_at:sec.end_expires_at,stored=purpose==='ARRIVAL'?sec.arrival_code_hash:sec.end_code_hash;
   if(used) return json({ok:false,error:'SECURITY_CODE_ALREADY_USED',version:VERSION},409);
-  if(purpose==='END' && sec.status !== 'in_progress') return json({ok:false,error:'MISSION_NOT_IN_PROGRESS',version:VERSION},409);
-  if(purpose==='ARRIVAL' && sec.status !== 'prepared') return json({ok:false,error:'MISSION_NOT_READY_FOR_ARRIVAL',version:VERSION},409);
+  if(purpose==='END'&&sec.status!=='in_progress') return json({ok:false,error:'MISSION_NOT_IN_PROGRESS',version:VERSION},409);
+  if(purpose==='ARRIVAL'&&sec.status!=='prepared') return json({ok:false,error:'MISSION_NOT_READY_FOR_ARRIVAL',version:VERSION},409);
   if(!expires||expires<=now) return json({ok:false,error:'SECURITY_CODE_EXPIRED',version:VERSION},410);
-  const expected=await sha256Base64url(code), ok=expected===stored;
+  const expected=await sha256Base64url(code),ok=expected===stored;
   await env.DB.prepare(`INSERT INTO mission_security_attempts (id,security_id,purpose,actor_user_id,device_id,result,reason) VALUES (?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),sec.id,purpose,auth.user.id,device,ok?'SUCCESS':'FAIL',ok?'CODE_MATCH':'CODE_MISMATCH').run();
   if(!ok){
-    const attempts=await env.DB.prepare(`SELECT COUNT(*) AS total FROM mission_security_attempts WHERE security_id=? AND purpose=? AND result='FAIL' AND created_at >= datetime('now','-15 minutes')`).bind(sec.id,purpose).first();
+    const attempts=await env.DB.prepare(`SELECT COUNT(*) AS total FROM mission_security_attempts WHERE security_id=? AND purpose=? AND result='FAIL' AND created_at>=datetime('now','-15 minutes')`).bind(sec.id,purpose).first();
     const count=Number(attempts?.total||0);
     if(count>=SECURITY_MAX_ATTEMPTS){
       const locked=new Date(Date.now()+SECURITY_LOCK_SECONDS*1000).toISOString();
@@ -717,8 +713,8 @@ async function securityVerifyCode(request, env) {
     await securityAudit(env,'SECURITY_CODE_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose,attempts:count});
     return json({ok:false,error:'SECURITY_CODE_INVALID',version:VERSION,remaining_attempts:Math.max(0,SECURITY_MAX_ATTEMPTS-count)},401);
   }
-  const consumed = await consumeMissionSecurityCode(env, sec.id, purpose, expected);
-  if (!consumed) {
+  const consumed=await consumeMissionSecurityCode(env,sec.id,purpose,expected);
+  if(!consumed){
     await securityAudit(env,'SECURITY_CODE_CONSUMPTION_CONFLICT',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
     return json({ok:false,error:'SECURITY_CODE_ALREADY_USED_OR_STATE_CHANGED',version:VERSION},409);
   }
