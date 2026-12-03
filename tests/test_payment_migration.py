@@ -160,6 +160,31 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-fail'").fetchone()[0], "paid")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE id='dispute-fail'").fetchone()[0], 0)
 
+    def test_dispute_cannot_be_updated_or_deleted_without_atomic_resolution(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-immutable','tx-immutable-idem','mission-immutable','client-immutable','worker-immutable','CHARGE','paid',5000)")
+        self.db.executescript((ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,'open',?,?)",
+            ("dispute-immutable", "mission-immutable", "tx-immutable", "client-immutable", "worker-immutable", "client-user", "quality", 1000)
+        )
+        self.db.executescript((ROOT / "migrations" / "0010_payment_dispute_immutable_until_atomic_resolution.sql").read_text(encoding="utf-8"))
+        for statement in (
+            "UPDATE payment_disputes SET status='resolved',resolution='refund' WHERE id='dispute-immutable'",
+            "UPDATE payment_disputes SET opened_by_user_id='attacker' WHERE id='dispute-immutable'",
+            "UPDATE payment_disputes SET amount_cents=1 WHERE id='dispute-immutable'",
+            "DELETE FROM payment_disputes WHERE id='dispute-immutable'",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_IMMUTABLE"):
+                    self.db.execute(statement)
+        self.assertEqual(
+            self.db.execute("SELECT status,reason,amount_cents,opened_by_user_id FROM payment_disputes WHERE id='dispute-immutable'").fetchone(),
+            ("open", "quality", 1000, "client-user")
+        )
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-immutable'").fetchone()[0], "held")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payment-dispute:dispute-immutable' AND user_id='client-user' AND result='OK'").fetchone()[0], 1)
+
     def test_dispute_requires_nonblank_actor_and_rolls_back_everything(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.executescript((ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8"))
