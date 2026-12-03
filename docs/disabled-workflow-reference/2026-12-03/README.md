@@ -6,12 +6,14 @@ They are intentionally stored outside `.github/workflows/` and are not executabl
 
 ## Scope
 
-The archive contains 15 former workflows covering:
+The archive contains 13 former workflows covering:
 - Preview and Production D1 migrations, backups and restores;
 - R2 provisioning and backup integrity checks;
 - Preview Worker and SUPRA deployments;
 - Preview E2E fixture seeding and cleanup;
 - read-only D1 comparison and restore-verification jobs.
+
+Two former operational workflows (`deploy-supra-preview-manual.yml` and `preview-directory-e2e-acceptance.yml`) are intentionally not copied into this archive; their historical definitions remain available in the repository history and earlier Draft PR #757. This avoids creating another readily copyable location for deployment credentials and remote fixture operations.
 
 The three former read-only verification workflows were also disabled because the repository is public and their logs, summaries or downloadable artifacts exposed table names and/or row counts. No row-level business data was identified in those report outputs, but schema and volume metadata are not approved for public disclosure.
 
