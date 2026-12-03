@@ -3073,14 +3073,19 @@ async function processBackgroundJobs(request,env) {
       else if(job.job_type==='PRODUCTION_AUDIT') result=await productionConfigCheck(env,{persist:true});
       else if(job.job_type==='COPILOT_BRIEFING') result={performed:false,reason:'BRIEFING_ENDPOINT_DELEGATION_REQUIRED',delegation:'/api/copilot/briefing'};
       const done=result.performed===true || result.overall===true;
-      await env.DB.prepare(`UPDATE background_jobs SET status=?,result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,completed_at=? WHERE id=?`)
+      const finalized=await env.DB.prepare(`UPDATE background_jobs SET status=?,result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,completed_at=? WHERE id=? AND status='RUNNING'`)
         .bind(done?'DONE':'WAITING_PROVIDER',JSON.stringify(result),done?new Date().toISOString():null,job.id).run();
+      if(Number(finalized?.meta?.changes||0)!==1) {
+        results.push({id:job.id,status:'ALREADY_CLAIMED_OR_CHANGED'});
+        continue;
+      }
       results.push({id:job.id,status:done?'DONE':'WAITING_PROVIDER',result});
     } catch(e) {
       const attempts=Number(job.attempts||0)+1;
       const status=attempts>=Number(job.max_attempts||5)?'FAILED':'PENDING';
-      await env.DB.prepare(`UPDATE background_jobs SET status=?,attempts=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,attempts,String(e.message||e),job.id).run();
-      results.push({id:job.id,status,error:String(e.message||e)});
+      const failed=await env.DB.prepare(`UPDATE background_jobs SET status=?,attempts=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING'`).bind(status,attempts,String(e.message||e),job.id).run();
+      const changed=Number(failed?.meta?.changes||0)===1;
+      results.push({id:job.id,status:changed?status:'ALREADY_CLAIMED_OR_CHANGED',...(changed?{error:String(e.message||e)}:{})});
     }
   }
   await journal(env,'gerante',gate.auth.user.id,'BACKGROUND_JOBS_PROCESSED','system',null,'OK',{count:results.length});
