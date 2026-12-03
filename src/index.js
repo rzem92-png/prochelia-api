@@ -2555,8 +2555,6 @@ async function ensureOperationalSchema(env) {
       actor_id TEXT, idempotency_key TEXT,
       metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_events_actor_idempotency
-      ON loyalty_events(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS loyalty_balances (
       id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, points INTEGER NOT NULL DEFAULT 0,
       tier TEXT NOT NULL DEFAULT 'STANDARD', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2593,6 +2591,12 @@ async function ensureOperationalSchema(env) {
     )`
   ];
   for (const sql of statements) await env.DB.prepare(sql).run();
+  const loyaltyInfo = await env.DB.prepare('PRAGMA table_info(loyalty_events)').all();
+  const loyaltyColumns = (loyaltyInfo.results || []).map(x => String(x.name));
+  if (loyaltyColumns.includes('actor_id') && loyaltyColumns.includes('idempotency_key')) {
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_events_actor_idempotency
+      ON loyalty_events(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL`).run();
+  }
   const actionInfo = await env.DB.prepare('PRAGMA table_info(action_outbox)').all();
   const actionColumns = (actionInfo.results || []).map(x => String(x.name));
   if (!actionColumns.includes('case_id')) await env.DB.prepare('ALTER TABLE action_outbox ADD COLUMN case_id TEXT').run();
