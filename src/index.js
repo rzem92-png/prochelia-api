@@ -871,7 +871,7 @@ async function ensurePaymentSchema(env) {
     )`,
     `CREATE TABLE IF NOT EXISTS payment_disputes (
       id TEXT PRIMARY KEY, mission_id TEXT, transaction_id TEXT, client_id TEXT, intervenant_id TEXT,
-      status TEXT NOT NULL DEFAULT 'open', reason TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
+      opened_by_user_id TEXT, status TEXT NOT NULL DEFAULT 'open', reason TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
       resolution TEXT, resolved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
@@ -971,7 +971,7 @@ async function ensurePaymentSchema(env) {
           (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
         VALUES (
           'payment-dispute:'||NEW.id,'PAYMENT_DISPUTE_OPENED',NEW.transaction_id,NULL,
-          NEW.mission_id,NEW.client_id,'OK',
+          NEW.mission_id,NEW.opened_by_user_id,'OK',
           json_object('amount_cents',NEW.amount_cents,'reason',NEW.reason)
         );
         SELECT CASE WHEN NOT EXISTS (
@@ -1299,14 +1299,14 @@ async function openPaymentDispute(request, env) {
   const id = crypto.randomUUID();
   try {
     const result = await env.DB.prepare(`INSERT INTO payment_disputes
-      (id,mission_id,transaction_id,client_id,intervenant_id,status,reason,amount_cents)
-      SELECT ?,tx.mission_id,tx.id,tx.client_id,tx.intervenant_id,'open',?,?
+      (id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents)
+      SELECT ?,tx.mission_id,tx.id,tx.client_id,tx.intervenant_id,?,'open',?,?
       FROM payment_transactions tx
       WHERE tx.mission_id=? AND tx.status='paid'
         AND ? <= tx.gross_cents
         AND (?='gerante' OR tx.client_id=?)
       ORDER BY tx.created_at DESC LIMIT 1`)
-      .bind(id,reason,amount,missionId,amount,auth.user.role,auth.user.id).run();
+      .bind(id,auth.user.id,reason,amount,missionId,amount,auth.user.role,auth.user.id).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return json({ok:false,error:'PAYMENT_NOT_DISPUTABLE_OR_NOT_OWNED',version:VERSION},409);
     }
