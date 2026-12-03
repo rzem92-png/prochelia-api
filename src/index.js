@@ -958,6 +958,37 @@ async function ensurePaymentSchema(env) {
       BEFORE UPDATE ON payment_wallet_ledger BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payout_request_atomic_ledger_audit
+      AFTER INSERT ON payout_requests BEGIN
+        INSERT INTO payment_wallet_ledger
+          (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
+           available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
+        SELECT 'payout-ledger:'||NEW.id,'payout-reserve:'||NEW.idempotency_key,NULL,
+          NEW.id,NEW.user_id,'PAYOUT_RESERVED',-NEW.amount_cents,0,NEW.amount_cents,0,
+          NEW.currency,json_object('amount_cents',NEW.amount_cents,'mode',NEW.mode)
+        FROM wallets w
+        WHERE w.id=NEW.wallet_id AND w.user_id=NEW.user_id
+          AND w.currency=NEW.currency AND w.available_cents>=NEW.amount_cents;
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_wallet_ledger
+          WHERE payout_id=NEW.id AND user_id=NEW.user_id
+            AND idempotency_key='payout-reserve:'||NEW.idempotency_key
+        ) THEN RAISE(ABORT,'PAYOUT_LEDGER_ATOMIC_INSERT_FAILED') END;
+        INSERT INTO payment_audit
+          (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        SELECT 'payout-request:'||NEW.idempotency_key,'PAYOUT_REQUESTED',NULL,NEW.id,NULL,
+          NEW.user_id,'OK',json_object('amount_cents',NEW.amount_cents,'mode',NEW.mode)
+        WHERE EXISTS (
+          SELECT 1 FROM payment_wallet_ledger
+          WHERE payout_id=NEW.id AND user_id=NEW.user_id
+            AND idempotency_key='payout-reserve:'||NEW.idempotency_key
+        );
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_audit
+          WHERE id='payout-request:'||NEW.idempotency_key
+            AND payout_id=NEW.id AND user_id=NEW.user_id AND result='OK'
+        ) THEN RAISE(ABORT,'PAYOUT_AUDIT_ATOMIC_INSERT_FAILED') END;
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
       BEFORE DELETE ON payment_wallet_ledger BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
@@ -1063,42 +1094,34 @@ async function finalizeMissionPayment(request, env) {
 
 export async function reservePayoutAtomically(env, input) {
   const { payoutId, idempotencyKey, walletId, userId, amountCents, mode, provider } = input;
-  if (!env?.DB?.batch || !payoutId || !idempotencyKey || !walletId || !userId ||
+  if (!env?.DB?.prepare || !payoutId || !idempotencyKey || !walletId || !userId ||
       !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
       !['standard', 'express'].includes(mode)) {
     return { ok: false, reason: 'INVALID_INPUT' };
   }
-  const ledgerKey = `payout-reserve:${idempotencyKey}`;
-  const statements = [
-    env.DB.prepare(`INSERT INTO payout_requests
-      (id,idempotency_key,wallet_id,user_id,amount_cents,mode,provider,status)
-      SELECT ?,?,?,?, ?,?,?, 'requested'
-      FROM wallets
-      WHERE id=? AND user_id=? AND currency='EUR' AND available_cents>=?
-        AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
-    `).bind(payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,walletId,userId,amountCents,idempotencyKey),
-    env.DB.prepare(`INSERT INTO payment_wallet_ledger
-      (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
-       available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
-      SELECT ?,?,NULL,?,?,'PAYOUT_RESERVED',?,0,?,0,w.currency,?
+
+  // One INSERT is the transaction boundary. Database triggers create the
+  // reservation ledger entry and mandatory audit in the same SQLite statement.
+  // Any trigger constraint failure aborts the parent INSERT and rolls back all
+  // side effects; no interpretation of DB.batch meta.changes is required.
+  try {
+    const result = await env.DB.prepare(`INSERT INTO payout_requests
+      (id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status)
+      SELECT ?,?,?,?,?,w.currency,?,?, 'requested'
       FROM wallets w
-      WHERE w.id=? AND w.user_id=? AND w.currency='EUR' AND w.available_cents>=?
-        AND EXISTS (SELECT 1 FROM payout_requests p WHERE p.id=? AND p.user_id=? AND p.idempotency_key=?)
-    `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,-amountCents,amountCents,
-      JSON.stringify({amount_cents:amountCents,mode}),walletId,userId,amountCents,
-      payoutId,userId,idempotencyKey),
-    env.DB.prepare(`INSERT INTO payment_audit
-      (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
-      SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
-    `).bind(`payout-request:${idempotencyKey}`,payoutId,userId,
-      JSON.stringify({amount_cents:amountCents,mode,ledger_idempotency_key:ledgerKey}),ledgerKey)
-  ];
-  const results = await env.DB.batch(statements);
-  const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
-  const ledgered = Number(results?.[1]?.meta?.changes || 0) === 1;
-  const audited = Number(results?.[2]?.meta?.changes || 0) === 1;
-  return { ok: inserted && ledgered && audited, reason: inserted && ledgered && audited ? null : 'NOT_RESERVED' };
+      WHERE w.id=? AND w.user_id=? AND w.currency='EUR'
+        AND w.available_cents>=?
+        AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
+    `).bind(
+      payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,
+      walletId,userId,amountCents,idempotencyKey
+    ).run();
+    const inserted = Number(result?.meta?.changes || 0) === 1;
+    return { ok: inserted, reason: inserted ? null : 'NOT_RESERVED' };
+  } catch (error) {
+    console.error('PAYOUT_ATOMIC_RESERVATION_ABORTED', error?.name || 'D1_ERROR');
+    return { ok: false, reason: 'ATOMIC_RESERVATION_FAILED' };
+  }
 }
 
 async function payoutRequest(request, env) {
