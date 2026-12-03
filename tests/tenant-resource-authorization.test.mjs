@@ -169,6 +169,27 @@ test("hostile row accessors and proxy reflection traps fail closed without invok
   await assert.rejects(readTenantResource(proxyD1, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_RESULT_INVALID/);
 });
 
+test("hostile D1 result envelope and result-array accessors fail closed without invoking getters", async () => {
+  let getterCalls = 0;
+  const envelope = {};
+  Object.defineProperty(envelope, "success", { enumerable: true, get() { getterCalls++; return true; } });
+  Object.defineProperty(envelope, "results", { enumerable: true, value: [] });
+  const envelopeD1 = {
+    prepare() { return { bind() { return this; }, all() { return envelope; } }; }
+  };
+  await assert.rejects(readTenantResource(envelopeD1, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_QUERY_FAILED/);
+  assert.equal(getterCalls, 0);
+
+  const rows = [];
+  Object.defineProperty(rows, "0", { enumerable: true, get() { getterCalls++; return {}; } });
+  rows.length = 1;
+  const arrayD1 = {
+    prepare() { return { bind() { return this; }, all() { return { success: true, results: rows }; } }; }
+  };
+  await assert.rejects(readTenantResource(arrayD1, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_QUERY_FAILED/);
+  assert.equal(getterCalls, 0);
+});
+
 test("D1 unsuccessful or malformed result fails closed instead of returning empty visibility", async () => {
   const failed = { prepare() { return { bind() { return this; }, all() { return { success: false, results: [] }; } }; } };
   await assert.rejects(readTenantResource(failed, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_QUERY_FAILED/);
