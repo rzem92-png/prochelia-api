@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
 function section(name,next){
   const start=source.indexOf(`async function ${name}(`);
-  const end=source.indexOf(`\nasync function ${next}(`,start+1);
+  const asyncEnd=source.indexOf(`\nasync function ${next}(`,start+1);
+  const syncEnd=source.indexOf(`\nfunction ${next}(`,start+1);
+  const end=asyncEnd===-1?syncEnd:(syncEnd===-1?asyncEnd:Math.min(asyncEnd,syncEnd));
   assert.notEqual(start,-1,`${name} exists`);
   assert.notEqual(end,-1,`${next} boundary exists`);
   return source.slice(start,end);
