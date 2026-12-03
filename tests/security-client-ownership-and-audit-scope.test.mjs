@@ -1,0 +1,27 @@
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+
+function bodyOf(name, nextMarker) {
+  const start = source.indexOf(`async function ${name}(`);
+  const end = source.indexOf(nextMarker, start + 1);
+  assert.notEqual(start, -1, `${name} exists`);
+  assert.notEqual(end, -1, `boundary after ${name} exists`);
+  return source.slice(start, end);
+}
+
+test("client mission-security resend checks the canonical client profile id", () => {
+  const body = bodyOf("securityResendCodes", "async function securityClientCode");
+  assert.match(body, /SELECT id FROM clients WHERE user_id=\? LIMIT 1/);
+  assert.match(body, /sec\.client_id !== client\.id/);
+  assert.doesNotMatch(body, /sec\.client_id!==auth\.user\.id/);
+});
+
+test("global security audit counters are restricted to the manager role", () => {
+  const body = bodyOf("securityStatus", "async function ensurePaymentSchema");
+  assert.match(body, /requireRole\(auth,\['gerante'\]\)/);
+  assert.ok(body.indexOf("requireRole") < body.indexOf("SELECT COUNT(*) AS total FROM security_audit"));
+  assert.match(body, /auth\?\.user\?'FORBIDDEN':'UNAUTHENTICATED'/);
+});
