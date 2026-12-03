@@ -30,6 +30,17 @@ test("runtime payment_disputes DDL includes the actor column required by its tri
   assert.match(table[1],/\bopened_by_user_id\s+TEXT\b/);
 });
 
+test("runtime payment audit is append-only",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payment_audit_no_update/);
+  assert.match(runtime,/trg_payment_audit_no_delete/);
+  assert.match(runtime,/PAYMENT_AUDIT_APPEND_ONLY/);
+  const migration=readFileSync(new URL("../migrations/0012_payment_audit_append_only.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE UPDATE ON payment_audit/);
+  assert.match(migration,/BEFORE DELETE ON payment_audit/);
+  assert.match(migration,/PAYMENT_AUDIT_APPEND_ONLY/);
+});
+
 test("runtime payout DDL enforces positive integer amounts and supported request scope",()=>{
   const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
   assert.match(runtime,/trg_payout_request_validate_insert/);

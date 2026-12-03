@@ -113,6 +113,22 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-guard'").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE user_id='user-guard'").fetchone()[0], 0)
 
+    def test_payment_audit_is_append_only(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0012_payment_audit_append_only.sql").read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO payment_audit(id,event_type,transaction_id,user_id,result,metadata_json) VALUES(?,?,?,?,?,?)",
+            ("audit-immutable", "PAYMENT_TEST_EVENT", "tx-1", "user-1", "OK", '{"source":"test"}')
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_AUDIT_APPEND_ONLY"):
+            self.db.execute("UPDATE payment_audit SET result='REWRITTEN',metadata_json='{}' WHERE id='audit-immutable'")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_AUDIT_APPEND_ONLY"):
+            self.db.execute("DELETE FROM payment_audit WHERE id='audit-immutable'")
+        self.assertEqual(
+            self.db.execute("SELECT event_type,transaction_id,user_id,result,metadata_json FROM payment_audit WHERE id='audit-immutable'").fetchone(),
+            ("PAYMENT_TEST_EVENT", "tx-1", "user-1", "OK", '{"source":"test"}')
+        )
+
     def test_payout_request_cannot_be_updated_or_deleted_after_atomic_reservation(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-immutable','user-immutable','EUR',5000)")

@@ -900,6 +900,14 @@ async function ensurePaymentSchema(env) {
       mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_audit_no_update
+      BEFORE UPDATE ON payment_audit BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_AUDIT_APPEND_ONLY');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_audit_no_delete
+      BEFORE DELETE ON payment_audit BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_AUDIT_APPEND_ONLY');
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payment_webhook_validate_insert
       BEFORE INSERT ON payment_webhook_events BEGIN
         SELECT CASE WHEN NEW.signature_valid<>1 OR NEW.event_type NOT IN ('account.updated','customer.updated')
