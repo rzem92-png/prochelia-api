@@ -11,6 +11,10 @@ BEGIN
     THEN RAISE(ABORT,'PAYMENT_DISPUTE_ACTOR_REQUIRED') END;
   SELECT CASE WHEN NEW.status<>'open' OR NEW.amount_cents<=0
     THEN RAISE(ABORT,'PAYMENT_DISPUTE_INVALID_STATE_OR_AMOUNT') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM payment_disputes d
+    WHERE d.transaction_id=NEW.transaction_id AND d.status='open'
+  ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_ALREADY_OPEN') END;
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM payment_transactions tx
     WHERE tx.id=NEW.transaction_id AND tx.status='paid'
@@ -19,10 +23,6 @@ BEGIN
       AND tx.intervenant_id IS NEW.intervenant_id
       AND NEW.amount_cents<=tx.gross_cents
   ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID') END;
-  SELECT CASE WHEN EXISTS (
-    SELECT 1 FROM payment_disputes d
-    WHERE d.transaction_id=NEW.transaction_id AND d.status='open'
-  ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_ALREADY_OPEN') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_atomic_hold_audit
