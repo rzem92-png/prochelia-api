@@ -62,3 +62,10 @@ test("rate-limit identity never trusts a client-supplied X-Forwarded-For fallbac
   assert.match(body, /\|\| 'unknown'/);
   assert.doesNotMatch(body, /X-Forwarded-For/);
 });
+
+test("login and bootstrap use stricter per-IP rate limits than general writes", () => {
+  const body = bodyOf("productionRateLimit", "async function strictProductionAudit");
+  assert.match(body, /path === '\/api\/auth\/login' \? 10/);
+  assert.match(body, /path === '\/api\/auth\/bootstrap' \? 5/);
+  assert.match(body, /sensitive \? 20 : 120/);
+});
