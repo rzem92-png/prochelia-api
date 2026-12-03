@@ -191,12 +191,13 @@ test("finance forecast month count is finite and bounded", () => {
 });
 
 
-test("finance forecast margin does not double-count commission already included in gross revenue", () => {
+test("finance forecast does not calculate margin from unverified local payment statuses", () => {
   const start = source.indexOf("async function financeForecast(request, env) {");
   const end = source.indexOf("\nasync function copilotBriefing", start);
   const body = source.slice(start, end);
-  assert.match(body, /const margin=revenue-payout-provider-refunds/);
-  assert.doesNotMatch(body, /revenue-commission\*0\+payout\*-1\+commission/);
+  assert.match(body, /const margin=0/);
+  assert.match(body, /const revenue=0, commission=0, payout=0, provider=0, refunds=0/);
+  assert.match(body, /awaiting_verified_psp_settlement_evidence/);
 });
 
 
