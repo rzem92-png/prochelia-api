@@ -129,7 +129,12 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
     assert.doesNotMatch(candidate, /gh run download/);
     assert.ok(candidate.includes("No restore"), `${name} must explicitly report that no restore was attempted`);
   }
-  for (const candidate of [verify, verifyV2, productionRestore]) {
-    assert.ok(candidate.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
+  for (const candidate of [verify, verifyV2]) {
+    assert.ok(candidate.includes(previewId), "read-only verification target guard must forbid EU Preview D1");
   }
+  assert.match(productionRestore, /HARD STOP/);
+  assert.match(productionRestore, /exit 1/);
+  assert.doesNotMatch(productionRestore, /secrets\\./);
+  assert.doesNotMatch(productionRestore, /wrangler@4 d1 (?:export|execute)/);
+  assert.doesNotMatch(productionRestore, /gh run download/);
 });
