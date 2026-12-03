@@ -651,25 +651,49 @@ async function securityPresence(request, env) {
 }
 
 export async function consumeMissionSecurityCode(env, securityId, purpose, expectedHash) {
-  if (!env?.DB || !securityId || !expectedHash) return false;
-  let statement;
+  if (!env?.DB || typeof env.DB.batch !== 'function' || !securityId || !expectedHash) return false;
+  let missionUpdate, securityUpdate;
   if (purpose === 'ARRIVAL') {
-    statement = env.DB.prepare(`UPDATE mission_security
-      SET arrival_used_at=CURRENT_TIMESTAMP,arrival_started_at=CURRENT_TIMESTAMP,status='in_progress',updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND status='prepared' AND arrival_used_at IS NULL
-        AND arrival_code_hash=? AND julianday(arrival_expires_at)>julianday('now')
-        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))`).bind(securityId, expectedHash);
+    missionUpdate = env.DB.prepare(`UPDATE missions SET status='in_progress',updated_at=CURRENT_TIMESTAMP
+      WHERE id=(SELECT mission_id FROM mission_security WHERE id=? AND status='prepared'
+        AND arrival_used_at IS NULL AND arrival_code_hash=?
+        AND julianday(arrival_expires_at)>julianday('now')
+        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now')))
+      AND status IN ('confirmed','accepted','in_progress')`).bind(securityId,expectedHash);
+    securityUpdate = env.DB.prepare(`UPDATE mission_security SET arrival_used_at=CURRENT_TIMESTAMP,
+      arrival_started_at=CURRENT_TIMESTAMP,status='in_progress',updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND status='prepared' AND arrival_used_at IS NULL AND arrival_code_hash=?
+        AND julianday(arrival_expires_at)>julianday('now')
+        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions m WHERE m.id=mission_security.mission_id
+          AND m.client_id=mission_security.client_id AND m.intervenant_id=mission_security.intervenant_id
+          AND m.status='in_progress')`).bind(securityId,expectedHash);
   } else if (purpose === 'END') {
-    statement = env.DB.prepare(`UPDATE mission_security
-      SET end_used_at=CURRENT_TIMESTAMP,ended_at=CURRENT_TIMESTAMP,status='completed',updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND status='in_progress' AND end_used_at IS NULL
-        AND end_code_hash=? AND julianday(end_expires_at)>julianday('now')
-        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))`).bind(securityId, expectedHash);
+    missionUpdate = env.DB.prepare(`UPDATE missions SET status='completed',updated_at=CURRENT_TIMESTAMP
+      WHERE id=(SELECT mission_id FROM mission_security WHERE id=? AND status='in_progress'
+        AND end_used_at IS NULL AND end_code_hash=?
+        AND julianday(end_expires_at)>julianday('now')
+        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now')))
+      AND status='in_progress'`).bind(securityId,expectedHash);
+    securityUpdate = env.DB.prepare(`UPDATE mission_security SET end_used_at=CURRENT_TIMESTAMP,
+      ended_at=CURRENT_TIMESTAMP,status='completed',updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND status='in_progress' AND end_used_at IS NULL AND end_code_hash=?
+        AND julianday(end_expires_at)>julianday('now')
+        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions m WHERE m.id=mission_security.mission_id
+          AND m.client_id=mission_security.client_id AND m.intervenant_id=mission_security.intervenant_id
+          AND m.status='completed')`).bind(securityId,expectedHash);
   } else {
     return false;
   }
-  const result = await statement.run();
-  return Number(result?.meta?.changes || 0) === 1;
+  try {
+    const results=await env.DB.batch([missionUpdate,securityUpdate]);
+    return Array.isArray(results) && results.length===2 &&
+      Number(results[0]?.meta?.changes||0)===1 &&
+      Number(results[1]?.meta?.changes||0)===1;
+  } catch {
+    return false;
+  }
 }
 
 async function securityVerifyCode(request, env) {
