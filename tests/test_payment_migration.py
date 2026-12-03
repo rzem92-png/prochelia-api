@@ -185,6 +185,33 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-immutable'").fetchone()[0], "held")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payment-dispute:dispute-immutable' AND user_id='client-user' AND result='OK'").fetchone()[0], 1)
 
+    def test_payment_transaction_allows_only_atomic_dispute_hold_transition(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-guarded','tx-guarded-idem','mission-guarded','client-guarded','worker-guarded','CHARGE','paid',5000)")
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-no-dispute','tx-no-dispute-idem','mission-no-dispute','client-no-dispute','worker-no-dispute','CHARGE','paid',4000)")
+        self.db.executescript((ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0011_payment_transaction_immutable_guard.sql").read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,'open',?,?)",
+            ("dispute-guarded", "mission-guarded", "tx-guarded", "client-guarded", "worker-guarded", "client-user", "quality", 1000)
+        )
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-guarded'").fetchone()[0], "held")
+        for statement in (
+            "UPDATE payment_transactions SET status='paid' WHERE id='tx-guarded'",
+            "UPDATE payment_transactions SET gross_cents=1 WHERE id='tx-guarded'",
+            "UPDATE payment_transactions SET provider_payment_id='psp-paid' WHERE id='tx-guarded'",
+            "DELETE FROM payment_transactions WHERE id='tx-guarded'",
+            "UPDATE payment_transactions SET status='held' WHERE id='tx-no-dispute'",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_TRANSACTION_IMMUTABLE"):
+                    self.db.execute(statement)
+        self.assertEqual(
+            self.db.execute("SELECT status,gross_cents,provider_payment_id FROM payment_transactions WHERE id='tx-guarded'").fetchone(),
+            ("held", 5000, None)
+        )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payment-dispute:dispute-guarded' AND result='OK'").fetchone()[0], 1)
+
     def test_dispute_requires_nonblank_actor_and_rolls_back_everything(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.executescript((ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8"))
