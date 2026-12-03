@@ -35,3 +35,13 @@ test("webhook handler contains no legacy direct financial settlement writes", as
   assert.doesNotMatch(body, /UPDATE\s+(wallets|payment_transactions|payout_requests)\s+SET/i, "webhook must not bypass the append-only wallet ledger");
   assert.doesNotMatch(body, /available_cents\s*=|reserved_cents\s*=|paid_cents\s*=/i);
 });
+
+
+test("only explicitly allowlisted non-financial webhook events may pass the settlement hard-stop", async () => {
+  const { isSupportedNonFinancialWebhookEvent } = await import("../src/index.js");
+  assert.equal(isSupportedNonFinancialWebhookEvent("account.updated"), true);
+  assert.equal(isSupportedNonFinancialWebhookEvent("customer.updated"), true);
+  for (const type of ["payment_intent.processing", "charge.dispute.created", "transfer.created", "unknown.future.event", "", null]) {
+    assert.equal(isSupportedNonFinancialWebhookEvent(type), false, String(type));
+  }
+});
