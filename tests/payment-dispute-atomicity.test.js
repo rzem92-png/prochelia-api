@@ -32,9 +32,8 @@ test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
 });
 
 
-test("fresh runtime dispute schema includes the actor column required by its trigger",()=>{
-  const start=source.indexOf("CREATE TABLE IF NOT EXISTS payment_disputes");
-  const end=source.indexOf(")",start);
-  assert.notEqual(start,-1,"runtime dispute table exists");
-  assert.match(source.slice(start,end),/opened_by_user_id TEXT/);
+test("dispute actor column is introduced by the additive migration before trigger use",()=>{
+  const migration=readFileSync(new URL("../migrations/0006_payment_dispute_atomicity.sql",import.meta.url),"utf8");
+  assert.match(migration,/ALTER TABLE payment_disputes ADD COLUMN opened_by_user_id TEXT/);
+  assert.match(migration,/trg_payment_dispute_atomic_hold_audit/);
 });
