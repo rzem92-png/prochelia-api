@@ -82,6 +82,31 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-no-actor'").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE transaction_id='tx-no-actor'").fetchone()[0], 0)
 
+    def test_dispute_trigger_rejects_direct_sql_scope_actor_and_duplicate_bypasses(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-guard','tx-guard-idem','mission-guard','client-guard','worker-guard','CHARGE','paid',5000)")
+        migration = (ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8")
+        self.db.executescript(migration)
+
+        valid = ("dispute-guard","mission-guard","tx-guard","client-guard","worker-guard","client-user","open","quality",1000)
+        self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)", valid)
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-guard'").fetchone()[0], "held")
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_ALREADY_OPEN"):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("dispute-duplicate","mission-guard","tx-guard","client-guard","worker-guard","client-user","open","duplicate",1000))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-guard'").fetchone()[0], 1)
+
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-scope','tx-scope-idem','mission-scope','client-real','worker-real','CHARGE','paid',5000)")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID"):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("dispute-scope","mission-scope","tx-scope","client-attacker","worker-real","client-user","open","scope",1000))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_ACTOR_REQUIRED"):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("dispute-no-actor","mission-scope","tx-scope","client-real","worker-real",None,"open","no actor",1000))
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-scope'").fetchone()[0], "paid")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-scope'").fetchone()[0], 0)
+
     def test_unique_idempotency_constraints(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('t1','same','CHARGE','PENDING')")
