@@ -556,17 +556,19 @@ async function securityIdentityApprove(request, env) {
   const verificationId = clean(body?.verification_id);
   const status = clean(body?.status);
   const level = clean(body?.level) || 'standard';
-  if (!verificationId || !['verified','rejected','pending'].includes(status)) return json({ok:false,error:'INVALID_IDENTITY_DECISION',version:VERSION},400);
+  if (!verificationId || !['verified','rejected'].includes(status)) return json({ok:false,error:'INVALID_IDENTITY_DECISION',version:VERSION},400);
   const row = await env.DB.prepare('SELECT * FROM identity_verifications WHERE id=? LIMIT 1').bind(verificationId).first();
   if (!row) return json({ok:false,error:'VERIFICATION_NOT_FOUND',version:VERSION},404);
+  if(status==='rejected'&&!clean(body?.rejection_reason)) return json({ok:false,error:'IDENTITY_REJECTION_REASON_REQUIRED',version:VERSION},400);
   const provider = clean(body?.provider) || 'manual_control';
   const providerReference = clean(body?.provider_reference) || null;
   const reason = clean(body?.rejection_reason) || null;
   const verifiedAt = status === 'verified' ? new Date().toISOString() : null;
   const expiresAt = status === 'verified' ? new Date(Date.now()+30*24*60*60*1000).toISOString() : null;
   await env.DB.prepare(
-    `UPDATE identity_verifications SET status=?,level=?,provider=?,provider_reference=?,verified_at=?,expires_at=?,rejection_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`
+    `UPDATE identity_verifications SET status=?,level=?,provider=?,provider_reference=?,verified_at=?,expires_at=?,rejection_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`
   ).bind(status,level,provider,providerReference,verifiedAt,expiresAt,reason,verificationId).run();
+  if(Number(result?.meta?.changes||0)!==1) return json({ok:false,error:'IDENTITY_DECISION_ALREADY_RECORDED',version:VERSION},409);
   await securityAudit(env,'IDENTITY_VERIFICATION_DECISION',null,auth.user.id,auth.user.role,status,{verification_id:verificationId,subject_user_id:row.user_id,level});
   return json({ok:true,version:VERSION,verification_id:verificationId,user_id:row.user_id,status,level,verified_at:verifiedAt},200);
 }
