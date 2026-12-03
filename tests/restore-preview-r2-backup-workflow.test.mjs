@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
+const workflow = await readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
 test("Preview R2 restore is manually gated to the reviewed main branch", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
