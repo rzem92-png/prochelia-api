@@ -165,3 +165,40 @@ test("pre-mission gate rejects caller-supplied PAID status as settlement evidenc
   assert.equal(body.error, "Contrôle préalable de mission non conforme");
   assert.ok(JSON.stringify(body).includes("PSP_VERIFIED_SETTLEMENT_REQUIRED"));
 });
+
+
+test("pre-mission gate never authorizes an empty anonymous request", async () => {
+  const response = await handleV7Route(
+    post("/api/v7/check/pre-mission", {}),
+    {},
+    "/api/v7/check/pre-mission",
+    null
+  );
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.missionAuthorized, undefined);
+  assert.ok(JSON.stringify(body).includes("SERVER_SIDE_MISSION_VALIDATION_REQUIRED"));
+  assert.ok(JSON.stringify(body).includes("PSP_VERIFIED_SETTLEMENT_REQUIRED"));
+});
+
+test("pre-mission gate never authorizes forged client-supplied mission data without server validation", async () => {
+  const response = await handleV7Route(
+    post("/api/v7/check/pre-mission", {
+      account: { status: "active", verified: true },
+      profile: { first_name: "Test", last_name: "User" },
+      mission: { id: "forged-mission", status: "confirmed" },
+      documents: [],
+      transport: false
+    }),
+    {},
+    "/api/v7/check/pre-mission",
+    { user: { id: "client-1", role: "client" } }
+  );
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.missionAuthorized, undefined);
+  assert.ok(JSON.stringify(body).includes("SERVER_SIDE_MISSION_VALIDATION_REQUIRED"));
+  assert.ok(JSON.stringify(body).includes("PSP_VERIFIED_SETTLEMENT_REQUIRED"));
+});
