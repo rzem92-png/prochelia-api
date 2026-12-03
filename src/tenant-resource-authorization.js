@@ -138,7 +138,9 @@ function validateReturnedRow(row, columns) {
 async function queryTenantResources(db, sql, params, columns, maxRows) {
   let result;
   try {
-    result = await db.prepare(sql).bind(...params).all();
+    const statement = db.prepare(sql);
+    const bound = reflectApply(statement.bind, statement, params);
+    result = await reflectApply(bound.all, bound, []);
   } catch {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
@@ -165,8 +167,9 @@ export async function readTenantResource(db, {
   validateResourceId(resourceId);
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantResourceSql(table, columns, false, allowedRoles);
-  const roleParams = allowedRoles ? allowedRoles : [];
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId, ...roleParams], columns, 1);
+  const params = [sessionId, userId, resourceId];
+  if (allowedRoles) for (let i = 0; i < allowedRoles.length; i++) params[params.length] = allowedRoles[i];
+  const rows = await queryTenantResources(db, sql, params, columns, 1);
   return rows[0] ?? null;
 }
 
@@ -185,8 +188,12 @@ export async function listTenantResources(db, {
   if (typeof cursor !== "string" || cursor.length > 128) throw new Error("TENANT_RESOURCE_CURSOR_INVALID");
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantResourceSql(table, columns, true, allowedRoles);
-  const roleParams = allowedRoles ? [...allowedRoles] : [];
-  const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, ...roleParams, cursor, cursor, limit + 1], columns, limit + 1);
+  const params = [sessionId, userId, cursor];
+  if (allowedRoles) for (let i = 0; i < allowedRoles.length; i++) params[params.length] = allowedRoles[i];
+  params[params.length] = cursor;
+  params[params.length] = cursor;
+  params[params.length] = limit + 1;
+  const rows = await queryTenantResources(db, sql, params, columns, limit + 1);
   for (let i = 0; i < rows.length; i++) {
     for (let j = 0; j < i; j++) {
       if (rows[j].id === rows[i].id) throw new Error("TENANT_RESOURCE_RESULT_INVALID");
