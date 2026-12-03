@@ -2707,6 +2707,8 @@ async function loyaltyUpdate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env);
   const b=await readJson(request)||{};
+  if((b.client_id!=null&&typeof b.client_id!=='string')||(b.company_id!=null&&typeof b.company_id!=='string'))
+    return json({ok:false,error:'INVALID_LOYALTY_SCOPE',version:VERSION},400);
   const clientId=clean(b.client_id)||null,companyId=clean(b.company_id)||null;
   if(!clientId&&!companyId)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
   const idempotencyKey=clean(request.headers.get('Idempotency-Key')||b.idempotency_key);
@@ -2721,7 +2723,8 @@ async function loyaltyUpdate(request, env) {
      !Number.isSafeInteger(amountInput)||amountInput<0||amountInput>1000000000)
     return json({ok:false,error:'INVALID_LOYALTY_ADJUSTMENT',version:VERSION},400);
   const points=pointsInput,eventType=clean(b.event_type)||'MANUAL';
-  if(eventType.length>40)return json({ok:false,error:'INVALID_LOYALTY_EVENT_TYPE',version:VERSION},400);
+  if(typeof eventType!=='string'||eventType.length>40)
+    return json({ok:false,error:'INVALID_LOYALTY_EVENT_TYPE',version:VERSION},400);
   const id=crypto.randomUUID(),balanceId=crypto.randomUUID(),journalId=crypto.randomUUID();
   const actorId=gate.auth.user.id;
   const metadata={source:'authenticated-api',actor_role:gate.auth.user.role};
