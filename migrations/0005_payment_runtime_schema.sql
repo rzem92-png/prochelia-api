@@ -227,3 +227,41 @@ BEGIN
   SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
 END;
 
+-- A payout request, its immutable reservation ledger entry, and its audit row
+-- are one SQLite statement via this trigger. RAISE(ABORT) rolls back the parent
+-- INSERT and all trigger side effects if any mandatory child row is absent.
+CREATE TRIGGER IF NOT EXISTS trg_payout_request_atomic_ledger_audit
+AFTER INSERT ON payout_requests
+BEGIN
+  INSERT INTO payment_wallet_ledger
+    (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
+     available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
+  SELECT 'payout-ledger:'||NEW.id,'payout-reserve:'||NEW.idempotency_key,NULL,
+    NEW.id,NEW.user_id,'PAYOUT_RESERVED',-NEW.amount_cents,0,NEW.amount_cents,0,
+    NEW.currency,json_object('amount_cents',NEW.amount_cents,'mode',NEW.mode)
+  FROM wallets w
+  WHERE w.id=NEW.wallet_id AND w.user_id=NEW.user_id
+    AND w.currency=NEW.currency AND w.available_cents>=NEW.amount_cents;
+
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM payment_wallet_ledger
+    WHERE payout_id=NEW.id AND user_id=NEW.user_id
+      AND idempotency_key='payout-reserve:'||NEW.idempotency_key
+  ) THEN RAISE(ABORT,'PAYOUT_LEDGER_ATOMIC_INSERT_FAILED') END;
+
+  INSERT INTO payment_audit
+    (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+  SELECT 'payout-request:'||NEW.idempotency_key,'PAYOUT_REQUESTED',NULL,NEW.id,NULL,
+    NEW.user_id,'OK',json_object('amount_cents',NEW.amount_cents,'mode',NEW.mode)
+  WHERE EXISTS (
+    SELECT 1 FROM payment_wallet_ledger
+    WHERE payout_id=NEW.id AND user_id=NEW.user_id
+      AND idempotency_key='payout-reserve:'||NEW.idempotency_key
+  );
+
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM payment_audit
+    WHERE id='payout-request:'||NEW.idempotency_key
+      AND payout_id=NEW.id AND user_id=NEW.user_id AND result='OK'
+  ) THEN RAISE(ABORT,'PAYOUT_AUDIT_ATOMIC_INSERT_FAILED') END;
+END;
