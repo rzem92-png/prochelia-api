@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 
-const workflow = await readFile(new URL("../.github/workflows/apply-preview-d1-migrations.yml", import.meta.url), "utf8");
+const workflow = await readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/apply-preview-d1-migrations.yml", import.meta.url), "utf8");
 
 test("Preview migration is manually gated on main only", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
@@ -217,11 +217,11 @@ test("Preview D1 metadata guard strips only CR/LF from the Cloudflare API token"
 
 test("restore workflows recognize the new EU Preview backup and never target Preview for restore", async () => {
   const [restore, restoreV2, verify, verifyV2, productionRestore] = await Promise.all([
-    readFile(new URL("../.github/workflows/restore-preview-d1-test.yml", import.meta.url), "utf8"),
-    readFile(new URL("../.github/workflows/restore-preview-d1-test-v2.yml", import.meta.url), "utf8"),
-    readFile(new URL("../.github/workflows/verify-restored-d1-test.yml", import.meta.url), "utf8"),
-    readFile(new URL("../.github/workflows/verify-restore-v2-integrity.yml", import.meta.url), "utf8"),
-    readFile(new URL("../.github/workflows/restore-production-backup-isolated-test.yml", import.meta.url), "utf8")
+    readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/restore-preview-d1-test.yml", import.meta.url), "utf8"),
+    readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/restore-preview-d1-test-v2.yml", import.meta.url), "utf8"),
+    readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/verify-restored-d1-test.yml", import.meta.url), "utf8"),
+    readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/verify-restore-v2-integrity.yml", import.meta.url), "utf8"),
+    readFile(new URL("../docs/disabled-workflow-reference/2026-12-03/restore-production-backup-isolated-test.yml", import.meta.url), "utf8")
   ]);
   const previewName = "prochelia-preview-eu-2026-11-17";
   const previewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
