@@ -3090,11 +3090,16 @@ async function recruitmentCandidateCreate(request,env){
   const radiusInput=b?.radius_km===undefined||b.radius_km===null||b.radius_km===''?null:Number(b.radius_km);
   if(radiusInput!==null&&(!Number.isFinite(radiusInput)||radiusInput<0||radiusInput>500)) return json({ok:false,error:'INVALID_CANDIDATE_RADIUS',version:VERSION},400);
   const id=crypto.randomUUID(),metierCode=clean(b?.metier_code)||null;
-  await env.DB.batch([
+  const taskId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,fullName,email,clean(b?.phone)||null,metierCode,clean(b?.city)||null,radiusInput,JSON.stringify(qualifications),score,clean(b?.notes)||null),
-    env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,metierCode,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${fullName} puis vérifier identité, qualifications et documents.`)
+    env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(taskId,id,metierCode,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${fullName} puis vérifier identité, qualifications et documents.`),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`).bind(journalId,'gerante',gate.auth.user.id,'RECRUITMENT_CANDIDATE_CREATED','recruitment_candidate',id,'OK',JSON.stringify({score}))
   ]);
-  await journal(env,'gerante',gate.auth.user.id,'RECRUITMENT_CANDIDATE_CREATED','recruitment_candidate',id,'OK',{score});
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('RECRUITMENT_CANDIDATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'RECRUITMENT_CANDIDATE_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,candidate_id:id,score,next_step:'SCREENING_AND_DOCUMENT_CHECK'},201);
 }
 
