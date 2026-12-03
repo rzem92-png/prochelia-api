@@ -958,6 +958,28 @@ async function ensurePaymentSchema(env) {
       BEFORE UPDATE ON payment_wallet_ledger BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_atomic_hold_audit
+      AFTER INSERT ON payment_disputes BEGIN
+        UPDATE payment_transactions
+          SET status='held',updated_at=CURRENT_TIMESTAMP
+          WHERE id=NEW.transaction_id AND status='paid';
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_transactions
+          WHERE id=NEW.transaction_id AND status='held'
+        ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_HOLD_ATOMIC_FAILED') END;
+        INSERT INTO payment_audit
+          (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        VALUES (
+          'payment-dispute:'||NEW.id,'PAYMENT_DISPUTE_OPENED',NEW.transaction_id,NULL,
+          NEW.mission_id,NEW.client_id,'OK',
+          json_object('amount_cents',NEW.amount_cents,'reason',NEW.reason)
+        );
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM payment_audit
+          WHERE id='payment-dispute:'||NEW.id
+            AND transaction_id=NEW.transaction_id AND result='OK'
+        ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED') END;
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payout_request_atomic_ledger_audit
       AFTER INSERT ON payout_requests BEGIN
         INSERT INTO payment_wallet_ledger
@@ -1267,38 +1289,32 @@ async function openPaymentDispute(request, env) {
   const missionId = clean(body?.mission_id);
   const reason = clean(body?.reason);
   const amount = moneyCents(body?.amount_eur);
-  if (!missionId || !reason || reason.length > 1000 || amount === null) {
+  if (!missionId || !reason || reason.length > 1000 || amount === null || amount <= 0) {
     return json({ok:false,error:'INVALID_DISPUTE',version:VERSION},400);
   }
-  const tx = await env.DB.prepare('SELECT * FROM payment_transactions WHERE mission_id=? ORDER BY created_at DESC LIMIT 1').bind(missionId).first();
-  if (!tx) return json({ok:false,error:'PAYMENT_NOT_FOUND_FOR_MISSION',version:VERSION},404);
-  if (auth.user.role === 'client' && tx.client_id !== auth.user.id) {
-    return json({ok:false,error:'PAYMENT_NOT_FOUND_FOR_MISSION',version:VERSION},404);
-  }
-  if (amount <= 0 || amount > Number(tx.gross_cents || 0)) {
-    return json({ok:false,error:'DISPUTE_AMOUNT_OUT_OF_RANGE',version:VERSION},400);
-  }
-  if (tx.status !== 'paid') {
-    return json({ok:false,error:'PAYMENT_NOT_DISPUTABLE_IN_CURRENT_STATE',version:VERSION,status:tx.status},409);
-  }
+
+  // A single INSERT is the transaction boundary. Its trigger moves the paid
+  // transaction to held and writes the audit row; trigger failures abort this
+  // INSERT and roll back the dispute, status transition and audit together.
   const id = crypto.randomUUID();
-  const results = await env.DB.batch([
-    env.DB.prepare("UPDATE payment_transactions SET status='held',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='paid'").bind(tx.id),
-    env.DB.prepare(`INSERT INTO payment_disputes
+  try {
+    const result = await env.DB.prepare(`INSERT INTO payment_disputes
       (id,mission_id,transaction_id,client_id,intervenant_id,status,reason,amount_cents)
-      SELECT ?,?,?,?,?,?,?,?
-      WHERE EXISTS (SELECT 1 FROM payment_transactions WHERE id=? AND status='held')`)
-      .bind(id,missionId,tx.id,tx.client_id,tx.intervenant_id,'open',reason,amount,tx.id),
-    env.DB.prepare(`INSERT INTO payment_audit
-      (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
-      SELECT ?, 'PAYMENT_DISPUTE_OPENED', ?, NULL, ?, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payment_disputes WHERE id=? AND status='open')`)
-      .bind(crypto.randomUUID(),tx.id,missionId,auth.user.id,JSON.stringify({amount_cents:amount,reason}),id)
-  ]);
-  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
-    return json({ok:false,error:'PAYMENT_STATE_CONFLICT',version:VERSION},409);
+      SELECT ?,tx.mission_id,tx.id,tx.client_id,tx.intervenant_id,'open',?,?
+      FROM payment_transactions tx
+      WHERE tx.mission_id=? AND tx.status='paid'
+        AND ? <= tx.gross_cents
+        AND (?='gerante' OR tx.client_id=?)
+      ORDER BY tx.created_at DESC LIMIT 1`)
+      .bind(id,reason,amount,missionId,amount,auth.user.role,auth.user.id).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return json({ok:false,error:'PAYMENT_NOT_DISPUTABLE_OR_NOT_OWNED',version:VERSION},409);
+    }
+    return json({ok:true,version:VERSION,dispute_id:id,status:'open',payment_status:'held'},201);
+  } catch (error) {
+    console.error('PAYMENT_DISPUTE_ATOMIC_ABORTED', error?.name || 'D1_ERROR');
+    return json({ok:false,error:'PAYMENT_DISPUTE_ATOMIC_FAILED',version:VERSION},503);
   }
-  return json({ok:true,version:VERSION,dispute_id:id,status:'open',payment_status:'held'},201);
 }
 
 async function paymentAdminResolve(request, env) {
