@@ -12,7 +12,9 @@ const workflows = [
   ".github/workflows/restore-preview-d1-test.yml",
   ".github/workflows/restore-preview-r2-backup-isolated-test.yml",
   ".github/workflows/restore-production-backup-isolated-test.yml",
-  ".github/workflows/provision-preview-r2-eu.yml"
+  ".github/workflows/provision-preview-r2-eu.yml",
+  ".github/workflows/deploy-supra-preview-manual.yml",
+  ".github/workflows/preview-directory-e2e-acceptance.yml"
 ];
 
 for (const path of workflows) {
