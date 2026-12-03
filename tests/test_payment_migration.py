@@ -71,6 +71,17 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-fail'").fetchone()[0], "paid")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE id='dispute-fail'").fetchone()[0], 0)
 
+    def test_dispute_requires_nonblank_actor_and_rolls_back_everything(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-no-actor','tx-no-actor-idem','mission-no-actor','client-1','worker-1','CHARGE','paid',5000)")
+        for actor in (None, ""):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_DISPUTE_ACTOR_REQUIRED"):
+                self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES(?,?,?,?,?,?, 'open','quality',1000)", (f"dispute-no-actor-{actor!s}", "mission-no-actor", "tx-no-actor", "client-1", "worker-1", actor))
+            self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-no-actor'").fetchone()[0], "paid")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE transaction_id='tx-no-actor'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE transaction_id='tx-no-actor'").fetchone()[0], 0)
+
     def test_unique_idempotency_constraints(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('t1','same','CHARGE','PENDING')")
