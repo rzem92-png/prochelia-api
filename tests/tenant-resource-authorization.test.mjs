@@ -262,3 +262,59 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
   assert.deepEqual(listed.items.map(row => row.id), ["a1", "a2"]);
   assert.equal(listed.nextCursor, "a2");
 });
+
+
+test("tenant resource reads survive hostile mutable RegExp, Array and Set prototype methods", async () => {
+  const { d1, queries } = makeD1();
+  const saved = {
+    regexpTest: RegExp.prototype.test,
+    some: Array.prototype.some,
+    includes: Array.prototype.includes,
+    map: Array.prototype.map,
+    slice: Array.prototype.slice,
+    iterator: Array.prototype[Symbol.iterator],
+    arrayIsArray: Array.isArray,
+    setHas: Set.prototype.has,
+    setAdd: Set.prototype.add,
+    setValues: Set.prototype.values
+  };
+  let single;
+  let listed;
+  try {
+    const poison = () => { throw new Error("POISONED_BUILTIN_DISPATCH"); };
+    RegExp.prototype.test = poison;
+    Array.prototype.some = poison;
+    Array.prototype.includes = poison;
+    Array.prototype.map = poison;
+    Array.prototype.slice = poison;
+    Array.prototype[Symbol.iterator] = poison;
+    Array.isArray = poison;
+    Set.prototype.has = poison;
+    Set.prototype.add = poison;
+    Set.prototype.values = poison;
+
+    single = await readTenantResource(d1, {
+      ...base, resourceId: "a1", requiredRoles: ["OWNER"]
+    });
+    listed = await listTenantResources(d1, {
+      ...base, limit: 2, requiredRoles: ["OWNER"]
+    });
+  } finally {
+    RegExp.prototype.test = saved.regexpTest;
+    Array.prototype.some = saved.some;
+    Array.prototype.includes = saved.includes;
+    Array.prototype.map = saved.map;
+    Array.prototype.slice = saved.slice;
+    Array.prototype[Symbol.iterator] = saved.iterator;
+    Array.isArray = saved.arrayIsArray;
+    Set.prototype.has = saved.setHas;
+    Set.prototype.add = saved.setAdd;
+    Set.prototype.values = saved.setValues;
+  }
+
+  assert.deepEqual(single, { id: "a1", tenant_id: "t1", title: "A-1" });
+  assert.deepEqual(listed.items.map(row => row.id), ["a1", "a2"]);
+  assert.equal(listed.nextCursor, "a2");
+  assert.deepEqual(queries[0].params, ["s1", "u1", "a1", "OWNER"]);
+  assert.deepEqual(queries[1].params, ["s1", "u1", "", "OWNER", "", "", 3]);
+});
