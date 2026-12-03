@@ -177,7 +177,8 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
     setHas: Set.prototype.has,
     setAdd: Set.prototype.add,
     setValues: Set.prototype.values,
-    arrayIterator: Array.prototype[Symbol.iterator]
+    arrayIterator: Array.prototype[Symbol.iterator],
+    arrayIsArray: Array.isArray
   };
   let single;
   let listed;
@@ -189,6 +190,7 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
     Array.prototype.map = poison;
     Array.prototype.slice = poison;
     Array.prototype[Symbol.iterator] = poison;
+    Array.isArray = poison;
     Set.prototype.has = poison;
     Set.prototype.add = poison;
     Set.prototype.values = poison;
@@ -206,6 +208,7 @@ test("tenant authorization remains correct when mutable RegExp, Array and Set pr
     Array.prototype.map = original.map;
     Array.prototype.slice = original.slice;
     Array.prototype[Symbol.iterator] = original.arrayIterator;
+    Array.isArray = original.arrayIsArray;
     Set.prototype.has = original.setHas;
     Set.prototype.add = original.setAdd;
     Set.prototype.values = original.setValues;
