@@ -161,6 +161,8 @@ test("pre-mission gate rejects caller-supplied PAID status as settlement evidenc
   assert.equal(response.status, 400);
   const body = await response.json();
   assert.equal(body.ok, false);
-  assert.equal(body.data?.missionAuthorized, undefined);
-  assert.ok(body.data?.failed?.some(check => check.message === "PSP_VERIFIED_SETTLEMENT_REQUIRED" || check.error === "PSP_VERIFIED_SETTLEMENT_REQUIRED" || JSON.stringify(check).includes("PSP_VERIFIED_SETTLEMENT_REQUIRED")));
+  assert.equal(body.missionAuthorized, undefined);
+  assert.equal(body.paymentConfirmed, false);
+  assert.equal(body.error, "Contrôle préalable de mission non conforme");
+  assert.ok(JSON.stringify(body).includes("PSP_VERIFIED_SETTLEMENT_REQUIRED"));
 });
