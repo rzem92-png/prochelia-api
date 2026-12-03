@@ -1861,7 +1861,13 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
       env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
         .bind(journalId,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolutionJson)
     ]);
-    if(!Array.isArray(writes)||writes.length!==4||writes.some(x=>x?.success!==true||Number(x?.meta?.changes||0)!==1))
+    // The operational case, case action and audit row are mandatory.
+    // copilot_log is an optional legacy projection: a missing historical row
+    // must not roll back an otherwise valid approval and leave the case wedged.
+    const requiredWrites=[0,1,3];
+    if(!Array.isArray(writes)||writes.length!==4||
+      writes.some(x=>x?.success!==true)||
+      requiredWrites.some(i=>Number(writes[i]?.meta?.changes||0)!==1))
       throw new Error('CASE_APPROVAL_FINALIZATION_FAILED');
     return {ok:true,case_id:caseId,status,resolution};
   } catch(error) {
