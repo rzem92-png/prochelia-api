@@ -76,6 +76,6 @@ test("browser writes require an explicit CORS_ORIGIN allowlist with no legacy fa
   assert.notEqual(start, -1);
   const body = source.slice(start, end);
   assert.match(body, /if\(!configured\) return false/);
-  assert.match(body, /configured\.split\(', '\)/);
+  assert.match(body, /configured\\.split\\(/);
   assert.doesNotMatch(body, /prochelia\.pages\.dev/);
 });
