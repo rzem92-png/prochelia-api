@@ -141,3 +141,20 @@ test("quality event and mandatory audit are inserted in one checked D1 batch", (
   assert.ok(body.includes("QUALITY_EVENT_ATOMIC_BATCH_FAILED"));
   assert.doesNotMatch(body, /await journal/);
 });
+
+
+test("operational case, Copilot record and audit are one checked D1 batch", () => {
+  const start = source.indexOf("async function createOperationalCase(request, env) {");
+  const end = source.indexOf("\nasync function getTableColumns", start);
+  assert.ok(start >= 0 && end > start, "operational case handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /await ensureConsolidatedSchema\(env\)/);
+  assert.match(body, /await ensureOperationalSchema\(env\)/);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO operational_cases/);
+  assert.match(body, /INSERT INTO copilot_log/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==3"));
+  assert.ok(body.includes("OPERATIONAL_CASE_CREATE_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
