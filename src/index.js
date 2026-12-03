@@ -1042,6 +1042,14 @@ async function ensurePaymentSchema(env) {
             AND user_id=NEW.opened_by_user_id AND result='OK'
         ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED') END;
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_no_update
+      BEFORE UPDATE ON payment_disputes BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_DISPUTE_IMMUTABLE');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_dispute_no_delete
+      BEFORE DELETE ON payment_disputes BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_DISPUTE_IMMUTABLE');
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payout_request_atomic_ledger_audit
       AFTER INSERT ON payout_requests BEGIN
         INSERT INTO payment_wallet_ledger
