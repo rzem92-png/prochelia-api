@@ -12,9 +12,9 @@ test("V7 route failures return a generic error without leaking exception message
   const response = await handleV7Route(request, {}, "/api/v7/check/email", null);
   const payload = await response.json();
 
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 400);
   assert.equal(payload.ok, false);
-  assert.equal(payload.error, "INTERNAL_ERROR");
+  assert.equal(payload.error, "INVALID_JSON");
   assert.equal(Object.hasOwn(payload, "stack"), false);
   assert.equal(JSON.stringify(payload).includes("Unexpected end"), false);
 });
