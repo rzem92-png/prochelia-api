@@ -5,9 +5,13 @@ import { readFileSync } from "node:fs";
 const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
 function section(name,next){
   const start=source.indexOf(`async function ${name}(`);
-  const end=source.indexOf(`\nasync function ${next}(`,start+1);
+  const candidates=[
+    source.indexOf(`\nasync function ${next}(`,start+1),
+    source.indexOf(`\nexport async function ${next}(`,start+1)
+  ].filter(x=>x>start);
+  const end=Math.min(...candidates);
   assert.notEqual(start,-1,`${name} exists`);
-  assert.notEqual(end,-1,`${next} boundary exists`);
+  assert.ok(Number.isFinite(end),`${next} boundary exists`);
   return source.slice(start,end);
 }
 
