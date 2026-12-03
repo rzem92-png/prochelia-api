@@ -25,8 +25,8 @@ test("candidate and initial screening task are inserted in one D1 batch", () => 
   assert.match(body, /INSERT INTO recruitment_candidates/);
   assert.match(body, /INSERT INTO recruitment_tasks/);
   assert.match(body, /INSERT INTO activity_journal/);
-  assert.match(body, /results\\.length!==3/);
-  assert.match(body, /results\\.some/);
+  assert.ok(body.includes("results.length!==3"));
+  assert.ok(body.includes("results.some"));
   assert.doesNotMatch(body, /await journal/);
   assert.doesNotMatch(body, /INSERT INTO recruitment_candidates[\s\S]*?\.run\(\)[\s\S]*?INSERT INTO recruitment_tasks/);
 });
