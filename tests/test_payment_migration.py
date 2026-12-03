@@ -74,6 +74,30 @@ class PaymentMigrationTests(unittest.TestCase):
                 )
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_webhook_events WHERE event_id IN ('evt-financial','evt-unverified')").fetchone()[0], 0)
 
+    def test_wallet_balances_can_only_be_created_and_changed_through_ledger(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WALLET_INITIAL_BALANCE_MUST_BE_ZERO"):
+            self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-forged','user-forged','EUR',1000)")
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-ledger-only','user-ledger-only','EUR')")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WALLET_BALANCE_LEDGER_MISMATCH"):
+            self.db.execute("UPDATE wallets SET available_cents=1000 WHERE id='wallet-ledger-only'")
+        self.db.execute(
+            "INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES(?,?,?,?,?,?)",
+            ("wallet-credit", "wallet-credit", "user-ledger-only", "TEST_CREDIT", 1000, "EUR")
+        )
+        self.assertEqual(self.db.execute("SELECT available_cents,pending_cents,reserved_cents,paid_cents FROM wallets WHERE id='wallet-ledger-only'").fetchone(), (1000,0,0,0))
+        for statement in (
+            "UPDATE wallets SET available_cents=1500 WHERE id='wallet-ledger-only'",
+            "UPDATE wallets SET user_id='attacker' WHERE id='wallet-ledger-only'",
+            "UPDATE wallets SET currency='USD' WHERE id='wallet-ledger-only'",
+            "DELETE FROM wallets WHERE id='wallet-ledger-only'",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.db.execute(statement)
+        self.assertEqual(self.db.execute("SELECT user_id,currency,available_cents FROM wallets WHERE id='wallet-ledger-only'").fetchone(), ("user-ledger-only","EUR",1000))
+
     def test_payout_request_trigger_is_all_or_nothing(self):
         sql = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
         self.db.executescript(sql)
