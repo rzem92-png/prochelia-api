@@ -565,7 +565,7 @@ async function securityIdentityApprove(request, env) {
   const reason = clean(body?.rejection_reason) || null;
   const verifiedAt = status === 'verified' ? new Date().toISOString() : null;
   const expiresAt = status === 'verified' ? new Date(Date.now()+30*24*60*60*1000).toISOString() : null;
-  await env.DB.prepare(
+  const result = await env.DB.prepare(
     `UPDATE identity_verifications SET status=?,level=?,provider=?,provider_reference=?,verified_at=?,expires_at=?,rejection_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`
   ).bind(status,level,provider,providerReference,verifiedAt,expiresAt,reason,verificationId).run();
   if(Number(result?.meta?.changes||0)!==1) return json({ok:false,error:'IDENTITY_DECISION_ALREADY_RECORDED',version:VERSION},409);
