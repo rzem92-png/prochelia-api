@@ -40,3 +40,13 @@ test("arrival and end code validation is bound to the same canonical mission ass
   assert.match(verify,/requireVerifiedIntervenant\(env,auth\.user\.id\)/);
   assert.match(verify,/consumeMissionSecurityCode\(env,sec\.id,purpose,expected\)/);
 });
+
+test("identity review is a one-time pending-to-decision transition with a rejection reason",()=>{
+  const approval=section("securityIdentityApprove","deliverSecurityCodes");
+  assert.match(approval,/\['verified','rejected'\]/);
+  assert.match(approval,/IDENTITY_REJECTION_REASON_REQUIRED/);
+  assert.match(approval,/WHERE id=\? AND status='pending'/);
+  assert.match(approval,/const result = await env\.DB\.prepare/);
+  assert.match(approval,/meta\?\.changes/);
+  assert.match(approval,/IDENTITY_DECISION_ALREADY_RECORDED/);
+});
