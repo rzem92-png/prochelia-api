@@ -174,3 +174,29 @@ test("profession suggestion and audit are one checked D1 batch", () => {
   assert.ok(body.includes("METIER_SUGGESTION_ATOMIC_BATCH_FAILED"));
   assert.doesNotMatch(body, /await journal/);
 });
+
+
+test("promotion creation and mandatory audit are one checked D1 batch", () => {
+  const start = source.indexOf("async function createPromotion(request, env) {");
+  const end = source.indexOf("\nasync function promotionList", start);
+  assert.ok(start >= 0 && end > start, "promotion create handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO promotions/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==2"));
+  assert.ok(body.includes("PROMOTION_CREATE_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
+
+test("promotion activation and audit are conditional and atomic", () => {
+  const start = source.indexOf("async function activatePromotion(request, env) {");
+  const end = source.indexOf("\nasync function strategicDashboard", start);
+  assert.ok(start >= 0 && end > start, "promotion activation handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /UPDATE promotions SET status='ACTIVE'[\s\S]*?WHERE id=\? AND status='DRAFT'/);
+  assert.match(body, /INSERT INTO activity_journal[\s\S]*?WHERE changes\(\)=1/);
+  assert.ok(body.includes("PROMOTION_ACTIVATION_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
