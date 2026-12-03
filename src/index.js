@@ -3680,14 +3680,16 @@ async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
-  const category=clean(b.category)||'GENERAL';
-  const severity=String(b.severity||'LOW').toUpperCase();
+  const category=(clean(b.category)||'GENERAL').slice(0,80);
+  const requestedSeverity=String(b.severity||'HIGH').toUpperCase();
+  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(requestedSeverity)?requestedSeverity:'HIGH';
   const scenario=supportScenarioFor(category,severity);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
   const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
   const id=crypto.randomUUID();
-  const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
+  let proposed={steps:['collect_evidence','manager_review_required','notify','audit']};
+  if(rule){try{const parsed=JSON.parse(rule.steps_json||'[]');if(Array.isArray(parsed))proposed={steps:parsed};else if(Array.isArray(parsed?.steps))proposed={steps:parsed.steps};}catch(_){/* Corrupt rule data must fall back to the conservative manager-review plan. */}}
   await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
