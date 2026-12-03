@@ -125,6 +125,41 @@ CREATE TABLE IF NOT EXISTS payment_audit (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Non-financial, verified webhook receipt and its audit row are one SQLite statement.
+CREATE TRIGGER IF NOT EXISTS trg_payment_webhook_validate_insert
+BEFORE INSERT ON payment_webhook_events
+BEGIN
+  SELECT CASE WHEN NEW.signature_valid<>1 OR NEW.event_type NOT IN ('account.updated','customer.updated')
+      OR NEW.processed<>0 OR NEW.processed_at IS NOT NULL
+    THEN RAISE(ABORT,'PAYMENT_WEBHOOK_EVENT_NOT_ALLOWED') END;
+  SELECT CASE WHEN length(trim(NEW.provider))=0 OR length(NEW.provider)>64
+      OR length(trim(NEW.event_id))=0 OR length(NEW.event_id)>200
+    THEN RAISE(ABORT,'PAYMENT_WEBHOOK_IDENTITY_INVALID') END;
+  SELECT CASE WHEN NEW.payload_hash IS NULL OR length(NEW.payload_hash)<>43
+      OR NEW.payload_hash GLOB '*[^A-Za-z0-9_-]*'
+    THEN RAISE(ABORT,'PAYMENT_WEBHOOK_PAYLOAD_HASH_INVALID') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_webhook_atomic_processed_audit
+AFTER INSERT ON payment_webhook_events
+BEGIN
+  UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP
+    WHERE id=NEW.id AND processed=0;
+  SELECT CASE WHEN changes()<>1
+    THEN RAISE(ABORT,'PAYMENT_WEBHOOK_PROCESSING_ATOMIC_FAILED') END;
+  INSERT INTO payment_audit
+    (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+  VALUES (
+    'psp-webhook:'||NEW.provider||':'||NEW.event_id,'PSP_WEBHOOK_PROCESSED',NULL,NULL,NULL,NULL,'OK',
+    json_object('provider',NEW.provider,'event_id',NEW.event_id,'event_type',NEW.event_type,'payload_hash',NEW.payload_hash)
+  );
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM payment_audit
+    WHERE id='psp-webhook:'||NEW.provider||':'||NEW.event_id
+      AND event_type='PSP_WEBHOOK_PROCESSED' AND result='OK'
+  ) THEN RAISE(ABORT,'PAYMENT_WEBHOOK_AUDIT_ATOMIC_FAILED') END;
+END;
+
 -- Wallet ledger is append-only and idempotent; ledger rows update wallet balances atomically.
 CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
   id TEXT PRIMARY KEY,
