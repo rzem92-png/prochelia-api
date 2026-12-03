@@ -117,3 +117,32 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
 });
+
+
+test("payment check never trusts caller-supplied PAID status, including anonymous requests", async () => {
+  const response = await handleV7Route(
+    post("/api/v7/check/payment", { payment: { status: "PAID", amount: 999999, currency: "EUR" } }),
+    {},
+    "/api/v7/check/payment",
+    null
+  );
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.paymentConfirmed, false);
+  assert.equal(body.write_enabled, false);
+  assert.equal(body.error, "PSP_VERIFIED_SETTLEMENT_REQUIRED");
+});
+
+test("payment check never treats a forged successful status as settlement for an authenticated caller", async () => {
+  const response = await handleV7Route(
+    post("/api/v7/check/payment", { payment: { status: "COMPLETED" } }),
+    {},
+    "/api/v7/check/payment",
+    { user: { id: "manager-1", role: "gerante" } }
+  );
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assert.equal(body.paymentConfirmed, false);
+  assert.equal(body.error, "PSP_VERIFIED_SETTLEMENT_REQUIRED");
+});
