@@ -2878,13 +2878,11 @@ function securityOriginAllowed(request,env){
   // cross-site request forgery from clients that omit the header. Require an
   // explicit trusted Origin whenever a browser session cookie accompanies a write.
   if(!origin) return !(isMutatingMethod(request.method) && !!getCookie(request,SESSION_COOKIE));
+  // No implicit/legacy browser origins: a deployment must explicitly list
+  // its trusted frontend origins. An empty setting blocks browser writes.
   const configured=clean(env?.CORS_ORIGIN);
-  const defaults=[
-    'https://prochelia.pages.dev',
-    'https://56b01f85.prochelia.pages.dev'
-  ];
-  const allowed=(configured ? configured.split(',') : defaults)
-    .map(x=>String(x).trim()).filter(Boolean);
+  if(!configured) return false;
+  const allowed=configured.split(',').map(x=>String(x).trim()).filter(Boolean);
   return allowed.includes(origin);
 }
 
