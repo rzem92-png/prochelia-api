@@ -3145,42 +3145,32 @@ async function financeRowsForUser(env, user) {
     where = 'client_id=?'; params.push(uid);
   }
 
-  let payments = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
-              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
-              provider_payment_id,provider_payout_id,reason,created_at,updated_at
-         FROM payment_transactions WHERE ${where}
-        ORDER BY created_at DESC LIMIT 5000`
-    ).bind(...params).all();
-    payments = r.results || [];
-  } catch (_) {}
+  // Financial dashboards and exports must never convert database failures
+  // into plausible-looking zero balances. Every source is required; any
+  // failed query rejects the whole read and lets the outer handler fail closed.
+  const paymentResult = await env.DB.prepare(
+    `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
+            provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
+            provider_payment_id,provider_payout_id,reason,created_at,updated_at
+       FROM payment_transactions WHERE ${where}
+      ORDER BY created_at DESC LIMIT 5000`
+  ).bind(...params).all();
+  const payments = paymentResult.results || [];
 
-  let ledger = [];
-  try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
-      ledger = r.results || [];
-    } else {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
-      ).bind(uid).all();
-      ledger = r.results || [];
-    }
-  } catch (_) {}
+  const ledgerQuery = ['GERANTE','ADMIN','FINANCE'].includes(role)
+    ? env.DB.prepare(`SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`)
+    : env.DB.prepare(`SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`).bind(uid);
+  const ledgerResult = await ledgerQuery.all();
+  const ledger = ledgerResult.results || [];
 
-  let payouts=[];
-  try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
-      : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
-    const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
+  const payoutQuery = ['GERANTE','ADMIN','FINANCE'].includes(role)
+    ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
+    : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
+  const payoutResult = await payoutQuery.all();
+  const payouts = payoutResult.results || [];
+
   return {payments,ledger,payouts};
 }
 
