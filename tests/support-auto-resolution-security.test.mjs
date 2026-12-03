@@ -24,3 +24,21 @@ test("support case closure remains behind the manager resolution route", () => {
   assert.match(resolveBody, /MANAGER_APPROVAL_REQUIRED/);
   assert.match(resolveBody, /status='RESOLVED'/);
 });
+
+test("support cases are never reported as automatically resolved without a trusted executor", () => {
+  const createStart = source.indexOf("async function supportCreate(");
+  const createEnd = source.indexOf("\nasync function supportAutoResolve(", createStart);
+  const createBody = source.slice(createStart, createEnd);
+  assert.match(createBody, /automatic_triage:!!auto/);
+  assert.match(createBody, /automatic_resolution:false/);
+  assert.match(createBody, /manager_approval_required:true/);
+});
+
+test("support case closure uses a compare-and-set status transition", () => {
+  const resolveStart = source.indexOf("async function supportResolve(");
+  const resolveEnd = source.indexOf("\nasync function supportDashboard(", resolveStart);
+  const resolveBody = source.slice(resolveStart, resolveEnd);
+  assert.match(resolveBody, /CASE_ALREADY_CLOSED/);
+  assert.match(resolveBody, /WHERE id=\? AND status=\?/);
+  assert.match(resolveBody, /CASE_STATE_CONFLICT/);
+});
