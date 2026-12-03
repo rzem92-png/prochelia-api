@@ -145,6 +145,30 @@ test("invalid identifiers, columns, role policies and identity fail before any D
   assert.equal(calls, 0);
 });
 
+test("hostile row accessors and proxy reflection traps fail closed without invoking getters", async () => {
+  let getterCalls = 0;
+  const accessorRow = {
+    __tenant_id: "t1",
+    __tenant_role: "OWNER",
+    id: "a1",
+    tenant_id: "t1",
+    get title() { getterCalls++; return "secret"; }
+  };
+  const accessorD1 = {
+    prepare() { return { bind() { return this; }, all() { return { success: true, results: [accessorRow] }; } }; }
+  };
+  await assert.rejects(readTenantResource(accessorD1, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_RESULT_INVALID/);
+  assert.equal(getterCalls, 0);
+
+  const hostileProxy = new Proxy({}, {
+    getOwnPropertyDescriptor() { throw new Error("HOSTILE_REFLECTION_TRAP"); }
+  });
+  const proxyD1 = {
+    prepare() { return { bind() { return this; }, all() { return { success: true, results: [hostileProxy] }; } }; }
+  };
+  await assert.rejects(readTenantResource(proxyD1, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_RESULT_INVALID/);
+});
+
 test("D1 unsuccessful or malformed result fails closed instead of returning empty visibility", async () => {
   const failed = { prepare() { return { bind() { return this; }, all() { return { success: false, results: [] }; } }; } };
   await assert.rejects(readTenantResource(failed, { ...base, resourceId: "a1" }), /TENANT_RESOURCE_QUERY_FAILED/);
