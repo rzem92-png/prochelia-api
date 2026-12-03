@@ -9,6 +9,7 @@ on:
       - ".github/workflows/deploy-supra-preview-manual.yml"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - "tests/preview-remote-mutation-workflow-hardstop.test.mjs"
+      - "tests/preview-e2e-workflow.test.mjs"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
   push:
@@ -38,7 +39,7 @@ jobs:
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
       - name: Test remote Preview mutation hard stops
-        run: node --test tests/preview-remote-mutation-workflow-hardstop.test.mjs
+        run: node --test tests/preview-remote-mutation-workflow-hardstop.test.mjs tests/preview-e2e-workflow.test.mjs
       - name: Lint guarded Preview workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
