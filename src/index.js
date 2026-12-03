@@ -2705,45 +2705,86 @@ async function loyaltyUpdate(request, env) {
   const b=await readJson(request)||{};
   const clientId=clean(b.client_id)||null,companyId=clean(b.company_id)||null;
   if(!clientId&&!companyId)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
+  const idempotencyKey=clean(request.headers.get('Idempotency-Key')||b.idempotency_key);
+  if(typeof idempotencyKey!=='string'||idempotencyKey.length<8||idempotencyKey.length>128||
+     !/^[A-Za-z0-9._:-]+$/.test(idempotencyKey))
+    return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_INVALID',version:VERSION},400);
+  if((clientId&&clientId.length>128)||(companyId&&companyId.length>128))
+    return json({ok:false,error:'INVALID_LOYALTY_SCOPE',version:VERSION},400);
   const pointsInput=b.points===undefined?0:Number(b.points);
   const amountInput=b.amount_cents===undefined?0:Number(b.amount_cents);
   if(!Number.isSafeInteger(pointsInput)||pointsInput < -100000||pointsInput > 100000||
-     !Number.isSafeInteger(amountInput)||amountInput<0)
+     !Number.isSafeInteger(amountInput)||amountInput<0||amountInput>1000000000)
     return json({ok:false,error:'INVALID_LOYALTY_ADJUSTMENT',version:VERSION},400);
-  const points=pointsInput,id=crypto.randomUUID(),balanceId=crypto.randomUUID(),journalId=crypto.randomUUID();
-  const eventType=clean(b.event_type)||'MANUAL';
+  const points=pointsInput,eventType=clean(b.event_type)||'MANUAL';
+  if(eventType.length>40)return json({ok:false,error:'INVALID_LOYALTY_EVENT_TYPE',version:VERSION},400);
+  const id=crypto.randomUUID(),balanceId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const actorId=gate.auth.user.id;
   const metadata={source:'authenticated-api',actor_role:gate.auth.user.role};
-  const results=await env.DB.batch([
-    env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,metadata_json) VALUES(?,?,?,?,?,?,?)`)
-      .bind(id,clientId,companyId,eventType,points,amountInput,JSON.stringify(metadata)),
-    env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier)
-      SELECT ?,?,?,0,'STANDARD'
-      WHERE NOT EXISTS (SELECT 1 FROM loyalty_balances WHERE client_id IS ? AND company_id IS ?)`)
-      .bind(balanceId,clientId,companyId,clientId,companyId),
-    env.DB.prepare(`UPDATE loyalty_balances SET points=points+?,
-      tier=CASE WHEN points+?>=1000 THEN 'PLATINUM' WHEN points+?>=500 THEN 'GOLD'
-        WHEN points+?>=200 THEN 'SILVER' ELSE 'STANDARD' END,
-      updated_at=CURRENT_TIMESTAMP
-      WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1)`)
-      .bind(points,points,points,points,clientId,companyId),
-    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
-      .bind(journalId,gate.auth.user.role,gate.auth.user.id,'LOYALTY_UPDATED','loyalty_balance',clientId||companyId,'OK',JSON.stringify({points,event_id:id}))
-  ]);
-  if(!Array.isArray(results)||results.length!==4||results.some(r=>r?.success!==true)||
-     Number(results[0]?.meta?.changes||0)!==1||
-     ![0,1].includes(Number(results[1]?.meta?.changes||0))||
-     Number(results[2]?.meta?.changes||0)!==1||
-     Number(results[3]?.meta?.changes||0)!==1){
+  let results;
+  try {
+    results=await env.DB.batch([
+      env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,actor_id,idempotency_key,metadata_json)
+        VALUES(?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`)
+        .bind(id,clientId,companyId,eventType,points,amountInput,actorId,idempotencyKey,JSON.stringify(metadata)),
+      env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier)
+        SELECT ?,?,?,0,'STANDARD'
+        WHERE EXISTS (SELECT 1 FROM loyalty_events WHERE id=? AND actor_id=? AND idempotency_key=?)
+          AND NOT EXISTS (SELECT 1 FROM loyalty_balances WHERE client_id IS ? AND company_id IS ?)`)
+        .bind(balanceId,clientId,companyId,id,actorId,idempotencyKey,clientId,companyId),
+      env.DB.prepare(`UPDATE loyalty_balances SET points=points+?,
+        tier=CASE WHEN points+?>=1000 THEN 'PLATINUM' WHEN points+?>=500 THEN 'GOLD'
+          WHEN points+?>=200 THEN 'SILVER' ELSE 'STANDARD' END,
+        updated_at=CURRENT_TIMESTAMP
+        WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1)
+          AND EXISTS (SELECT 1 FROM loyalty_events WHERE id=? AND actor_id=? AND idempotency_key=?)`)
+        .bind(points,points,points,points,clientId,companyId,id,actorId,idempotencyKey),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+        SELECT ?,?,?,?,'loyalty_balance',?,'OK',?
+        WHERE EXISTS (SELECT 1 FROM loyalty_events WHERE id=? AND actor_id=? AND idempotency_key=?)`)
+        .bind(journalId,gate.auth.user.role,actorId,'LOYALTY_UPDATED',clientId||companyId,JSON.stringify({points,event_id:id,idempotency_key:idempotencyKey}),id,actorId,idempotencyKey)
+    ]);
+  } catch (error) {
     console.error('LOYALTY_UPDATE_ATOMIC_BATCH_FAILED');
     return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
   }
-  const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
-    WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
+  if(!Array.isArray(results)||results.length!==4||results.some(r=>r?.success!==true)){
+    console.error('LOYALTY_UPDATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
+  }
+  let event;
+  try {
+    event=await env.DB.prepare(`SELECT id,client_id,company_id,event_type,points,amount_cents
+      FROM loyalty_events WHERE actor_id=? AND idempotency_key=? LIMIT 1`).bind(actorId,idempotencyKey).first();
+  } catch {
+    return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+  }
+  if(!event)return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+  const samePayload=event.client_id===clientId&&event.company_id===companyId&&event.event_type===eventType&&
+    Number(event.points)===points&&Number(event.amount_cents)===amountInput;
+  if(!samePayload)return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
+  const replay=event.id!==id;
+  if(!replay&&(
+    Number(results[0]?.meta?.changes||0)!==1||
+    ![0,1].includes(Number(results[1]?.meta?.changes||0))||
+    Number(results[2]?.meta?.changes||0)!==1||
+    Number(results[3]?.meta?.changes||0)!==1
+  )){
+    console.error('LOYALTY_UPDATE_ATOMIC_BATCH_INCOMPLETE');
+    return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
+  }
+  let balance;
+  try {
+    balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
+      WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
+  } catch {
+    return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+  }
   if(!balance||!Number.isSafeInteger(Number(balance.points)))
-    return json({ok:false,error:'LOYALTY_BALANCE_UNAVAILABLE',version:VERSION},503);
-  return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier});
+    return json({ok:false,error:'LOYALTY_BALANCE_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
+  return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier,idempotent_replay:replay});
 }
-
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env); const b=await readJson(request)||{};
