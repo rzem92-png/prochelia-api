@@ -45,5 +45,26 @@ class PaymentMigrationTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('w2','provider','evt1','payment')")
 
+    def test_wallet_ledger_triggers_apply_atomically_and_protect_payout_reservations(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-1','user-1','EUR',5000)")
+        self.db.execute("""
+            INSERT INTO payment_wallet_ledger
+              (id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,reserved_delta_cents,currency)
+            VALUES('ledger-1','reserve-1','payout-1','user-1','PAYOUT_RESERVED',-2500,2500,'EUR')
+        """)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE user_id='user-1'").fetchone(), (2500,2500))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""
+                INSERT INTO payment_wallet_ledger
+                  (id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,reserved_delta_cents,currency)
+                VALUES('ledger-2','reserve-2','payout-2','user-1','PAYOUT_RESERVED',-3000,3000,'EUR')
+            """)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE user_id='user-1'").fetchone(), (2500,2500))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='ledger-1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='ledger-1'")
+
 if __name__ == "__main__":
     unittest.main()
