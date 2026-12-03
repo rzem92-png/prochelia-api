@@ -80,6 +80,9 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight.js"
       - "tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.js"
+      - "tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight-v0.1.md"
   push:
     branches:
       - "belybuz/receipt-canonical-fingerprint-clean-stack-20261201"
@@ -108,6 +111,7 @@ on:
       - "belybuz/outbox-manual-retry-state-transition-preflight-20261201"
       - "belybuz/outbox-manual-retry-atomic-transaction-plan-preflight-20261201"
       - "belybuz/outcome-reconciliation-clean-stack-20261201"
+      - "belybuz/revocation-snapshot-fingerprint-clean-20261203"
     paths:
       - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"
       - "tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs"
