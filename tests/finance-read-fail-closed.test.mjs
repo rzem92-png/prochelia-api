@@ -49,3 +49,17 @@ test("finance case resolution requires manager approval and uses a compare-and-s
   assert.match(body, /CASE_STATE_CONFLICT/);
   assert.match(body, /CASE_ALREADY_CLOSED/);
 });
+
+test("finance exports validate formats and periods, scope ledger totals to the selected period, and neutralize CSV formulas", () => {
+  const start = source.indexOf("async function financeExport(request,env) {");
+  const end = source.indexOf("\nasync function financeEntryCreate", start);
+  assert.notEqual(start, -1, "financeExport must exist");
+  assert.notEqual(end, -1, "financeExport must have a stable boundary");
+  const body = source.slice(start, end);
+  assert.match(body, /!\['csv','json','html','pdf'\]\.includes\(format\)/);
+  assert.match(body, /INVALID_EXPORT_PERIOD/);
+  assert.match(body, /const ledger=rows\.ledger\.filter/);
+  assert.match(body, /financeSummaryFromRows\(\{payments,ledger\}/);
+  assert.match(body, /if\(\/\^\[\\s\\u0000-\\u001f\]\*\[=\+@-\]\/\.test\(text\)\)/);
+  assert.match(body, /join\('\\r\\n'\)/);
+});
