@@ -38,6 +38,19 @@ test("webhook signature accepts the sha256= prefix and rejects a changed payload
   assert.equal(await verifyWebhookSignature(request, { PAYMENT_WEBHOOK_SECRET: secret }, payload + " "), false);
 });
 
+test("runtime webhook evidence is immutable except for the one-way processing marker",()=>{
+  const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  assert.match(source,/trg_payment_webhook_guard_update/);
+  assert.match(source,/trg_payment_webhook_no_delete/);
+  assert.match(source,/PAYMENT_WEBHOOK_EVENT_IMMUTABLE/);
+  assert.match(source,/OLD\.processed=0 AND NEW\.processed=1/);
+  assert.match(source,/NEW\.payload_hash IS OLD\.payload_hash/);
+  const migration=readFileSync(new URL("../migrations/0013_payment_webhook_event_immutable_evidence.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE UPDATE ON payment_webhook_events/);
+  assert.match(migration,/BEFORE DELETE ON payment_webhook_events/);
+  assert.match(migration,/PAYMENT_WEBHOOK_EVENT_IMMUTABLE/);
+});
+
 test("webhook handler relies on atomic DB audit and fails closed on duplicate audit gaps",()=>{
   const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   const start=source.indexOf("async function paymentWebhook(");
