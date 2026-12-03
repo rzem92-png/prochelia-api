@@ -1817,33 +1817,66 @@ async function processActionOutbox(request, env) {
 async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {
   const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
   if(!c)return {ok:false,error:'CASE_NOT_FOUND'};
-  if(c.status==='RESOLVED')return {ok:true,already:true};
+  if(c.status==='RESOLVED')return {ok:true,already:true,status:'RESOLVED'};
+  if(c.status==='WAITING_ACTION')return {ok:true,already:true,status:'WAITING_ACTION'};
+  if(c.status==='APPROVING')return {ok:false,error:'CASE_APPROVAL_IN_PROGRESS'};
+  if(c.status!=='OPEN')return {ok:false,error:'CASE_NOT_APPROVABLE'};
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
-  const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
-  // A queued outbox row is not a completed business action. Only a trusted
-  // downstream adapter may return an explicit verified execution result.
-  const verified=businessResults.length>0 && businessResults.every(x =>
-    x?.verified===true && ['EXECUTED','COMPLETED'].includes(String(x.status||'').toUpperCase())
-  );
-  const status=verified?'RESOLVED':'WAITING_ACTION';
-  const resolution={
-    executed:verified,
-    queued:!verified,
-    automatic,
-    action:rec.action||'RESOLVE',
-    steps:rec.solution?.steps||[],
-    business_results:businessResults,
-    executed_at:verified?new Date().toISOString():null
-  };
-  await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER',verified?'COMPLETED':'QUEUED',JSON.stringify(rec),JSON.stringify(resolution),verified?new Date().toISOString():null).run();
-  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
-    .bind(status,JSON.stringify(resolution),verified?0:1,verified?new Date().toISOString():null,caseId).run();
-  await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`)
-    .bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
-  await journal(env,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolution);
-  return {ok:true,case_id:caseId,status,resolution};
+
+  // Claim the case before producing any side effects. Concurrent approvals
+  // must not enqueue or journal the same case in parallel.
+  const claim=await env.DB.prepare(`UPDATE operational_cases SET status='APPROVING',updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND status='OPEN'`).bind(caseId).run();
+  if(Number(claim?.meta?.changes||0)!==1)
+    return {ok:false,error:'CASE_APPROVAL_ALREADY_CLAIMED'};
+
+  try {
+    const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
+    // A queued outbox row is not a completed business action. Only a trusted
+    // downstream adapter may return an explicit verified execution result.
+    const verified=businessResults.length>0 && businessResults.every(x =>
+      x?.verified===true && ['EXECUTED','COMPLETED'].includes(String(x.status||'').toUpperCase())
+    );
+    const status=verified?'RESOLVED':'WAITING_ACTION';
+    const resolution={
+      executed:verified,
+      queued:!verified,
+      automatic,
+      action:rec.action||'RESOLVE',
+      steps:rec.solution?.steps||[],
+      business_results:businessResults,
+      executed_at:verified?new Date().toISOString():null
+    };
+    const resolutionJson=JSON.stringify(resolution);
+    const completedAt=verified?new Date().toISOString():null;
+    const journalId=crypto.randomUUID();
+    const writes=await env.DB.batch([
+      env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER',verified?'COMPLETED':'QUEUED',JSON.stringify(rec),resolutionJson,completedAt),
+      env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=? AND status='APPROVING'`)
+        .bind(status,resolutionJson,verified?0:1,completedAt,caseId),
+      env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`)
+        .bind(approverId,resolutionJson,caseId,caseId),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+        .bind(journalId,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolutionJson)
+    ]);
+    if(!Array.isArray(writes)||writes.length!==4||writes.some(x=>x?.success!==true||Number(x?.meta?.changes||0)!==1))
+      throw new Error('CASE_APPROVAL_FINALIZATION_FAILED');
+    return {ok:true,case_id:caseId,status,resolution};
+  } catch(error) {
+    // Outbox enqueue is idempotent, so a safe retry may replay it. Release only
+    // our own still-active claim; never overwrite a later state transition.
+    try {
+      const reset=await env.DB.prepare(`UPDATE operational_cases SET status='OPEN',updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='APPROVING'`).bind(caseId).run();
+      if(Number(reset?.meta?.changes||0)!==1)
+        console.error('CASE_APPROVAL_CLAIM_RELEASE_NOT_CONFIRMED');
+    } catch {
+      console.error('CASE_APPROVAL_CLAIM_RELEASE_FAILED');
+    }
+    throw error;
+  }
 }
 
 async function approveOperationalCase(request, env) {
