@@ -113,6 +113,37 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-guard'").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE user_id='user-guard'").fetchone()[0], 0)
 
+    def test_payout_request_cannot_be_updated_or_deleted_after_atomic_reservation(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-immutable','user-immutable','EUR',5000)")
+        self.db.execute(
+            "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES(?,?,?,?,?,?,?,?,?)",
+            ("payout-immutable", "idem-immutable", "wallet-immutable", "user-immutable", 1200, "EUR", "standard", "psp_adapter", "requested")
+        )
+        self.db.executescript((ROOT / "migrations" / "0009_payout_request_immutable_lifecycle.sql").read_text(encoding="utf-8"))
+        mutations = [
+            "UPDATE payout_requests SET amount_cents=1 WHERE id='payout-immutable'",
+            "UPDATE payout_requests SET user_id='attacker' WHERE id='payout-immutable'",
+            "UPDATE payout_requests SET wallet_id='other-wallet' WHERE id='payout-immutable'",
+            "UPDATE payout_requests SET status='paid' WHERE id='payout-immutable'",
+            "UPDATE payout_requests SET provider_payout_id='external-1' WHERE id='payout-immutable'",
+            "DELETE FROM payout_requests WHERE id='payout-immutable'",
+        ]
+        for statement in mutations:
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYOUT_REQUEST_IMMUTABLE"):
+                    self.db.execute(statement)
+        self.assertEqual(
+            self.db.execute("SELECT id,user_id,amount_cents,currency,mode,status,provider_payout_id FROM payout_requests WHERE id='payout-immutable'").fetchone(),
+            ("payout-immutable", "user-immutable", 1200, "EUR", "standard", "requested", None)
+        )
+        self.assertEqual(
+            self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-immutable'").fetchone(),
+            (3800, 1200)
+        )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-immutable'").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE payout_id='payout-immutable' AND event_type='PAYOUT_REQUESTED'").fetchone()[0], 1)
+
     def test_dispute_insert_hold_and_audit_are_all_or_nothing(self):
         base = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
         self.db.executescript(base)
