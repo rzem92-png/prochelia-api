@@ -1681,6 +1681,7 @@ async function resolveOperationalActorScope(env,auth,missionId=null){
 
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const body=await readJson(request)||{};
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   const scope=await resolveOperationalActorScope(env,gate.auth,clean(body.mission_id)||null);
@@ -1692,14 +1693,21 @@ async function createOperationalCase(request, env) {
   // Case creation is never an execution approval. Even low-impact cases stay
   // open until an authenticated manager explicitly approves the action.
   const rec={...suggested,mode:'MANAGER_APPROVAL',solution:{...(suggested.solution||{}),automatic:false,requires_manager:true}};
-  const id=crypto.randomUUID();
+  const id=crypto.randomUUID(),copilotLogId=crypto.randomUUID(),journalId=crypto.randomUUID();
   const requiresManager=1;
   const status='OPEN';
-  await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,caseType,'API',phase,priority,status,rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
-  await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode).run();
-  await journal(env,'copilot',null,'CASE_CREATED','operational_case',id,'OK',{caseType,impact});
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,caseType,'API',phase,priority,status,rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager),
+    env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
+      .bind(copilotLogId,id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'copilot',null,'CASE_CREATED','operational_case',id,'OK',JSON.stringify({caseType,impact}))
+  ]);
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('OPERATIONAL_CASE_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'OPERATIONAL_CASE_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:'WAITING_MANAGER',execution_enabled:false},201);
 }
 
