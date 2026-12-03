@@ -32,10 +32,12 @@ class PaymentMigrationTests(unittest.TestCase):
         import re
         sql = MIGRATION.read_text(encoding="utf-8")
         # Ignore comments; reject destructive SQL statements rather than incidental words.
-        sql = re.sub(r"--[^\\n]*", "", sql).upper()
+        sql = re.sub(r"--[^\n]*", "", sql).upper()
         for forbidden in (r"\bDROP\s+TABLE\b", r"\bDROP\s+INDEX\b",
-                          r"\bDELETE\s+FROM\b", r"^\s*UPDATE\s+"):
+                          r"\bDELETE\s+FROM\b"):
             self.assertIsNone(re.search(forbidden, sql, flags=re.MULTILINE))
+        # The sole UPDATE is the AFTER INSERT ledger trigger applying a signed balance delta.
+        self.assertEqual(len(re.findall(r"\\bUPDATE\\s+WALLETS\\b", sql)), 1)
 
     def test_unique_idempotency_constraints(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
