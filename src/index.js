@@ -3583,8 +3583,8 @@ async function supportCreate(request,env){
 async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
-  // Never trust execution_verified or any other completion claim from the
-  // requester payload. No authenticated downstream executor is wired here.
+  // Never trust caller-supplied completion claims from the requester payload.
+  // No authenticated downstream executor is wired here.
   // Keep the case open until a manager explicitly reviews and resolves it.
   const resolution={
     scenario,
