@@ -1,12 +1,12 @@
-# PROCHÉLIA — Cadrage produit et périmètre du premier lancement
+# BELYBUZ — Cadrage produit et périmètre du premier lancement
 
 **Statut :** proposition de cadrage produit — candidat de travail, non déployé.  
-**Référence :** chantier BELYBUZ / PROCHÉLIA.  
+**Référence :** chantier BELYBUZ / BELYBUZ.  
 **Règle de livraison :** un périmètre court, testable et réellement exploitable vaut mieux qu'une accumulation de modules déclarés « prêts ».
 
 ## 1. Vision et résultat attendu
 
-PROCHÉLIA est une plateforme de mise en relation et de coordination de prestations de services. Elle doit permettre à un client de formuler un besoin, à un intervenant qualifié de recevoir et traiter une mission, et à l'équipe de gestion de superviser le parcours avec une traçabilité vérifiable.
+BELYBUZ est une plateforme de mise en relation et de coordination de prestations de services. Elle doit permettre à un client de formuler un besoin, à un intervenant qualifié de recevoir et traiter une mission, et à l'équipe de gestion de superviser le parcours avec une traçabilité vérifiable.
 
 Le premier objectif n'est pas de livrer toutes les ambitions de Nexus Supra. Il est de démontrer un parcours métier complet, fiable et mesurable, avec des droits correctement séparés et sans fausse confirmation d'une action.
 
