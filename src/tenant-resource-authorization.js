@@ -164,11 +164,27 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
   } catch {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
-  if (result?.success !== true || !arrayIsArray(result.results) || result.results.length > maxRows) {
+  let success;
+  let results;
+  try {
+    success = readOwnDataProperty(result, "success");
+    results = readOwnDataProperty(result, "results");
+    if (success !== true || !arrayIsArray(results) || results.length > maxRows) {
+      throw new Error("TENANT_RESOURCE_QUERY_FAILED");
+    }
+  } catch {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
   const rows = [];
-  for (let i = 0; i < result.results.length; i++) rows[rows.length] = validateReturnedRow(result.results[i], columns);
+  for (let i = 0; i < results.length; i++) {
+    let row;
+    try {
+      row = readOwnDataProperty(results, String(i));
+    } catch {
+      throw new Error("TENANT_RESOURCE_QUERY_FAILED");
+    }
+    rows[rows.length] = validateReturnedRow(row, columns);
+  }
   return rows;
 }
 
