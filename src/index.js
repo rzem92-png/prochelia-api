@@ -3228,11 +3228,14 @@ function financeProblemSolution(issueType) {
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
+  const privileged=['GERANTE','ADMIN','FINANCE'].includes(String(auth.user.role||'').toUpperCase());
+  const payments=privileged?rows.payments:rows.payments.map(({provider_payment_id,provider_payout_id,reason,...safe})=>safe);
+  const payouts=privileged?(rows.payouts||[]):(rows.payouts||[]).map(({provider_payout_id,failure_code,...safe})=>safe);
   return json({ok:true,version:VERSION,workspace:{
     owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
     summary,
-    payments:rows.payments,
-    payouts:rows.payouts||[],
+    payments,
+    payouts,
     ledger:rows.ledger,
     exports:['CSV','JSON','HTML/PDF'],
     support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
