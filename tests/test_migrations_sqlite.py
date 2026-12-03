@@ -7,6 +7,9 @@ DB = sqlite3.connect(":memory:")
 DB.execute("PRAGMA foreign_keys = ON")
 
 for path in sorted(MIGRATIONS.glob("*.sql")):
+    # Seed a legacy opening balance before the new ledger-scope guard is installed.
+    if path.name == "0015_payment_wallet_ledger_scope_guard.sql":
+        continue
     DB.executescript(path.read_text(encoding="utf-8"))
 
 # Expected payment schema objects exist.
@@ -18,39 +21,51 @@ expected = {
 actual = {row[0] for row in DB.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 assert expected <= actual, f"Missing payment tables: {sorted(expected - actual)}"
 
-# Ledger writes atomically update wallet balances.
+# Existing opening balances must be reconciled before the ledger-scope guard is installed.
 DB.execute("INSERT INTO wallets(id,user_id) VALUES('w1','u1')")
 DB.execute("""
     INSERT INTO payment_wallet_ledger
       (id,idempotency_key,user_id,entry_type,available_delta_cents)
-    VALUES('l1','idem-1','u1','TEST_CREDIT',2500)
+    VALUES('l1','idem-1','u1','LEGACY_OPENING',2500)
 """)
 assert DB.execute("SELECT available_cents FROM wallets WHERE user_id='u1'").fetchone()[0] == 2500
+DB.executescript((MIGRATIONS / "0015_payment_wallet_ledger_scope_guard.sql").read_text(encoding="utf-8"))
 
-# Idempotency and append-only protections.
-try:
-    DB.execute("""
-        INSERT INTO payment_wallet_ledger
-          (id,idempotency_key,user_id,entry_type,available_delta_cents)
-        VALUES('l2','idem-1','u1','DUPLICATE',100)
-    """)
-    raise AssertionError("duplicate ledger idempotency key unexpectedly accepted")
-except sqlite3.IntegrityError:
-    pass
+# A legitimate payout request creates its reservation ledger entry atomically.
+DB.execute("""
+    INSERT INTO payout_requests
+      (id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status)
+    VALUES('p1','payout-idem-1','w1','u1',1000,'EUR','standard','psp_adapter','requested')
+""")
+assert DB.execute("SELECT available_cents,reserved_cents FROM wallets WHERE user_id='u1'").fetchone() == (1500,1000)
+ledger_id = DB.execute("SELECT id FROM payment_wallet_ledger WHERE payout_id='p1'").fetchone()[0]
+assert ledger_id == "payout-ledger:p1"
 
+# Arbitrary ledger events and unbound reservations cannot create money.
+for sql in (
+    "INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents) VALUES('free','free','u1','MANUAL_ADJUSTMENT',100000)",
+    "INSERT INTO payment_wallet_ledger(id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,reserved_delta_cents) VALUES('fake','fake','missing','u1','PAYOUT_RESERVED',-100,100)"
+):
+    try:
+        DB.execute(sql)
+        raise AssertionError("unauthorized ledger entry unexpectedly accepted")
+    except sqlite3.IntegrityError:
+        pass
+
+# Ledger rows remain immutable.
 try:
-    DB.execute("UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='l1'")
+    DB.execute(f"UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='{ledger_id}'")
     raise AssertionError("ledger update unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
 
 try:
-    DB.execute("DELETE FROM payment_wallet_ledger WHERE id='l1'")
+    DB.execute(f"DELETE FROM payment_wallet_ledger WHERE id='{ledger_id}'")
     raise AssertionError("ledger delete unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
 
-# Protected balances cannot go negative.
+# Protected balances cannot go negative via an unauthorized release.
 try:
     DB.execute("""
         INSERT INTO payment_wallet_ledger

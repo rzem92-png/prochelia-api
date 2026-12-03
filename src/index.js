@@ -1000,6 +1000,36 @@ async function ensurePaymentSchema(env) {
       BEFORE DELETE ON wallets BEGIN
         SELECT RAISE(ABORT,'PAYMENT_WALLET_IMMUTABLE');
       END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_scope_guard
+      BEFORE INSERT ON payment_wallet_ledger
+      WHEN NOT (
+        NEW.entry_type='PAYOUT_RESERVED'
+        AND NEW.transaction_id IS NULL
+        AND NEW.payout_id IS NOT NULL
+        AND typeof(NEW.available_delta_cents)='integer'
+        AND NEW.available_delta_cents<0
+        AND typeof(NEW.pending_delta_cents)='integer'
+        AND NEW.pending_delta_cents=0
+        AND typeof(NEW.reserved_delta_cents)='integer'
+        AND NEW.reserved_delta_cents=-NEW.available_delta_cents
+        AND typeof(NEW.paid_delta_cents)='integer'
+        AND NEW.paid_delta_cents=0
+        AND EXISTS (
+          SELECT 1 FROM payout_requests p
+          JOIN wallets w ON w.id=p.wallet_id AND w.user_id=p.user_id AND w.currency=p.currency
+          WHERE p.id=NEW.payout_id
+            AND p.user_id=NEW.user_id
+            AND p.currency=NEW.currency
+            AND p.status='requested'
+            AND p.provider_payout_id IS NULL
+            AND p.amount_cents=-NEW.available_delta_cents
+            AND NEW.id='payout-ledger:'||p.id
+            AND NEW.idempotency_key='payout-reserve:'||p.idempotency_key
+        )
+      )
+      BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_ENTRY_NOT_AUTHORIZED');
+      END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_require_wallet
       BEFORE INSERT ON payment_wallet_ledger BEGIN
         SELECT CASE WHEN NOT EXISTS (

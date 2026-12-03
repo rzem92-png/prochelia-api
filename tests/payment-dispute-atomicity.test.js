@@ -30,6 +30,18 @@ test("runtime payment_disputes DDL includes the actor column required by its tri
   assert.match(table[1],/\bopened_by_user_id\s+TEXT\b/);
 });
 
+test("runtime wallet ledger rejects free-form entries and unbound payout reservations",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payment_wallet_ledger_scope_guard/);
+  assert.match(runtime,/PAYMENT_WALLET_LEDGER_ENTRY_NOT_AUTHORIZED/);
+  assert.match(runtime,/NEW\.entry_type='PAYOUT_RESERVED'/);
+  assert.match(runtime,/NEW\.idempotency_key='payout-reserve:'\|\|p\.idempotency_key/);
+  const migration=readFileSync(new URL("../migrations/0015_payment_wallet_ledger_scope_guard.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE INSERT ON payment_wallet_ledger/);
+  assert.match(migration,/PAYMENT_WALLET_LEDGER_ENTRY_NOT_AUTHORIZED/);
+  assert.match(migration,/p\.status='requested'/);
+});
+
 test("runtime wallet balances are bound to immutable ledger sums",()=>{
   const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
   assert.match(runtime,/trg_wallet_initial_balance_zero/);
