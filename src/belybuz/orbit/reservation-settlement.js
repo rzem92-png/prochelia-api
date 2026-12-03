@@ -94,7 +94,9 @@ export function settleReservation(input) {
 
   if (action === "consumed") {
     // Consumption must win strictly before expiry; otherwise the expiry worker
-    // would determine validity merely by scheduling order.\n    if (root.nowMs >= reservation.expiresAtMs) return { outcome: "expired" };\n    if (actor.role !== "usage_meter" || actor.userId !== null || !actual) return { outcome: "unauthorized_or_actual_invalid" };
+    // would determine validity merely by scheduling order.
+    if (root.nowMs >= reservation.expiresAtMs) return { outcome: "expired" };
+    if (actor.role !== "usage_meter" || actor.userId !== null || !actual) return { outcome: "unauthorized_or_actual_invalid" };
   } else if (action === "released") {
     if (actor.role !== "owner" || actor.actorId !== reservation.ownerId || actor.userId !== reservation.ownerId) return { outcome: "unauthorized" };
     if (root.actual !== null) return { outcome: "unauthorized_or_actual_invalid" };
