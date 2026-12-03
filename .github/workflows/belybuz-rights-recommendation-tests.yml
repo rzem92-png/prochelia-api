@@ -201,6 +201,9 @@ permissions:
 concurrency:
   group: belybuz-rights-recommendation-tests-${{ github.ref }}
   cancel-in-progress: true
+      - "src/belybuz/orbit/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight.js"
+      - "tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight-v0.1.md"
 
 jobs:
   isolated-tests:
