@@ -4,6 +4,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0005_payment_runtime_schema.sql"
+LEGACY_LEDGER_MIGRATION = ROOT / "migrations-preview-canonical" / "0004_atomic_wallet_ledger.sql"
 
 class PaymentMigrationTests(unittest.TestCase):
     def setUp(self):
@@ -32,8 +33,8 @@ class PaymentMigrationTests(unittest.TestCase):
         sql = MIGRATION.read_text(encoding="utf-8")
         # Ignore comments; reject destructive SQL statements rather than incidental words.
         sql = re.sub(r"--[^\\n]*", "", sql).upper()
-        for forbidden in (r"\\bDROP\\s+TABLE\\b", r"\\bDROP\\s+INDEX\\b",
-                          r"\\bDELETE\\s+FROM\\b", r"^\\s*UPDATE\\s+"):
+        for forbidden in (r"\bDROP\s+TABLE\b", r"\bDROP\s+INDEX\b",
+                          r"\bDELETE\s+FROM\b", r"^\s*UPDATE\s+"):
             self.assertIsNone(re.search(forbidden, sql, flags=re.MULTILINE))
 
     def test_unique_idempotency_constraints(self):
@@ -46,7 +47,13 @@ class PaymentMigrationTests(unittest.TestCase):
             self.db.execute("INSERT INTO payment_webhook_events(id,provider,event_id,event_type) VALUES('w2','provider','evt1','payment')")
 
     def test_wallet_ledger_triggers_apply_atomically_and_protect_payout_reservations(self):
+        # Simulate an existing database with the original trigger names already installed.
+        self.db.executescript(LEGACY_LEDGER_MIGRATION.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        trigger_names = {row[0] for row in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger'"
+        )}
+        self.assertIn("trg_payment_wallet_ledger_payout_reserve_guard", trigger_names)
         self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-1','user-1','EUR',5000)")
         self.db.execute("""
             INSERT INTO payment_wallet_ledger
