@@ -12,7 +12,7 @@ const intrinsicIsSafeInteger = Number.isSafeInteger;
 const intrinsicTrim = String.prototype.trim;
 const intrinsicRegExpTest = RegExp.prototype.test;
 const intrinsicApply = Reflect.apply;
-const RESERVATION_KEYS = RESERVATION_KEYS;
+const RESERVATION_KEYS = ["reservationId", "idempotencyKey", "fingerprint", "tenantId", "ownerId", "estimate", "expiresAtMs", "status", "version", "actual"];
 const ALLOWED_STATUSES = ["reserved", "consumed", "released", "expired"];
 const ALLOWED_ACTIONS = ["consumed", "released", "expired"];
 function hasValue(values, target) {
@@ -34,7 +34,8 @@ function readRecord(value, allowed, required = allowed) {
     const keys = intrinsicOwnKeys(value);
     for (let i = 0; i < keys.length; i++) if (typeof keys[i] !== "string" || !hasValue(allowed, keys[i])) return null;
     const out = Object.create(null);
-    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {\n      const key = keys[keyIndex];
+    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+      const key = keys[keyIndex];
       const d = intrinsicGetOwnPropertyDescriptor(value, key);
       if (!d || !intrinsicHasOwn(d, "value") || !d.enumerable) return null;
       out[key] = d.value;
@@ -46,13 +47,16 @@ function readRecord(value, allowed, required = allowed) {
 
 function validAmounts(value, currency) {
   const item = readRecord(value, ACTUAL_KEYS);
-  if (item) for (let i = 0; i < ACTUAL_KEYS.length; i++) if (!intrinsicHasOwn(item, ACTUAL_KEYS[i])) return null;\n  return item &&
+  if (item) for (let i = 0; i < ACTUAL_KEYS.length; i++) if (!intrinsicHasOwn(item, ACTUAL_KEYS[i])) return null;
+  return item &&
     validInt(item.costMinor) && validInt(item.units) && validInt(item.durationSeconds) &&
     validCurrency(item.currency) && item.currency === currency ? { costMinor: item.costMinor, units: item.units, durationSeconds: item.durationSeconds, currency: item.currency } : null;
 }
 
 function sameAmounts(a, b) {
-  if (!a || !b) return false;\n  for (let i = 0; i < ACTUAL_KEYS.length; i++) if (a[ACTUAL_KEYS[i]] !== b[ACTUAL_KEYS[i]]) return false;\n  return true;
+  if (!a || !b) return false;
+  for (let i = 0; i < ACTUAL_KEYS.length; i++) if (a[ACTUAL_KEYS[i]] !== b[ACTUAL_KEYS[i]]) return false;
+  return true;
 }
 
 function actorShape(actor) {
