@@ -677,22 +677,15 @@ export async function handleV7Route(
 
   } catch (error) {
 
+    // Do not expose parser, database, or internal exception details to callers.
+    // Keep diagnostics in platform logs; the public response stays generic.
     return Response.json(
-
       {
         ok: false,
-
-        version:
-          procheliaV7.version,
-
-        error:
-          error?.message ||
-          "Erreur V7"
+        version: procheliaV7.version,
+        error: "INTERNAL_ERROR"
       },
-
-      {
-        status: 500
-      }
+      { status: 500 }
     );
   }
 }
