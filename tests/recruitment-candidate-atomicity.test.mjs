@@ -45,3 +45,61 @@ test("commercial prospect and mandatory audit are inserted in one checked D1 bat
   assert.doesNotMatch(body, /await journal/);
   assert.match(source, /CREATE TABLE IF NOT EXISTS activity_journal/);
 });
+
+
+test("finance entry creation and mandatory audit are one checked D1 batch", () => {
+  const start = source.indexOf("async function financeEntryCreate(request,env) {");
+  const end = source.indexOf("\nasync function financeProblemCreate", start);
+  assert.ok(start >= 0 && end > start, "finance entry handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO finance_workspace_entries/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==2"));
+  assert.ok(body.includes("results.some"));
+  assert.doesNotMatch(body, /await journal/);
+});
+
+test("finance problem creation and mandatory audit are one checked D1 batch", () => {
+  const start = source.indexOf("async function financeProblemCreate(request,env) {");
+  const end = source.indexOf("\nasync function financeProblemResolve", start);
+  assert.ok(start >= 0 && end > start, "finance problem create handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO finance_resolution_cases/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("results.length!==2"));
+  assert.ok(body.includes("results.some"));
+  assert.doesNotMatch(body, /await journal/);
+});
+
+test("finance problem resolution writes conditional audit and state transition atomically", () => {
+  const start = source.indexOf("async function financeProblemResolve(request,env) {");
+  const end = source.indexOf("\nasync function handleFinanceWorkspace", start);
+  assert.ok(start >= 0 && end > start, "finance problem resolve handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO activity_journal[\s\S]*?WHERE EXISTS/);
+  assert.match(body, /UPDATE finance_resolution_cases[\s\S]*?WHERE id=\? AND status=\?/);
+  assert.ok(body.includes("FINANCE_PROBLEM_RESOLVE_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
+
+test("finance export log and audit are committed together", () => {
+  const start = source.indexOf("async function financeExport(request,env) {");
+  const end = source.indexOf("\nasync function financeEntryCreate", start);
+  assert.ok(start >= 0 && end > start, "finance export handler must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /env\.DB\.batch\(\[/);
+  assert.match(body, /INSERT INTO finance_export_log/);
+  assert.match(body, /INSERT INTO activity_journal/);
+  assert.ok(body.includes("FINANCE_EXPORT_ATOMIC_BATCH_FAILED"));
+  assert.doesNotMatch(body, /await journal/);
+});
+
+test("finance schema guarantees the audit table before finance mutations", () => {
+  const start = source.indexOf("async function ensureFinanceWorkspaceSchema(env)");
+  const end = source.indexOf("\nfunction financeRoleAllowed", start);
+  assert.ok(start >= 0 && end > start);
+  assert.match(source.slice(start, end), /CREATE TABLE IF NOT EXISTS activity_journal/);
+});
