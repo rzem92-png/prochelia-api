@@ -96,3 +96,26 @@ BELYBUZ catalogue, discovery, idempotency, quota, reservation, creator-offer and
 Any unresolved item in Gates A–F is a NO-GO for production. A green build, successful dry-run, passing unit test or Draft PR cannot waive these conditions.
 
 No merge, production deployment, remote migration, R2 write/restore, payment activation, payout or irreversible external action is authorized by this ADR.
+
+
+## Audit addendum — 2026-12-03 exact-head reconciliation
+
+Read-only GitHub evidence captured during this review:
+
+- Consolidated Draft PR: #739, head `0f2dc842d0cd6a4a22b6f0d06f058fa1b2f81c23`.
+- Current `main` observed at `bfd869bfa44c6cd300e13ff89177c230060bbf66`.
+- Comparing the PR head to the current `main` reports **diverged**, 600 commits ahead and 2 commits behind, across 214 changed files. The PR's stored base SHA is older and must not be used as a substitute for the live `main` comparison.
+- GitHub reports the PR as open, Draft, unmerged and mergeable. Mergeability does not resolve the two-commit divergence and is not release approval.
+- The branch endpoint reports `protected: false`, `protection.enabled: false`, and required status-check enforcement `off`. This remains an administrator-owned P0 governance blocker.
+- The current `main` tip is a revert of an accidental direct-main addition. Preserve that history; do not rewrite it, retarget the stack, or auto-rebase the consolidated branch to conceal the divergence.
+- The exact PR-head CI set at the time of this review completed successfully: Worker build validation, V7 security regression tests, Preview migration SQL tests, and BELYBUZ trust-evidence/key-rotation/retry-approval tests. These results apply only to the exact head above and become stale after any subsequent commit.
+
+Required reconciliation before any merge consideration:
+
+1. An administrator must enable and verify effective branch protection/rulesets on `main`, including required exact-head checks, independent approval, stale-review dismissal, conversation resolution, and restrictions on force-push, deletion, and bypass.
+2. Review both commits present on `main` but absent from the Draft branch, including the direct-main change and its revert, and document why the final main state is authoritative.
+3. Produce a reviewed successor stack or explicit merge-base plan that preserves all 600 candidate commits and the two mainline commits without silently dropping either side.
+4. Re-run every required workflow against the resulting exact candidate SHA and verify the checked-out SHA inside each job.
+5. Keep all migration, backup, restore, payment, dispatch, and deployment workflows disabled until separately approved operational evidence exists.
+
+This addendum records observations; it does not change repository settings, resolve divergence, authorize a merge, or grant production approval.
