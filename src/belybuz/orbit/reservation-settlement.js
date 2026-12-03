@@ -6,19 +6,19 @@ const validInt = value => Number.isSafeInteger(value) && value >= 0;
 const validCurrency = value => typeof value === "string" && /^[A-Z]{3}$/.test(value);
 
 function readRecord(value, allowed, required = allowed) {
-  if (!value || typeof value !== "object" || apply(arrayIsArray, Array, [value])) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   try {
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) return null;
     const keys = Reflect.ownKeys(value);
-    for (let i = 0; i < keys.length; i++) {\n      const key = keys[i];\n      if (typeof key !== "string") return null;\n      let permitted = false;\n      for (let j = 0; j < allowed.length; j++) if (allowed[j] === key) { permitted = true; break; }\n      if (!permitted) return null;\n    }
+    if (keys.some(key => typeof key !== "string" || !allowed.includes(key))) return null;
     const out = Object.create(null);
     for (const key of keys) {
       const d = Object.getOwnPropertyDescriptor(value, key);
-      if (!d || !hasOwn(d, "value") || !d.enumerable) return null;
+      if (!d || !Object.hasOwn(d, "value") || !d.enumerable) return null;
       out[key] = d.value;
     }
-    for (let i = 0; i < required.length; i++) if (!hasOwn(out, required[i])) return null;
+    if (required.some(key => !Object.hasOwn(out, key))) return null;
     return out;
   } catch { return null; }
 }
@@ -31,7 +31,7 @@ function validAmounts(value, currency) {
 }
 
 function sameAmounts(a, b) {
-  if (!a || !b) return false;\n  for (let i = 0; i < ACTUAL_KEYS.length; i++) if (a[ACTUAL_KEYS[i]] !== b[ACTUAL_KEYS[i]]) return false;\n  return true;
+  return Boolean(a && b && ACTUAL_KEYS.every(key => a[key] === b[key]));
 }
 
 function actorShape(actor) {
@@ -52,9 +52,9 @@ export function settleReservation(input) {
   const estimate = readRecord(reservation.estimate, ACTUAL_KEYS);
   if (!estimate || !validId(reservation.reservationId) || !validId(reservation.idempotencyKey) ||
       !validId(reservation.tenantId) || !validId(reservation.ownerId) ||
-      typeof reservation.fingerprint !== "string" || !apply(regexpTest, FINGERPRINT, [reservation.fingerprint]) ||
+      typeof reservation.fingerprint !== "string" || !FINGERPRINT.test(reservation.fingerprint) ||
       !validInt(reservation.expiresAtMs) || !validInt(reservation.version) ||
-      !(reservation.status === "reserved" || reservation.status === "consumed" || reservation.status === "released" || reservation.status === "expired") ||
+      !["reserved", "consumed", "released", "expired"].includes(reservation.status) ||
       !validInt(estimate.costMinor) || !validInt(estimate.units) || !validInt(estimate.durationSeconds) ||
       !validCurrency(estimate.currency)) return { outcome: "invalid", code: "RECORD_INVALID" };
   if (!validId(scope.tenantId) || !validId(scope.ownerId) || !validId(actor.actorId) ||
@@ -65,7 +65,7 @@ export function settleReservation(input) {
       actor.tenantId !== reservation.tenantId) return { outcome: "scope_conflict" };
 
   const action = root.action;
-  if (!(action === "consumed" || action === "released" || action === "expired")) return { outcome: "invalid", code: "ACTION_INVALID" };
+  if (!["consumed", "released", "expired"].includes(action)) return { outcome: "invalid", code: "ACTION_INVALID" };
   const actual = root.actual === null ? null : validAmounts(root.actual, estimate.currency);
   if (root.actual !== null && !actual) {
     if (reservation.status === "consumed" && reservation.actual && reservation.actual.currency !== estimate.currency) return { outcome: "invalid", code: "RECORD_ACTUAL_INVALID" };
@@ -105,7 +105,7 @@ export function settleReservation(input) {
     if (root.actual !== null || root.nowMs < reservation.expiresAtMs) return { outcome: "unauthorized_or_not_expired" };
   }
 
-  let overrun = false;\n  if (action === "consumed") for (let i = 0; i < 3; i++) if (actual[ACTUAL_KEYS[i]] > estimate[ACTUAL_KEYS[i]]) overrun = true;
+  const overrun = action === "consumed" && ACTUAL_KEYS.slice(0, 3).some(key => actual[key] > estimate[key]);
   const next = {
     ...reservation,
     estimate,
