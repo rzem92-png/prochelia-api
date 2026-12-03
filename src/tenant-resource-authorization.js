@@ -191,7 +191,8 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
     }
     return rows;
   } catch (error) {
-    if (error?.message === "TENANT_RESOURCE_QUERY_FAILED") throw error;
+    if (error?.message === "TENANT_RESOURCE_QUERY_FAILED" ||
+        error?.message === "TENANT_RESOURCE_RESULT_INVALID") throw error;
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
 }
