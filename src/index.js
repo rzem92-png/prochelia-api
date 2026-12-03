@@ -3870,6 +3870,11 @@ async function ensureProcheliaMasterComplementSchema(env){
     `CREATE TABLE IF NOT EXISTS interface_profiles (id TEXT PRIMARY KEY, role TEXT NOT NULL UNIQUE, config_json TEXT NOT NULL, version TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS support_cases (id TEXT PRIMARY KEY, source_role TEXT NOT NULL, requester_id TEXT, company_id TEXT, mission_id TEXT, complaint_id TEXT, category TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'LOW', status TEXT NOT NULL DEFAULT 'OPEN', description TEXT, proposed_resolution TEXT, resolution TEXT, requires_manager INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT)`,
     `CREATE TABLE IF NOT EXISTS support_case_events (id TEXT PRIMARY KEY, case_id TEXT NOT NULL, actor_role TEXT, actor_id TEXT, event_type TEXT NOT NULL, details_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS activity_journal (
+      id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,
+      entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
     `CREATE TABLE IF NOT EXISTS copilot_resolution_rules (id TEXT PRIMARY KEY, scenario_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL, severity TEXT NOT NULL, auto_allowed INTEGER NOT NULL DEFAULT 0, manager_approval_required INTEGER NOT NULL DEFAULT 1, steps_json TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE INDEX IF NOT EXISTS idx_support_cases_status ON support_cases(status,severity,created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_support_case_events_case ON support_case_events(case_id,created_at)`,
@@ -3925,11 +3930,6 @@ async function supportAuth(request,env){
   const role=supportRoleNormalize(auth.user.role);
   if(!supportRoleAllowed(role)) return {response:json({ok:false,error:'FORBIDDEN',version:VERSION},403)};
   return {auth,role};
-}
-
-async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
-  await env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json) VALUES(?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),caseId,actorRole||null,actorId||null,eventType,JSON.stringify(details||{})).run();
 }
 
 async function brandIdentityEndpoint(request,env){
@@ -4010,36 +4010,65 @@ async function supportCreate(request,env){
   if(a.role==='SOCIETE'&&!companyId) return json({ok:false,error:'COMPANY_CONTEXT_REQUIRED',version:VERSION},400);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
-  const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
-  const id=crypto.randomUUID();
+  const id=crypto.randomUUID(),eventId=crypto.randomUUID(),journalId=crypto.randomUUID();
   let proposed={steps:['collect_evidence','manager_review_required','notify','audit']};
   if(rule){try{const parsed=JSON.parse(rule.steps_json||'[]');if(Array.isArray(parsed))proposed={steps:parsed};else if(Array.isArray(parsed?.steps))proposed={steps:parsed.steps};}catch(_){/* Corrupt rule data must fall back to the conservative manager-review plan. */}}
-  await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,companyId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
-  await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
-  let autoResult=null;
-  if(auto){
-    autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+  const initialStatus='OPEN';
+  const requiresManager=1; // No trusted downstream executor is wired; every case remains reviewable.
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id,a.role,a.auth.user.id,companyId,missionId,complaintId,category,severity,initialStatus,clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager),
+    env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json)
+      SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM support_cases WHERE id=?)`)
+      .bind(eventId,id,a.role,a.auth.user.id,'CREATED',JSON.stringify({scenario,auto,requiresManager}),id),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,'OK',? WHERE EXISTS (SELECT 1 FROM support_cases WHERE id=?)`)
+      .bind(journalId,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,JSON.stringify({scenario,severity,auto}),id)
+  ]);
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true)||results.some(r=>Number(r?.meta?.changes||0)!==1)){
+    console.error('SUPPORT_CASE_CREATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'SUPPORT_CASE_CREATE_UNAVAILABLE',version:VERSION},503);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_triage:!!auto,automatic_resolution:false,auto_result:autoResult,manager_approval_required:true});
+  let autoResult=null;
+  if(auto) autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_triage:!!autoResult?.ok,automatic_resolution:false,auto_result:autoResult,manager_approval_required:true});
 }
 
 async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
-  // Never trust caller-supplied completion claims from the requester payload.
-  // No authenticated downstream executor is wired here.
-  // Keep the case open until a manager explicitly reviews and resolves it.
+  // No trusted downstream executor exists: triage can only move to a manager-review state.
   const resolution={
     scenario,
     actions:['verify_context','manager_review_required','notify_requester','journal'],
     status:'ACTION_REQUIRED'
   };
-  await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL,requires_manager=1 WHERE id=?`)
-    .bind(JSON.stringify(resolution),caseId).run();
-  await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
-  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
+  const eventId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  let results;
+  try{
+    results=await env.DB.batch([
+      env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL,requires_manager=1 WHERE id=? AND status='OPEN'`)
+        .bind(JSON.stringify(resolution),caseId),
+      env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json)
+        SELECT ?,?,?,?,?,? WHERE changes()=1`)
+        .bind(eventId,caseId,actorRole||null,actorId||null,'AUTO_CHECKED_WAITING_ACTION',JSON.stringify(resolution)),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+        SELECT ?,?,?,?,?,?,'WAITING_ACTION',? WHERE EXISTS (SELECT 1 FROM support_case_events WHERE id=?)`)
+        .bind(journalId,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,JSON.stringify({scenario}),eventId)
+    ]);
+  }catch(error){
+    console.error('SUPPORT_CASE_AUTO_TRIAGE_ATOMIC_BATCH_FAILED');
+    return {ok:false,status:'REVIEW_PENDING',reason:'ATOMIC_TRIAGE_UPDATE_FAILED'};
+  }
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true)){
+    console.error('SUPPORT_CASE_AUTO_TRIAGE_ATOMIC_BATCH_FAILED');
+    return {ok:false,status:'REVIEW_PENDING',reason:'ATOMIC_TRIAGE_UPDATE_FAILED'};
+  }
+  if(Number(results[0]?.meta?.changes||0)!==1) return {ok:false,status:'REVIEW_PENDING',reason:'CASE_STATE_CONFLICT'};
+  if(Number(results[1]?.meta?.changes||0)!==1||Number(results[2]?.meta?.changes||0)!==1){
+    console.error('SUPPORT_CASE_AUTO_TRIAGE_AUDIT_INCOMPLETE');
+    return {ok:false,status:'REVIEW_PENDING',reason:'ATOMIC_TRIAGE_AUDIT_INCOMPLETE'};
+  }
   return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'TRUSTED_DOWNSTREAM_EXECUTION_NOT_IMPLEMENTED'};
 }
 
@@ -4067,10 +4096,29 @@ async function supportResolve(request,env){
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   if(['RESOLVED','CANCELLED'].includes(String(row.status||'').toUpperCase())) return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
   const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
-  const update=await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND status=?`).bind(resolution,id,row.status).run();
-  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
-  await supportEvent(env,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution});
+  const eventId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  let results;
+  try{
+    results=await env.DB.batch([
+      env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND status=? AND status NOT IN ('RESOLVED','CANCELLED')`).bind(resolution,id,row.status),
+      env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json)
+        SELECT ?,?,?,?,?,? WHERE changes()=1`)
+        .bind(eventId,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',JSON.stringify({resolution})),
+      env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+        SELECT ?,?,?,?,?,?,'RESOLVED',? WHERE EXISTS (SELECT 1 FROM support_case_events WHERE id=?)`)
+        .bind(journalId,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,JSON.stringify({resolution}),eventId)
+    ]);
+  }catch(error){
+    console.error('SUPPORT_CASE_RESOLVE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'SUPPORT_CASE_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  }
+  if(!Array.isArray(results)||results.length!==3||results.some(r=>r?.success!==true))
+    return json({ok:false,error:'SUPPORT_CASE_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  if(Number(results[0]?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
+  if(Number(results[1]?.meta?.changes||0)!==1||Number(results[2]?.meta?.changes||0)!==1){
+    console.error('SUPPORT_CASE_RESOLVE_AUDIT_INCOMPLETE');
+    return json({ok:false,error:'SUPPORT_CASE_RESOLUTION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
 }
 
