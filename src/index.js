@@ -3126,7 +3126,8 @@ async function financeForecast(request, env) {
     const payout=Math.round(Number(tx?.intervenant||0)/3*(1+0.03*i));
     const provider=Math.round(Number(tx?.provider_fee||0)/3*(1+0.03*i));
     const refunds=Math.round(Number(tx?.refunds||0)/3*(1+0.03*i));
-    const margin=revenue-commission*0+payout*-1+commission-provider-refunds;
+    // Gross revenue already contains the platform commission; subtract the intervenant net, PSP fees and refunds once.
+    const margin=revenue-payout-provider-refunds;
     const period=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+i,1));
     const key=period.toISOString().slice(0,7);
     const forecastId=`finance-forecast:BASE:${key}`;
