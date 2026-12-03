@@ -40,7 +40,7 @@ test("legacy scheduled Preview backup and remote restore paths are hard-stopped"
     const workflow=readFileSync(new URL(relative,import.meta.url),"utf8");
     assert.match(workflow,/HARD STOP/);
     assert.match(workflow,/exit 1/);
-    assert.doesNotMatch(workflow,/secrets\\./);
+    assert.doesNotMatch(workflow,/secrets\./);
     assert.doesNotMatch(workflow,/wrangler@4 d1 (export|execute)/);
     assert.doesNotMatch(workflow,/gh run download/);
   }
