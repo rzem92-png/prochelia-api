@@ -57,7 +57,9 @@ function makeD1() {
       return {
         bind(...values) { params = values; return this; },
         all() {
-          queries.push({ sql, params: params.slice() });
+          const recordedParams = [];
+          for (let i = 0; i < params.length; i++) recordedParams[i] = params[i];
+          queries.push({ sql, params: recordedParams });
           const statement = sqlite.prepare(sql);
           return { success: true, results: Reflect.apply(statement.all, statement, params) };
         }
