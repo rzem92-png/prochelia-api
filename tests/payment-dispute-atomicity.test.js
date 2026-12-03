@@ -30,6 +30,21 @@ test("runtime payment_disputes DDL includes the actor column required by its tri
   assert.match(table[1],/\bopened_by_user_id\s+TEXT\b/);
 });
 
+test("runtime payment accounts stay pending until a verified PSP flow exists",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payment_account_pending_only_insert/);
+  assert.match(runtime,/trg_payment_account_no_update/);
+  assert.match(runtime,/trg_payment_account_no_delete/);
+  assert.match(runtime,/PAYMENT_ACCOUNT_REQUIRES_VERIFIED_PROVIDER_FLOW/);
+  assert.match(runtime,/PAYMENT_ACCOUNT_IMMUTABLE_UNTIL_VERIFIED_WEBHOOK/);
+  const migration=readFileSync(new URL("../migrations/0016_payment_account_unverified_state_lock.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE INSERT ON payment_accounts/);
+  assert.match(migration,/BEFORE UPDATE ON payment_accounts/);
+  assert.match(migration,/BEFORE DELETE ON payment_accounts/);
+  const accountCreate=bodyOf("paymentOnboard","async function paymentStatus");
+  assert.match(accountCreate,/PROVIDER_ACCOUNT_ID_NOT_ACCEPTED/);
+});
+
 test("runtime wallet ledger rejects free-form entries and unbound payout reservations",()=>{
   const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
   assert.match(runtime,/trg_payment_wallet_ledger_scope_guard/);

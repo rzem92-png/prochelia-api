@@ -43,6 +43,41 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\bUPDATE\s+WALLETS\b", sql)), 1)
 
 
+    def test_payment_account_remains_pending_until_verified_provider_flow(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0016_payment_account_unverified_state_lock.sql").read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO payment_accounts(id,user_id,provider) VALUES('account-pending','user-pending','psp_adapter')"
+        )
+        invalid = [
+            ("provider-id", "provider_account_id", "external-account-1"),
+            ("enabled-payouts", "payouts_enabled", 1),
+            ("enabled-charges", "charges_enabled", 1),
+            ("active-status", "status", "active"),
+            ("onboarded-status", "onboarding_status", "complete"),
+            ("wrong-currency", "currency", "USD"),
+        ]
+        for suffix, column, value in invalid:
+            with self.subTest(suffix=suffix):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_ACCOUNT_REQUIRES_VERIFIED_PROVIDER_FLOW"):
+                    self.db.execute(
+                        f"INSERT INTO payment_accounts(id,user_id,provider,{column}) VALUES(?,?,?,?)",
+                        (f"account-{suffix}", f"user-{suffix}", "psp_adapter", value)
+                    )
+        for statement in (
+            "UPDATE payment_accounts SET payouts_enabled=1 WHERE id='account-pending'",
+            "UPDATE payment_accounts SET provider_account_id='external-account-1' WHERE id='account-pending'",
+            "UPDATE payment_accounts SET status='active' WHERE id='account-pending'",
+            "DELETE FROM payment_accounts WHERE id='account-pending'",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_ACCOUNT_IMMUTABLE_UNTIL_VERIFIED_WEBHOOK"):
+                    self.db.execute(statement)
+        self.assertEqual(
+            self.db.execute("SELECT provider_account_id,status,onboarding_status,payouts_enabled,charges_enabled,currency FROM payment_accounts WHERE id='account-pending'").fetchone(),
+            (None,"pending","required",0,0,"EUR")
+        )
+
     def test_verified_nonfinancial_webhook_processing_and_audit_are_atomic(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.execute(
