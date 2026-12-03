@@ -3025,11 +3025,23 @@ async function commercialPlaybook(request,env){
 
 async function recruitmentCandidateCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request); const id=crypto.randomUUID();
-  const qualifications=Array.isArray(b?.qualifications)?b.qualifications:[];
-  const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
-  await env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,clean(b?.full_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.metier_code)||null,clean(b?.city)||null,Number.isFinite(Number(b?.radius_km))?Number(b.radius_km):null,JSON.stringify(qualifications),score,clean(b?.notes)||null).run();
-  await env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,clean(b?.metier_code)||null,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${clean(b?.full_name)||'le candidat'} puis vérifier identité, qualifications et documents.`).run();
+  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request)||{};
+  const fullName=clean(b?.full_name);
+  const email=normalizeEmail(b?.email);
+  if(!fullName || (b?.email&&!email)) return json({ok:false,error:'INVALID_CANDIDATE_IDENTITY',version:VERSION},400);
+  const rawQualifications=b?.qualifications===undefined?[]:b.qualifications;
+  if(!Array.isArray(rawQualifications)||rawQualifications.length>30||rawQualifications.some(x=>typeof x!=='string'||!clean(x)||clean(x).length>120)) return json({ok:false,error:'INVALID_CANDIDATE_QUALIFICATIONS',version:VERSION},400);
+  const qualifications=rawQualifications.map(x=>clean(x));
+  const scoreInput=b?.score===undefined?0:Number(b.score);
+  if(!Number.isFinite(scoreInput)) return json({ok:false,error:'INVALID_CANDIDATE_SCORE',version:VERSION},400);
+  const score=Math.round(Math.max(0,Math.min(100,scoreInput)));
+  const radiusInput=b?.radius_km===undefined||b.radius_km===null||b.radius_km===''?null:Number(b.radius_km);
+  if(radiusInput!==null&&(!Number.isFinite(radiusInput)||radiusInput<0||radiusInput>500)) return json({ok:false,error:'INVALID_CANDIDATE_RADIUS',version:VERSION},400);
+  const id=crypto.randomUUID(),metierCode=clean(b?.metier_code)||null;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,fullName,email,clean(b?.phone)||null,metierCode,clean(b?.city)||null,radiusInput,JSON.stringify(qualifications),score,clean(b?.notes)||null),
+    env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,metierCode,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${fullName} puis vérifier identité, qualifications et documents.`)
+  ]);
   await journal(env,'gerante',gate.auth.user.id,'RECRUITMENT_CANDIDATE_CREATED','recruitment_candidate',id,'OK',{score});
   return json({ok:true,version:VERSION,candidate_id:id,score,next_step:'SCREENING_AND_DOCUMENT_CHECK'},201);
 }
