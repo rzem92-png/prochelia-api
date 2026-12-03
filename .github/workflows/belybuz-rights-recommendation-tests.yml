@@ -74,7 +74,7 @@ on:
       - "tests/belybuz-rights-authority-snapshot.test.mjs"
       - "docs/belybuz/creator-data-rights-authority-snapshot-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-verification-key-snapshot-signature-preflight.js"
-      - "tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs"
+      - "tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-verification-key-snapshot-signature-preflight-v0.1.md"
       - ".github/workflows/belybuz-rights-recommendation-tests.yml"
       - "src/belybuz/orbit/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight.js"
@@ -195,15 +195,16 @@ on:
       - "src/belybuz/orbit/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight.js"
       - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-outcome-reconciliation-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight.js"
+      - "tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight-v0.1.md"
+
 permissions:
   contents: read
 
 concurrency:
   group: belybuz-rights-recommendation-tests-${{ github.ref }}
   cancel-in-progress: true
-      - "src/belybuz/orbit/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight.js"
-      - "tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs"
-      - "docs/belybuz/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight-v0.1.md"
 
 jobs:
   isolated-tests:
