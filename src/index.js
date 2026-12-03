@@ -2569,10 +2569,18 @@ async function loyaltyUpdate(request, env) {
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env); const b=await readJson(request)||{};
-  if(!b.mission_id)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const missionId=clean(b.mission_id);
+  if(!missionId)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const scope=await resolveOperationalActorScope(env,gate.auth,missionId);
+  if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  const rating=b.rating==null?null:Number(b.rating);
+  if(rating!==null&&(!Number.isFinite(rating)||rating<1||rating>5))return json({ok:false,error:'INVALID_QUALITY_RATING',version:VERSION},400);
+  const category=clean(b.category)||'GENERAL',comment=String(b.comment||'');
+  const severity=String(b.severity||'LOW').toUpperCase();
+  if(category.length>80||comment.length>2000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_QUALITY_EVENT',version:VERSION},400);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,b.mission_id,b.client_id||null,b.company_id||null,b.intervenant_id||null,b.rating==null?null:Number(b.rating),b.category||'GENERAL',b.comment||'',b.severity||'LOW',JSON.stringify(b)).run();
+    .bind(id,scope.mission_id,scope.client_id,scope.company_id,scope.intervenant_id,rating,category,comment,severity,JSON.stringify({source:'authenticated-api',actor_role:gate.auth.user.role})).run();
   return json({ok:true,version:VERSION,id});
 }
 
