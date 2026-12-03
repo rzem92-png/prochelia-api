@@ -25,3 +25,11 @@ test("global security audit counters are restricted to the manager role", () => 
   assert.ok(body.indexOf("requireRole") < body.indexOf("SELECT COUNT(*) AS total FROM security_audit"));
   assert.match(body, /auth\?\.user\?'FORBIDDEN':'UNAUTHENTICATED'/);
 });
+
+test("mission code verification requires presence recorded within the five-minute window", () => {
+  const body = bodyOf("securityVerifyCode", "async function securityResendCodes");
+  assert.match(body, /last_presence_at >= datetime\('now', '-5 minutes'\)/);
+  assert.match(body, /Number\(sec\.presence_fresh\)!==1/);
+  assert.match(body, /FRESH_PRESENCE_CHECK_REQUIRED/);
+  assert.match(body, /m\.status IN \('confirmed','accepted','in_progress'\)/);
+});
