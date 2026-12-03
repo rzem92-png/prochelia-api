@@ -3274,11 +3274,15 @@ async function financeExport(request,env) {
 async function financeEntryCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, b=await readJson(request)||{};
-  const amount=Math.round(Number(b.amount_eur)*100);
-  if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
+  const role=String(auth.user.role||'').toUpperCase();
+  if(!['GERANTE','ADMIN','FINANCE'].includes(role)) return json({ok:false,error:'FINANCE_WRITE_FORBIDDEN',version:VERSION},403);
+  const amountInput=b.amount_eur;
+  const amount=typeof amountInput==='number' && Number.isFinite(amountInput) && Number.isSafeInteger(Math.round(amountInput*100)) ? Math.round(amountInput*100) : NaN;
+  const direction=String(b.direction||'').toUpperCase();
+  if(!Number.isSafeInteger(amount)||amount<=0||!clean(b.entry_type)||!['IN','OUT'].includes(direction)) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
+    .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})).run();
   await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
   return json({ok:true,version:VERSION,id});
 }
