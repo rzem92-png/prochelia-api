@@ -43,6 +43,8 @@ test("unknown outbox actions are quarantined and never auto-completed",()=>{
   assert.match(processor,/Unknown action type is quarantined/);
   assert.match(processor,/WHERE id=\? AND status='PENDING'/);
   assert.doesNotMatch(processor,/SET status='COMPLETED'/);
+  assert.doesNotMatch(processor,/JSON\\.parse\\(row\\.payload_json/);
+  assert.match(processor,/never needs to deserialize untrusted payloads/);
 });
 
 test("case retains manager approval until downstream verification succeeds",()=>{
