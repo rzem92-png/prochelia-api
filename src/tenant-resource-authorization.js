@@ -8,7 +8,24 @@
  * This primitive is intentionally not wired to business routes yet: existing
  * production/preview resources do not have a reconciled tenant_id/backfill.
  */
-const ROLES = new Set(["OWNER", "ADMIN", "MANAGER", "BILLING", "MEMBER", "VIEWER"]);
+const reflectApply = Reflect.apply;
+const regexpTest = RegExp.prototype.test;
+const arrayIsArray = Array.isArray;
+const numberIsInteger = Number.isInteger;
+const objectHasOwn = Object.hasOwn;
+const stringTrim = String.prototype.trim;
+const stringStartsWith = String.prototype.startsWith;
+const ROLES = ["OWNER", "ADMIN", "MANAGER", "BILLING", "MEMBER", "VIEWER"];
+
+function hasRole(role) {
+  for (let i = 0; i < ROLES.length; i++) if (ROLES[i] === role) return true;
+  return false;
+}
+
+function containsValue(values, expected) {
+  for (let i = 0; i < values.length; i++) if (values[i] === expected) return true;
+  return false;
+}
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_COLUMNS = 20;
 const MAX_PAGE_SIZE = 50;
@@ -19,42 +36,63 @@ function requireDb(db) {
 }
 
 function validateIdentifier(value, code) {
-  if (typeof value !== "string" || !IDENTIFIER.test(value)) throw new Error(code);
+  if (typeof value !== "string" || !reflectApply(regexpTest, IDENTIFIER, [value])) throw new Error(code);
   return value;
 }
 
 function validateColumns(columns) {
-  if (!Array.isArray(columns) || columns.length < 2 || columns.length > MAX_COLUMNS ||
-      columns.some(column => typeof column !== "string" || !IDENTIFIER.test(column) || column.startsWith("__tenant_") || RESERVED_COLUMNS.has(column)) ||
-      new Set(columns).size !== columns.length || !columns.includes("id") || !columns.includes("tenant_id")) {
+  if (!arrayIsArray(columns) || columns.length < 2 || columns.length > MAX_COLUMNS) {
     throw new Error("TENANT_RESOURCE_COLUMNS_INVALID");
   }
+  let hasId = false;
+  let hasTenantId = false;
+  for (let i = 0; i < columns.length; i++) {
+    const column = columns[i];
+    if (typeof column !== "string" ||
+        !reflectApply(regexpTest, IDENTIFIER, [column]) ||
+        reflectApply(stringStartsWith, column, ["__tenant_"]) ||
+        containsValue(["__proto__", "prototype", "constructor"], column)) {
+      throw new Error("TENANT_RESOURCE_COLUMNS_INVALID");
+    }
+    if (column === "id") hasId = true;
+    if (column === "tenant_id") hasTenantId = true;
+    for (let j = 0; j < i; j++) {
+      if (columns[j] === column) throw new Error("TENANT_RESOURCE_COLUMNS_INVALID");
+    }
+  }
+  if (!hasId || !hasTenantId) throw new Error("TENANT_RESOURCE_COLUMNS_INVALID");
   return columns;
 }
 
 function validateRolePolicy(requiredRoles) {
   if (requiredRoles === undefined) return null;
-  if (!Array.isArray(requiredRoles) || requiredRoles.length === 0 ||
-      requiredRoles.some(role => typeof role !== "string" || !ROLES.has(role)) ||
-      new Set(requiredRoles).size !== requiredRoles.length) {
+  if (!arrayIsArray(requiredRoles) || requiredRoles.length === 0) {
     throw new Error("TENANT_RESOURCE_ROLE_POLICY_INVALID");
   }
-  return new Set(requiredRoles);
+  const normalized = [];
+  for (let i = 0; i < requiredRoles.length; i++) {
+    const role = requiredRoles[i];
+    if (typeof role !== "string" || !hasRole(role) || containsValue(normalized, role)) {
+      throw new Error("TENANT_RESOURCE_ROLE_POLICY_INVALID");
+    }
+    normalized.push(role);
+  }
+  return normalized;
 }
 
 function validateIdentity(sessionId, userId) {
-  if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 128 ||
-      typeof userId !== "string" || !userId.trim() || userId.length > 128) {
+  if (typeof sessionId !== "string" || !reflectApply(stringTrim, sessionId, []) || sessionId.length > 128 ||
+      typeof userId !== "string" || !reflectApply(stringTrim, userId, []) || userId.length > 128) {
     throw new Error("TENANT_RESOURCE_AUTH_IDENTITY_REQUIRED");
   }
 }
 
 function validateResourceId(resourceId, code = "TENANT_RESOURCE_ID_REQUIRED") {
-  if (typeof resourceId !== "string" || !resourceId.trim() || resourceId.length > 128) throw new Error(code);
+  if (typeof resourceId !== "string" || !reflectApply(stringTrim, resourceId, []) || resourceId.length > 128) throw new Error(code);
 }
 
 function validatePageSize(limit) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) throw new Error("TENANT_RESOURCE_LIMIT_INVALID");
+  if (!numberIsInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) throw new Error("TENANT_RESOURCE_LIMIT_INVALID");
 }
 
 const TENANT_AUTH_JOIN = `
@@ -71,9 +109,15 @@ const TENANT_AUTH_JOIN = `
 `;
 
 function buildTenantResourceSql(table, columns, list = false, allowedRoles = null) {
-  const projection = columns.map(column => 'r."' + column + '"' ).join(", ");
+  let projection = "";
+  for (let i = 0; i < columns.length; i++) projection += (i ? ", " : "") + 'r."' + columns[i] + '"';
   const internal = 't.id AS "__tenant_id", m.role AS "__tenant_role"';
-  const roleGuard = allowedRoles ? " AND m.role IN (" + Array.from(allowedRoles).map(() => "?").join(", ") + ")" : "";
+  let roleGuard = "";
+  if (allowedRoles) {
+    let placeholders = "";
+    for (let i = 0; i < allowedRoles.length; i++) placeholders += (i ? ", " : "") + "?";
+    roleGuard = " AND m.role IN (" + placeholders + ")";
+  }
   const cursorGuard = list ? ' AND (? = \'\' OR EXISTS (SELECT 1 FROM "' + table + '" AS cursor_r WHERE cursor_r.id = ? AND cursor_r.tenant_id = r.tenant_id))' : "";
   return "SELECT " + projection + ", " + internal + "\n    FROM \"" + table + "\" AS r\n    " + TENANT_AUTH_JOIN + "\n    WHERE " + (list ? "r.id > ?" : "r.id = ?") + roleGuard + cursorGuard + "\n    " + (list ? "ORDER BY r.id ASC LIMIT ?" : "LIMIT 1");
 }
@@ -81,14 +125,14 @@ function buildTenantResourceSql(table, columns, list = false, allowedRoles = nul
 function validateReturnedRow(row, columns) {
   if (!row || typeof row !== "object" || Array.isArray(row) ||
       typeof row.__tenant_id !== "string" || !row.__tenant_id ||
-      !ROLES.has(row.__tenant_role) ||
+      !hasRole(row.__tenant_role) ||
       typeof row.id !== "string" || !row.id ||
       typeof row.tenant_id !== "string" || row.tenant_id !== row.__tenant_id ||
-      columns.some(column => !Object.hasOwn(row, column))) {
+      columns.some(column => !objectHasOwn(row, column))) {
     throw new Error("TENANT_RESOURCE_RESULT_INVALID");
   }
   const output = {};
-  for (const column of columns) output[column] = row[column];
+  for (let i = 0; i < columns.length; i++) output[columns[i]] = row[columns[i]];
   return output;
 }
 
@@ -102,7 +146,9 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
   if (result?.success !== true || !Array.isArray(result.results) || result.results.length > maxRows) {
     throw new Error("TENANT_RESOURCE_QUERY_FAILED");
   }
-  return result.results.map(row => validateReturnedRow(row, columns));
+  const rows = [];
+  for (let i = 0; i < result.results.length; i++) rows.push(validateReturnedRow(result.results[i], columns));
+  return rows;
 }
 
 /**
@@ -120,7 +166,7 @@ export async function readTenantResource(db, {
   validateResourceId(resourceId);
   const allowedRoles = validateRolePolicy(requiredRoles);
   const sql = buildTenantResourceSql(table, columns, false, allowedRoles);
-  const roleParams = allowedRoles ? [...allowedRoles] : [];
+  const roleParams = allowedRoles ? allowedRoles : [];
   const rows = await queryTenantResources(db, sql, [sessionId, userId, resourceId, ...roleParams], columns, 1);
   return rows[0] ?? null;
 }
@@ -142,12 +188,14 @@ export async function listTenantResources(db, {
   const sql = buildTenantResourceSql(table, columns, true, allowedRoles);
   const roleParams = allowedRoles ? [...allowedRoles] : [];
   const rows = await queryTenantResources(db, sql, [sessionId, userId, cursor, ...roleParams, cursor, cursor, limit + 1], columns, limit + 1);
-  const ids = new Set();
-  for (const row of rows) {
-    if (ids.has(row.id)) throw new Error("TENANT_RESOURCE_RESULT_INVALID");
-    ids.add(row.id);
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (rows[j].id === rows[i].id) throw new Error("TENANT_RESOURCE_RESULT_INVALID");
+    }
   }
   const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit);
+  const items = [];
+  const itemCount = hasMore ? limit : rows.length;
+  for (let i = 0; i < itemCount; i++) items.push(rows[i]);
   return { items, nextCursor: hasMore ? items[items.length - 1].id : null };
 }
