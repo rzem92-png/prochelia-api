@@ -24,6 +24,10 @@ test("dispute request is a single conditional insert with actor-bound ownership"
 });
 
 test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
+  assert.match(source,/trg_payment_dispute_validate_insert/);
+  assert.match(source,/PAYMENT_DISPUTE_TRANSACTION_SCOPE_INVALID/);
+  assert.match(source,/PAYMENT_DISPUTE_ALREADY_OPEN/);
+  assert.match(source,/changes\(\)<>1/);
   assert.match(source,/trg_payment_dispute_atomic_hold_audit/);
   assert.match(source,/PAYMENT_DISPUTE_HOLD_ATOMIC_FAILED/);
   assert.match(source,/PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED/);
