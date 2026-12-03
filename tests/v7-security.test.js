@@ -146,3 +146,21 @@ test("payment check never treats a forged successful status as settlement for an
   assert.equal(body.paymentConfirmed, false);
   assert.equal(body.error, "PSP_VERIFIED_SETTLEMENT_REQUIRED");
 });
+
+
+test("pre-mission gate rejects caller-supplied PAID status as settlement evidence", async () => {
+  const response = await handleV7Route(
+    post("/api/v7/check/pre-mission", {
+      mission: { status: "confirmed" },
+      payment: { status: "PAID", amount: 999999, currency: "EUR" }
+    }),
+    {},
+    "/api/v7/check/pre-mission",
+    null
+  );
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.data?.missionAuthorized, undefined);
+  assert.ok(body.data?.failed?.some(check => check.message === "PSP_VERIFIED_SETTLEMENT_REQUIRED" || check.error === "PSP_VERIFIED_SETTLEMENT_REQUIRED" || JSON.stringify(check).includes("PSP_VERIFIED_SETTLEMENT_REQUIRED")));
+});
