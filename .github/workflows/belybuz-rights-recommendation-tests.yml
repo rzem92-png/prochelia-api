@@ -90,8 +90,14 @@ on:
       - "tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-root-chain-revocation-digest-bundle-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-trust-anchor-pin-provenance-preflight.js"
-      - "tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs"
+      - "tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-trust-anchor-pin-provenance-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight.js"
+      - "tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight-v0.1.md"
+      - "src/belybuz/orbit/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight.js"
+      - "tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight-v0.1.md"
 
   push:
     branches:
@@ -124,6 +130,7 @@ on:
       - "belybuz/revocation-snapshot-fingerprint-clean-20261203"
       - "belybuz/root-chain-revocation-binding-clean-20261203"
       - "belybuz/trust-anchor-pin-provenance-clean-20261203"
+      - "belybuz/trust-anchor-revocation-bundle-clean-20261203"
 
     paths:
       - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"
