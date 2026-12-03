@@ -2951,6 +2951,7 @@ function securityOriginAllowed(request,env){
 async function ensureCommercialRecruitmentSchema(env){
   if(!env.DB) throw new Error('DATABASE_REQUIRED');
   const sql=[
+    `CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL, entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS commercial_prospects (
       id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'B2B', company_name TEXT, contact_name TEXT,
       email TEXT, phone TEXT, website TEXT, sector TEXT, city TEXT, postal_code TEXT,
@@ -3049,11 +3050,18 @@ function makeSalesKit(body){
 
 async function commercialProspectCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
-  const id=crypto.randomUUID(); const kind=String(b?.kind||'B2B').toUpperCase();
+  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request)||{};
+  const id=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const kind=String(b?.kind||'B2B').toUpperCase();
   const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
-  await env.DB.prepare(`INSERT INTO commercial_prospects(id,kind,company_name,contact_name,email,phone,website,sector,city,postal_code,source,need,estimated_potential_cents,score,next_action,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,kind,clean(b?.company_name)||null,clean(b?.contact_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.website)||null,clean(b?.sector)||null,clean(b?.city)||null,clean(b?.postal_code)||null,clean(b?.source)||'COPILOTE',clean(b?.need)||null,Number.isFinite(Number(b?.estimated_potential_cents))?Math.max(0,Math.round(Number(b.estimated_potential_cents))):null,score,clean(b?.next_action)||'PREMIER_CONTACT',clean(b?.notes)||null).run();
-  await journal(env,'gerante',gate.auth.user.id,'PROSPECT_CREATED','commercial_prospect',id,'OK',{kind,score});
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO commercial_prospects(id,kind,company_name,contact_name,email,phone,website,sector,city,postal_code,source,need,estimated_potential_cents,score,next_action,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,kind,clean(b?.company_name)||null,clean(b?.contact_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.website)||null,clean(b?.sector)||null,clean(b?.city)||null,clean(b?.postal_code)||null,clean(b?.source)||'COPILOTE',clean(b?.need)||null,Number.isFinite(Number(b?.estimated_potential_cents))?Math.max(0,Math.round(Number(b.estimated_potential_cents))):null,score,clean(b?.next_action)||'PREMIER_CONTACT',clean(b?.notes)||null),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`).bind(journalId,'gerante',gate.auth.user.id,'PROSPECT_CREATED','commercial_prospect',id,'OK',JSON.stringify({kind,score}))
+  ]);
+  if(!Array.isArray(results)||results.length!==2||results.some(r=>r?.success!==true||Number(r?.meta?.changes||0)!==1)){
+    console.error('COMMERCIAL_PROSPECT_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'COMMERCIAL_PROSPECT_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
   return json({ok:true,version:VERSION,prospect_id:id,score,next_action:clean(b?.next_action)||'PREMIER_CONTACT'},201);
 }
 
