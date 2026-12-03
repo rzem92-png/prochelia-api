@@ -1105,7 +1105,7 @@ async function createMissionPayment(request, env) {
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
   if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
-  const idem=clean(request.headers.get('idempotency-key'))||clean(body?.idempotency_key);
+  const idem=clean(request.headers.get('Idempotency-Key'))||clean(body?.idempotency_key);
   if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
   const old=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first();
   if(old) return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
@@ -1181,7 +1181,7 @@ async function payoutRequest(request, env) {
   const existing = await env.DB.prepare('SELECT * FROM payout_requests WHERE idempotency_key=? AND user_id=? LIMIT 1').bind(idem,auth.user.id).first();
   if (existing) {
     if (Number(existing.amount_cents) !== amount || existing.mode !== mode) {
-      return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
+      return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
     }
     const ledger = await env.DB.prepare('SELECT id FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? LIMIT 1')
       .bind(`payout-reserve:${idem}`,existing.id,auth.user.id).first();
@@ -2734,7 +2734,7 @@ async function loyaltyUpdate(request, env) {
   const metadata={source:'authenticated-api',actor_role:gate.auth.user.role};
   const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,actor_id,idempotency_key,metadata_json)
-      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
+      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`)
       .bind(id,clientId,companyId,eventType,points,amountInput,actorId,idempotencyHash,JSON.stringify(metadata)),
     env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier)
       SELECT ?,?,?,0,'STANDARD'
@@ -2765,19 +2765,19 @@ async function loyaltyUpdate(request, env) {
   if(Number(results[0]?.meta?.changes||0)===0){
     const prior=await env.DB.prepare(`SELECT client_id,company_id,event_type,points,amount_cents
       FROM loyalty_events WHERE actor_id=? AND idempotency_key=? LIMIT 1`).bind(actorId,idempotencyHash).first();
-    if(!prior)return json({ok:false,error:'LOYALTY_IDEMPOTENCY_STATE_UNAVAILABLE',version:VERSION},503);
+    if(!prior)return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
     if((prior.client_id||null)!==clientId||(prior.company_id||null)!==companyId||
        prior.event_type!==eventType||Number(prior.points)!==points||Number(prior.amount_cents)!==amountInput)
       return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
     const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
       WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
     if(!balance||!Number.isSafeInteger(Number(balance.points)))
-      return json({ok:false,error:'LOYALTY_BALANCE_UNAVAILABLE',version:VERSION},503);
+      return json({ok:false,error:'LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY',version:VERSION},503);
     return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier,idempotent_replay:true});
   }
 
   if(Number(results[2]?.meta?.changes||0)!==1||Number(results[3]?.meta?.changes||0)!==1){
-    console.error('LOYALTY_UPDATE_ATOMIC_BATCH_INCOMPLETE');
+    console.error('LOYALTY_RESULT_UNAVAILABLE_RETRY_SAME_KEY');
     return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
   }
   const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
