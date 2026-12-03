@@ -3073,17 +3073,30 @@ async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
 async function processBackgroundJobs(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureFinalHardeningSchema(env); await ensureOperationalSchema(env);
-  const rows=await env.DB.prepare(`SELECT * FROM background_jobs WHERE status='PENDING' AND run_after<=CURRENT_TIMESTAMP ORDER BY created_at LIMIT 25`).all();
+  // Expired RUNNING jobs are reclaimable only with a fresh fencing token.
+  // Jobs that exhausted their retry budget are terminally failed first.
+  await env.DB.prepare(`UPDATE background_jobs SET status='FAILED',last_error='JOB_LEASE_EXPIRED_MAX_ATTEMPTS',updated_at=CURRENT_TIMESTAMP
+    WHERE status='RUNNING' AND locked_at<=datetime('now','-30 minutes') AND attempts>=max_attempts`).run();
+  const rows=await env.DB.prepare(`SELECT * FROM background_jobs
+    WHERE (status='PENDING' AND run_after<=CURRENT_TIMESTAMP AND attempts<max_attempts)
+       OR (status='RUNNING' AND locked_at<=datetime('now','-30 minutes') AND attempts<max_attempts)
+    ORDER BY created_at LIMIT 25`).all();
   const results=[];
   for(const job of rows.results||[]) {
+    const claimToken=crypto.randomUUID();
+    const claimJson=JSON.stringify({claim_token:claimToken});
     try {
-      const claim=await env.DB.prepare(`UPDATE background_jobs SET status='RUNNING',locked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'`).bind(job.id).run();
-      // A worker may act only after it has won the conditional state transition.
-      // Losing workers must not execute the payload or overwrite the winner's result.
+      const claim=await env.DB.prepare(`UPDATE background_jobs SET status='RUNNING',locked_at=CURRENT_TIMESTAMP,
+        result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND attempts<max_attempts AND
+          ((status='PENDING' AND run_after<=CURRENT_TIMESTAMP) OR
+           (status='RUNNING' AND locked_at<=datetime('now','-30 minutes')))`)
+        .bind(claimJson,job.id).run();
       if(Number(claim?.meta?.changes||0)!==1) {
         results.push({id:job.id,status:'ALREADY_CLAIMED_OR_CHANGED'});
         continue;
       }
+      const attempt=Number(job.attempts||0)+1;
       let result={performed:false,reason:'JOB_TYPE_NOT_IMPLEMENTED'};
       const payload=JSON.parse(job.payload_json||'{}');
       // A route hand-off is not execution. Keep delegated jobs visibly pending
@@ -3092,19 +3105,22 @@ async function processBackgroundJobs(request,env) {
       else if(job.job_type==='PRODUCTION_AUDIT') result=await productionConfigCheck(env,{persist:true});
       else if(job.job_type==='COPILOT_BRIEFING') result={performed:false,reason:'BRIEFING_ENDPOINT_DELEGATION_REQUIRED',delegation:'/api/copilot/briefing'};
       const done=result.performed===true || result.overall===true;
-      const finalized=await env.DB.prepare(`UPDATE background_jobs SET status=?,result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,completed_at=? WHERE id=? AND status='RUNNING'`)
-        .bind(done?'DONE':'WAITING_PROVIDER',JSON.stringify(result),done?new Date().toISOString():null,job.id).run();
+      const finalized=await env.DB.prepare(`UPDATE background_jobs SET status=?,result_json=?,last_error=NULL,
+        updated_at=CURRENT_TIMESTAMP,completed_at=? WHERE id=? AND status='RUNNING' AND result_json=?`)
+        .bind(done?'DONE':'WAITING_PROVIDER',JSON.stringify(result),done?new Date().toISOString():null,job.id,claimJson).run();
       if(Number(finalized?.meta?.changes||0)!==1) {
-        results.push({id:job.id,status:'ALREADY_CLAIMED_OR_CHANGED'});
+        results.push({id:job.id,status:'LEASE_LOST_OR_ALREADY_FINALIZED'});
         continue;
       }
       results.push({id:job.id,status:done?'DONE':'WAITING_PROVIDER',result});
     } catch(e) {
-      const attempts=Number(job.attempts||0)+1;
-      const status=attempts>=Number(job.max_attempts||5)?'FAILED':'PENDING';
-      const failed=await env.DB.prepare(`UPDATE background_jobs SET status=?,attempts=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING'`).bind(status,attempts,String(e.message||e),job.id).run();
+      const attempt=Number(job.attempts||0)+1;
+      const status=attempt>=Number(job.max_attempts||5)?'FAILED':'PENDING';
+      const failed=await env.DB.prepare(`UPDATE background_jobs SET status=?,last_error=?,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='RUNNING' AND result_json=?`)
+        .bind(status,String(e.message||e),job.id,claimJson).run();
       const changed=Number(failed?.meta?.changes||0)===1;
-      results.push({id:job.id,status:changed?status:'ALREADY_CLAIMED_OR_CHANGED',...(changed?{error:String(e.message||e)}:{})});
+      results.push({id:job.id,status:changed?status:'LEASE_LOST_OR_ALREADY_FINALIZED',...(changed?{error:String(e.message||e)}:{})});
     }
   }
   await journal(env,'gerante',gate.auth.user.id,'BACKGROUND_JOBS_PROCESSED','system',null,'OK',{count:results.length});
