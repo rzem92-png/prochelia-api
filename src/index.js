@@ -2786,7 +2786,7 @@ async function nationalScaleStatus(env){
   if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const c=await env.DB.prepare(`SELECT key,value_json FROM platform_scale_config ORDER BY key`).all();
   const t=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
-  return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:false,enabled:false,consistentSnapshot:false,encryptedAtRestByApplication:true,status:'BLOCKED_UNTIL_CONSISTENT_SNAPSHOT_PROVIDER'},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
+  return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:false,enabled:false,consistentSnapshot:false,encryptedAtRestByApplication:false,status:'BLOCKED_UNTIL_CONSISTENT_SNAPSHOT_PROVIDER'},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
 }
 async function backupStatus(env){
   if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
