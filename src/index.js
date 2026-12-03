@@ -1732,8 +1732,8 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
   };
   await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER',verified?'COMPLETED':'QUEUED',JSON.stringify(rec),JSON.stringify(resolution),verified?new Date().toISOString():null).run();
-  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
-    .bind(status,JSON.stringify(resolution),verified?new Date().toISOString():null,caseId).run();
+  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
+    .bind(status,JSON.stringify(resolution),verified?0:1,verified?new Date().toISOString():null,caseId).run();
   await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`)
     .bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
   await journal(env,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolution);
