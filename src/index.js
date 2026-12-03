@@ -2603,6 +2603,10 @@ async function ensureOperationalSchema(env) {
   }
   await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_events_actor_idempotency
     ON loyalty_events(actor_id,idempotency_key) WHERE idempotency_key IS NOT NULL`).run();
+  // Normalize nullable tenant keys so SQLite cannot create duplicate (client, company) balances.
+  // Existing duplicates intentionally fail closed; they require audited reconciliation.
+  await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_balances_scope_unique
+    ON loyalty_balances(COALESCE(client_id, X'00'), COALESCE(company_id, X'00'))`).run();
   const actionInfo = await env.DB.prepare('PRAGMA table_info(action_outbox)').all();
   const actionColumns = (actionInfo.results || []).map(x => String(x.name));
   if (!actionColumns.includes('case_id')) await env.DB.prepare('ALTER TABLE action_outbox ADD COLUMN case_id TEXT').run();
