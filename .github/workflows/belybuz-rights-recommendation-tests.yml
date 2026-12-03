@@ -98,7 +98,6 @@ on:
       - "tests/belybuz-rights-outbox-transaction-receipt-policy-binding-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-policy-binding-preflight-v0.1.md"
       - "tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs"
-      - "tests/belybuz-rights-outbox-transaction-receipt-policy-binding-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-signature-preflight-v0.1.md"
   push:
     branches:
