@@ -366,9 +366,9 @@ class PaymentMigrationTests(unittest.TestCase):
             """)
         self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE user_id='user-1'").fetchone(), (2500,2500))
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='ledger-1'")
+            self.db.execute("UPDATE payment_wallet_ledger SET available_delta_cents=0 WHERE id='payout-ledger:payout-1'")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='ledger-1'")
+            self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='payout-ledger:payout-1'")
 
 
     def test_wallet_ledger_rejects_free_form_entries_and_unbound_payout_reservations(self):
