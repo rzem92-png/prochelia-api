@@ -2511,81 +2511,32 @@ async function queueAction(env, actionType, entityType, entityId, payload, idem)
 
 async function executeQueuedAction(env, action) {
   if (!action) return {ok:false,error:'ACTION_NOT_FOUND'};
-  const payload = JSON.parse(action.payload_json||'{}');
-  const now = new Date().toISOString();
-  try {
-    let result = {performed:false,action:action.action_type};
-    if (action.action_type === 'NOTIFY') {
-      const channel = payload.channel || 'IN_APP';
-      if (await tableExists(env,'notification_outbox')) {
-        const id = crypto.randomUUID();
-        const cols = await tableColumns(env,'notification_outbox');
-        const values = {id,channel,status:'PENDING',recipient_id:payload.recipient_id||null,
-          user_id:payload.recipient_id||null,type:payload.type||'OPERATIONAL',
-          title:payload.title||'PROCHÉLIA',message:payload.message||'',payload_json:JSON.stringify(payload)};
-        const usable = Object.entries(values).filter(([k])=>cols.includes(k));
-        if (usable.length) {
-          const sql=`INSERT INTO notification_outbox(${usable.map(x=>x[0]).join(',')}) VALUES(${usable.map(()=>'?').join(',')})`;
-          await env.DB.prepare(sql).bind(...usable.map(x=>x[1])).run();
-          result={performed:true,channel,notification_queued:true};
-        } else result={performed:false,reason:'NOTIFICATION_SCHEMA_INCOMPATIBLE'};
-      } else result={performed:false,reason:'NOTIFICATION_TABLE_MISSING'};
-    } else if (action.action_type === 'RESCHEDULE_MISSION') {
-      result = await dynamicUpdate(env,'missions',action.entity_id,{scheduled_at:payload.scheduled_at,date:payload.date,time:payload.time,status:payload.status||'RESCHEDULED'});
-      result.action='RESCHEDULE_MISSION';
-    } else if (action.action_type === 'ASSIGN_REPLACEMENT') {
-      result = await dynamicUpdate(env,'missions',action.entity_id,{intervenant_id:payload.intervenant_id,assigned_intervenant_id:payload.intervenant_id,status:payload.status||'ASSIGNED'});
-      result.action='ASSIGN_REPLACEMENT';
-    } else if (action.action_type === 'REFUND') {
-      result={performed:false,requires_provider:true,reason:'PSP_EXECUTION_REQUIRED',payload};
-    } else if (action.action_type === 'PAYOUT') {
-      result={performed:false,requires_provider:true,reason:'PSP_EXECUTION_REQUIRED',payload};
-    } else if (action.action_type === 'ACCOUNTING_ENTRY') {
-      if (await tableExists(env,'accounting_ledger')) {
-        const cols=await tableColumns(env,'accounting_ledger');
-        const values={id:crypto.randomUUID(),entry_type:payload.entry_type||'OPERATIONAL',amount_cents:Number(payload.amount_cents||0),
-          debit_cents:Number(payload.debit_cents||0),credit_cents:Number(payload.credit_cents||0),reference_type:action.entity_type,
-          reference_id:action.entity_id,description:payload.description||'',metadata_json:JSON.stringify(payload)};
-        const usable=Object.entries(values).filter(([k])=>cols.includes(k));
-        if(usable.length){
-          await env.DB.prepare(`INSERT INTO accounting_ledger(${usable.map(x=>x[0]).join(',')}) VALUES(${usable.map(()=>'?').join(',')})`).bind(...usable.map(x=>x[1])).run();
-          result={performed:true,accounting_recorded:true};
-        } else result={performed:false,reason:'ACCOUNTING_SCHEMA_INCOMPATIBLE'};
-      } else result={performed:false,reason:'ACCOUNTING_TABLE_MISSING'};
-    } else result={performed:false,reason:'ACTION_TYPE_NOT_IMPLEMENTED'};
-
-    const finalStatus = result.performed ? 'DONE' : (result.requires_provider ? 'WAITING_PROVIDER' : 'FAILED');
-    await env.DB.prepare(`UPDATE action_outbox SET status=?,result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,executed_at=? WHERE id=?`)
-      .bind(finalStatus,JSON.stringify(result),result.performed?now:null,action.id).run();
-    return {ok:true,status:finalStatus,result};
-  } catch(e) {
-    await env.DB.prepare(`UPDATE action_outbox SET status='FAILED',last_error=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
-      .bind(String(e.message||e),action.id).run();
-    return {ok:false,error:'ACTION_EXECUTION_FAILED',message:e.message};
-  }
+  let payload;
+  try { payload=JSON.parse(action.payload_json||'{}'); }
+  catch { return {ok:false,status:'WAITING_REVIEW',error:'INVALID_OUTBOX_PAYLOAD'}; }
+  const now=new Date().toISOString();
+  const type=String(action.action_type||'');
+  // No generic executor may mutate mission, money or accounting state.
+  // Those actions require dedicated, scoped, idempotent and audited adapters.
+  const protectedTypes=['RESCHEDULE_MISSION','ASSIGN_REPLACEMENT','REFUND','PAYOUT','ACCOUNTING_ENTRY'];
+  const status=protectedTypes.includes(type)?'WAITING_PROVIDER':'WAITING_REVIEW';
+  const result={
+    performed:false,
+    action:type,
+    reason:protectedTypes.includes(type)?'DEDICATED_VERIFIED_ADAPTER_REQUIRED':'ACTION_TYPE_NOT_ALLOWLISTED'
+  };
+  await env.DB.prepare(`UPDATE action_outbox SET status=?,result_json=?,last_error=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,executed_at=NULL WHERE id=? AND status IN ('PENDING','FAILED','WAITING_REVIEW')`)
+    .bind(status,JSON.stringify(result),result.reason,action.id).run();
+  return {ok:true,status,result};
 }
 
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
-  const b=await readJson(request)||{};
-  if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
-  if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const solution=JSON.parse(c.proposed_solution_json||'{}');
-  const actions=Array.isArray(b.actions)?b.actions:(Array.isArray(solution.actions)?solution.actions:[]);
-  if(!actions.length)return json({ok:false,error:'NO_ACTIONS_DEFINED',version:VERSION},400);
-  const results=[];
-  for(const a of actions){
-    const q=await queueAction(env,a.action_type||a.type,c.mission_id?'MISSION':'CASE',a.entity_id||c.mission_id,{...a},a.idempotency_key);
-    results.push(await executeQueuedAction(env,q));
-  }
-  const allDone=results.every(x=>x.ok && ['DONE'].includes(x.status));
-  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
-    .bind(allDone?'RESOLVED':'IN_PROGRESS',JSON.stringify({approved_by:gate.auth.user.id,results}),allDone?new Date().toISOString():null,c.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'CASE_EXECUTED','operational_case',c.id,allDone?'OK':'PARTIAL',{results});
-  return json({ok:true,version:VERSION,case_id:c.id,status:allDone?'RESOLVED':'IN_PROGRESS',results});
+  // Manual generic action execution is disabled until each action has a
+  // dedicated adapter with tenant checks, conditional writes and audit proof.
+  await journal(env,'gerante',gate.auth.user.id,'OPERATIONAL_EXECUTION_BLOCKED','system',null,'WAITING_ADAPTER',{});
+  return json({ok:false,error:'OPERATIONAL_EXECUTION_ADAPTER_REQUIRED',execution_enabled:false,version:VERSION},503);
 }
 
 async function scoreClients(request, env) {
