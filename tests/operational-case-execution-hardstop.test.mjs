@@ -30,3 +30,16 @@ test("manager approval does not mark a case resolved while outbox actions are un
   assert.match(execution, /CASE_ACTIONS_QUEUED/);
   assert.doesNotMatch(execution, /SET status='RESOLVED'/);
 });
+
+test("case approval is claimed once and final state, action and audit are committed together",()=>{
+  const execution=section("executeOperationalCase","approveOperationalCase");
+  assert.match(execution,/status='APPROVING'/);
+  assert.match(execution,/WHERE id=\? AND status='OPEN'/);
+  assert.match(execution,/Number\(claim\?\.meta\?\.changes\|\|0\)!==1/);
+  assert.ok(execution.indexOf("CASE_APPROVAL_ALREADY_CLAIMED")<execution.indexOf("executeCaseBusinessAction"));
+  assert.match(execution,/status==='WAITING_ACTION'.*already:true/s);
+  assert.match(execution,/env\.DB\.batch\(\[/);
+  assert.match(execution,/WHERE id=\? AND status='APPROVING'/);
+  assert.match(execution,/CASE_APPROVAL_FINALIZATION_FAILED/);
+  assert.match(execution,/CASE_APPROVAL_CLAIM_RELEASE_NOT_CONFIRMED/);
+});
