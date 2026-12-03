@@ -3025,7 +3025,13 @@ async function processBackgroundJobs(request,env) {
   const results=[];
   for(const job of rows.results||[]) {
     try {
-      await env.DB.prepare(`UPDATE background_jobs SET status='RUNNING',locked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'`).bind(job.id).run();
+      const claim=await env.DB.prepare(`UPDATE background_jobs SET status='RUNNING',locked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'`).bind(job.id).run();
+      // A worker may act only after it has won the conditional state transition.
+      // Losing workers must not execute the payload or overwrite the winner's result.
+      if(Number(claim?.meta?.changes||0)!==1) {
+        results.push({id:job.id,status:'ALREADY_CLAIMED_OR_CHANGED'});
+        continue;
+      }
       let result={performed:false,reason:'JOB_TYPE_NOT_IMPLEMENTED'};
       const payload=JSON.parse(job.payload_json||'{}');
       // A route hand-off is not execution. Keep delegated jobs visibly pending
