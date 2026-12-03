@@ -12,3 +12,6 @@ Pure composition gate for signature-verification, key-snapshot-fingerprint and r
 
 ## Boundary
 Component results and revocation status are caller-supplied and unauthenticated. Bundle binding is not key trust, authoritative revocation, source authorization, persistence or execution permission. No retry, mutation or dispatch.
+
+## Adversarial boundary evidence
+A caller can construct positive-looking component booleans and arbitrary well-shaped digest strings. Tests deliberately prove that this composition layer still returns only a candidate and never elevates key trust, authoritative revocation, source authorization, retry permission or execution authority. The upstream component evidence must be verified by trusted orchestration before any future consumer may rely on it.
