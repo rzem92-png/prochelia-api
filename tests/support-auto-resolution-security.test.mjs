@@ -48,7 +48,7 @@ test("support incident severity is allowlisted and malformed resolution rules fa
   const createEnd = source.indexOf("\nasync function supportAutoResolve(", createStart);
   const body = source.slice(createStart, createEnd);
   assert.match(body, /\['CRITICAL','HIGH','MEDIUM','LOW'\]\.includes\(requestedSeverity\)/);
-  assert.match(body, /: 'HIGH'/);
+  assert.match(body, /\?requestedSeverity:'HIGH'/);
   assert.match(body, /manager_review_required/);
   assert.match(body, /catch\(_\)/);
 });
