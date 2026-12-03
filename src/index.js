@@ -862,6 +862,19 @@ async function ensurePaymentSchema(env) {
       requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payout_request_validate_insert
+      BEFORE INSERT ON payout_requests BEGIN
+        SELECT CASE WHEN typeof(NEW.amount_cents)<>'integer' OR NEW.amount_cents<=0
+          THEN RAISE(ABORT,'PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER') END;
+        SELECT CASE WHEN NEW.currency<>'EUR'
+          THEN RAISE(ABORT,'PAYOUT_CURRENCY_UNSUPPORTED') END;
+        SELECT CASE WHEN NEW.mode NOT IN ('standard','express')
+          THEN RAISE(ABORT,'PAYOUT_MODE_INVALID') END;
+        SELECT CASE WHEN length(trim(NEW.id))=0 OR length(trim(NEW.user_id))=0
+            OR length(trim(NEW.wallet_id))=0 OR length(trim(NEW.idempotency_key))=0
+            OR length(NEW.idempotency_key)>200
+          THEN RAISE(ABORT,'PAYOUT_IDENTITY_INVALID') END;
+      END`,
     `CREATE INDEX IF NOT EXISTS idx_payout_user ON payout_requests(user_id, status, requested_at)`,
     `CREATE TABLE IF NOT EXISTS payment_webhook_events (
       id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL,
