@@ -33,6 +33,14 @@ async function readJson(request) {
 function clean(value) {
   return typeof value === 'string' ? value.trim() : value;
 }
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 
 function normalizeEmail(value) {
   return clean(value)?.toLowerCase() || '';
@@ -1608,12 +1616,28 @@ async function getTableColumns(env, table) {
 
 async function enqueueAction(env, caseId, actionType, payload, idempotencyKey) {
   const key = clean(idempotencyKey) || `${caseId}:${actionType}`;
+  const normalizedPayload = payload || {};
+  const payloadJson = stableJson(normalizedPayload);
   const existing = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
-  if (existing) return { created:false, id:existing.id, status:existing.status };
+  if (existing) {
+    const same = existing.case_id===caseId && existing.action_type===actionType &&
+      stableJson(JSON.parse(existing.payload_json||'{}'))===payloadJson;
+    if (!same) return {created:false,conflict:true,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ACTION_OR_PAYLOAD'};
+    return { created:false, id:existing.id, status:existing.status };
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
-    .bind(id,caseId,actionType,key,JSON.stringify(payload||{})).run();
-  return { created:true, id, status:'PENDING' };
+  try {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
+      .bind(id,caseId,actionType,key,payloadJson).run();
+    return { created:true, id, status:'PENDING' };
+  } catch (error) {
+    const raced = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
+    if (!raced) throw error;
+    const same = raced.case_id===caseId && raced.action_type===actionType &&
+      stableJson(JSON.parse(raced.payload_json||'{}'))===payloadJson;
+    if (!same) return {created:false,conflict:true,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ACTION_OR_PAYLOAD'};
+    return {created:false,id:raced.id,status:raced.status};
+  }
 }
 
 async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {
@@ -2461,11 +2485,27 @@ async function dynamicUpdate(env, table, id, updates) {
 
 async function queueAction(env, actionType, entityType, entityId, payload, idem) {
   const key = idem || crypto.randomUUID();
+  const normalizedPayload = payload || {};
+  const payloadJson = stableJson(normalizedPayload);
   const existing = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
-  if (existing) return existing;
+  if (existing) {
+    const same = existing.action_type===actionType && (existing.entity_type||null)===(entityType||null) &&
+      (existing.entity_id||null)===(entityId||null) && stableJson(JSON.parse(existing.payload_json||'{}'))===payloadJson;
+    if (!same) return {id:existing.id,status:'IDEMPOTENCY_CONFLICT',action_type:existing.action_type,payload_json:existing.payload_json};
+    return existing;
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO action_outbox(id,action_type,entity_type,entity_id,idempotency_key,payload_json) VALUES(?,?,?,?,?,?)`)
-    .bind(id,actionType,entityType||null,entityId||null,key,JSON.stringify(payload||{})).run();
+  try {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,action_type,entity_type,entity_id,idempotency_key,payload_json) VALUES(?,?,?,?,?,?)`)
+      .bind(id,actionType,entityType||null,entityId||null,key,payloadJson).run();
+  } catch (error) {
+    const raced = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
+    if (!raced) throw error;
+    const same = raced.action_type===actionType && (raced.entity_type||null)===(entityType||null) &&
+      (raced.entity_id||null)===(entityId||null) && stableJson(JSON.parse(raced.payload_json||'{}'))===payloadJson;
+    if (!same) return {id:raced.id,status:'IDEMPOTENCY_CONFLICT',action_type:raced.action_type,payload_json:raced.payload_json};
+    return raced;
+  }
   return await env.DB.prepare('SELECT * FROM action_outbox WHERE id=?').bind(id).first();
 }
 
