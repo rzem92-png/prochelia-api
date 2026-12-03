@@ -34,7 +34,9 @@ test("legacy scheduled Preview backup and remote restore paths are hard-stopped"
   const files=[
     "../.github/workflows/backup-preview-d1.yml",
     "../.github/workflows/restore-preview-d1-test-v2.yml",
-    "../.github/workflows/restore-preview-d1-test.yml"
+    "../.github/workflows/restore-preview-d1-test.yml",
+    "../.github/workflows/backup-production-d1-to-r2.yml",
+    "../.github/workflows/restore-production-backup-isolated-test.yml"
   ];
   for (const relative of files) {
     const workflow=readFileSync(new URL(relative,import.meta.url),"utf8");
