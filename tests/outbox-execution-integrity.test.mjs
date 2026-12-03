@@ -75,3 +75,13 @@ test("background jobs execute only after winning the conditional claim",()=>{
   assert.match(jobs,/ALREADY_CLAIMED_OR_CHANGED/);
   assert.ok(jobs.indexOf("ALREADY_CLAIMED_OR_CHANGED")<jobs.indexOf("const payload=JSON.parse"));
 });
+
+test("background job terminal and retry transitions require the active RUNNING claim",()=>{
+  const jobs=section("processBackgroundJobs","isMutatingMethod");
+  assert.match(jobs,/WHERE id=\? AND status='RUNNING'/);
+  assert.match(jobs,/const finalized=await env\.DB\.prepare/);
+  assert.match(jobs,/const failed=await env\.DB\.prepare/);
+  assert.match(jobs,/Number\(finalized\?\.meta\?\.changes\|\|0\)!==1/);
+  assert.match(jobs,/Number\(failed\?\.meta\?\.changes\|\|0\)===1/);
+  assert.match(jobs,/ALREADY_CLAIMED_OR_CHANGED/);
+});
