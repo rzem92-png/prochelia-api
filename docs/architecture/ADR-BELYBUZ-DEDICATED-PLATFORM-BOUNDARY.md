@@ -151,3 +151,19 @@ Fresh read-only audit against the live `main` ref and current PR metadata:
 - The previous addendum's candidate SHA and ahead count are superseded by this refresh.
 
 No rebase, retarget, merge, repository-settings change, dispatch, migration, deployment, payment, or production write was performed. The two mainline commits and direct-main-change/revert history must remain preserved for a reviewed reconciliation plan. Branch protection remains an administrator-owned P0; prior observed settings were disabled and must be rechecked by an authorized administrator before any release consideration.
+
+
+
+## Audit addendum — 2026-12-03 05:59 CET exact-head verification
+
+A fresh read-only audit was completed against the live PR #739 head and current `main` comparison:
+
+- PR #739 remains open, Draft, unmerged; GitHub reports `mergeable: true`.
+- Exact candidate HEAD: `7301a5c80a3d065ea4e6a006d69d82f306b51892`.
+- Live comparison against `main`: **diverged, 603 commits ahead and 2 behind**; merge base `27f6d9dc271f29584fcb7e960010ca7a49d86a05`.
+- Exact-head PR CI is confirmed **4/4 successful**: BELYBUZ trust-evidence (run 47032521198), V7 security (47032521163), migration SQL (47032521173), and Worker build (47032521363). All four latest-attempt jobs completed successfully on this exact SHA.
+- The compare endpoint reports 214 changed paths; duplicate path entries: 0. Workflow files in the compare inventory: 8 (`.github/workflows/apply-preview-d1-migrations.yml`, `.github/workflows/backup-preview-d1-to-r2-eu.yml`, `.github/workflows/belybuz-clean-trust-evidence-key-rotation.yml`, `.github/workflows/deploy-preview-worker-manual.yml`, `.github/workflows/migration-sql-tests.yml`, `.github/workflows/restore-preview-r2-backup-isolated-test.yml`, `.github/workflows/v7-security-tests.yml`, `.github/workflows/worker-build-validation.yml`). Path uniqueness does not establish semantic deduplication.
+- Open Draft PR search returned the maximum 100 entries and is therefore truncated; it is not an exhaustive inventory. Specifically re-fetched #740–#748 and #752: #740 and #752 are non-mergeable; #741–#748 report mergeable. Their stacked dependencies are not thereby proven safe or independently releasable.
+- Historical green evidence for other PRs remains separate and is not substituted for this exact-head evidence.
+
+No merge, rebase, retarget, repository-settings change, dispatch, migration, deployment, payment, transfer, or production write was performed. The two mainline commits and direct-main-change/revert history remain preserved for a reviewed reconciliation plan. Branch protection remains an administrator-owned P0; this run did not change or independently verify effective rulesets. Continue Draft/sandbox-only work.
