@@ -28,7 +28,8 @@ test("global security audit counters are restricted to the manager role", () => 
 
 test("mission code verification requires presence recorded within the five-minute window", () => {
   const body = bodyOf("securityVerifyCode", "async function securityResendCodes");
-  assert.match(body, /last_presence_at >= datetime\('now', '-5 minutes'\)/);
+  assert.match(body, /last_presence_at >= datetime\('now', \?\)/);
+  assert.match(body, /-\$\{SECURITY_PRESENCE_TTL_SECONDS\} seconds/);
   assert.match(body, /Number\(sec\.presence_fresh\)!==1/);
   assert.match(body, /FRESH_PRESENCE_CHECK_REQUIRED/);
   assert.match(body, /m\.status IN \('confirmed','accepted','in_progress'\)/);
