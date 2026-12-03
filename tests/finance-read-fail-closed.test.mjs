@@ -119,3 +119,13 @@ test("finance reads reject malformed cents, directions and currency codes before
   assert.match(body, /FINANCE_DATA_INVALID/);
   assert.match(body, /\^\[A-Z\]\{3\}\$/);
 });
+
+test("financial aggregate calculations detect integer-cent overflow", () => {
+  const start = source.indexOf("function financeSummaryFromRows(rows,user) {");
+  const end = source.indexOf("\nfunction financeProblemSolution", start);
+  const body = source.slice(start, end);
+  assert.match(body, /Number\.isSafeInteger\(next\)/);
+  assert.match(body, /FINANCE_TOTAL_OVERFLOW/);
+  assert.match(body, /const ledgerBalance = addCents/);
+  assert.match(body, /const platformNet = addCents/);
+});
