@@ -1696,13 +1696,13 @@ async function processActionOutbox(request, env) {
     const payload=row.payload_json?JSON.parse(row.payload_json):{};
     // Provider-dependent actions stay queued until the corresponding adapter/secret is configured.
     const external = ['PSP_REFUND_REVIEW','NOTIFY_CLIENT','SEARCH_REPLACEMENT','RESCHEDULE_MISSION','ASSIGN_REPLACEMENT','MISSION_VERIFY_AND_NOTIFY'].includes(String(row.action_type));
-    if(external) {
-      await env.DB.prepare(`UPDATE action_outbox SET status='WAITING_PROVIDER',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind('External adapter/provider required for final execution.',row.id).run();
-      processed.push({id:row.id,status:'WAITING_PROVIDER',action_type:row.action_type});
-      continue;
-    }
-    await env.DB.prepare(`UPDATE action_outbox SET status='COMPLETED',processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(row.id).run();
-    processed.push({id:row.id,status:'COMPLETED',action_type:row.action_type,payload});
+    const knownInternal=[];
+    const nextStatus=external?'WAITING_PROVIDER':(knownInternal.includes(String(row.action_type))?'COMPLETED':'WAITING_REVIEW');
+    const reason=external?'Dedicated external adapter/provider required.':(nextStatus==='WAITING_REVIEW'?'Unknown action type is quarantined; no implicit completion.':null);
+    const update=await env.DB.prepare(`UPDATE action_outbox SET status=?,last_error=?,processed_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'`)
+      .bind(nextStatus,reason,nextStatus==='COMPLETED'?new Date().toISOString():null,row.id).run();
+    const changed=Number(update.meta?.changes||0)===1;
+    processed.push({id:row.id,status:changed?nextStatus:'ALREADY_CLAIMED_OR_CHANGED',action_type:row.action_type,reason});
   }
   await journal(env,'gerante',gate.auth.user.id,'ACTION_OUTBOX_PROCESSED','system',null,'OK',{count:processed.length});
   return json({ok:true,version:VERSION,processed},200);
