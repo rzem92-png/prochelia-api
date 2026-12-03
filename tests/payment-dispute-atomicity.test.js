@@ -30,6 +30,20 @@ test("runtime payment_disputes DDL includes the actor column required by its tri
   assert.match(table[1],/\bopened_by_user_id\s+TEXT\b/);
 });
 
+test("runtime wallet balances are bound to immutable ledger sums",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_wallet_initial_balance_zero/);
+  assert.match(runtime,/trg_wallet_balance_ledger_only/);
+  assert.match(runtime,/trg_wallet_no_delete/);
+  assert.match(runtime,/PAYMENT_WALLET_BALANCE_LEDGER_MISMATCH/);
+  assert.match(runtime,/SUM\(available_delta_cents\)/);
+  assert.match(runtime,/SUM\(reserved_delta_cents\)/);
+  const migration=readFileSync(new URL("../migrations/0014_wallet_ledger_balance_enforcement.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE INSERT ON wallets/);
+  assert.match(migration,/BEFORE UPDATE ON wallets/);
+  assert.match(migration,/BEFORE DELETE ON wallets/);
+});
+
 test("runtime payment audit is append-only",()=>{
   const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
   assert.match(runtime,/trg_payment_audit_no_update/);
