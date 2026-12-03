@@ -371,6 +371,25 @@ class PaymentMigrationTests(unittest.TestCase):
             self.db.execute("DELETE FROM payment_wallet_ledger WHERE id='ledger-1'")
 
 
+    def test_wallet_ledger_rejects_free_form_entries_and_unbound_payout_reservations(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-scope','user-scope','EUR')")
+        self.db.execute(
+            "INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES(?,?,?,?,?,?)",
+            ("wallet-scope-seed", "wallet-scope-seed", "user-scope", "LEGACY_OPENING", 5000, "EUR")
+        )
+        self.db.executescript((ROOT / "migrations" / "0015_payment_wallet_ledger_scope_guard.sql").read_text(encoding="utf-8"))
+        for statement in (
+            "INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES('free-credit','free-credit','user-scope','MANUAL_ADJUSTMENT',100000,'EUR')",
+            "INSERT INTO payment_wallet_ledger(id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,reserved_delta_cents,currency) VALUES('forged-reserve','forged-reserve','missing-payout','user-scope','PAYOUT_RESERVED',-1000,1000,'EUR')",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WALLET_LEDGER_ENTRY_NOT_AUTHORIZED"):
+                    self.db.execute(statement)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-scope'").fetchone(), (5000,0))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-scope'").fetchone()[0], 1)
+
     def test_loyalty_idempotency_is_actor_scoped_and_retry_safe(self):
         # The operational base schema exists before this additive migration.
         self.db.execute("""
