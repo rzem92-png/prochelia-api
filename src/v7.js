@@ -1399,10 +1399,14 @@ function v7PreMissionCheck({
   }
 
   if (payment) {
-
+    // A caller-supplied payment object is not proof of PSP settlement.
+    // Keep the pre-mission gate closed until server-side verified settlement
+    // evidence is connected to this mission.
     checks.push(
-      v7CheckPayment(
-        payment
+      v7Result(
+        false,
+        { paymentConfirmed: false },
+        "PSP_VERIFIED_SETTLEMENT_REQUIRED"
       )
     );
   }
