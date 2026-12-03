@@ -41,7 +41,7 @@ test("runtime payment accounts stay pending until a verified PSP flow exists",()
   assert.match(migration,/BEFORE INSERT ON payment_accounts/);
   assert.match(migration,/BEFORE UPDATE ON payment_accounts/);
   assert.match(migration,/BEFORE DELETE ON payment_accounts/);
-  const accountCreate=sourceOf("async function createPaymentAccount","async function paymentStatus");
+  const accountCreate=bodyOf("createPaymentAccount","async function paymentStatus");
   assert.match(accountCreate,/PROVIDER_ACCOUNT_ID_NOT_ACCEPTED/);
 });
 
