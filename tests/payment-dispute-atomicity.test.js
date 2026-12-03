@@ -27,6 +27,7 @@ test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
   assert.match(source,/trg_payment_dispute_atomic_hold_audit/);
   assert.match(source,/PAYMENT_DISPUTE_HOLD_ATOMIC_FAILED/);
   assert.match(source,/PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED/);
+  assert.match(source,/PAYMENT_DISPUTE_ACTOR_REQUIRED/);
   assert.match(source,/NEW\.opened_by_user_id/);
   assert.match(source,/user_id=NEW\.opened_by_user_id AND result='OK'/);
 });
