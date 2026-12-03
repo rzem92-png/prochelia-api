@@ -2129,7 +2129,7 @@ async function complaintCreate(request, env) {
     env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
       .bind(copilotLogId,caseId,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode),
     env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
-      .bind(journalId,'copilot',null,'COMPLAINT_AND_CASE_CREATED','operational_case',caseId,'OK',JSON.stringify({complaint_id:complaintId,category,severity}))
+      .bind(journalId,gate.auth.user.role,gate.auth.user.id,'COMPLAINT_AND_CASE_CREATED','operational_case',caseId,'OK',JSON.stringify({complaint_id:complaintId,category,severity}))
   ]);
   if(!Array.isArray(writes)||writes.length!==4||writes.some(x=>x?.success!==true||Number(x?.meta?.changes||0)!==1)){
     console.error('COMPLAINT_CASE_CREATION_ATOMIC_BATCH_FAILED');
