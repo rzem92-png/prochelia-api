@@ -1,7 +1,7 @@
 const BASE_RESERVATION_KEYS = ["reservationId", "idempotencyKey", "fingerprint", "tenantId", "ownerId", "estimate", "expiresAtMs", "status", "version"];
 const ACTUAL_KEYS = ["costMinor", "units", "durationSeconds", "currency"];
 const FINGERPRINT = /^[a-f0-9]{64}$/i;
-const CONTROL_CHARACTERS = /[\\u0000-\\u0020\\u007f]/;
+const CONTROL_CHARACTERS = /[\u0000-\u0020\u007f]/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 const intrinsicArrayIsArray = Array.isArray;
 const intrinsicGetPrototypeOf = Object.getPrototypeOf;
