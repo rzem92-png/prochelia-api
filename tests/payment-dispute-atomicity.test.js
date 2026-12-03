@@ -17,7 +17,7 @@ test("dispute request is a single conditional insert with actor-bound ownership"
   assert.match(body,/INSERT INTO payment_disputes/);
   assert.match(body,/FROM payment_transactions tx/);
   assert.match(body,/tx\.status='paid'/);
-  assert.match(body,/(\?='gerante' OR tx\.client_id=\?)/);
+  assert.match(body,/(\?='gerante' OR EXISTS \([\s\S]*FROM clients dispute_client[\s\S]*dispute_client\.id=tx\.client_id AND dispute_client\.user_id=\?[\s\S]*\)\))/);
   assert.match(body,/opened_by_user_id/);
   assert.doesNotMatch(body,/DB\.batch/);
   assert.doesNotMatch(body,/UPDATE payment_transactions/);
