@@ -3202,23 +3202,29 @@ async function financeRowsForUser(env, user) {
 
 function financeSummaryFromRows(rows,user) {
   const role=String(user.role||'').toUpperCase();
+  const addCents=(total,value)=>{
+    const next=total+Number(value||0);
+    if(!Number.isSafeInteger(next)) throw new Error('FINANCE_TOTAL_OVERFLOW');
+    return next;
+  };
   let gross=0, refunds=0, commission=0, psp=0, netIntervenant=0, count=0;
   for(const x of rows.payments){
     if(String(x.status||'').toLowerCase()==='failed') continue;
-    gross += Number(x.gross_cents||0);
-    refunds += Number(x.refund_cents||0);
-    commission += Number(x.commission_cents||0);
-    psp += Number(x.provider_fee_cents||0);
-    netIntervenant += Number(x.net_intervenant_cents||0);
+    gross=addCents(gross,x.gross_cents);
+    refunds=addCents(refunds,x.refund_cents);
+    commission=addCents(commission,x.commission_cents);
+    psp=addCents(psp,x.provider_fee_cents);
+    netIntervenant=addCents(netIntervenant,x.net_intervenant_cents);
     count++;
   }
   let ledgerIn=0, ledgerOut=0;
   for(const x of rows.ledger){
     const n=Number(x.amount_cents||0);
-    if(String(x.direction).toUpperCase()==='OUT') ledgerOut+=n; else ledgerIn+=n;
+    if(String(x.direction).toUpperCase()==='OUT') ledgerOut=addCents(ledgerOut,n); else ledgerIn=addCents(ledgerIn,n);
   }
-  const clientNet = gross-refunds;
-  const platformNet = gross-refunds-commission-psp;
+  const clientNet = addCents(gross,-refunds);
+  const platformNet = addCents(addCents(clientNet,-commission),-psp);
+  const ledgerBalance = addCents(ledgerIn,-ledgerOut);
   return {
     role,
     transactions:count,
@@ -3230,7 +3236,7 @@ function financeSummaryFromRows(rows,user) {
     client_net_cents:clientNet, client_net_eur:financeMoney(clientNet),
     platform_net_cents:platformNet, platform_net_eur:financeMoney(platformNet),
     manual_ledger_in_cents:ledgerIn, manual_ledger_out_cents:ledgerOut,
-    manual_ledger_balance_cents:ledgerIn-ledgerOut
+    manual_ledger_balance_cents:ledgerBalance
   };
 }
 
