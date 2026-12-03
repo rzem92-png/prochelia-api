@@ -1551,7 +1551,10 @@ async function openPaymentDispute(request, env) {
         )
         AND tx.status='paid'
         AND ? <= tx.gross_cents
-        AND (?='gerante' OR tx.client_id=?)
+        AND (?='gerante' OR EXISTS (
+          SELECT 1 FROM clients dispute_client
+          WHERE dispute_client.id=tx.client_id AND dispute_client.user_id=?
+        ))
       LIMIT 1`)
       .bind(id,auth.user.id,reason,amount,missionId,amount,auth.user.role,auth.user.id).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
