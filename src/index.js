@@ -977,7 +977,8 @@ async function ensurePaymentSchema(env) {
         SELECT CASE WHEN NOT EXISTS (
           SELECT 1 FROM payment_audit
           WHERE id='payment-dispute:'||NEW.id
-            AND transaction_id=NEW.transaction_id AND result='OK'
+            AND transaction_id=NEW.transaction_id
+            AND user_id=NEW.opened_by_user_id AND result='OK'
         ) THEN RAISE(ABORT,'PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED') END;
       END`,
     `CREATE TRIGGER IF NOT EXISTS trg_payout_request_atomic_ledger_audit
