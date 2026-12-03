@@ -27,6 +27,7 @@ for (const path of workflows) {
     assert.match(source, /workflow_dispatch:/);
     assert.match(source, /exit 1/);
     assert.match(source, /permissions:\n  contents: read/);
-    assert.doesNotMatch(source, /secrets\.|CLOUDFLARE_API_TOKEN|wrangler|curl\s|aws s3|d1 execute|r2 bucket create|workflow_run:|schedule:/i);
+    assert.doesNotMatch(source, /secrets\.|CLOUDFLARE_API_TOKEN|wrangler|curl\s|aws s3|d1 execute|r2 bucket create|push:|pull_request(?:_target)?:|workflow_run:|repository_dispatch:|workflow_call:|schedule:/i);
+    assert.doesNotMatch(source, /^\s*uses:/m, "hard-stop workflows must not execute third-party actions");
   });
 }
