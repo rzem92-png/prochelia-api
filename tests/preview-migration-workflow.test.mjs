@@ -120,11 +120,16 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
     readFile(new URL("../.github/workflows/verify-restore-v2-integrity.yml", import.meta.url), "utf8"),
     readFile(new URL("../.github/workflows/restore-production-backup-isolated-test.yml", import.meta.url), "utf8")
   ]);
-  const previewName = "prochelia-preview-eu-2026-11-17";
   const previewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
-  assert.ok(restore.includes(`database=${previewName}`));
-  assert.ok(restoreV2.includes(`database=${previewName}`));
-  for (const candidate of [restore, restoreV2, verify, verifyV2, productionRestore]) {
+  for (const [name, candidate] of [["legacy restore", restore], ["legacy restore v2", restoreV2]]) {
+    assert.match(candidate, /HARD STOP/);
+    assert.match(candidate, /exit 1/);
+    assert.doesNotMatch(candidate, /secrets\\./);
+    assert.doesNotMatch(candidate, /wrangler@4 d1 (?:export|execute)/);
+    assert.doesNotMatch(candidate, /gh run download/);
+    assert.ok(candidate.includes("No restore"), `${name} must explicitly report that no restore was attempted`);
+  }
+  for (const candidate of [verify, verifyV2, productionRestore]) {
     assert.ok(candidate.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
   }
 });
