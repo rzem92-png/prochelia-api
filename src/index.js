@@ -2661,18 +2661,46 @@ async function scoreClients(request, env) {
 async function loyaltyUpdate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env);
-  const b=await readJson(request)||{}; if(!b.client_id&&!b.company_id)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
-  const points=Math.max(-100000,Math.min(100000,Number(b.points||0)));
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,metadata_json) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,b.client_id||null,b.company_id||null,b.event_type||'MANUAL',points,Number(b.amount_cents||0),JSON.stringify(b)).run();
-  const existing=await env.DB.prepare('SELECT * FROM loyalty_balances WHERE client_id IS ? AND company_id IS ? LIMIT 1').bind(b.client_id||null,b.company_id||null).first();
-  const total=Number(existing?.points||0)+points;
-  const tier=total>=1000?'PLATINUM':total>=500?'GOLD':total>=200?'SILVER':'STANDARD';
-  if(existing) await env.DB.prepare(`UPDATE loyalty_balances SET points=?,tier=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(total,tier,existing.id).run();
-  else await env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier) VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),b.client_id||null,b.company_id||null,total,tier).run();
-  await journal(env,'gerante',gate.auth.user.id,'LOYALTY_UPDATED','client',b.client_id||b.company_id,'OK',{points,tier});
-  return json({ok:true,version:VERSION,points:total,tier});
+  const b=await readJson(request)||{};
+  const clientId=clean(b.client_id)||null,companyId=clean(b.company_id)||null;
+  if(!clientId&&!companyId)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
+  const pointsInput=b.points===undefined?0:Number(b.points);
+  const amountInput=b.amount_cents===undefined?0:Number(b.amount_cents);
+  if(!Number.isSafeInteger(pointsInput)||pointsInput < -100000||pointsInput > 100000||
+     !Number.isSafeInteger(amountInput)||amountInput<0)
+    return json({ok:false,error:'INVALID_LOYALTY_ADJUSTMENT',version:VERSION},400);
+  const points=pointsInput,id=crypto.randomUUID(),balanceId=crypto.randomUUID(),journalId=crypto.randomUUID();
+  const eventType=clean(b.event_type)||'MANUAL';
+  const metadata={source:'authenticated-api',actor_role:gate.auth.user.role};
+  const results=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO loyalty_events(id,client_id,company_id,event_type,points,amount_cents,metadata_json) VALUES(?,?,?,?,?,?,?)`)
+      .bind(id,clientId,companyId,eventType,points,amountInput,JSON.stringify(metadata)),
+    env.DB.prepare(`INSERT INTO loyalty_balances(id,client_id,company_id,points,tier)
+      SELECT ?,?,?,0,'STANDARD'
+      WHERE NOT EXISTS (SELECT 1 FROM loyalty_balances WHERE client_id IS ? AND company_id IS ?)`)
+      .bind(balanceId,clientId,companyId,clientId,companyId),
+    env.DB.prepare(`UPDATE loyalty_balances SET points=points+?,
+      tier=CASE WHEN points+?>=1000 THEN 'PLATINUM' WHEN points+?>=500 THEN 'GOLD'
+        WHEN points+?>=200 THEN 'SILVER' ELSE 'STANDARD' END,
+      updated_at=CURRENT_TIMESTAMP
+      WHERE id=(SELECT id FROM loyalty_balances WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1)`)
+      .bind(points,points,points,points,clientId,companyId),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,gate.auth.user.role,gate.auth.user.id,'LOYALTY_UPDATED','loyalty_balance',clientId||companyId,'OK',JSON.stringify({points,event_id:id}))
+  ]);
+  if(!Array.isArray(results)||results.length!==4||results.some(r=>r?.success!==true)||
+     Number(results[0]?.meta?.changes||0)!==1||
+     ![0,1].includes(Number(results[1]?.meta?.changes||0))||
+     Number(results[2]?.meta?.changes||0)!==1||
+     Number(results[3]?.meta?.changes||0)!==1){
+    console.error('LOYALTY_UPDATE_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'LOYALTY_UPDATE_UNAVAILABLE',version:VERSION},503);
+  }
+  const balance=await env.DB.prepare(`SELECT points,tier FROM loyalty_balances
+    WHERE client_id IS ? AND company_id IS ? ORDER BY rowid LIMIT 1`).bind(clientId,companyId).first();
+  if(!balance||!Number.isSafeInteger(Number(balance.points)))
+    return json({ok:false,error:'LOYALTY_BALANCE_UNAVAILABLE',version:VERSION},503);
+  return json({ok:true,version:VERSION,points:Number(balance.points),tier:balance.tier});
 }
 
 async function qualityCreate(request, env) {
