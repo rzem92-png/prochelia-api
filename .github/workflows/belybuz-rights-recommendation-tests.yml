@@ -94,7 +94,10 @@ on:
       - "docs/belybuz/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight-v0.1.md"
 
       - "src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-signature-preflight.js"
-      - "tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs"
+      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-policy-binding-preflight.js"
+      - "tests/belybuz-rights-outbox-transaction-receipt-policy-binding-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-policy-binding-preflight-v0.1.md"
+      - "tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs tests/belybuz-rights-outbox-transaction-receipt-policy-binding-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-signature-preflight-v0.1.md"
   push:
     branches:
@@ -130,6 +133,7 @@ on:
       - "belybuz/trust-anchor-revocation-bundle-clean-20261203"
 
       - "belybuz/transaction-receipt-signature-clean-v3-20261203"
+      - "belybuz/transaction-receipt-policy-binding-clean-successor-v2-20261203"
     paths:
       - "docs/belybuz/creator-data-rights-outbox-receipt-canonical-fingerprint-preflight-v0.1.md"
       - "tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs"
@@ -224,6 +228,9 @@ on:
       - "tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-trust-anchor-revocation-bundle-preflight-v0.1.md"
       - "src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-signature-preflight.js"
+      - "src/belybuz/orbit/creator-data-rights-outbox-transaction-receipt-policy-binding-preflight.js"
+      - "tests/belybuz-rights-outbox-transaction-receipt-policy-binding-preflight.test.mjs"
+      - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-policy-binding-preflight-v0.1.md"
       - "tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs"
       - "docs/belybuz/creator-data-rights-outbox-transaction-receipt-signature-preflight-v0.1.md"
 permissions:
