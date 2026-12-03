@@ -836,6 +836,25 @@ async function ensurePaymentSchema(env) {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_account_pending_only_insert
+      BEFORE INSERT ON payment_accounts
+      WHEN NEW.provider_account_id IS NOT NULL
+        OR NEW.status<>'pending'
+        OR NEW.onboarding_status<>'required'
+        OR NEW.payouts_enabled<>0
+        OR NEW.charges_enabled<>0
+        OR NEW.currency<>'EUR'
+      BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_ACCOUNT_REQUIRES_VERIFIED_PROVIDER_FLOW');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_account_no_update
+      BEFORE UPDATE ON payment_accounts BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_ACCOUNT_IMMUTABLE_UNTIL_VERIFIED_WEBHOOK');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_account_no_delete
+      BEFORE DELETE ON payment_accounts BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_ACCOUNT_IMMUTABLE_UNTIL_VERIFIED_WEBHOOK');
+      END`,
     `CREATE TABLE IF NOT EXISTS wallets (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, currency TEXT NOT NULL DEFAULT 'EUR',
       available_cents INTEGER NOT NULL DEFAULT 0, pending_cents INTEGER NOT NULL DEFAULT 0,
@@ -1258,6 +1277,7 @@ async function paymentOnboard(request, env) {
   const body = await readJson(request);
   const provider = paymentProvider(env);
   const accountId = clean(body?.provider_account_id) || null;
+  if (accountId) return json({ok:false,error:'PROVIDER_ACCOUNT_ID_NOT_ACCEPTED',version:VERSION,write_enabled:false},400);
   const existing = await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if (existing) return json({ok:true,version:VERSION,account:existing,action:'REUSE_EXISTING'},200);
   const id=crypto.randomUUID();
