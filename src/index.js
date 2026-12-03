@@ -989,10 +989,9 @@ export async function reservePayoutAtomically(env, input) {
       FROM wallets w
       WHERE w.id=? AND w.user_id=? AND w.currency='EUR' AND w.available_cents>=?
         AND EXISTS (SELECT 1 FROM payout_requests p WHERE p.id=? AND p.user_id=? AND p.idempotency_key=?)
-        AND NOT EXISTS (SELECT 1 FROM payment_wallet_ledger l WHERE l.idempotency_key=?)
     `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,-amountCents,amountCents,
       JSON.stringify({amount_cents:amountCents,mode}),walletId,userId,amountCents,
-      payoutId,userId,idempotencyKey,ledgerKey),
+      payoutId,userId,idempotencyKey),
     env.DB.prepare(`INSERT OR IGNORE INTO payment_audit
       (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
       SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
@@ -1026,6 +1025,9 @@ async function payoutRequest(request, env) {
     if (Number(existing.amount_cents) !== amount || existing.mode !== mode) {
       return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
     }
+    const ledger = await env.DB.prepare('SELECT id FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? LIMIT 1')
+      .bind(`payout-reserve:${idem}`,existing.id,auth.user.id).first();
+    if (!ledger) return json({ok:false,error:'PAYOUT_LEDGER_INTEGRITY_FAILURE',version:VERSION,retryable:false},503);
     return json({ok:true,version:VERSION,idempotent_replay:true,payout:existing},200);
   }
   const account = await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
@@ -1053,6 +1055,9 @@ async function payoutRequest(request, env) {
       if (Number(sameOwner.amount_cents) !== amount || sameOwner.mode !== mode) {
         return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
       }
+      const ledger = await env.DB.prepare('SELECT id FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? LIMIT 1')
+        .bind(`payout-reserve:${idem}`,sameOwner.id,auth.user.id).first();
+      if (!ledger) return json({ok:false,error:'PAYOUT_LEDGER_INTEGRITY_FAILURE',version:VERSION,retryable:false},503);
       return json({ok:true,version:VERSION,idempotent_replay:true,payout:sameOwner},200);
     }
     const collision = await env.DB.prepare('SELECT 1 AS used FROM payout_requests WHERE idempotency_key=? LIMIT 1').bind(idem).first();
