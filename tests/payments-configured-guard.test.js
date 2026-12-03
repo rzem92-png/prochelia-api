@@ -46,7 +46,7 @@ test("webhook event identity cannot be reused across providers or payloads", () 
 
 test("payment onboarding fails closed before schema or wallet writes without a PSP adapter", () => {
   const start = source.indexOf("async function paymentOnboard(");
-  const end = source.indexOf("\\nasync function paymentStatus(", start + 1);
+  const end = source.indexOf("\nasync function paymentStatus(", start + 1);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
@@ -57,7 +57,7 @@ test("payment onboarding fails closed before schema or wallet writes without a P
 
 test("disabled payment status returns before schema initialization or wallet creation", () => {
   const start = source.indexOf("async function paymentStatus(");
-  const end = source.indexOf("\\nasync function createMissionPayment(", start + 1);
+  const end = source.indexOf("\nasync function createMissionPayment(", start + 1);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
