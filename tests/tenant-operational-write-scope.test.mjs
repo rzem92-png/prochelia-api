@@ -44,3 +44,16 @@ test("complaints derive tenant identity and mission from the authenticated scope
   assert.match(complaint, /clientType=gate\.auth\.user\.role==='entreprise'\?'B2B':'B2C'/);
   assert.doesNotMatch(complaint, /b\.(client_id|company_id|intervenant_id)/);
 });
+
+test("complaint and linked operational case are persisted in one atomic D1 batch",()=>{
+  const complaint=bodyOf("complaintCreate","setPhase");
+  assert.match(complaint,/await ensureConsolidatedSchema\(env\); await ensureOperationalSchema\(env\)/);
+  assert.match(complaint,/env\.DB\.batch\(\[/);
+  assert.match(complaint,/INSERT INTO complaints\([\s\S]*resolution_case_id/);
+  assert.match(complaint,/INSERT INTO operational_cases/);
+  assert.match(complaint,/INSERT INTO copilot_log/);
+  assert.match(complaint,/INSERT INTO activity_journal/);
+  assert.doesNotMatch(complaint,/new Request\(/);
+  assert.doesNotMatch(complaint,/UPDATE complaints SET resolution_case_id/);
+  assert.match(complaint,/COMPLAINT_CASE_CREATION_ATOMIC_BATCH_FAILED/);
+});
