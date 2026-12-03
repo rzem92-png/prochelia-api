@@ -42,3 +42,13 @@ test("support case closure uses a compare-and-set status transition", () => {
   assert.match(resolveBody, /WHERE id=\? AND status=\?/);
   assert.match(resolveBody, /CASE_STATE_CONFLICT/);
 });
+
+test("support incident severity is allowlisted and malformed resolution rules fail closed", () => {
+  const createStart = source.indexOf("async function supportCreate(");
+  const createEnd = source.indexOf("\nasync function supportAutoResolve(", createStart);
+  const body = source.slice(createStart, createEnd);
+  assert.match(body, /\['CRITICAL','HIGH','MEDIUM','LOW'\]\.includes\(requestedSeverity\)/);
+  assert.match(body, /: 'HIGH'/);
+  assert.match(body, /manager_review_required/);
+  assert.match(body, /catch\(_\)/);
+});
