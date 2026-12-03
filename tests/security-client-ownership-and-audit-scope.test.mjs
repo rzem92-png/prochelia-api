@@ -69,3 +69,13 @@ test("login and bootstrap use stricter per-IP rate limits than general writes", 
   assert.match(body, /path === '\/api\/auth\/bootstrap' \? 5/);
   assert.match(body, /sensitive \? 20 : 120/);
 });
+
+test("browser writes require an explicit CORS_ORIGIN allowlist with no legacy fallback", () => {
+  const start = source.indexOf("function securityOriginAllowed(request,env)");
+  const end = source.indexOf("\n\n", start + 1);
+  assert.notEqual(start, -1);
+  const body = source.slice(start, end);
+  assert.match(body, /if\(!configured\) return false/);
+  assert.match(body, /configured\.split\(', '\)/);
+  assert.doesNotMatch(body, /prochelia\.pages\.dev/);
+});
