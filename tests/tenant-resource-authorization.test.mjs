@@ -161,3 +161,50 @@ test("session revocation by logout (session row deletion) and disabled user deny
   assert.equal(await readTenantResource(d1, { ...base, resourceId: "a1" }), null, "inactive account cannot read even with a session row");
   assert.deepEqual(await listTenantResources(d1, { ...base }), { items: [], nextCursor: null }, "inactive account cannot list");
 });
+
+
+test("tenant authorization remains correct when mutable RegExp, Array and Set prototype methods are poisoned", async () => {
+  const { d1 } = makeD1();
+  const original = {
+    regexpTest: RegExp.prototype.test,
+    some: Array.prototype.some,
+    includes: Array.prototype.includes,
+    map: Array.prototype.map,
+    slice: Array.prototype.slice,
+    setHas: Set.prototype.has,
+    setAdd: Set.prototype.add,
+    setValues: Set.prototype.values
+  };
+  let single;
+  let listed;
+  try {
+    const poison = () => { throw new Error("POISONED_BUILTIN_DISPATCH"); };
+    RegExp.prototype.test = poison;
+    Array.prototype.some = poison;
+    Array.prototype.includes = poison;
+    Array.prototype.map = poison;
+    Array.prototype.slice = poison;
+    Set.prototype.has = poison;
+    Set.prototype.add = poison;
+    Set.prototype.values = poison;
+
+    single = await readTenantResource(d1, {
+      ...base, resourceId: "a1", requiredRoles: ["OWNER"]
+    });
+    listed = await listTenantResources(d1, {
+      ...base, limit: 2, requiredRoles: ["OWNER"]
+    });
+  } finally {
+    RegExp.prototype.test = original.regexpTest;
+    Array.prototype.some = original.some;
+    Array.prototype.includes = original.includes;
+    Array.prototype.map = original.map;
+    Array.prototype.slice = original.slice;
+    Set.prototype.has = original.setHas;
+    Set.prototype.add = original.setAdd;
+    Set.prototype.values = original.setValues;
+  }
+  assert.deepEqual(single, { id: "a1", tenant_id: "t1", title: "A-1" });
+  assert.deepEqual(listed.items.map(row => row.id), ["a1", "a2"]);
+  assert.equal(listed.nextCursor, "a2");
+});
