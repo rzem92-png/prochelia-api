@@ -43,3 +43,26 @@ test("webhook event identity cannot be reused across providers or payloads", () 
   assert.match(source, /WEBHOOK_EVENT_ID_PAYLOAD_CONFLICT/);
   assert.match(source, /WEBHOOK_DEDUP_STATE_UNAVAILABLE/);
 });
+
+test("payment onboarding fails closed before schema or wallet writes without a PSP adapter", () => {
+  const start = source.indexOf("async function paymentOnboard(");
+  const end = source.indexOf("\\nasync function paymentStatus(", start + 1);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const body = source.slice(start, end);
+  const guard = body.indexOf("if (!paymentsConfigured(env))");
+  const schema = body.indexOf("await ensurePaymentSchema(env)");
+  assert.ok(guard >= 0 && schema > guard);
+});
+
+test("disabled payment status returns before schema initialization or wallet creation", () => {
+  const start = source.indexOf("async function paymentStatus(");
+  const end = source.indexOf("\\nasync function createMissionPayment(", start + 1);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const body = source.slice(start, end);
+  const guard = body.indexOf("if (!paymentsConfigured(env))");
+  const schema = body.indexOf("await ensurePaymentSchema(env)");
+  assert.ok(guard >= 0 && schema > guard);
+  assert.match(body.slice(guard, schema), /wallet:null/);
+});
