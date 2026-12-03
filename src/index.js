@@ -2103,6 +2103,7 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const b=await readJson(request)||{};
   const category=clean(b.category),missionId=clean(b.mission_id)||null;
   const severity=String(b.severity||'LOW').toUpperCase(),description=String(b.description||'');
@@ -2110,19 +2111,31 @@ async function complaintCreate(request, env) {
   if(category.length>80||description.length>5000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_COMPLAINT',version:VERSION},400);
   const scope=await resolveOperationalActorScope(env,gate.auth,missionId);
   if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
-  const clientType=gate.auth.user.role==='entreprise'?'B2B':'B2C';
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(id,clientType,scope.client_id,scope.company_id,scope.mission_id,category,severity,description||null).run();
+
+  // Complaint, linked operational case, Copilot recommendation and audit
+  // are one D1 batch: never leave an orphan complaint or an orphan case.
+  const complaintId=crypto.randomUUID(),caseId=crypto.randomUUID();
+  const copilotLogId=crypto.randomUUID(),journalId=crypto.randomUUID();
   const caseType=SIMPLE_CASES.has(category)?category:'reclamation_client';
-  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({
-    case_type:caseType,client_id:scope.client_id,company_id:scope.company_id,
-    intervenant_id:scope.intervenant_id,mission_id:scope.mission_id,
-    description,impact_level:severity,context:{complaint_id:id}
-  })});
-  const caseResponse=await createOperationalCase(fakeReq,env);const caseJson=await caseResponse.json();
-  if(caseJson.case_id)await env.DB.prepare('UPDATE complaints SET resolution_case_id=? WHERE id=?').bind(caseJson.case_id,id).run();
-  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null,status:'OPEN'},201);
+  const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
+  const suggested=await copilotRecommend(env,{caseType,impact:severity,phase,context:{complaint_id:complaintId}});
+  const rec={...suggested,mode:'MANAGER_APPROVAL',solution:{...(suggested.solution||{}),automatic:false,requires_manager:true}};
+  const clientType=gate.auth.user.role==='entreprise'?'B2B':'B2C';
+  const writes=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(complaintId,clientType,scope.client_id,scope.company_id,scope.mission_id,category,severity,description||null,caseId),
+    env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(caseId,caseType,'API',phase,CASE_PRIORITIES[severity]||10,'OPEN',rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,severity,description||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(rec),1),
+    env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
+      .bind(copilotLogId,caseId,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(journalId,'copilot',null,'COMPLAINT_AND_CASE_CREATED','operational_case',caseId,'OK',JSON.stringify({complaint_id:complaintId,category,severity}))
+  ]);
+  if(!Array.isArray(writes)||writes.length!==4||writes.some(x=>x?.success!==true||Number(x?.meta?.changes||0)!==1)){
+    console.error('COMPLAINT_CASE_CREATION_ATOMIC_BATCH_FAILED');
+    return json({ok:false,error:'COMPLAINT_CREATION_UNAVAILABLE',version:VERSION},503);
+  }
+  return json({ok:true,version:VERSION,complaint_id:complaintId,resolution_case_id:caseId,copilot:rec,status:'OPEN'},201);
 }
 
 async function setPhase(request, env) {
