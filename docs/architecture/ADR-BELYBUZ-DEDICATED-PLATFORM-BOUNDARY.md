@@ -135,3 +135,19 @@ A fresh read-only comparison was performed against the live `main` ref and the o
 - Preserve the two mainline commits and the direct-main-change/revert history. No automatic rebase, retarget, merge, or history rewrite is authorized by this audit.
 
 The repository branch-protection evidence recorded above remains an unresolved administrator-owned P0. This refresh does not modify repository settings or authorize any operational side effect.
+
+
+## Audit addendum — 2026-12-03 05:04 CET exact-head refresh
+
+Fresh read-only audit against the live `main` ref and current PR metadata:
+
+- PR #739 is open, Draft, unmerged; GitHub currently reports `mergeable: true`.
+- Exact candidate HEAD: `ca737644c7631f2759f6aa4af7b64b160a7d1e75`.
+- Live `main` comparison reports **diverged: 602 commits ahead, 2 commits behind**. Merge base remains `27f6d9dc271f29584fcb7e960010ca7a49d86a05`.
+- Exact-head PR workflows for this SHA are 4/4 successful: BELYBUZ trust-evidence (run 47024156677), Worker build (47024150531), migration SQL (47024150702), and V7 security (47024150548). These results apply only to this exact SHA.
+- Complete paginated changed-file inventory: 214 paths, zero duplicate path entries, eight workflow files. This is not proof of semantic deduplication.
+- Open Drafts explicitly reviewed in this run: #739–#748 and #752. #740 and #752 are non-mergeable; #741–#748 report mergeable, but their stacked dependencies still require independent review.
+- Historical #657–#690 evidence supplied in project context is not treated as current CI evidence for #739.
+- The previous addendum's candidate SHA and ahead count are superseded by this refresh.
+
+No rebase, retarget, merge, repository-settings change, dispatch, migration, deployment, payment, or production write was performed. The two mainline commits and direct-main-change/revert history must remain preserved for a reviewed reconciliation plan. Branch protection remains an administrator-owned P0; prior observed settings were disabled and must be rechecked by an authorized administrator before any release consideration.
