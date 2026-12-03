@@ -64,6 +64,17 @@ test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
 });
 
 
+test("runtime dispute schema freezes dispute rows until atomic resolution exists",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payment_dispute_no_update/);
+  assert.match(runtime,/trg_payment_dispute_no_delete/);
+  assert.match(runtime,/PAYMENT_DISPUTE_IMMUTABLE/);
+  const migration=readFileSync(new URL("../migrations/0010_payment_dispute_immutable_until_atomic_resolution.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE UPDATE ON payment_disputes/);
+  assert.match(migration,/BEFORE DELETE ON payment_disputes/);
+  assert.match(migration,/PAYMENT_DISPUTE_IMMUTABLE/);
+});
+
 test("dispute actor column is introduced by the additive migration before trigger use",()=>{
   const migration=readFileSync(new URL("../migrations/0006_payment_dispute_atomicity.sql",import.meta.url),"utf8");
   assert.match(migration,/ALTER TABLE payment_disputes ADD COLUMN opened_by_user_id TEXT/);
