@@ -5,7 +5,9 @@ test("payment dispute and manual settlement routes remain fail-closed pending PS
   const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(source, /PSP_VERIFIED_SETTLEMENT_REQUIRED/);
   assert.match(source, /PSP_DISPUTE_SETTLEMENT_REQUIRED/);
-  assert.match(source, /auth\.user\.role === 'client' && tx\.client_id !== auth\.user\.id/);
-  assert.match(source, /amount > Number\(tx\.gross_cents \|\| 0\)/);
-  assert.match(source, /WHERE id=\? AND status='paid'/);
+  assert.match(source, /\(\?='gerante' OR tx\.client_id=\?\)/);
+  assert.match(source, /AND \? <= tx\.gross_cents/);
+  assert.match(source, /WHERE id=NEW\.transaction_id AND status='paid'/);
+  assert.match(source, /PAYMENT_DISPUTE_HOLD_ATOMIC_FAILED/);
+  assert.match(source, /PAYMENT_DISPUTE_AUDIT_ATOMIC_FAILED/);
 });
