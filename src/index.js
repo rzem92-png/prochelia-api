@@ -655,10 +655,12 @@ export async function consumeMissionSecurityCode(env, securityId, purpose, expec
   let missionUpdate, securityUpdate;
   if (purpose === 'ARRIVAL') {
     missionUpdate = env.DB.prepare(`UPDATE missions SET status='in_progress',updated_at=CURRENT_TIMESTAMP
-      WHERE id=(SELECT mission_id FROM mission_security WHERE id=? AND status='prepared'
-        AND arrival_used_at IS NULL AND arrival_code_hash=?
+      WHERE id=(SELECT ms.mission_id FROM mission_security ms WHERE ms.id=? AND ms.status='prepared'
+        AND ms.arrival_used_at IS NULL AND ms.arrival_code_hash=?
         AND julianday(arrival_expires_at)>julianday('now')
-        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now')))
+        AND (ms.locked_until IS NULL OR julianday(ms.locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions current_mission WHERE current_mission.id=ms.mission_id
+          AND current_mission.client_id=ms.client_id AND current_mission.intervenant_id=ms.intervenant_id))
       AND status IN ('confirmed','accepted','in_progress')`).bind(securityId,expectedHash);
     securityUpdate = env.DB.prepare(`UPDATE mission_security SET arrival_used_at=CURRENT_TIMESTAMP,
       arrival_started_at=CURRENT_TIMESTAMP,status='in_progress',updated_at=CURRENT_TIMESTAMP
@@ -670,10 +672,12 @@ export async function consumeMissionSecurityCode(env, securityId, purpose, expec
           AND m.status='in_progress')`).bind(securityId,expectedHash);
   } else if (purpose === 'END') {
     missionUpdate = env.DB.prepare(`UPDATE missions SET status='completed',updated_at=CURRENT_TIMESTAMP
-      WHERE id=(SELECT mission_id FROM mission_security WHERE id=? AND status='in_progress'
-        AND end_used_at IS NULL AND end_code_hash=?
+      WHERE id=(SELECT ms.mission_id FROM mission_security ms WHERE ms.id=? AND ms.status='in_progress'
+        AND ms.end_used_at IS NULL AND ms.end_code_hash=?
         AND julianday(end_expires_at)>julianday('now')
-        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now')))
+        AND (ms.locked_until IS NULL OR julianday(ms.locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions current_mission WHERE current_mission.id=ms.mission_id
+          AND current_mission.client_id=ms.client_id AND current_mission.intervenant_id=ms.intervenant_id))
       AND status='in_progress'`).bind(securityId,expectedHash);
     securityUpdate = env.DB.prepare(`UPDATE mission_security SET end_used_at=CURRENT_TIMESTAMP,
       ended_at=CURRENT_TIMESTAMP,status='completed',updated_at=CURRENT_TIMESTAMP
