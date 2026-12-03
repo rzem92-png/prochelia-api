@@ -662,12 +662,12 @@ async function securityPresence(request, env) {
   const body=await readJson(request),missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
   const sec=await env.DB.prepare(`SELECT ms.*,
-      CASE WHEN ms.last_presence_at >= datetime('now', '-5 minutes') THEN 1 ELSE 0 END AS presence_fresh
+      CASE WHEN ms.last_presence_at >= datetime('now', ?) THEN 1 ELSE 0 END AS presence_fresh
     FROM mission_security ms
     INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
       AND m.status IN ('confirmed','accepted','in_progress')
     INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
-    WHERE ms.mission_id=? LIMIT 1`).bind(auth.user.id,missionId).first();
+    WHERE ms.mission_id=? LIMIT 1`).bind(`-${SECURITY_PRESENCE_TTL_SECONDS} seconds`,auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   const device=await deviceHash(request,auth.user.id);
   await env.DB.prepare(`INSERT INTO trusted_devices (id,user_id,device_hash,expires_at) VALUES (?,?,?,datetime('now',?))
@@ -736,10 +736,13 @@ async function securityVerifyCode(request, env) {
   await ensureSecuritySchema(env);
   const body=await readJson(request),missionId=clean(body?.mission_id),purpose=clean(body?.purpose),code=clean(body?.code);
   if(!missionId||!['ARRIVAL','END'].includes(purpose)||!/^[0-9]{6}$/.test(code)) return json({ok:false,error:'INVALID_SECURITY_CODE_REQUEST',version:VERSION},400);
-  const sec=await env.DB.prepare(`SELECT ms.* FROM mission_security ms
+  const sec=await env.DB.prepare(`SELECT ms.*,
+      CASE WHEN ms.last_presence_at >= datetime('now', ?) THEN 1 ELSE 0 END AS presence_fresh
+    FROM mission_security ms
     INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
+      AND m.status IN ('confirmed','accepted','in_progress')
     INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
-    WHERE ms.mission_id=? LIMIT 1`).bind(auth.user.id,missionId).first();
+    WHERE ms.mission_id=? LIMIT 1`).bind(`-${SECURITY_PRESENCE_TTL_SECONDS} seconds`,auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   if(!await requireVerifiedIntervenant(env,auth.user.id)){
     await securityAudit(env,'SECURITY_IDENTITY_RECHECK_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{});
