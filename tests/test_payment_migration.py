@@ -155,6 +155,7 @@ class PaymentMigrationTests(unittest.TestCase):
 
 
     def test_loyalty_idempotency_is_actor_scoped_and_retry_safe(self):
+        # The operational base schema exists before this additive migration.
         self.db.execute("""
             CREATE TABLE loyalty_events (
               id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, event_type TEXT NOT NULL,
