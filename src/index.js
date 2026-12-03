@@ -3695,6 +3695,48 @@ async function supportCreate(request,env){
   const requestedSeverity=String(b.severity||'HIGH').toUpperCase();
   const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(requestedSeverity)?requestedSeverity:'HIGH';
   const scenario=supportScenarioFor(category,severity);
+  const isManager=['GERANTE','ADMIN'].includes(a.role);
+  const requestedCompanyId=clean(b.company_id)||null;
+  const requestedMissionId=clean(b.mission_id)||null;
+  const requestedComplaintId=clean(b.complaint_id)||null;
+  let companyId=null, missionId=null, complaintId=null;
+
+  if(requestedCompanyId){
+    const company=isManager
+      ? await env.DB.prepare(`SELECT id FROM business_profiles WHERE id=? LIMIT 1`).bind(requestedCompanyId).first()
+      : a.role==='SOCIETE'
+        ? await env.DB.prepare(`SELECT id FROM business_profiles WHERE id=? AND owner_user_id=? AND status='active' LIMIT 1`).bind(requestedCompanyId,a.auth.user.id).first()
+        : null;
+    if(!company) return json({ok:false,error:'SUPPORT_REFERENCE_FORBIDDEN',version:VERSION},403);
+    companyId=company.id;
+  }
+  if(requestedMissionId){
+    const mission=isManager
+      ? await env.DB.prepare(`SELECT id FROM missions WHERE id=? LIMIT 1`).bind(requestedMissionId).first()
+      : a.role==='CLIENT'
+        ? await env.DB.prepare(`SELECT m.id FROM missions m JOIN clients c ON c.id=m.client_id WHERE m.id=? AND c.user_id=? LIMIT 1`).bind(requestedMissionId,a.auth.user.id).first()
+        : a.role==='INTERVENANT'
+          ? await env.DB.prepare(`SELECT m.id FROM missions m JOIN intervenants i ON i.id=m.intervenant_id WHERE m.id=? AND i.user_id=? LIMIT 1`).bind(requestedMissionId,a.auth.user.id).first()
+          : null;
+    if(!mission) return json({ok:false,error:'SUPPORT_REFERENCE_FORBIDDEN',version:VERSION},403);
+    missionId=mission.id;
+  }
+  if(requestedComplaintId){
+    const complaint=isManager
+      ? await env.DB.prepare(`SELECT id,mission_id,company_id FROM complaints WHERE id=? LIMIT 1`).bind(requestedComplaintId).first()
+      : a.role==='CLIENT'
+        ? await env.DB.prepare(`SELECT co.id,co.mission_id,co.company_id FROM complaints co JOIN clients c ON c.id=co.client_id WHERE co.id=? AND c.user_id=? LIMIT 1`).bind(requestedComplaintId,a.auth.user.id).first()
+        : a.role==='INTERVENANT'
+          ? await env.DB.prepare(`SELECT co.id,co.mission_id,co.company_id FROM complaints co JOIN missions m ON m.id=co.mission_id JOIN intervenants i ON i.id=m.intervenant_id WHERE co.id=? AND i.user_id=? LIMIT 1`).bind(requestedComplaintId,a.auth.user.id).first()
+          : a.role==='SOCIETE'&&companyId
+            ? await env.DB.prepare(`SELECT co.id,co.mission_id,co.company_id FROM complaints co WHERE co.id=? AND co.company_id=? LIMIT 1`).bind(requestedComplaintId,companyId).first()
+            : null;
+    if(!complaint || (missionId&&complaint.mission_id!==missionId) || (companyId&&complaint.company_id!==companyId)) return json({ok:false,error:'SUPPORT_REFERENCE_FORBIDDEN',version:VERSION},403);
+    complaintId=complaint.id;
+    if(!missionId&&complaint.mission_id) missionId=complaint.mission_id;
+    if(!companyId&&complaint.company_id) companyId=complaint.company_id;
+  }
+  if(a.role==='SOCIETE'&&!companyId) return json({ok:false,error:'COMPANY_CONTEXT_REQUIRED',version:VERSION},400);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
   const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
@@ -3702,7 +3744,7 @@ async function supportCreate(request,env){
   let proposed={steps:['collect_evidence','manager_review_required','notify','audit']};
   if(rule){try{const parsed=JSON.parse(rule.steps_json||'[]');if(Array.isArray(parsed))proposed={steps:parsed};else if(Array.isArray(parsed?.steps))proposed={steps:parsed.steps};}catch(_){/* Corrupt rule data must fall back to the conservative manager-review plan. */}}
   await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+    .bind(id,a.role,a.auth.user.id,companyId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
   let autoResult=null;
