@@ -64,6 +64,19 @@ test("runtime schema has a fail-closed trigger for dispute hold and audit",()=>{
 });
 
 
+test("runtime transaction schema permits only dispute-bound paid-to-held transition",()=>{
+  const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
+  assert.match(runtime,/trg_payment_transaction_guard_update/);
+  assert.match(runtime,/trg_payment_transaction_no_delete/);
+  assert.match(runtime,/PAYMENT_TRANSACTION_IMMUTABLE/);
+  assert.match(runtime,/OLD\.status='paid' AND NEW\.status='held'/);
+  assert.match(runtime,/d\.transaction_id=OLD\.id AND d\.status='open'/);
+  const migration=readFileSync(new URL("../migrations/0011_payment_transaction_immutable_guard.sql",import.meta.url),"utf8");
+  assert.match(migration,/BEFORE UPDATE ON payment_transactions/);
+  assert.match(migration,/BEFORE DELETE ON payment_transactions/);
+  assert.match(migration,/PAYMENT_TRANSACTION_IMMUTABLE/);
+});
+
 test("runtime dispute schema freezes dispute rows until atomic resolution exists",()=>{
   const runtime=bodyOf("ensurePaymentSchema","function moneyCents");
   assert.match(runtime,/trg_payment_dispute_no_update/);
