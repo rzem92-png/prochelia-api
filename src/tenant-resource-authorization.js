@@ -181,12 +181,12 @@ async function queryTenantResources(db, sql, params, columns, maxRows) {
     }
     const rows = [];
     for (let i = 0; i < resultCount; i++) {
-    let row;
-    try {
-      row = readOwnDataProperty(results, String(i));
-    } catch {
-      throw new Error("TENANT_RESOURCE_QUERY_FAILED");
-    }
+      let row;
+      try {
+        row = readOwnDataProperty(results, String(i));
+      } catch {
+        throw new Error("TENANT_RESOURCE_QUERY_FAILED");
+      }
       rows[rows.length] = validateReturnedRow(row, columns);
     }
     return rows;
