@@ -43,6 +43,37 @@ class PaymentMigrationTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\bUPDATE\s+WALLETS\b", sql)), 1)
 
 
+    def test_verified_nonfinancial_webhook_processing_and_audit_are_atomic(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES(?,?,?,?,1,?)",
+            ("webhook-1", "psp_adapter", "evt-good", "account.updated", "a" * 43)
+        )
+        self.assertEqual(
+            self.db.execute("SELECT processed,processed_at IS NOT NULL FROM payment_webhook_events WHERE id='webhook-1'").fetchone(),
+            (1, 1)
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='psp-webhook:psp_adapter:evt-good' AND event_type='PSP_WEBHOOK_PROCESSED' AND result='OK'").fetchone()[0],
+            1
+        )
+        # An audit-key collision must abort the event insert and its processed marker.
+        self.db.execute("INSERT INTO payment_audit(id,event_type,result) VALUES('psp-webhook:psp_adapter:evt-collision','SEED','OK')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES(?,?,?,?,1,?)",
+                ("webhook-collision", "psp_adapter", "evt-collision", "customer.updated", "b" * 43)
+            )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_webhook_events WHERE id='webhook-collision'").fetchone()[0], 0)
+        # Financial event types and unverified rows cannot use this notification-only path.
+        for event_type, valid, event_id in (("payment_succeeded", 1, "evt-financial"), ("account.updated", 0, "evt-unverified")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(
+                    "INSERT INTO payment_webhook_events(id,provider,event_id,event_type,signature_valid,payload_hash) VALUES(?,?,?,?,?,?)",
+                    (f"webhook-{event_id}", "psp_adapter", event_id, event_type, valid, "c" * 43)
+                )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_webhook_events WHERE event_id IN ('evt-financial','evt-unverified')").fetchone()[0], 0)
+
     def test_payout_request_trigger_is_all_or_nothing(self):
         sql = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
         self.db.executescript(sql)
