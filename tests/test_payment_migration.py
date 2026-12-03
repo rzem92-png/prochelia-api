@@ -6,6 +6,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0005_payment_runtime_schema.sql"
 LEGACY_LEDGER_MIGRATION = ROOT / "migrations-preview-canonical" / "0004_atomic_wallet_ledger.sql"
 
+LOYALTY_IDEMPOTENCY_MIGRATION = ROOT / "migrations" / "0007_loyalty_idempotency.sql"
+
 class PaymentMigrationTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
