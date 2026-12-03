@@ -28,3 +28,8 @@ test("rejects malformed base64url and a public key whose raw fingerprint differs
  x=b();x.anchor.publicKeyBase64Url=Buffer.from(new Uint8Array(32).fill(7)).toString("base64url");
  assert.equal((await preflight(x)).code,"ANCHOR_KEY_FINGERPRINT_MISMATCH");
 });
+
+test("rejects padded non-canonical base64url encodings",async()=>{
+ const x=b();x.anchor.publicKeyBase64Url+="=";
+ assert.equal((await preflight(x)).code,"ANCHOR_KEY_ENCODING_INVALID");
+});
