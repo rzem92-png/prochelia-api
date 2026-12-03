@@ -1,0 +1,26 @@
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const start = source.indexOf("async function supportAutoResolve(");
+const end = source.indexOf("\nasync function supportList(", start);
+const body = source.slice(start, end);
+
+test("support case auto-resolution never trusts requester-controlled execution_verified", () => {
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  assert.doesNotMatch(body, /execution_verified/);
+  assert.doesNotMatch(body, /status\s*=\s*'RESOLVED'/);
+  assert.match(body, /status='WAITING_ACTION'/);
+  assert.match(body, /requires_manager=1/);
+  assert.match(body, /TRUSTED_DOWNSTREAM_EXECUTION_NOT_IMPLEMENTED/);
+});
+
+test("support case closure remains behind the manager resolution route", () => {
+  const resolveStart = source.indexOf("async function supportResolve(");
+  const resolveEnd = source.indexOf("\nasync function supportDashboard(", resolveStart);
+  const resolveBody = source.slice(resolveStart, resolveEnd);
+  assert.match(resolveBody, /MANAGER_APPROVAL_REQUIRED/);
+  assert.match(resolveBody, /status='RESOLVED'/);
+});
