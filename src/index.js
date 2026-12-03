@@ -1281,11 +1281,31 @@ async function paymentOnboard(request, env) {
   const existing = await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if (existing) return json({ok:true,version:VERSION,account:existing,action:'REUSE_EXISTING'},200);
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO payment_accounts
-    (id,user_id,provider,provider_account_id,status,onboarding_status)
-    VALUES (?,?,?,?, 'pending','required')`).bind(id,auth.user.id,provider,accountId).run();
-  await env.DB.prepare(`INSERT INTO wallets (id,user_id) VALUES (?,?)`).bind(crypto.randomUUID(),auth.user.id).run();
-  await paymentAudit(env,'PAYOUT_ACCOUNT_CREATED',{user_id:auth.user.id,metadata:{provider}},'OK');
+  const walletId=crypto.randomUUID();
+  const auditId=crypto.randomUUID();
+  let onboardingResults;
+  try {
+    // Account, zero-balance wallet and mandatory audit evidence are one D1
+    // transaction. A failure in any statement must leave none of them behind.
+    onboardingResults=await env.DB.batch([
+      env.DB.prepare(`INSERT INTO payment_accounts
+        (id,user_id,provider,provider_account_id,status,onboarding_status)
+        VALUES (?,?,?,?,'pending','required')`).bind(id,auth.user.id,provider,accountId),
+      env.DB.prepare(`INSERT INTO wallets (id,user_id) VALUES (?,?)`).bind(walletId,auth.user.id),
+      env.DB.prepare(`INSERT INTO payment_audit
+        (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        VALUES (?,?,NULL,NULL,NULL,?,'OK',?)`)
+        .bind(auditId,'PAYOUT_ACCOUNT_CREATED',auth.user.id,JSON.stringify({provider,account_id:id,wallet_id:walletId}))
+    ]);
+  } catch (error) {
+    console.error('PAYMENT_ONBOARDING_ATOMIC_CREATE_FAILED',error?.name||'D1_ERROR');
+    return json({ok:false,error:'PAYMENT_ONBOARDING_ATOMIC_CREATE_FAILED',version:VERSION,write_enabled:false},503);
+  }
+  if (!Array.isArray(onboardingResults) || onboardingResults.length!==3 ||
+      onboardingResults.some(result=>Number(result?.meta?.changes)!==1)) {
+    console.error('PAYMENT_ONBOARDING_ATOMIC_RESULT_INVALID');
+    return json({ok:false,error:'PAYMENT_ONBOARDING_ATOMIC_CREATE_FAILED',version:VERSION,write_enabled:false},503);
+  }
   return json({ok:true,version:VERSION,account_id:id,provider,onboarding_status:'required',next:'PSP_ONBOARDING_REQUIRED'},201);
 }
 
