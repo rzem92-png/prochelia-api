@@ -18,12 +18,12 @@ async function evaluate(x){
  if(p.status!=="active")return blocked("POLICY_NOT_ACTIVE");
  if(p.effectiveAtMs>now||p.expiresAtMs<=now||p.observedAtMs>now||p.snapshotExpiresAtMs<=now||p.snapshotExpiresAtMs-p.observedAtMs>120000||p.snapshotExpiresAtMs>p.expiresAtMs)return blocked("POLICY_STALE_OR_EXPIRED");
  if(e.policyId!==p.policyId||e.version!==p.version||e.rulesFingerprint!==p.rulesFingerprint||e.policyFingerprint!==p.policyFingerprint)return blocked("EXPECTED_POLICY_MISMATCH");
+ try{if(!globalThis.crypto?.subtle||!globalThis.TextEncoder)return blocked("CRYPTO_UNAVAILABLE");if(await digest(canonical(p))!==p.policyFingerprint)return blocked("POLICY_FINGERPRINT_MISMATCH")}catch{return blocked("POLICY_FINGERPRINT_FAILED")}
  const ri=snap(root.receiptInput,RECEIPT_INPUT);if(!ri)return blocked("RECEIPT_INPUT_SHAPE_INVALID");
  const key=snap(ri.signerSnapshot,KEY);if(!key)return blocked("SIGNER_SNAPSHOT_SHAPE_INVALID");
+ if(key.policyFingerprint!==p.policyFingerprint||key.tenantId!==p.tenantId||key.eventId!==p.eventId||key.consumer!==p.consumer||key.issuer!==p.issuer)return blocked("SIGNER_POLICY_BINDING_INVALID");
  const sig=await receiptSignaturePreflight(ri);
  if(sig.outcome!=="receipt_signature_candidate")return blocked("RECEIPT_SIGNATURE_CANDIDATE_REQUIRED");
- if(key.policyFingerprint!==p.policyFingerprint||key.tenantId!==p.tenantId||key.eventId!==p.eventId||key.consumer!==p.consumer||key.issuer!==p.issuer)return blocked("SIGNER_POLICY_BINDING_INVALID");
- try{if(!globalThis.crypto?.subtle||!globalThis.TextEncoder)return blocked("CRYPTO_UNAVAILABLE");if(await digest(canonical(p))!==p.policyFingerprint)return blocked("POLICY_FINGERPRINT_MISMATCH")}catch{return blocked("POLICY_FINGERPRINT_FAILED")}
  return {outcome:"receipt_policy_binding_candidate",policyFingerprintConsistent:true,policyBound:true,policyCurrent:true,receiptSignatureVerified:true,receiptAuthenticityVerified:false,issuerAuthorized:false,revocationVerified:false,sourceAuthorized:false,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false};
 }
 export async function creatorDataRightsOutboxTransactionReceiptPolicyBindingPreflight(input){try{return await evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
