@@ -34,3 +34,16 @@ test("mission code verification requires presence recorded within the five-minut
   assert.match(body, /FRESH_PRESENCE_CHECK_REQUIRED/);
   assert.match(body, /m\.status IN \('confirmed','accepted','in_progress'\)/);
 });
+
+test("persistent rate limiting increments atomically under concurrent requests", () => {
+  const start = source.indexOf("async function productionRateLimit(request,env)");
+  const end = source.indexOf("\nasync function strictProductionAudit", start + 1);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const body = source.slice(start, end);
+  assert.match(body, /ON CONFLICT\(bucket,subject_hash,window_start\)/);
+  assert.match(body, /DO UPDATE SET request_count=security_rate_limits\.request_count\+1/);
+  assert.match(body, /RETURNING request_count/);
+  assert.doesNotMatch(body, /SELECT request_count FROM security_rate_limits/);
+  assert.doesNotMatch(body, /UPDATE security_rate_limits SET request_count=\?/);
+});
