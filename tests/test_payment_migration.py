@@ -39,6 +39,38 @@ class PaymentMigrationTests(unittest.TestCase):
         # The sole UPDATE is the AFTER INSERT ledger trigger applying a signed balance delta.
         self.assertEqual(len(re.findall(r"\bUPDATE\s+WALLETS\b", sql)), 1)
 
+
+    def test_payout_request_trigger_is_all_or_nothing(self):
+        sql = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
+        self.db.executescript(sql)
+        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-p','user-p','EUR',5000)")
+        self.db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES('payout-ok','idem-ok','wallet-p','user-p',2500,'EUR','standard','psp_adapter','requested')")
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-p'").fetchone(), (2500,2500))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-ok' AND idempotency_key='payout-reserve:idem-ok'").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payout-request:idem-ok' AND payout_id='payout-ok'").fetchone()[0], 1)
+        self.db.execute("INSERT INTO payment_audit(id,event_type,result) VALUES('payout-request:idem-fail','SEED','OK')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES('payout-fail','idem-fail','wallet-p','user-p',1000,'EUR','standard','psp_adapter','requested')")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payout_requests WHERE id='payout-fail'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-fail'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-p'").fetchone(), (2500,2500))
+
+    def test_dispute_insert_hold_and_audit_are_all_or_nothing(self):
+        base = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
+        self.db.executescript(base)
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-ok','tx-idem','mission-ok','client-1','worker-1','CHARGE','paid',5000)")
+        migration = (ROOT / "migrations" / "0006_payment_dispute_atomicity.sql").read_text(encoding="utf-8")
+        self.db.executescript(migration)
+        self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES('dispute-ok','mission-ok','tx-ok','client-1','worker-1','client-user','open','quality',1000)")
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-ok'").fetchone()[0], "held")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='payment-dispute:dispute-ok' AND user_id='client-user'").fetchone()[0], 1)
+        self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents) VALUES('tx-fail','tx-idem-fail','mission-fail','client-2','worker-2','CHARGE','paid',5000)")
+        self.db.execute("INSERT INTO payment_audit(id,event_type,result) VALUES('payment-dispute:dispute-fail','SEED','OK')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payment_disputes(id,mission_id,transaction_id,client_id,intervenant_id,opened_by_user_id,status,reason,amount_cents) VALUES('dispute-fail','mission-fail','tx-fail','client-2','worker-2','manager-user','open','quality',1000)")
+        self.assertEqual(self.db.execute("SELECT status FROM payment_transactions WHERE id='tx-fail'").fetchone()[0], "paid")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_disputes WHERE id='dispute-fail'").fetchone()[0], 0)
+
     def test_unique_idempotency_constraints(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
         self.db.execute("INSERT INTO payment_transactions(id,idempotency_key,type,status) VALUES('t1','same','CHARGE','PENDING')")
