@@ -524,5 +524,34 @@ class PaymentMigrationTests(unittest.TestCase):
             "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_loyalty_balances_scope_unique'"
         ).fetchone())
 
+
+    def test_payment_onboarding_account_wallet_and_audit_rollback_together(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0016_payment_account_unverified_state_lock.sql").read_text(encoding="utf-8"))
+        self.db.executescript("""
+            CREATE TRIGGER reject_onboarding_audit
+            BEFORE INSERT ON payment_audit
+            WHEN NEW.event_type='PAYOUT_ACCOUNT_CREATED'
+            BEGIN
+              SELECT RAISE(ABORT,'ONBOARDING_AUDIT_WRITE_FAILED');
+            END;
+        """)
+        self.db.execute("BEGIN")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "ONBOARDING_AUDIT_WRITE_FAILED"):
+            self.db.execute(
+                "INSERT INTO payment_accounts(id,user_id,provider,status,onboarding_status) VALUES('account-atomic','user-atomic','psp_adapter','pending','required')"
+            )
+            self.db.execute(
+                "INSERT INTO wallets(id,user_id) VALUES('wallet-atomic','user-atomic')"
+            )
+            self.db.execute(
+                "INSERT INTO payment_audit(id,event_type,user_id,result,metadata_json) VALUES('audit-atomic','PAYOUT_ACCOUNT_CREATED','user-atomic','OK','{}')"
+            )
+        self.db.rollback()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_accounts WHERE id='account-atomic'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM wallets WHERE id='wallet-atomic'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE id='audit-atomic'").fetchone()[0], 0)
+
 if __name__ == "__main__":
     unittest.main()

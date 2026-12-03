@@ -145,3 +145,16 @@ test("dispute actor column is introduced by the additive migration before trigge
   assert.match(migration,/ALTER TABLE payment_disputes ADD COLUMN opened_by_user_id TEXT/);
   assert.match(migration,/trg_payment_dispute_atomic_hold_audit/);
 });
+
+
+test("payment onboarding creates account, wallet and audit in one checked D1 batch",()=>{
+  const body=bodyOf("paymentOnboard","async function paymentStatus");
+  assert.match(body,/env\.DB\.batch\(\[/);
+  assert.match(body,/INSERT INTO payment_accounts/);
+  assert.match(body,/INSERT INTO wallets/);
+  assert.match(body,/INSERT INTO payment_audit/);
+  assert.match(body,/onboardingResults\.length!==3/);
+  assert.match(body,/onboardingResults\.some\(result=>Number\(result\?\.meta\?\.changes\)!==1\)/);
+  assert.match(body,/PAYMENT_ONBOARDING_ATOMIC_CREATE_FAILED/);
+  assert.doesNotMatch(body,/await paymentAudit\(/);
+});
