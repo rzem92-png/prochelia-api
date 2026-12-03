@@ -3148,13 +3148,20 @@ async function financeRowsForUser(env, user) {
   const role = String(user.role||'').toUpperCase();
   const uid = user.id;
   const params = [];
-  let where = '';
+  let paymentFrom = 'payment_transactions p';
+  let where = '1=1';
   if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
     where = '1=1';
   } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
+    paymentFrom = 'payment_transactions p JOIN intervenants finance_intervenant ON finance_intervenant.id=p.intervenant_id';
+    where = 'finance_intervenant.user_id=?'; params.push(uid);
+  } else if (['CLIENT','CLIENT_SOCIAL'].includes(role)) {
+    paymentFrom = 'payment_transactions p JOIN clients finance_client ON finance_client.id=p.client_id';
+    where = 'finance_client.user_id=?'; params.push(uid);
   } else {
-    where = 'client_id=?'; params.push(uid);
+    // Company and support payment ownership is not represented by the current
+    // payment_transactions schema. Do not guess ownership from coincident IDs.
+    where = '1=0';
   }
 
   // Financial dashboards and exports must never convert database failures
@@ -3164,7 +3171,7 @@ async function financeRowsForUser(env, user) {
     `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
             provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
             provider_payment_id,provider_payout_id,reason,created_at,updated_at
-       FROM payment_transactions WHERE ${where}
+       FROM ${paymentFrom} WHERE ${where}
       ORDER BY created_at DESC LIMIT 5000`
   ).bind(...params).all();
   const payments = paymentResult.results || [];
