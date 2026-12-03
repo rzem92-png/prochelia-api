@@ -74,10 +74,36 @@ class PaymentMigrationTests(unittest.TestCase):
                 )
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_webhook_events WHERE event_id IN ('evt-financial','evt-unverified')").fetchone()[0], 0)
 
+    def test_wallet_balances_can_only_be_created_and_changed_through_ledger(self):
+        self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WALLET_INITIAL_BALANCE_MUST_BE_ZERO"):
+            self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-forged','user-forged','EUR',1000)")
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-ledger-only','user-ledger-only','EUR')")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_WALLET_BALANCE_LEDGER_MISMATCH"):
+            self.db.execute("UPDATE wallets SET available_cents=1000 WHERE id='wallet-ledger-only'")
+        self.db.execute(
+            "INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES(?,?,?,?,?,?)",
+            ("wallet-credit", "wallet-credit", "user-ledger-only", "TEST_CREDIT", 1000, "EUR")
+        )
+        self.assertEqual(self.db.execute("SELECT available_cents,pending_cents,reserved_cents,paid_cents FROM wallets WHERE id='wallet-ledger-only'").fetchone(), (1000,0,0,0))
+        for statement in (
+            "UPDATE wallets SET available_cents=1500 WHERE id='wallet-ledger-only'",
+            "UPDATE wallets SET user_id='attacker' WHERE id='wallet-ledger-only'",
+            "UPDATE wallets SET currency='USD' WHERE id='wallet-ledger-only'",
+            "DELETE FROM wallets WHERE id='wallet-ledger-only'",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.db.execute(statement)
+        self.assertEqual(self.db.execute("SELECT user_id,currency,available_cents FROM wallets WHERE id='wallet-ledger-only'").fetchone(), ("user-ledger-only","EUR",1000))
+
     def test_payout_request_trigger_is_all_or_nothing(self):
         sql = (ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8")
         self.db.executescript(sql)
-        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-p','user-p','EUR',5000)")
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-p','user-p','EUR')")
+        self.db.execute("INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES('wallet-credit-p','wallet-credit-p','user-p','TEST_CREDIT',5000,'EUR')")
         self.db.execute("INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES('payout-ok','idem-ok','wallet-p','user-p',2500,'EUR','standard','psp_adapter','requested')")
         self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-p'").fetchone(), (2500,2500))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE payout_id='payout-ok' AND idempotency_key='payout-reserve:idem-ok'").fetchone()[0], 1)
@@ -91,7 +117,9 @@ class PaymentMigrationTests(unittest.TestCase):
 
     def test_payout_sql_guard_rejects_nonpositive_noninteger_and_unsupported_requests(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
-        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-guard','user-guard','EUR',5000)")
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-guard','user-guard','EUR')")
+        self.db.execute("INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES('wallet-credit-guard','wallet-credit-guard','user-guard','TEST_CREDIT',5000,'EUR')")
         invalid = [
             ("zero", 0, "EUR", "standard", "idem-zero", "PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER"),
             ("negative", -100, "EUR", "standard", "idem-negative", "PAYOUT_AMOUNT_MUST_BE_POSITIVE_INTEGER"),
@@ -110,7 +138,7 @@ class PaymentMigrationTests(unittest.TestCase):
                     )
                 self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payout_requests WHERE id=?", (f"payout-{suffix}",)).fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT available_cents,reserved_cents FROM wallets WHERE id='wallet-guard'").fetchone(), (5000, 0))
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-guard'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_wallet_ledger WHERE user_id='user-guard'").fetchone()[0], 1)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM payment_audit WHERE user_id='user-guard'").fetchone()[0], 0)
 
     def test_webhook_evidence_is_immutable_after_one_way_atomic_processing(self):
@@ -161,7 +189,9 @@ class PaymentMigrationTests(unittest.TestCase):
 
     def test_payout_request_cannot_be_updated_or_deleted_after_atomic_reservation(self):
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
-        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-immutable','user-immutable','EUR',5000)")
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-immutable','user-immutable','EUR')")
+        self.db.execute("INSERT INTO payment_wallet_ledger(id,idempotency_key,user_id,entry_type,available_delta_cents,currency) VALUES('wallet-credit-immutable','wallet-credit-immutable','user-immutable','TEST_CREDIT',5000,'EUR')")
         self.db.execute(
             "INSERT INTO payout_requests(id,idempotency_key,wallet_id,user_id,amount_cents,currency,mode,provider,status) VALUES(?,?,?,?,?,?,?,?,?)",
             ("payout-immutable", "idem-immutable", "wallet-immutable", "user-immutable", 1200, "EUR", "standard", "psp_adapter", "requested")
@@ -307,11 +337,17 @@ class PaymentMigrationTests(unittest.TestCase):
         # Simulate an existing database with the original trigger names already installed.
         self.db.executescript(LEGACY_LEDGER_MIGRATION.read_text(encoding="utf-8"))
         self.db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        self.db.executescript((ROOT / "migrations" / "0014_wallet_ledger_balance_enforcement.sql").read_text(encoding="utf-8"))
         trigger_names = {row[0] for row in self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='trigger'"
         )}
         self.assertIn("trg_payment_wallet_ledger_payout_reserve_guard", trigger_names)
-        self.db.execute("INSERT INTO wallets(id,user_id,currency,available_cents) VALUES('wallet-1','user-1','EUR',5000)")
+        self.db.execute("INSERT INTO wallets(id,user_id,currency) VALUES('wallet-1','user-1','EUR')")
+        self.db.execute("""
+            INSERT INTO payment_wallet_ledger
+              (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+            VALUES('wallet-credit-1','wallet-credit-1','user-1','TEST_CREDIT',5000,'EUR')
+        """)
         self.db.execute("""
             INSERT INTO payment_wallet_ledger
               (id,idempotency_key,payout_id,user_id,entry_type,available_delta_cents,reserved_delta_cents,currency)
