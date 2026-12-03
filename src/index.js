@@ -3696,7 +3696,7 @@ async function supportCreate(request,env){
   if(auto){
     autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_triage:!!auto,automatic_resolution:false,auto_result:autoResult,manager_approval_required:true});
 }
 
 async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
