@@ -1,18 +1,32 @@
 # Disabled remote workflow references — 2026-12-03
 
-These YAML files are historical reference copies of operational workflows that have been replaced on the active branch by unconditional hard-stop workflows.
+These YAML files are historical reference copies of operational workflows that have been replaced on the active candidate branch by unconditional hard-stop workflows.
 
 They are intentionally stored outside `.github/workflows/` and are not executable GitHub Actions workflows.
 
-Purpose:
+## Scope
+
+The archive contains 15 former workflows covering:
+- Preview and Production D1 migrations, backups and restores;
+- R2 provisioning and backup integrity checks;
+- Preview Worker and SUPRA deployments;
+- Preview E2E fixture seeding and cleanup;
+- read-only D1 comparison and restore-verification jobs.
+
+The three former read-only verification workflows were also disabled because the repository is public and their logs, summaries or downloadable artifacts exposed table names and/or row counts. No row-level business data was identified in those report outputs, but schema and volume metadata are not approved for public disclosure.
+
+## Purpose
+
 - Preserve the previous operational safety checks and review history.
-- Keep static contract tests for the original migration, backup, restore, deployment and provisioning procedures.
+- Keep static contract tests for the original migration, backup, restore, deployment, provisioning and verification procedures.
 - Permit review of the former workflow logic without re-enabling remote operations.
 
-Rules:
+## Rules
+
 - Never move these files back into `.github/workflows/` without a separate reviewed change.
 - Never dispatch, source, or execute commands copied from these archived files.
-- Requalification must first recreate local isolated tests and independently verify resource identities, backup integrity, tenant boundaries, and restore targets.
+- Requalification must first recreate local isolated tests and independently verify resource identities, backup integrity, tenant boundaries, restore targets and output confidentiality.
+- Remote D1 checks must not publish schema names, row counts, database identifiers or other internal metadata from this public repository.
 - Production stays NO-GO until the release gate is explicitly approved.
 
 The active hard-stop contract is tested by `tests/remote-operations-hardstop.test.mjs`.
