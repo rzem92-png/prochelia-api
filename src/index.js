@@ -3249,7 +3249,7 @@ async function financeDashboard(request,env) {
     payments,
     payouts,
     ledger:rows.ledger,
-    exports:['CSV','JSON','HTML/PDF'],
+    exports:['CSV','JSON','HTML'],
     support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
   }});
 }
@@ -3258,7 +3258,7 @@ async function financeExport(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
-  if(!['csv','json','html','pdf'].includes(format)) return json({ok:false,error:'UNSUPPORTED_EXPORT_FORMAT',version:VERSION},400);
+  if(!['csv','json','html'].includes(format)) return json({ok:false,error:'UNSUPPORTED_EXPORT_FORMAT',version:VERSION},400);
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
   const validDate=value=>!value || (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/.test(value) && !Number.isNaN(Date.parse(value)));
   if(!validDate(start)||!validDate(end)||(start&&end&&Date.parse(start)>Date.parse(end))) return json({ok:false,error:'INVALID_EXPORT_PERIOD',version:VERSION},400);
@@ -3287,7 +3287,7 @@ async function financeExport(request,env) {
   await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
-  if(format==='html' || format==='pdf') {
+  if(format==='html') {
     const escHtml=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const body=data.map(r=>`<tr><td>${escHtml(r.date)}</td><td>${escHtml(r.type)}</td><td>${escHtml(r.status)}</td><td>${r.montant_brut_eur.toFixed(2)}</td><td>${r.remboursement_eur.toFixed(2)}</td><td>${r.commission_eur.toFixed(2)}</td><td>${r.frais_psp_eur.toFixed(2)}</td><td>${r.remuneration_intervenant_eur.toFixed(2)}</td></tr>`).join('');
     const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>BELYBUZ — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>BELYBUZ — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
