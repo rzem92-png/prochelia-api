@@ -3479,7 +3479,12 @@ function securityOriginAllowed(request,env){
   // Cookie-authenticated writes without Origin are ambiguous and can enable
   // cross-site request forgery from clients that omit the header. Require an
   // explicit trusted Origin whenever a browser session cookie accompanies a write.
-  if(!origin) return !(isMutatingMethod(request.method) && !!getCookie(request,SESSION_COOKIE));
+  if(!origin) {
+    // Browsers send Fetch Metadata even when Origin is omitted. A cross-site
+    // mutation without an Origin must not inherit the non-browser API path.
+    if(isMutatingMethod(request.method) && String(request.headers.get('sec-fetch-site') || '').toLowerCase() === 'cross-site') return false;
+    return !(isMutatingMethod(request.method) && !!getCookie(request,SESSION_COOKIE));
+  }
   // No implicit/legacy browser origins: a deployment must explicitly list
   // its trusted frontend origins. An empty setting blocks browser writes.
   const configured=clean(env?.CORS_ORIGIN);
