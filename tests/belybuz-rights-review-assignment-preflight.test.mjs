@@ -4,6 +4,38 @@ import { creatorDataRightsReviewAssignmentPreflight } from "../src/belybuz/orbit
 
 const expectedRootKeys = ["request", "identity", "policy", "assignment", "reviewer", "scope", "nowMs"];
 
+
+const H = n => String(n).padStart(64, "0");
+function validAssignmentInput() {
+  const request = {
+    requestId:"req-1",subjectId:"subject-1",tenantId:"tenant-1",subjectType:"individual",actorId:"actor-1",verifierId:"verifier-1",rightType:"access",status:"review_pending",
+    requestFingerprint:H(1),identityProofFingerprint:H(2),policyId:"policy-1",policyFingerprint:H(3),jurisdiction:"FR",receivedAtMs:1000,deadlineAtMs:10_000_000,
+    inventorySummaryFingerprint:H(4),inventoryCount:2,reviewRequired:true,policyVersion:"v1",purpose:"creator_data_rights_request_preflight"
+  };
+  const identity = {
+    subjectId:"subject-1",tenantId:"tenant-1",actorId:"actor-1",verifierId:"verifier-1",verifierRole:"privacy_officer",verificationStatus:"verified",
+    method:"reauthenticated_session",proofFingerprint:H(2),verifiedAtMs:1000,expiresAtMs:500_000,representativeAuthorized:false,representativeFingerprint:null,conflictFree:true
+  };
+  const policy = {
+    policyId:"policy-1",version:"v1",fingerprint:H(3),jurisdiction:"FR",active:true,reviewRequired:true,allowedRights:["access"],maxResponseDays:90,
+    dataClassAllowlist:["account","profile"],expiresAtMs:500_000
+  };
+  const reviewer = {
+    reviewerId:"reviewer-1",userId:"reviewer-1",tenantId:"tenant-1",role:"privacy_officer",status:"active",authorizationFingerprint:H(7),
+    authorizationObservedAtMs:1000,authorizationExpiresAtMs:400_000,conflictFingerprint:H(6),conflictFree:true
+  };
+  const assignment = {
+    assignmentId:"assign-1",requestId:"req-1",subjectId:"subject-1",tenantId:"tenant-1",actorId:"actor-1",reviewerId:"reviewer-1",reviewerRole:"privacy_officer",status:"assigned",
+    assignmentFingerprint:H(5),requestFingerprint:H(1),policyFingerprint:H(3),identityProofFingerprint:H(2),inventorySummaryFingerprint:H(4),inventoryCount:2,rightType:"access",
+    deadlineAtMs:10_000_000,assignedAtMs:1100,expiresAtMs:300_000,conflictFingerprint:H(6),conflictFree:true
+  };
+  return {
+    request,identity,policy,assignment,reviewer,
+    scope:{assignmentId:"assign-1",requestId:"req-1",subjectId:"subject-1",tenantId:"tenant-1",actorId:"actor-1",purpose:"creator_data_rights_review_assignment_preflight"},
+    nowMs:1600
+  };
+}
+
 function completeRoot(overrides = {}) {
   return {
     request: {},
@@ -111,5 +143,23 @@ test("blocks nested proxy reflection traps without throwing", () => {
     }
   });
   assertBlocked(completeRoot({ request }), "SHAPE_INVALID");
+});
+
+
+test("accepts a fully bound reviewer assignment as preflight only", () => {
+  const result = creatorDataRightsReviewAssignmentPreflight(validAssignmentInput());
+  assert.equal(result.outcome, "creator_data_rights_review_assignment_preflight_valid");
+  assert.equal(result.preflightValid, true);
+  assert.equal(result.reviewerAssigned, true);
+  assert.equal(result.assignmentAuthorityVerified, false);
+  assert.equal(result.conflictsVerified, false);
+  assert.equal(result.reviewStarted, false);
+  assert.equal(result.reviewCompleted, false);
+  assert.equal(result.rightsDecisionMade, false);
+  assert.equal(result.rightsFulfilled, false);
+  assert.equal(result.dataExported, false);
+  assert.equal(result.dataChanged, false);
+  assert.equal(result.dataDeleted, false);
+  assert.equal(result.executionAllowed, false);
 });
 
