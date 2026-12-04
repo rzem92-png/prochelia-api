@@ -39,3 +39,11 @@ The receiver must:
 The receiver must be updated and tested against the v1 contract before the sender is enabled in any environment that carries real mission codes. The sender deliberately fails closed for invalid configuration and does not fall back to the legacy `SHA-256(secret + "." + body)` construction. The old receiver protocol is therefore not assumed compatible.
 
 This HMAC protects message authenticity and integrity; it is not encryption and does not make the payload quantum-resistant. HTTPS protects transport. Mission codes remain short-lived, single-use credentials and require the separate server-side mission, identity, device, and presence checks.
+
+## Exact egress destination allowlist (P0)
+
+- Configure `SECURITY_CODE_WEBHOOK_HOSTS` as a comma-separated list of exact DNS hostnames approved for the notification receiver (for example, `notify.example.com`). Do not include schemes, ports, paths, wildcards, suffix patterns, or user-controlled values.
+- The sender requires the URL hostname to match one allowlist entry exactly after lowercase normalization and removal of one trailing DNS dot. It rejects IP literals, single-label hosts, `localhost`, `.localhost`, `.local`, and `.internal` names, in addition to the HTTPS/credentials/fragment checks above.
+- Redirects remain disabled (`redirect: error`) so a trusted endpoint cannot redirect the request to an unapproved destination.
+- The release configuration check must require the URL, 32+ character secret, and host allowlist together. Missing allowlist means delivery is unavailable; there is no permissive fallback.
+- This application-layer allowlist is not a substitute for provider/network egress policy. The receiver host must be controlled, DNS/TLS monitored, and outbound network destinations restricted at the platform boundary where supported. Do not claim that hostname allowlisting alone defeats DNS compromise or rebinding.
