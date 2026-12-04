@@ -6,7 +6,7 @@ import { readWebhookBodyLimited } from "../src/index.js";
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("webhook request bodies are bounded before parsing, signature checks and database access", () => {
-  const start = source.indexOf("async function readWebhookBodyLimited(request) {");
+  const start = source.indexOf("const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;");
   const end = source.indexOf("\nasync function paymentWebhook(request, env) {", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
