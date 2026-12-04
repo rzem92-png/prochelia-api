@@ -73,3 +73,17 @@ Nexus Supra may monitor security signals, correlate redacted events, recommend m
 ## 7. Release decision
 
 Production remains NO-GO until the code, migrations, adversarial tests, D1 restore drill, key custody, incident response, tenant isolation, legal/privacy review, and independent security review are complete. This specification is a checklist, not evidence that these controls have already been implemented.
+
+
+## 8. Runtime evidence at the audited candidate
+
+The candidate source file `src/index.js` at this branch's audited snapshot uses `getSessionUser()` to:
+
+- parse the session cookie and hash its bearer token with SHA-256;
+- select the session by `token_hash`;
+- require `expires_at > CURRENT_TIMESTAMP`;
+- require the associated user to have `status = 'active'`.
+
+The authentication query does **not** currently predicate on `last_seen_at`, `idle_expires_at`, or `revoked_at`, and does not update session activity. Therefore idle expiry and revocation timestamps are not runtime-enforced by this resolver, even if similarly named columns exist in another migration lineage or another subsystem. The canonical Preview bootstrap at `migrations-preview-canonical/0000_auth_foundation.sql` defines only `id`, `user_id`, `token_hash`, `expires_at`, and `created_at` for sessions. Do not infer that a later schema or production database is identical without a complete migration inventory.
+
+This source inspection is evidence for the implementation gap, not a claim that the full repository has no other session-related controls. The next implementation must trace every authentication path and every session creation, logout, password-reset, account-disable, and role-change path before choosing an additive schema change. It must include tests proving that every protected route uses the same revocation-aware resolver.
