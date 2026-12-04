@@ -73,7 +73,6 @@ test("streaming request-body guard cancels a chunked body one byte over the cap"
     start(controller) {
       controller.enqueue(new Uint8Array(1024 * 1024));
       controller.enqueue(new Uint8Array(1));
-      controller.close();
     },
     cancel() { cancelled = true; }
   });
