@@ -248,12 +248,12 @@ test("finance dashboard and exports fail closed when no verified settlement set 
 
 test("EUR-only finance model rejects non-EUR payment, ledger and payout rows instead of mixing currency cents", () => {
   const start = source.indexOf("async function financeRowsForUser(env, user) {");
-  const end = source.indexOf("\\nfunction financeSummaryFromRows", start);
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
   const body = source.slice(start, end);
-  assert.match(body, /row\\.currency!=='EUR'/);
+  assert.match(body, /row\.currency!=='EUR'/);
   assert.match(body, /FINANCE_DATA_INVALID/);
   const legacyStart = source.indexOf("async function financeSummary(request, env) {");
-  const legacyEnd = source.indexOf("\\nasync function complaintCreate", legacyStart);
+  const legacyEnd = source.indexOf("\nasync function complaintCreate", legacyStart);
   const legacy = source.slice(legacyStart, legacyEnd);
   assert.match(legacy, /invalid_currency_count/);
   assert.match(legacy, /FINANCE_CURRENCY_NOT_SUPPORTED/);
@@ -261,9 +261,9 @@ test("EUR-only finance model rejects non-EUR payment, ledger and payout rows ins
 
 test("manual finance entries cannot be tagged with a non-EUR currency when amounts are supplied as EUR", () => {
   const start = source.indexOf("async function financeEntryCreate(request,env) {");
-  const end = source.indexOf("\\nasync function financeProblemCreate", start);
+  const end = source.indexOf("\nasync function financeProblemCreate", start);
   const body = source.slice(start, end);
-  assert.match(body, /const currency=String\\(clean\\(b\\.currency\\)\\|\\|'EUR'\\)\\.toUpperCase\\(\\)/);
+  assert.match(body, /const currency=String\(clean\(b\.currency\)\|\|'EUR'\)\.toUpperCase\(\)/);
   assert.match(body, /currency!=='EUR'/);
   assert.match(body, /amount,currency,/);
 });
