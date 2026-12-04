@@ -16,7 +16,7 @@ async function evaluate(x){
  if(!p||!e)return blocked("POLICY_SHAPE_INVALID");
  if(![p.policyId,p.tenantId,p.eventId,p.consumer,p.issuer,p.version,p.status].every(v=>typeof v==="string"&&ID.test(v))||![p.rulesFingerprint,p.policyFingerprint].every(v=>typeof v==="string"&&HASH.test(v))||![p.effectiveAtMs,p.expiresAtMs,p.observedAtMs,p.snapshotExpiresAtMs,now].every(v=>Number.isSafeInteger(v)&&v>=0))return blocked("POLICY_VALUE_INVALID");
  if(p.status!=="active")return blocked("POLICY_NOT_ACTIVE");
- if(p.effectiveAtMs>now||p.expiresAtMs<=now||p.expiresAtMs<=p.effectiveAtMs||p.observedAtMs>now||now-p.observedAtMs>120000||p.snapshotExpiresAtMs<=now||p.snapshotExpiresAtMs<=p.observedAtMs||p.snapshotExpiresAtMs>p.expiresAtMs)return blocked("POLICY_STALE_OR_EXPIRED");
+ if(p.effectiveAtMs>now||p.expiresAtMs<=now||p.expiresAtMs<=p.effectiveAtMs||p.observedAtMs>now||p.snapshotExpiresAtMs<=now||p.snapshotExpiresAtMs<=p.observedAtMs||p.snapshotExpiresAtMs-p.observedAtMs>120000||p.snapshotExpiresAtMs>p.expiresAtMs)return blocked("POLICY_STALE_OR_EXPIRED");
  if(e.policyId!==p.policyId||e.version!==p.version||e.rulesFingerprint!==p.rulesFingerprint||e.policyFingerprint!==p.policyFingerprint)return blocked("EXPECTED_POLICY_MISMATCH");
  try{if(!globalThis.crypto?.subtle||!globalThis.TextEncoder)return blocked("CRYPTO_UNAVAILABLE");if(await digest(canonical(p))!==p.policyFingerprint)return blocked("POLICY_FINGERPRINT_MISMATCH")}catch{return blocked("POLICY_FINGERPRINT_FAILED")}
  const ri=snap(root.receiptInput,RECEIPT_INPUT);if(!ri)return blocked("RECEIPT_INPUT_SHAPE_INVALID");
