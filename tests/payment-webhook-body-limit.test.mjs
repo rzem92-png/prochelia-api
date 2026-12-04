@@ -13,7 +13,7 @@ test("webhook request bodies are bounded before parsing, signature checks and da
   const body = source.slice(start, end);
   assert.match(body, /MAX_WEBHOOK_BODY_BYTES = 256 \* 1024/);
   assert.match(body, /content-length/);
-  assert.ok(body.includes(String.raw`if (!/^\\d+$/.test(declared))`), "Content-Length must be parsed as decimal digits");
+  assert.ok(body.includes(String.raw`if (!/^\d+$/.test(declared))`), "Content-Length must be parsed as decimal digits");
   assert.match(body, /part\.value\.byteLength/);
   assert.match(body, /await reader\.cancel\(\)/);
   assert.ok(body.indexOf("readWebhookBodyLimited(request)") < body.indexOf("verifyWebhookSignature(request, env, raw)"));
