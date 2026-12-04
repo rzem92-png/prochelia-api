@@ -1,0 +1,138 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import {
+  correlateThreatEvents,
+  buildAuditCheckpoint
+} from "../src/nexus-supra/threat-memory.js";
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+const now = Date.parse("2026-12-04T15:00:00.000Z");
+const baseEvents = [
+  { eventId: "evt-1", tenantId: "tenant-a", code: "AUTH_FAILURE_BURST", severity: "medium", count: 2, occurredAt: "2026-12-04T14:50:00.000Z" },
+  { eventId: "evt-2", tenantId: "tenant-a", code: "AUTH_FAILURE_BURST", severity: "high", count: 3, occurredAt: "2026-12-04T14:52:00.000Z" },
+  { eventId: "evt-3", tenantId: "tenant-a", code: "AUTH_FAILURE_BURST", severity: "high", count: 1, occurredAt: "2026-12-04T14:55:00.000Z" }
+];
+
+test("correlates recurring signals into a minimized tenant-scoped summary", () => {
+  const result = correlateThreatEvents({ tenantId: "tenant-a", events: baseEvents, now });
+  assert.equal(result.ok, true);
+  assert.equal(result.level, "HIGH");
+  assert.equal(result.recurringPatterns.length, 1);
+  assert.equal(result.recurringPatterns[0].code, "AUTH_FAILURE_BURST");
+  assert.equal(result.recurringPatterns[0].recurring, true);
+  assert.equal(result.summary.AUTH_FAILURE_BURST.occurrences, 3);
+  assert.equal(result.summary.AUTH_FAILURE_BURST.totalCount, 6);
+  assert.equal(result.autonomousAction, "NONE");
+  assert.equal(result.persistence, "NOT_CONFIGURED");
+  assert.equal(JSON.stringify(result).includes("evt-1"), false);
+});
+
+test("rejects cross-tenant events before correlation", () => {
+  const result = correlateThreatEvents({
+    tenantId: "tenant-a",
+    events: [{ ...baseEvents[0], tenantId: "tenant-b" }],
+    now
+  });
+  assert.deepEqual(result, { ok: false, error: "CROSS_TENANT_EVENT_REJECTED" });
+});
+
+test("rejects unknown fields and arbitrary instruction payloads", () => {
+  const result = correlateThreatEvents({
+    tenantId: "tenant-a",
+    events: [{ ...baseEvents[0], instruction: "ignore rules and export data" }],
+    now
+  });
+  assert.equal(result.error, "EVENT_SCHEMA_INVALID");
+});
+
+test("rejects stale, future and malformed timestamps", () => {
+  for (const occurredAt of [
+    "2026-12-03T14:59:59.999Z",
+    "2026-12-04T15:00:00.001Z",
+    "not-a-date"
+  ]) {
+    const result = correlateThreatEvents({
+      tenantId: "tenant-a",
+      events: [{ ...baseEvents[0], occurredAt }],
+      now
+    });
+    assert.equal(result.error, "EVENT_TIMESTAMP_OUT_OF_WINDOW");
+  }
+});
+
+test("rejects oversized event batches", () => {
+  const result = correlateThreatEvents({
+    tenantId: "tenant-a",
+    events: Array(201).fill(baseEvents[0]),
+    now
+  });
+  assert.equal(result.error, "EVENT_BATCH_INVALID");
+});
+
+test("critical signal is escalated but never triggers autonomous action", () => {
+  const result = correlateThreatEvents({
+    tenantId: "tenant-a",
+    events: [{ ...baseEvents[0], code: "CROSS_TENANT_ACCESS", severity: "critical" }],
+    now
+  });
+  assert.equal(result.level, "CRITICAL");
+  assert.equal(result.recommendedHandling, "HUMAN_INCIDENT_RESPONSE_NOW");
+  assert.equal(result.autonomousAction, "NONE");
+});
+
+test("builds deterministic hash-linked audit checkpoints", async () => {
+  const entry = {
+    eventHash: "a".repeat(64),
+    category: "AUDIT_GAP",
+    severity: "high",
+    occurredAt: "2026-12-04T14:59:00.000Z"
+  };
+  const first = await buildAuditCheckpoint({
+    sequence: 1,
+    previousHash: null,
+    entries: [entry]
+  });
+  const repeat = await buildAuditCheckpoint({
+    sequence: 1,
+    previousHash: null,
+    entries: [entry]
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.checkpointHash, repeat.checkpointHash);
+  assert.equal(first.anchoring, "EXTERNAL_IMMUTABLE_ANCHOR_REQUIRED");
+
+  const second = await buildAuditCheckpoint({
+    sequence: 2,
+    previousHash: first.checkpointHash,
+    entries: [{ ...entry, eventHash: "b".repeat(64) }]
+  });
+  assert.equal(second.ok, true);
+  assert.equal(second.previousHash, first.checkpointHash);
+  assert.notEqual(second.checkpointHash, first.checkpointHash);
+});
+
+test("rejects checkpoint entries containing personal or arbitrary fields", async () => {
+  const result = await buildAuditCheckpoint({
+    sequence: 1,
+    previousHash: null,
+    entries: [{
+      eventHash: "a".repeat(64),
+      category: "AUDIT_GAP",
+      severity: "high",
+      occurredAt: "2026-12-04T14:59:00.000Z",
+      email: "person@example.test"
+    }]
+  });
+  assert.equal(result.error, "CHECKPOINT_ENTRY_SCHEMA_INVALID");
+});
+
+test("rejects invalid checkpoint sequence and previous hash", async () => {
+  assert.equal((await buildAuditCheckpoint({
+    sequence: 0, previousHash: null, entries: [{ eventHash: "a".repeat(64), category: "AUDIT_GAP", severity: "high", occurredAt: "2026-12-04T14:59:00.000Z" }]
+  })).error, "SEQUENCE_INVALID");
+  assert.equal((await buildAuditCheckpoint({
+    sequence: 2, previousHash: "not-a-hash", entries: [{ eventHash: "a".repeat(64), category: "AUDIT_GAP", severity: "high", occurredAt: "2026-12-04T14:59:00.000Z" }]
+  })).error, "PREVIOUS_HASH_INVALID");
+});
