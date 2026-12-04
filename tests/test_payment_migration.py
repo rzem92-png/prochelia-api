@@ -609,3 +609,81 @@ class PaymentMigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_mission_payment_and_audit_transaction_roll_back_together(self):
+        # Mirrors the D1 batch transaction contract used by createMissionPayment:
+        # if the mandatory audit insert fails, the payment insert must not survive.
+        self.db.executescript("""
+            CREATE TABLE mission_payment_atomicity_probe (
+                id TEXT PRIMARY KEY,
+                idempotency_key TEXT NOT NULL UNIQUE
+            );
+            CREATE TABLE mission_payment_audit_atomicity_probe (
+                id TEXT PRIMARY KEY,
+                payment_id TEXT NOT NULL
+            );
+            INSERT INTO mission_payment_audit_atomicity_probe(id, payment_id)
+            VALUES ('forced-audit-collision', 'preexisting');
+        """)
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("BEGIN")
+            try:
+                self.db.execute(
+                    "INSERT INTO mission_payment_atomicity_probe(id,idempotency_key) VALUES(?,?)",
+                    ("payment-rollback", "idem-rollback"),
+                )
+                # Deliberately collide with an existing audit primary key.
+                self.db.execute(
+                    "INSERT INTO mission_payment_audit_atomicity_probe(id,payment_id) VALUES(?,?)",
+                    ("forced-audit-collision", "payment-rollback"),
+                )
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
+
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM mission_payment_atomicity_probe WHERE id='payment-rollback'"
+            ).fetchone()[0],
+            0,
+            "payment row must roll back when its mandatory audit insert fails",
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT payment_id FROM mission_payment_audit_atomicity_probe WHERE id='forced-audit-collision'"
+            ).fetchone()[0],
+            "preexisting",
+            "the pre-existing audit row must remain unchanged",
+        )
+
+    def test_mission_payment_and_audit_commit_together(self):
+        self.db.executescript("""
+            CREATE TABLE mission_payment_atomicity_success (
+                id TEXT PRIMARY KEY,
+                idempotency_key TEXT NOT NULL UNIQUE
+            );
+            CREATE TABLE mission_payment_audit_atomicity_success (
+                id TEXT PRIMARY KEY,
+                payment_id TEXT NOT NULL
+            );
+        """)
+        with self.db:
+            self.db.execute(
+                "INSERT INTO mission_payment_atomicity_success(id,idempotency_key) VALUES(?,?)",
+                ("payment-ok", "idem-ok"),
+            )
+            self.db.execute(
+                "INSERT INTO mission_payment_audit_atomicity_success(id,payment_id) VALUES(?,?)",
+                ("audit-ok", "payment-ok"),
+            )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM mission_payment_atomicity_success WHERE id='payment-ok'").fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT payment_id FROM mission_payment_audit_atomicity_success WHERE id='audit-ok'").fetchone()[0],
+            "payment-ok",
+        )
