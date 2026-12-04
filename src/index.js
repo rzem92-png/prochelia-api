@@ -3644,13 +3644,7 @@ async function ensureFinanceWorkspaceSchema(env) {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       resolved_at TEXT
     )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`,
-    `CREATE TRIGGER IF NOT EXISTS trg_finance_workspace_entries_no_update
-      BEFORE UPDATE ON finance_workspace_entries
-      BEGIN SELECT RAISE(ABORT,'FINANCE_WORKSPACE_ENTRY_APPEND_ONLY'); END`,
-    `CREATE TRIGGER IF NOT EXISTS trg_finance_workspace_entries_no_delete
-      BEFORE DELETE ON finance_workspace_entries
-      BEGIN SELECT RAISE(ABORT,'FINANCE_WORKSPACE_ENTRY_APPEND_ONLY'); END`
+    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`
   ];
   for (const q of sql) await env.DB.prepare(q).run();
 }
