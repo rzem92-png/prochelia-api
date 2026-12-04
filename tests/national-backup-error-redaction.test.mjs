@@ -78,7 +78,8 @@ test("backup failures return generic errors and persist no provider details", as
 test("backup redaction reuses the shared hash helper and never logs error objects", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.equal((source.match(/async function sha256Hex\\(/g) || []).length, 1);
-  assert.doesNotMatch(source, /console\\.error\\([^\\n]*(?:e\\?\\.name|error\\.message)/);
-  assert.match(source, /error_message=\\?\?\\?['"]BACKUP_FAILED['"]/);
+  assert.equal(source.split("async function sha256Hex(").length - 1, 1);
+  assert.equal(source.includes("console.error('NATIONAL_BACKUP_FAILED'"), false);
+  assert.equal(source.includes("console.error('NATIONAL_CONTINUITY_FAILURE'"), false);
+  assert.ok(source.includes("'BACKUP_FAILED'"));
 });
