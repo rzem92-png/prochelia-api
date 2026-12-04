@@ -155,7 +155,7 @@ test("never turns an incomplete proposal into a decision or execution", () => {
 
 test("accepts a fully bound proposal as preflight only, without final decision or execution", () => {
   const result = creatorDataRightsReviewRecommendationPreflight(validRecommendationInput());
-  assert.equal(result.outcome, "creator_data_rights_review_recommendation_preflight_valid");
+  assert.equal(result.outcome, "creator_data_rights_review_recommendation_preflight_valid", JSON.stringify(result));
   assert.equal(result.preflightValid, true);
   assert.equal(result.recommendationPrepared, true);
   assert.equal(result.decisionMade, false);
