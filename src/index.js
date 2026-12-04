@@ -1484,7 +1484,7 @@ export function isSupportedNonFinancialWebhookEvent(eventType) {
 
 const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
-async function readWebhookBodyLimited(request) {
+export async function readWebhookBodyLimited(request) {
   const declared = request.headers.get('content-length');
   if (declared !== null) {
     if (!/^\d+$/.test(declared)) return {ok:false,tooLarge:false};
