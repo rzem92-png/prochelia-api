@@ -118,7 +118,7 @@ test("finance reads reject malformed cents, directions and currency codes before
   assert.match(body, /paymentMoneyFields\.some/);
   assert.match(body, /\['IN','OUT'\]\.includes/);
   assert.match(body, /FINANCE_DATA_INVALID/);
-  assert.match(body, /\^\[A-Z\]\{3\}\$/);
+  assert.match(body, /row\.currency!=='EUR'/);
 });
 
 test("financial aggregate calculations detect integer-cent overflow", () => {
@@ -244,4 +244,37 @@ test("finance dashboard and exports fail closed when no verified settlement set 
   const summaryBody = source.slice(summaryStart, summaryEnd);
   assert.match(summaryBody, /const verifiedIds=new Set\(\(rows\.verifiedSettlements\|\|\[\]\)/);
   assert.match(summaryBody, /gross_cents:gross/);
+});
+
+test("EUR-only finance model rejects non-EUR payment, ledger and payout rows instead of mixing currency cents", () => {
+  const start = source.indexOf("async function financeRowsForUser(env, user) {");
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
+  const body = source.slice(start, end);
+  assert.match(body, /row\.currency!=='EUR'/);
+  assert.match(body, /FINANCE_DATA_INVALID/);
+  const legacyStart = source.indexOf("async function financeSummary(request, env) {");
+  const legacyEnd = source.indexOf("\nasync function complaintCreate", legacyStart);
+  const legacy = source.slice(legacyStart, legacyEnd);
+  assert.match(legacy, /invalid_currency_count/);
+  assert.match(legacy, /FINANCE_CURRENCY_NOT_SUPPORTED/);
+});
+
+test("manual finance entries cannot be tagged with a non-EUR currency when amounts are supplied as EUR", () => {
+  const start = source.indexOf("async function financeEntryCreate(request,env) {");
+  const end = source.indexOf("\nasync function financeProblemCreate", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const currency=String\(clean\(b\.currency\)\|\|'EUR'\)\.toUpperCase\(\)/);
+  assert.match(body, /currency!=='EUR'/);
+  assert.match(body, /amount,currency,/);
+});
+
+
+test("finance append-only triggers are migration-owned and never created by Worker runtime schema helpers", () => {
+  const start = source.indexOf("async function ensureFinanceWorkspaceSchema(env) {");
+  const end = source.indexOf("\nfunction financeRoleAllowed", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const body = source.slice(start, end);
+  assert.doesNotMatch(body, /CREATE\s+TRIGGER/i);
+  assert.match(body, /CREATE TABLE IF NOT EXISTS finance_workspace_entries/);
 });

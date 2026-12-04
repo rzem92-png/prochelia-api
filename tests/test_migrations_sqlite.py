@@ -86,4 +86,23 @@ try:
 except sqlite3.IntegrityError:
     pass
 
+
+# Finance workspace entries are immutable accounting evidence.
+assert DB.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_finance_workspace_entries_no_update'").fetchone()[0] == 1
+assert DB.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_finance_workspace_entries_no_delete'").fetchone()[0] == 1
+DB.execute("""
+    INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency)
+    VALUES('finance-entry-1','finance-user','FINANCE','MANUAL_ADJUSTMENT','IN',1250,'EUR')
+""")
+for statement in (
+    "UPDATE finance_workspace_entries SET amount_cents=1 WHERE id='finance-entry-1'",
+    "DELETE FROM finance_workspace_entries WHERE id='finance-entry-1'",
+):
+    try:
+        DB.execute(statement)
+        raise AssertionError("finance workspace ledger mutation unexpectedly accepted")
+    except sqlite3.IntegrityError as exc:
+        assert "FINANCE_WORKSPACE_ENTRY_APPEND_ONLY" in str(exc)
+assert DB.execute("SELECT amount_cents FROM finance_workspace_entries WHERE id='finance-entry-1'").fetchone()[0] == 1250
+
 print(f"PASS: {len(list(MIGRATIONS.glob('*.sql')))} migrations; payment schema, atomic ledger, immutability and idempotency verified.")

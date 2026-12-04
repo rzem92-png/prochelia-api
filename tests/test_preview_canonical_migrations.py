@@ -27,6 +27,7 @@ EXPECTED = [
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
+    "0023_finance_workspace_entries_append_only.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -51,5 +52,24 @@ required = {
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+
+# Canonical Preview finance workspace ledger must be append-only.
+assert db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_finance_workspace_entries_no_update'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_finance_workspace_entries_no_delete'").fetchone()[0] == 1
+db.execute("""
+    INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency)
+    VALUES('preview-finance-entry','finance-user','FINANCE','MANUAL_ADJUSTMENT','IN',900,'EUR')
+""")
+for statement in (
+    "UPDATE finance_workspace_entries SET amount_cents=2 WHERE id='preview-finance-entry'",
+    "DELETE FROM finance_workspace_entries WHERE id='preview-finance-entry'",
+):
+    try:
+        db.execute(statement)
+        raise AssertionError("canonical finance workspace ledger mutation unexpectedly accepted")
+    except sqlite3.IntegrityError as exc:
+        assert "FINANCE_WORKSPACE_ENTRY_APPEND_ONLY" in str(exc)
+assert db.execute("SELECT amount_cents FROM finance_workspace_entries WHERE id='preview-finance-entry'").fetchone()[0] == 900
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")

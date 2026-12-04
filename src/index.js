@@ -2323,8 +2323,10 @@ async function financeSummary(request, env) {
   // Local paid statuses are exposed for reconciliation, never recognized as revenue.
   const reported=await env.DB.prepare(`SELECT
     COALESCE(SUM(CASE WHEN lower(status)='paid' THEN gross_cents ELSE 0 END),0) gross,
-    COUNT(CASE WHEN lower(status)='paid' THEN 1 END) n
+    COUNT(CASE WHEN lower(status)='paid' THEN 1 END) n,
+    COUNT(CASE WHEN currency<>'EUR' THEN 1 END) invalid_currency_count
     FROM payment_transactions`).first();
+  if(Number(reported?.invalid_currency_count||0)>0) return json({ok:false,error:'FINANCE_CURRENCY_NOT_SUPPORTED',version:VERSION},503);
   const ledger=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first();
   const expenses=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first();
   const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE lower(status) IN ('pending','processing','held','disputed')`).first();
@@ -3719,14 +3721,14 @@ async function financeRowsForUser(env, user) {
   const paymentMoneyFields=['gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents'];
   for(const row of payments){
     if(paymentMoneyFields.some(field=>!validCents(row[field]))) throw new Error('FINANCE_DATA_INVALID');
-    if(row.currency&&!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+    if(row.currency!=='EUR') throw new Error('FINANCE_DATA_INVALID');
   }
   for(const row of ledger){
     if(!validCents(row.amount_cents)||!['IN','OUT'].includes(String(row.direction||'').toUpperCase())) throw new Error('FINANCE_DATA_INVALID');
-    if(row.currency&&!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+    if(row.currency!=='EUR') throw new Error('FINANCE_DATA_INVALID');
   }
   for(const row of payouts){
-    if(!validCents(row.amount_cents)||!row.currency||!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+    if(!validCents(row.amount_cents)||row.currency!=='EUR') throw new Error('FINANCE_DATA_INVALID');
   }
 
   return {payments,ledger,payouts};
@@ -3902,11 +3904,12 @@ async function financeEntryCreate(request,env) {
   const amountInput=b.amount_eur;
   const amount=typeof amountInput==='number' && Number.isFinite(amountInput) && Number.isSafeInteger(Math.round(amountInput*100)) ? Math.round(amountInput*100) : NaN;
   const direction=String(b.direction||'').toUpperCase();
-  if(!Number.isSafeInteger(amount)||amount<=0||!clean(b.entry_type)||!['IN','OUT'].includes(direction)) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
+  const currency=String(clean(b.currency)||'EUR').toUpperCase();
+  if(!Number.isSafeInteger(amount)||amount<=0||!clean(b.entry_type)||!['IN','OUT'].includes(direction)||currency!=='EUR') return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
   const id=crypto.randomUUID(),journalId=crypto.randomUUID();
   const results=await env.DB.batch([
     env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})),
+      .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,currency,clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})),
     env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
       .bind(journalId,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',JSON.stringify({entry_type:b.entry_type}))
   ]);
