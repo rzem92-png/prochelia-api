@@ -1487,7 +1487,7 @@ const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 async function readWebhookBodyLimited(request) {
   const declared = request.headers.get('content-length');
   if (declared !== null) {
-    if (!/^\\d+$/.test(declared)) return {ok:false,tooLarge:false};
+    if (!/^\d+$/.test(declared)) return {ok:false,tooLarge:false};
     if (Number(declared) > MAX_WEBHOOK_BODY_BYTES) return {ok:false,tooLarge:true};
   }
   if (!request.body) return {ok:true,raw:''};
