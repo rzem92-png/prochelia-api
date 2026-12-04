@@ -139,3 +139,32 @@ The inspected manual Preview migration workflow checks out a fixed commit (`1fc2
 ### Next safe gate
 
 Perform a complete route and account-lifecycle inventory (including user creation, role changes, disable/reactivate, credential reset, password changes, bootstrap, session creation, logout and all privileged actions), then reconcile the actual Preview D1 migration ledger with the pinned workflow baseline using a specifically authorized read-only audit. No runtime change or remote migration is authorized by this document.
+
+## 11. Repository-wide account lifecycle and browser-origin audit (2026-12-04)
+
+The follow-up inventory covered the complete source tree at the audited #804 candidate head, not only the original authentication router:
+
+- `src/index.js` is the only inspected source module that creates a user or a session. Its only user write found is the atomic first-manager `INSERT ... SELECT ... WHERE NOT EXISTS` used by bootstrap. Its session writes are session creation, deletion of expired rows for the logging-in user, and deletion of the current token digest at logout. No password-change/reset route, role-change route, account disable/reactivate route, revoke-all route, refresh route, or family-rotation route was found in the complete source file.
+- `src/accounting-api.js` consumes an already-resolved `auth.user` and `auth.tenant` context. Its accounting queries and writes bind the authenticated tenant ID and enforce tenant-role allowlists; it does not create or mutate global authentication accounts.
+- `src/v7-routes.js` checks the resolved authenticated user and manager role for its privileged route families. `src/v7.js` contains role-policy and decision logic, not account/session persistence.
+- `src/consolidated-schema-readiness.js` is a schema-readiness helper; no user or session lifecycle writes were found there.
+- The canonical Preview auth foundation remains the only inspected canonical migration defining `users` and `sessions`. It has no password-reset state, credential version, session revocation, idle activity, or session-family columns. The distinct `migrations/` directory must not be presumed to be the same deployed lineage.
+
+### Browser CSRF evidence
+
+The outer production-safety handler rejects a mutating request before persistent rate-limit access when `securityOriginAllowed()` rejects its Origin. For cookie-authenticated writes, a missing Origin is rejected. When Origin is present, it must exactly match an explicitly configured entry in `CORS_ORIGIN`. A request without a session cookie and without Origin is permitted by this helper to support non-browser bearer/bootstrap clients; those routes must continue to enforce their own authentication and authorization. The current helper does not independently evaluate `Sec-Fetch-Site`, so Fetch Metadata remains a separate defense-in-depth test/implementation item rather than a control to claim as present.
+
+Regression tests added on the follow-up candidate exercise trusted/untrusted/missing Origin cases, cookie presence, missing CORS configuration, and the requirement that the Origin guard runs before the persistent rate limiter. These are source-level guard tests; they are not browser E2E evidence.
+
+### Explicit account lifecycle blockers
+
+Until the schema lineage is reconciled, do not implement idle expiry, session-family rotation, revoke-all, credential-version invalidation, or password reset by guessing at table shape. The required implementation package remains:
+
+1. Establish one supported auth migration baseline for each actual environment and verify its migration ledger using an explicitly authorized read-only procedure.
+2. Design a backwards-compatible additive schema for idle expiry, revocation, session generation, and credential versioning; include index and bounded-cleanup cost review.
+3. Add password change/reset and account disable/role-change workflows with recent re-authentication, secure recovery proof, rate limits, audit records, and atomic session invalidation.
+4. Add a revoke-all endpoint with step-up authentication and explicit user notification; do not make Nexus Supra the approver.
+5. Exercise concurrent login/logout/revoke, stale cookies, account state changes, role downgrade, credential reset, and mixed-version rollout against isolated SQLite/D1 fixtures.
+6. Verify all protected route families resolve the same current session and tenant context; caller-supplied tenant/user/role fields must never override authenticated context.
+
+This inventory is bounded to the repository source tree and configuration inspected at the named candidate SHA. It is not a claim that external identity providers, dashboard controls, deployed Worker versions, or live D1 schemas have been inspected.
