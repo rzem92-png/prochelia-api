@@ -4856,7 +4856,7 @@ function finalizeSecurityResponse(response,request){
   headers.set('cross-origin-resource-policy','same-origin');
   headers.set('x-permitted-cross-domain-policies','none');
   headers.set('cache-control','no-store');
-  if(new URL(request.url).protocol==='https:') headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
+  if(new URL(request.url).protocol==='https:') headers.set('strict-transport-security','max-age=31536000');
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
 
