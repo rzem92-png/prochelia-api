@@ -1386,16 +1386,47 @@ async function createMissionPayment(request, env) {
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
   if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
   const idem=clean(request.headers.get('Idempotency-Key'))||clean(body?.idempotency_key);
-  if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
+  if(!idem||idem.length>200) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED_OR_TOO_LONG',version:VERSION},400);
+
+  // The request is not authoritative for mission participants. Bind every
+  // payment party to the server-owned mission record before considering a
+  // prior idempotency result or inserting a transaction.
+  const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+  if(!mission||mission.client_id!==clientId||mission.intervenant_id!==intervenantId) {
+    return json({ok:false,error:'MISSION_PARTIES_MISMATCH',version:VERSION},409);
+  }
+
+  const provider=paymentProvider(env);
+  const matchesPayload=(row)=>Boolean(row &&
+    row.mission_id===missionId && row.client_id===clientId &&
+    row.intervenant_id===intervenantId && row.type==='MISSION_CHARGE' &&
+    Number(row.gross_cents)===gross && Number(row.commission_cents)===commission &&
+    Number(row.net_intervenant_cents)===gross-commission &&
+    row.currency==='EUR' && row.provider===provider);
   const old=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first();
-  if(old) return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
+  if(old) {
+    if(!matchesPayload(old)) return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
+    return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
+  }
   const net=gross-commission;
   const txId=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO payment_transactions
-    (id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,net_intervenant_cents,currency,provider,reason)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(txId,idem,missionId,clientId,intervenantId,'MISSION_CHARGE','pending',gross,commission,net,'EUR',paymentProvider(env),'MISSION_PAYMENT_CREATED').run();
+  try {
+    await env.DB.prepare(`INSERT INTO payment_transactions
+      (id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,net_intervenant_cents,currency,provider,reason)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(txId,idem,missionId,clientId,intervenantId,'MISSION_CHARGE','pending',gross,commission,net,'EUR',provider,'MISSION_PAYMENT_CREATED').run();
+  } catch (error) {
+    // Concurrent retries can race after the initial lookup. Re-read the
+    // unique key and accept only an exact semantic replay.
+    const raced=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first().catch(()=>null);
+    if(!raced) {
+      console.error('MISSION_PAYMENT_INSERT_FAILED',error?.name||'D1_ERROR');
+      return json({ok:false,error:'MISSION_PAYMENT_CREATE_UNAVAILABLE',version:VERSION},503);
+    }
+    if(!matchesPayload(raced)) return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
+    return json({ok:true,version:VERSION,idempotent_replay:true,transaction:raced},200);
+  }
   await paymentAudit(env,'MISSION_PAYMENT_CREATED',{transaction_id:txId,mission_id:missionId,user_id:auth.user.id,metadata:{gross_cents:gross,commission_cents:commission,net_cents:net}},'OK');
-  return json({ok:true,version:VERSION,transaction_id:txId,status:'pending',gross_cents:gross,commission_cents:commission,net_intervenant_cents:net,provider:paymentProvider(env),next:paymentsConfigured(env)?'PSP_CHARGE_REQUIRED':'PAYMENT_PROVIDER_NOT_CONFIGURED'},201);
+  return json({ok:true,version:VERSION,transaction_id:txId,status:'pending',gross_cents:gross,commission_cents:commission,net_intervenant_cents:net,provider,next:paymentsConfigured(env)?'PSP_CHARGE_REQUIRED':'PAYMENT_PROVIDER_NOT_CONFIGURED'},201);
 }
 
 async function finalizeMissionPayment(request, env) {
