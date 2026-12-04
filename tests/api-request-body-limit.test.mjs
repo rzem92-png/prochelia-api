@@ -82,6 +82,7 @@ test("streaming request-body guard cancels a chunked body one byte over the cap"
   assert.equal(result.ok, false);
   assert.equal(result.response.status, 413);
   assert.equal((await result.response.json()).error, "REQUEST_BODY_TOO_LARGE");
+  assert.equal(cancelled, true);
 });
 
 test("declared oversized Content-Length is rejected before reading the body", async () => {
