@@ -10,6 +10,7 @@ const SECURITY_CODE_TTL_SECONDS = 15 * 60;
 const SECURITY_MAX_ATTEMPTS = 5;
 const SECURITY_LOCK_SECONDS = 15 * 60;
 const SECURITY_DEVICE_TTL_SECONDS = 60 * 60 * 24 * 30;
+const SECURITY_PRESENCE_TTL_SECONDS = 5 * 60;
 const SESSION_COOKIE = 'prochelia_session';
 const PBKDF2_ITERATIONS = 100000;
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -33,6 +34,14 @@ async function readJson(request) {
 function clean(value) {
   return typeof value === 'string' ? value.trim() : value;
 }
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 
 function normalizeEmail(value) {
   return clean(value)?.toLowerCase() || '';
@@ -138,7 +147,14 @@ function getCookie(request, name) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
-    if (key === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (key !== name) continue;
+    // Cookie headers are attacker-controlled. A malformed percent escape must
+    // be treated as an invalid credential, never allowed to throw through auth.
+    try {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -183,18 +199,33 @@ function requireRole(auth, roles) {
 }
 
 async function getPrestations(env) {
-  if (!env.DB) return json({ ok: false, database: false, message: 'D1 non connectée' }, 503);
-  const result = await env.DB.prepare('SELECT * FROM prestations ORDER BY id').all();
-  return json({ ok: true, source: 'D1', total: result.results?.length || 0, prestations: result.results || [] });
+  if (!env.DB) return json({ ok: false, error: 'SERVICE_UNAVAILABLE' }, 503);
+  try {
+    const result = await env.DB.prepare(
+      'SELECT id, name, description FROM prestations WHERE active = 1 ORDER BY name, id'
+    ).all();
+    const prestations = result.results || [];
+    return json({ ok: true, total: prestations.length, prestations });
+  } catch {
+    return json({ ok: false, error: 'SERVICE_UNAVAILABLE' }, 503);
+  }
 }
 
 async function health(env) {
-  if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
-  const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  if (!env.DB) return json({ ok: false }, 503);
+  try {
+    const result = await env.DB.prepare('SELECT 1 AS ok').first();
+    return result?.ok === 1 ? json({ ok: true }) : json({ ok: false }, 503);
+  } catch {
+    return json({ ok: false }, 503);
+  }
 }
 
-async function coreAccountsSchema(env) {
+async function coreAccountsSchema(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!requireRole(auth, ['gerante'])) {
+    return json({ ok: false, error: auth?.user ? 'FORBIDDEN' : 'UNAUTHENTICATED', version: VERSION }, auth?.user ? 403 : 401);
+  }
   if (!env.DB) return json({ ok: false, database: false, version: VERSION }, 503);
   const tables = ['users', 'clients', 'intervenants', 'sessions', 'disponibilites'];
   const results = {};
@@ -218,7 +249,11 @@ async function coreAccountsSchema(env) {
   });
 }
 
-async function missionsSchema(env) {
+async function missionsSchema(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!requireRole(auth, ['gerante'])) {
+    return json({ ok: false, error: auth?.user ? 'FORBIDDEN' : 'UNAUTHENTICATED', version: VERSION }, auth?.user ? 403 : 401);
+  }
   if (!env.DB) return json({ ok: false, database: false, version: VERSION }, 503);
   const row = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='missions';").first();
   const count = await env.DB.prepare('SELECT COUNT(*) AS total FROM missions;').first();
@@ -548,17 +583,19 @@ async function securityIdentityApprove(request, env) {
   const verificationId = clean(body?.verification_id);
   const status = clean(body?.status);
   const level = clean(body?.level) || 'standard';
-  if (!verificationId || !['verified','rejected','pending'].includes(status)) return json({ok:false,error:'INVALID_IDENTITY_DECISION',version:VERSION},400);
+  if (!verificationId || !['verified','rejected'].includes(status)) return json({ok:false,error:'INVALID_IDENTITY_DECISION',version:VERSION},400);
   const row = await env.DB.prepare('SELECT * FROM identity_verifications WHERE id=? LIMIT 1').bind(verificationId).first();
   if (!row) return json({ok:false,error:'VERIFICATION_NOT_FOUND',version:VERSION},404);
+  if(status==='rejected'&&!clean(body?.rejection_reason)) return json({ok:false,error:'IDENTITY_REJECTION_REASON_REQUIRED',version:VERSION},400);
   const provider = clean(body?.provider) || 'manual_control';
   const providerReference = clean(body?.provider_reference) || null;
   const reason = clean(body?.rejection_reason) || null;
   const verifiedAt = status === 'verified' ? new Date().toISOString() : null;
   const expiresAt = status === 'verified' ? new Date(Date.now()+30*24*60*60*1000).toISOString() : null;
-  await env.DB.prepare(
-    `UPDATE identity_verifications SET status=?,level=?,provider=?,provider_reference=?,verified_at=?,expires_at=?,rejection_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`
+  const result = await env.DB.prepare(
+    `UPDATE identity_verifications SET status=?,level=?,provider=?,provider_reference=?,verified_at=?,expires_at=?,rejection_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`
   ).bind(status,level,provider,providerReference,verifiedAt,expiresAt,reason,verificationId).run();
+  if(Number(result?.meta?.changes||0)!==1) return json({ok:false,error:'IDENTITY_DECISION_ALREADY_RECORDED',version:VERSION},409);
   await securityAudit(env,'IDENTITY_VERIFICATION_DECISION',null,auth.user.id,auth.user.role,status,{verification_id:verificationId,subject_user_id:row.user_id,level});
   return json({ok:true,version:VERSION,verification_id:verificationId,user_id:row.user_id,status,level,verified_at:verifiedAt},200);
 }
@@ -588,117 +625,147 @@ async function deliverSecurityCodes(env, payload) {
 }
 
 async function securityPrepareMission(request, env) {
-  const auth = await getSessionUser(request, env);
-  if (!requireRole(auth, ['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user?403:401);
+  const auth=await getSessionUser(request,env);
+  if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
-  const body = await readJson(request);
-  const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
-  if(!missionId||!clientId||!intervenantId) return json({ok:false,error:'MISSION_SECURITY_FIELDS_REQUIRED',version:VERSION},400);
-  const verified = await requireVerifiedIntervenant(env,intervenantId);
-  if(!verified) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},409);
+  const body=await readJson(request),missionId=clean(body?.mission_id);
+  if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id,status FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+  if(!mission) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  if(!mission.client_id||!mission.intervenant_id) return json({ok:false,error:'MISSION_PARTIES_NOT_ASSIGNED',version:VERSION},409);
+  if(!['confirmed','accepted','in_progress'].includes(String(mission.status||'').toLowerCase())) return json({ok:false,error:'MISSION_NOT_READY_FOR_SECURITY',version:VERSION,status:mission.status},409);
+  const assigned=await env.DB.prepare('SELECT id,user_id FROM intervenants WHERE id=? LIMIT 1').bind(mission.intervenant_id).first();
+  if(!assigned?.user_id) return json({ok:false,error:'ASSIGNED_INTERVENANT_PROFILE_NOT_FOUND',version:VERSION},409);
+  if(!await requireVerifiedIntervenant(env,assigned.user_id)) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},409);
   const existing=await env.DB.prepare('SELECT id,status FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
   if(existing) return json({ok:false,error:'MISSION_SECURITY_ALREADY_PREPARED',version:VERSION,status:existing.status},409);
-  const arrival=securityCode(), end=securityCode();
-  const now=Date.now(), arrivalExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(), endExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString();
-  const id=crypto.randomUUID();
-  await env.DB.prepare(
-    `INSERT INTO mission_security (id,mission_id,client_id,intervenant_id,risk_level,arrival_code_hash,arrival_expires_at,end_code_hash,end_expires_at)
-     VALUES (?,?,?,?,?,?,?,?,?)`
-  ).bind(id,missionId,clientId,intervenantId,clean(body?.risk_level)||'standard',await sha256Base64url(arrival),arrivalExpiry,await sha256Base64url(end),endExpiry).run();
-  await securityAudit(env,'MISSION_SECURITY_PREPARED',missionId,auth.user.id,auth.user.role,'OK',{intervenant_id:intervenantId,risk_level:clean(body?.risk_level)||'standard'});
-  const delivery = await deliverSecurityCodes(env, {
-    mission_id: missionId,
-    client_id: clientId,
-    arrival_code: arrival,
-    arrival_expires_at: arrivalExpiry,
-    end_code: end,
-    end_expires_at: endExpiry
-  });
-  if (!delivery.ok) {
-    await env.DB.prepare('DELETE FROM mission_security WHERE id=?').bind(id).run();
-    await securityAudit(env,'MISSION_SECURITY_PREPARE_DELIVERY_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{reason:delivery.error});
-    return json({ok:false,error:'SECURITY_CODE_DELIVERY_FAILED',version:VERSION,details:delivery.error},503);
+  const arrival=securityCode(),end=securityCode(),now=Date.now();
+  const arrivalExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(),endExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(),id=crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO mission_security (id,mission_id,client_id,intervenant_id,risk_level,arrival_code_hash,arrival_expires_at,end_code_hash,end_expires_at) VALUES (?,?,?,?,?,?,?,?,?)`)
+    .bind(id,mission.id,mission.client_id,mission.intervenant_id,clean(body?.risk_level)||'standard',await sha256Base64url(arrival),arrivalExpiry,await sha256Base64url(end),endExpiry).run();
+  await securityAudit(env,'MISSION_SECURITY_PREPARED',mission.id,auth.user.id,auth.user.role,'OK',{intervenant_profile_id:mission.intervenant_id,risk_level:clean(body?.risk_level)||'standard'});
+  const delivery=await deliverSecurityCodes(env,{mission_id:mission.id,client_id:mission.client_id,arrival_code:arrival,arrival_expires_at:arrivalExpiry,end_code:end,end_expires_at:endExpiry});
+  if(!delivery.ok){
+    await env.DB.prepare("DELETE FROM mission_security WHERE id=? AND status='prepared' AND arrival_used_at IS NULL AND end_used_at IS NULL").bind(id).run();
+    await securityAudit(env,'MISSION_SECURITY_PREPARE_DELIVERY_FAILED',mission.id,auth.user.id,auth.user.role,'DENIED',{reason:delivery.error});
+    return json({ok:false,error:'SECURITY_CODE_DELIVERY_FAILED',version:VERSION},503);
   }
-  await securityAudit(env,'SECURITY_CODES_DELIVERED',missionId,auth.user.id,auth.user.role,'OK',{channel:delivery.channel});
-  return json({ok:true,version:VERSION,mission_id:missionId,status:'prepared',arrival:{expires_at:arrivalExpiry},end:{expires_at:endExpiry},delivery:{channel:delivery.channel,delivered:true},security_note:'Les codes en clair ne sont jamais renvoyés par l’API.'},201);
+  await securityAudit(env,'SECURITY_CODES_DELIVERED',mission.id,auth.user.id,auth.user.role,'OK',{channel:delivery.channel});
+  return json({ok:true,version:VERSION,mission_id:mission.id,status:'prepared',arrival:{expires_at:arrivalExpiry},end:{expires_at:endExpiry},delivery:{channel:delivery.channel,delivered:true},security_note:'Les codes en clair ne sont jamais renvoyés par l’API.'},201);
 }
 
 async function securityPresence(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
-  const identity = await requireVerifiedIntervenant(env, auth.user.id);
-  if(!identity) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
-  const body=await readJson(request), missionId=clean(body?.mission_id);
+  if(!await requireVerifiedIntervenant(env,auth.user.id)) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
+  const body=await readJson(request),missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
+  const sec=await env.DB.prepare(`SELECT ms.*,
+      CASE WHEN ms.last_presence_at >= datetime('now', ?) THEN 1 ELSE 0 END AS presence_fresh
+    FROM mission_security ms
+    INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
+      AND m.status IN ('confirmed','accepted','in_progress')
+    INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
+    WHERE ms.mission_id=? LIMIT 1`).bind(`-${SECURITY_PRESENCE_TTL_SECONDS} seconds`,auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   const device=await deviceHash(request,auth.user.id);
-  await env.DB.prepare(`INSERT INTO trusted_devices (id,user_id,device_hash,expires_at) VALUES (?,?,?,datetime('now',?)) ON CONFLICT(user_id,device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,status='active'`)
+  await env.DB.prepare(`INSERT INTO trusted_devices (id,user_id,device_hash,expires_at) VALUES (?,?,?,datetime('now',?))
+    ON CONFLICT(user_id,device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,status='active'`)
     .bind(crypto.randomUUID(),auth.user.id,device,`+${SECURITY_DEVICE_TTL_SECONDS} seconds`).run();
-  await env.DB.prepare(`UPDATE mission_security SET last_presence_at=CURRENT_TIMESTAMP,last_device_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(device,sec.id).run();
+  const update=await env.DB.prepare(`UPDATE mission_security SET last_presence_at=CURRENT_TIMESTAMP,last_device_id=?,updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND status IN ('prepared','in_progress')`).bind(device,sec.id).run();
+  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'MISSION_PRESENCE_STATE_CONFLICT',version:VERSION},409);
   await securityAudit(env,'MISSION_PRESENCE_RECORDED',missionId,auth.user.id,auth.user.role,'OK',{device_bound:true});
   return json({ok:true,version:VERSION,mission_id:missionId,presence:'RECORDED',device_bound:true},200);
 }
 
 export async function consumeMissionSecurityCode(env, securityId, purpose, expectedHash) {
-  if (!env?.DB || !securityId || !expectedHash) return false;
-  let statement;
+  if (!env?.DB || typeof env.DB.batch !== 'function' || !securityId || !expectedHash) return false;
+  let missionUpdate, securityUpdate;
   if (purpose === 'ARRIVAL') {
-    statement = env.DB.prepare(`UPDATE mission_security
-      SET arrival_used_at=CURRENT_TIMESTAMP,arrival_started_at=CURRENT_TIMESTAMP,status='in_progress',updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND status='prepared' AND arrival_used_at IS NULL
-        AND arrival_code_hash=? AND julianday(arrival_expires_at)>julianday('now')
-        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))`).bind(securityId, expectedHash);
+    missionUpdate = env.DB.prepare(`UPDATE missions SET status='in_progress',updated_at=CURRENT_TIMESTAMP
+      WHERE id=(SELECT ms.mission_id FROM mission_security ms WHERE ms.id=? AND ms.status='prepared'
+        AND ms.arrival_used_at IS NULL AND ms.arrival_code_hash=?
+        AND julianday(arrival_expires_at)>julianday('now')
+        AND (ms.locked_until IS NULL OR julianday(ms.locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions current_mission WHERE current_mission.id=ms.mission_id
+          AND current_mission.client_id=ms.client_id AND current_mission.intervenant_id=ms.intervenant_id))
+      AND status IN ('confirmed','accepted','in_progress')`).bind(securityId,expectedHash);
+    securityUpdate = env.DB.prepare(`UPDATE mission_security SET arrival_used_at=CURRENT_TIMESTAMP,
+      arrival_started_at=CURRENT_TIMESTAMP,status='in_progress',updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND status='prepared' AND arrival_used_at IS NULL AND arrival_code_hash=?
+        AND julianday(arrival_expires_at)>julianday('now')
+        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions m WHERE m.id=mission_security.mission_id
+          AND m.client_id=mission_security.client_id AND m.intervenant_id=mission_security.intervenant_id
+          AND m.status='in_progress')`).bind(securityId,expectedHash);
   } else if (purpose === 'END') {
-    statement = env.DB.prepare(`UPDATE mission_security
-      SET end_used_at=CURRENT_TIMESTAMP,ended_at=CURRENT_TIMESTAMP,status='completed',updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND status='in_progress' AND end_used_at IS NULL
-        AND end_code_hash=? AND julianday(end_expires_at)>julianday('now')
-        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))`).bind(securityId, expectedHash);
+    missionUpdate = env.DB.prepare(`UPDATE missions SET status='completed',updated_at=CURRENT_TIMESTAMP
+      WHERE id=(SELECT ms.mission_id FROM mission_security ms WHERE ms.id=? AND ms.status='in_progress'
+        AND ms.end_used_at IS NULL AND ms.end_code_hash=?
+        AND julianday(end_expires_at)>julianday('now')
+        AND (ms.locked_until IS NULL OR julianday(ms.locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions current_mission WHERE current_mission.id=ms.mission_id
+          AND current_mission.client_id=ms.client_id AND current_mission.intervenant_id=ms.intervenant_id))
+      AND status='in_progress'`).bind(securityId,expectedHash);
+    securityUpdate = env.DB.prepare(`UPDATE mission_security SET end_used_at=CURRENT_TIMESTAMP,
+      ended_at=CURRENT_TIMESTAMP,status='completed',updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND status='in_progress' AND end_used_at IS NULL AND end_code_hash=?
+        AND julianday(end_expires_at)>julianday('now')
+        AND (locked_until IS NULL OR julianday(locked_until)<=julianday('now'))
+        AND EXISTS (SELECT 1 FROM missions m WHERE m.id=mission_security.mission_id
+          AND m.client_id=mission_security.client_id AND m.intervenant_id=mission_security.intervenant_id
+          AND m.status='completed')`).bind(securityId,expectedHash);
   } else {
     return false;
   }
-  const result = await statement.run();
-  return Number(result?.meta?.changes || 0) === 1;
+  try {
+    const results=await env.DB.batch([missionUpdate,securityUpdate]);
+    return Array.isArray(results) && results.length===2 &&
+      Number(results[0]?.meta?.changes||0)===1 &&
+      Number(results[1]?.meta?.changes||0)===1;
+  } catch {
+    return false;
+  }
 }
 
 async function securityVerifyCode(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
-  const body=await readJson(request), missionId=clean(body?.mission_id), purpose=clean(body?.purpose), code=clean(body?.code);
+  const body=await readJson(request),missionId=clean(body?.mission_id),purpose=clean(body?.purpose),code=clean(body?.code);
   if(!missionId||!['ARRIVAL','END'].includes(purpose)||!/^[0-9]{6}$/.test(code)) return json({ok:false,error:'INVALID_SECURITY_CODE_REQUEST',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
+  const sec=await env.DB.prepare(`SELECT ms.*,
+      CASE WHEN ms.last_presence_at >= datetime('now', ?) THEN 1 ELSE 0 END AS presence_fresh
+    FROM mission_security ms
+    INNER JOIN missions m ON m.id=ms.mission_id AND m.client_id=ms.client_id AND m.intervenant_id=ms.intervenant_id
+      AND m.status IN ('confirmed','accepted','in_progress')
+    INNER JOIN intervenants i ON i.id=ms.intervenant_id AND i.user_id=?
+    WHERE ms.mission_id=? LIMIT 1`).bind(`-${SECURITY_PRESENCE_TTL_SECONDS} seconds`,auth.user.id,missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
-  const identity = await requireVerifiedIntervenant(env, auth.user.id);
-  if(!identity) {
+  if(!await requireVerifiedIntervenant(env,auth.user.id)){
     await securityAudit(env,'SECURITY_IDENTITY_RECHECK_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{});
     return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
   }
-  if(!sec.last_presence_at) {
-    await securityAudit(env,'SECURITY_PRESENCE_REQUIRED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
-    return json({ok:false,error:'PRESENCE_CHECK_REQUIRED',version:VERSION,message:'La présence de l’intervenant doit être enregistrée avant la validation du code.'},428);
+  if(!sec.last_presence_at || Number(sec.presence_fresh)!==1){
+    await securityAudit(env,'SECURITY_PRESENCE_REQUIRED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose,presence_ttl_seconds:SECURITY_PRESENCE_TTL_SECONDS});
+    return json({ok:false,error:'FRESH_PRESENCE_CHECK_REQUIRED',version:VERSION,presence_ttl_seconds:SECURITY_PRESENCE_TTL_SECONDS},428);
   }
   const device=await deviceHash(request,auth.user.id);
-  const trusted = await env.DB.prepare(`SELECT id,status,expires_at FROM trusted_devices WHERE user_id=? AND device_hash=? AND status='active' AND expires_at>CURRENT_TIMESTAMP LIMIT 1`).bind(auth.user.id,device).first();
-  if(!trusted || sec.last_device_id !== device) {
-    await securityAudit(env,'SECURITY_DEVICE_RECHECK_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
-    return json({ok:false,error:'DEVICE_NOT_TRUSTED_FOR_MISSION',version:VERSION},403);
-  }
+  const trusted=await env.DB.prepare("SELECT id,status,expires_at FROM trusted_devices WHERE user_id=? AND device_hash=? AND status='active' AND expires_at>CURRENT_TIMESTAMP LIMIT 1").bind(auth.user.id,device).first();
+  if(!trusted||sec.last_device_id!==device) return json({ok:false,error:'DEVICE_NOT_TRUSTED_FOR_MISSION',version:VERSION},403);
   const now=new Date().toISOString();
-  if(sec.locked_until && sec.locked_until>now) return json({ok:false,error:'SECURITY_TEMPORARILY_LOCKED',version:VERSION,locked_until:sec.locked_until},423);
-  const used=purpose==='ARRIVAL'?sec.arrival_used_at:sec.end_used_at;
-  const expires=purpose==='ARRIVAL'?sec.arrival_expires_at:sec.end_expires_at;
-  const stored=purpose==='ARRIVAL'?sec.arrival_code_hash:sec.end_code_hash;
+  if(sec.locked_until&&sec.locked_until>now) return json({ok:false,error:'SECURITY_TEMPORARILY_LOCKED',version:VERSION,locked_until:sec.locked_until},423);
+  const used=purpose==='ARRIVAL'?sec.arrival_used_at:sec.end_used_at,expires=purpose==='ARRIVAL'?sec.arrival_expires_at:sec.end_expires_at,stored=purpose==='ARRIVAL'?sec.arrival_code_hash:sec.end_code_hash;
   if(used) return json({ok:false,error:'SECURITY_CODE_ALREADY_USED',version:VERSION},409);
-  if(purpose==='END' && sec.status !== 'in_progress') return json({ok:false,error:'MISSION_NOT_IN_PROGRESS',version:VERSION},409);
-  if(purpose==='ARRIVAL' && sec.status !== 'prepared') return json({ok:false,error:'MISSION_NOT_READY_FOR_ARRIVAL',version:VERSION},409);
+  if(purpose==='END'&&sec.status!=='in_progress') return json({ok:false,error:'MISSION_NOT_IN_PROGRESS',version:VERSION},409);
+  if(purpose==='ARRIVAL'&&sec.status!=='prepared') return json({ok:false,error:'MISSION_NOT_READY_FOR_ARRIVAL',version:VERSION},409);
   if(!expires||expires<=now) return json({ok:false,error:'SECURITY_CODE_EXPIRED',version:VERSION},410);
-  const expected=await sha256Base64url(code), ok=expected===stored;
+  const expected=await sha256Base64url(code),ok=expected===stored;
   await env.DB.prepare(`INSERT INTO mission_security_attempts (id,security_id,purpose,actor_user_id,device_id,result,reason) VALUES (?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),sec.id,purpose,auth.user.id,device,ok?'SUCCESS':'FAIL',ok?'CODE_MATCH':'CODE_MISMATCH').run();
   if(!ok){
-    const attempts=await env.DB.prepare(`SELECT COUNT(*) AS total FROM mission_security_attempts WHERE security_id=? AND purpose=? AND result='FAIL' AND created_at >= datetime('now','-15 minutes')`).bind(sec.id,purpose).first();
+    const attempts=await env.DB.prepare(`SELECT COUNT(*) AS total FROM mission_security_attempts WHERE security_id=? AND purpose=? AND result='FAIL' AND created_at>=datetime('now','-15 minutes')`).bind(sec.id,purpose).first();
     const count=Number(attempts?.total||0);
     if(count>=SECURITY_MAX_ATTEMPTS){
       const locked=new Date(Date.now()+SECURITY_LOCK_SECONDS*1000).toISOString();
@@ -709,8 +776,8 @@ async function securityVerifyCode(request, env) {
     await securityAudit(env,'SECURITY_CODE_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose,attempts:count});
     return json({ok:false,error:'SECURITY_CODE_INVALID',version:VERSION,remaining_attempts:Math.max(0,SECURITY_MAX_ATTEMPTS-count)},401);
   }
-  const consumed = await consumeMissionSecurityCode(env, sec.id, purpose, expected);
-  if (!consumed) {
+  const consumed=await consumeMissionSecurityCode(env,sec.id,purpose,expected);
+  if(!consumed){
     await securityAudit(env,'SECURITY_CODE_CONSUMPTION_CONFLICT',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
     return json({ok:false,error:'SECURITY_CODE_ALREADY_USED_OR_STATE_CHANGED',version:VERSION},409);
   }
@@ -727,7 +794,10 @@ async function securityResendCodes(request, env) {
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
   const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
   if(!sec) return json({ok:false,error:'MISSION_SECURITY_NOT_FOUND',version:VERSION},404);
-  if(auth.user.role==='client' && sec.client_id!==auth.user.id) return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  if(auth.user.role==='client') {
+    const client = await env.DB.prepare('SELECT id FROM clients WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
+    if(!client || sec.client_id !== client.id) return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  }
   if(sec.status==='completed') return json({ok:false,error:'MISSION_ALREADY_COMPLETED',version:VERSION},409);
   return json({ok:false,error:'SECURITY_CODE_RESEND_REQUIRES_REGENERATION_FLOW',version:VERSION,message:'Pour éviter la réutilisation d’un ancien secret, la réémission doit générer de nouveaux codes et invalider les précédents.'},409);
 }
@@ -740,7 +810,7 @@ async function securityClientCode(request, env) {
 
 async function securityStatus(request, env) {
   const auth=await getSessionUser(request,env);
-  if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
   await ensureSecuritySchema(env);
   const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM security_audit').first();
   return json({ok:true,version:VERSION,security:{identity:'verified_required',device:'bound',presence:'recorded',arrival_code:'single_use',end_code:'single_use',max_attempts:SECURITY_MAX_ATTEMPTS,code_ttl_seconds:SECURITY_CODE_TTL_SECONDS,audit_events:Number(count?.total||0)},user:auth.user},200);
@@ -815,7 +885,83 @@ async function ensurePaymentSchema(env) {
       id TEXT PRIMARY KEY, event_type TEXT NOT NULL, transaction_id TEXT, payout_id TEXT,
       mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
+    )`,
+    `CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
+      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
+      transaction_id TEXT, payout_id TEXT, user_id TEXT NOT NULL, entry_type TEXT NOT NULL,
+      available_delta_cents INTEGER NOT NULL DEFAULT 0, pending_delta_cents INTEGER NOT NULL DEFAULT 0,
+      reserved_delta_cents INTEGER NOT NULL DEFAULT 0, paid_delta_cents INTEGER NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'EUR', metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_wallet_ledger_user_date ON payment_wallet_ledger(user_id,created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_wallet_ledger_tx ON payment_wallet_ledger(transaction_id,entry_type)`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_require_wallet
+      BEFORE INSERT ON payment_wallet_ledger BEGIN
+        SELECT CASE WHEN NOT EXISTS (
+          SELECT 1 FROM wallets WHERE user_id=NEW.user_id AND currency=NEW.currency
+        ) THEN RAISE(ABORT,'PAYMENT_WALLET_NOT_FOUND_OR_CURRENCY_MISMATCH') END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances
+      BEFORE INSERT ON payment_wallet_ledger BEGIN
+        SELECT CASE
+          WHEN NOT EXISTS (SELECT 1 FROM wallets WHERE user_id=NEW.user_id)
+            THEN RAISE(ABORT,'PAYMENT_WALLET_NOT_FOUND')
+          WHEN typeof((SELECT available_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.available_delta_cents) <> 'integer'
+            OR typeof((SELECT pending_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.pending_delta_cents) <> 'integer'
+            OR typeof((SELECT reserved_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.reserved_delta_cents) <> 'integer'
+            OR typeof((SELECT paid_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.paid_delta_cents) <> 'integer'
+            THEN RAISE(ABORT,'PAYMENT_WALLET_INTEGER_OVERFLOW')
+          WHEN (SELECT pending_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.pending_delta_cents < 0
+            OR (SELECT reserved_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.reserved_delta_cents < 0
+            OR (SELECT paid_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.paid_delta_cents < 0
+            THEN RAISE(ABORT,'PAYMENT_WALLET_NEGATIVE_PROTECTED_BALANCE')
+          WHEN NEW.entry_type='PAYOUT_RESERVED'
+            AND (SELECT available_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.available_delta_cents < 0
+            THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
+        END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_payout_reserve_guard
+      BEFORE INSERT ON payment_wallet_ledger
+      WHEN NEW.entry_type='PAYOUT_RESERVED'
+      BEGIN
+        SELECT CASE
+          WHEN NOT EXISTS (
+            SELECT 1 FROM wallets
+            WHERE user_id=NEW.user_id AND currency=NEW.currency
+              AND available_cents+NEW.available_delta_cents>=0
+          ) THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
+        END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_available_balance_guard
+      BEFORE INSERT ON payment_wallet_ledger BEGIN
+        SELECT CASE
+          WHEN NOT EXISTS (
+            SELECT 1 FROM wallets
+            WHERE user_id=NEW.user_id
+              AND currency=NEW.currency
+              AND available_cents+NEW.available_delta_cents>=0
+          ) THEN RAISE(ABORT,'PAYMENT_WALLET_NEGATIVE_AVAILABLE_BALANCE')
+        END;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply
+      AFTER INSERT ON payment_wallet_ledger BEGIN
+        UPDATE wallets SET
+          available_cents=available_cents+NEW.available_delta_cents,
+          pending_cents=pending_cents+NEW.pending_delta_cents,
+          reserved_cents=reserved_cents+NEW.reserved_delta_cents,
+          paid_cents=paid_cents+NEW.paid_delta_cents,
+          updated_at=CURRENT_TIMESTAMP
+        WHERE user_id=NEW.user_id;
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_update
+      BEFORE UPDATE ON payment_wallet_ledger BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
+      END`,
+    `CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
+      BEFORE DELETE ON payment_wallet_ledger BEGIN
+        SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
+      END`
   ];
   for (const sql of statements) await env.DB.prepare(sql).run();
 }
@@ -851,6 +997,7 @@ export function paymentsConfigured(env) {
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const provider = paymentProvider(env);
@@ -869,6 +1016,7 @@ async function paymentOnboard(request, env) {
 async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!paymentsConfigured(env)) return json({ok:true,version:VERSION,provider:paymentProvider(env),payments_configured:false,wallet:null,payout_account:null,pending_payouts:0},200);
   await ensurePaymentSchema(env);
   let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
@@ -880,6 +1028,7 @@ async function paymentStatus(request, env) {
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
@@ -919,34 +1068,43 @@ export async function reservePayoutAtomically(env, input) {
       !['standard', 'express'].includes(mode)) {
     return { ok: false, reason: 'INVALID_INPUT' };
   }
+  const ledgerKey = `payout-reserve:${idempotencyKey}`;
   const statements = [
     env.DB.prepare(`INSERT INTO payout_requests
       (id,idempotency_key,wallet_id,user_id,amount_cents,mode,provider,status)
       SELECT ?,?,?,?, ?,?,?, 'requested'
       FROM wallets
-      WHERE id=? AND user_id=? AND available_cents>=?
+      WHERE id=? AND user_id=? AND currency='EUR' AND available_cents>=?
         AND NOT EXISTS (SELECT 1 FROM payout_requests WHERE idempotency_key=?)
     `).bind(payoutId,idempotencyKey,walletId,userId,amountCents,mode,provider,walletId,userId,amountCents,idempotencyKey),
-    env.DB.prepare(`UPDATE wallets
-      SET available_cents=available_cents-?,reserved_cents=reserved_cents+?,updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND user_id=? AND available_cents>=?
-        AND EXISTS (SELECT 1 FROM payout_requests WHERE id=? AND user_id=? AND idempotency_key=?)
-    `).bind(amountCents,amountCents,walletId,userId,amountCents,payoutId,userId,idempotencyKey),
+    env.DB.prepare(`INSERT INTO payment_wallet_ledger
+      (id,idempotency_key,transaction_id,payout_id,user_id,entry_type,
+       available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json)
+      SELECT ?,?,NULL,?,?,'PAYOUT_RESERVED',?,0,?,0,w.currency,?
+      FROM wallets w
+      WHERE w.id=? AND w.user_id=? AND w.currency='EUR' AND w.available_cents>=?
+        AND EXISTS (SELECT 1 FROM payout_requests p WHERE p.id=? AND p.user_id=? AND p.idempotency_key=?)
+    `).bind(crypto.randomUUID(),ledgerKey,payoutId,userId,-amountCents,amountCents,
+      JSON.stringify({amount_cents:amountCents,mode}),walletId,userId,amountCents,
+      payoutId,userId,idempotencyKey),
     env.DB.prepare(`INSERT INTO payment_audit
       (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
       SELECT ?, 'PAYOUT_REQUESTED', NULL, ?, NULL, ?, 'OK', ?
-      WHERE EXISTS (SELECT 1 FROM payout_requests WHERE id=? AND user_id=? AND idempotency_key=?)
-    `).bind(crypto.randomUUID(),payoutId,userId,JSON.stringify({amount_cents:amountCents,mode}),payoutId,userId,idempotencyKey)
+      WHERE EXISTS (SELECT 1 FROM payment_wallet_ledger WHERE idempotency_key=?)
+    `).bind(`payout-request:${idempotencyKey}`,payoutId,userId,
+      JSON.stringify({amount_cents:amountCents,mode,ledger_idempotency_key:ledgerKey}),ledgerKey)
   ];
   const results = await env.DB.batch(statements);
   const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
-  const debited = Number(results?.[1]?.meta?.changes || 0) === 1;
-  return { ok: inserted && debited, reason: inserted && debited ? null : 'NOT_RESERVED' };
+  const ledgered = Number(results?.[1]?.meta?.changes || 0) === 1;
+  const audited = Number(results?.[2]?.meta?.changes || 0) === 1;
+  return { ok: inserted && ledgered && audited, reason: inserted && ledgered && audited ? null : 'NOT_RESERVED' };
 }
 
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -962,6 +1120,9 @@ async function payoutRequest(request, env) {
     if (Number(existing.amount_cents) !== amount || existing.mode !== mode) {
       return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
     }
+    const ledger = await env.DB.prepare('SELECT id FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? LIMIT 1')
+      .bind(`payout-reserve:${idem}`,existing.id,auth.user.id).first();
+    if (!ledger) return json({ok:false,error:'PAYOUT_LEDGER_INTEGRITY_FAILURE',version:VERSION,retryable:false},503);
     return json({ok:true,version:VERSION,idempotent_replay:true,payout:existing},200);
   }
   const account = await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
@@ -970,6 +1131,7 @@ async function payoutRequest(request, env) {
   }
   const wallet = await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if (!wallet) return json({ok:false,error:'WALLET_NOT_FOUND',version:VERSION},409);
+  if (wallet.currency !== 'EUR') return json({ok:false,error:'UNSUPPORTED_WALLET_CURRENCY',version:VERSION},409);
 
   const payoutId = crypto.randomUUID();
   let reservation;
@@ -988,6 +1150,9 @@ async function payoutRequest(request, env) {
       if (Number(sameOwner.amount_cents) !== amount || sameOwner.mode !== mode) {
         return json({ok:false,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST',version:VERSION},409);
       }
+      const ledger = await env.DB.prepare('SELECT id FROM payment_wallet_ledger WHERE idempotency_key=? AND payout_id=? AND user_id=? LIMIT 1')
+        .bind(`payout-reserve:${idem}`,sameOwner.id,auth.user.id).first();
+      if (!ledger) return json({ok:false,error:'PAYOUT_LEDGER_INTEGRITY_FAILURE',version:VERSION,retryable:false},503);
       return json({ok:true,version:VERSION,idempotent_replay:true,payout:sameOwner},200);
     }
     const collision = await env.DB.prepare('SELECT 1 AS used FROM payout_requests WHERE idempotency_key=? LIMIT 1').bind(idem).first();
@@ -1018,9 +1183,16 @@ export async function verifyWebhookSignature(request, env, rawBody) {
 
 export function requiresAtomicFinancialSettlement(eventType) {
   return new Set([
-    'payment_succeeded','charge_succeeded','payment_failed','charge_failed',
-    'payment_refunded','payout_paid','payout_failed','payout_canceled'
+    'payment_succeeded','charge_succeeded','payment_failed','charge_failed','payment_refunded',
+    'payout_processing','payout_paid','payout_failed','payout_canceled',
+    'payment_intent.succeeded','payment_intent.payment_failed','payment_intent.canceled',
+    'charge.succeeded','charge.failed','charge.refunded','refund.created','refund.updated',
+    'payout.created','payout.updated','payout.paid','payout.failed','payout.canceled'
   ]).has(String(eventType || '').trim());
+}
+
+export function isSupportedNonFinancialWebhookEvent(eventType) {
+  return new Set(['account.updated','customer.updated']).has(String(eventType || '').trim());
 }
 
 async function paymentWebhook(request, env) {
@@ -1031,6 +1203,7 @@ async function paymentWebhook(request, env) {
   let event;
   try { event = JSON.parse(raw); } catch { return json({ok:false,error:'INVALID_WEBHOOK_JSON',version:VERSION},400); }
   const provider = clean(event?.provider) || paymentProvider(env);
+  if (provider !== paymentProvider(env)) return json({ok:false,error:'WEBHOOK_PROVIDER_MISMATCH',version:VERSION},400);
   const eventId = clean(event?.id), type = clean(event?.type);
   if (!eventId || !type || typeof event !== 'object' || Array.isArray(event)) {
     return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
@@ -1040,41 +1213,24 @@ async function paymentWebhook(request, env) {
   if (requiresAtomicFinancialSettlement(type)) {
     return json({ok:false,error:'ATOMIC_SETTLEMENT_LEDGER_REQUIRED',version:VERSION,retryable:true},503);
   }
+  // Unknown provider events are not assumed to be harmless/non-financial.
+  if (!isSupportedNonFinancialWebhookEvent(type)) {
+    return json({ok:false,error:'UNSUPPORTED_WEBHOOK_EVENT',version:VERSION,retryable:true},503);
+  }
   await ensurePaymentSchema(env);
   const payloadHash=await sha256Base64url(raw);
   const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_events (id,provider,event_id,event_type,signature_valid,payload_hash) VALUES (?,?,?,?,1,?)`).bind(crypto.randomUUID(),provider,eventId,type,payloadHash).run();
-  if(!inserted.meta?.changes) return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
+  if(!inserted.meta?.changes) {
+    const prior=await env.DB.prepare('SELECT event_type,payload_hash FROM payment_webhook_events WHERE provider=? AND event_id=? LIMIT 1').bind(provider,eventId).first();
+    if(!prior) return json({ok:false,error:'WEBHOOK_DEDUP_STATE_UNAVAILABLE',version:VERSION,retryable:true},503);
+    if(prior.event_type!==type || prior.payload_hash!==payloadHash) {
+      return json({ok:false,error:'WEBHOOK_EVENT_ID_PAYLOAD_CONFLICT',version:VERSION},409);
+    }
+    return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
+  }
+  // Non-financial notifications may be recorded. Financial events have already
+  // returned 503 above until an atomic PSP-to-ledger settlement adapter exists.
   const txId=clean(event?.data?.transaction_id), payoutId=clean(event?.data?.payout_id);
-  if(txId){
-    const tx=await env.DB.prepare('SELECT * FROM payment_transactions WHERE id=? LIMIT 1').bind(txId).first();
-    if(tx){
-      const statusMap={payment_succeeded:'paid',charge_succeeded:'paid',payment_failed:'failed',charge_failed:'failed',payment_refunded:'refunded'};
-      const newStatus=statusMap[type];
-      if(newStatus){
-        const alreadyFinal = ['paid','failed','refunded'].includes(tx.status);
-        if(!alreadyFinal){
-          await env.DB.prepare('UPDATE payment_transactions SET status=?,provider_payment_id=COALESCE(?,provider_payment_id),updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(newStatus,clean(event?.data?.provider_payment_id)||null,txId).run();
-          if(newStatus==='paid'){
-            const wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(tx.intervenant_id).first();
-            if(wallet) await env.DB.prepare('UPDATE wallets SET available_cents=available_cents+?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(tx.net_intervenant_cents,wallet.id).run();
-          }
-        }
-      }
-    }
-  }
-  if(payoutId){
-    const payout=await env.DB.prepare('SELECT * FROM payout_requests WHERE id=? LIMIT 1').bind(payoutId).first();
-    const statusMap={payout_processing:'processing',payout_paid:'completed',payout_failed:'failed',payout_canceled:'canceled'};
-    const newStatus=statusMap[type];
-    if(payout&&newStatus){
-      const alreadyFinal=['completed','failed','canceled'].includes(payout.status);
-      if(!alreadyFinal){
-        if(newStatus==='completed') await env.DB.prepare(`UPDATE wallets SET reserved_cents=MAX(0,reserved_cents-?),paid_cents=paid_cents+?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(payout.amount_cents,payout.amount_cents,payout.wallet_id).run();
-        if(['failed','canceled'].includes(newStatus)) await env.DB.prepare(`UPDATE wallets SET reserved_cents=MAX(0,reserved_cents-?),available_cents=available_cents+?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(payout.amount_cents,payout.amount_cents,payout.wallet_id).run();
-        await env.DB.prepare(`UPDATE payout_requests SET status=?,provider_payout_id=COALESCE(?,provider_payout_id),failure_code=?,failure_message=?,completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(newStatus,clean(event?.data?.provider_payout_id)||null,clean(event?.data?.failure_code)||null,clean(event?.data?.failure_message)||null,newStatus,payoutId).run();
-      }
-    }
-  }
   await env.DB.prepare('UPDATE payment_webhook_events SET processed=1,processed_at=CURRENT_TIMESTAMP WHERE provider=? AND event_id=?').bind(provider,eventId).run();
   await paymentAudit(env,'PSP_WEBHOOK_PROCESSED',{transaction_id:txId,payout_id:payoutId,metadata:{provider,event_id:eventId,event_type:type}},'OK');
   return json({ok:true,version:VERSION,processed:true,event_id:eventId},200);
@@ -1251,12 +1407,12 @@ async function handleBase(request, env) {
 
   if (url.pathname === '/api/core/schema') {
     if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
-    return coreAccountsSchema(env);
+    return coreAccountsSchema(request, env);
   }
 
   if (url.pathname === '/api/missions/schema') {
     if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
-    return missionsSchema(env);
+    return missionsSchema(request, env);
   }
 
   if (url.pathname === '/api/missions/validate') {
@@ -1298,40 +1454,21 @@ async function handleBase(request, env) {
   }
 
   if (url.pathname === '/api/readiness') {
-    if (request.method !== 'GET') return json({ ok: false, ready: false, database: false, version: VERSION }, 503);
-    if (!env.DB) return json({ ok: false, ready: false, database: false, version: VERSION }, 503);
-    const h = await env.DB.prepare('SELECT 1 AS ok').first();
-    const s = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='missions';").first();
-    const u = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users';").first();
-    return json({
-      ok: true,
-      ready: h?.ok === 1 && !!s?.sql && !!u?.sql,
-      database: h?.ok === 1,
-      missions_schema: !!s?.sql,
-      users_schema: !!u?.sql,
-      writes: false,
-      version: VERSION
-    });
+    if (request.method !== 'GET') return json({ ok: false, ready: false }, 503);
+    if (!env.DB) return json({ ok: false, ready: false }, 503);
+    try {
+      const result = await env.DB.prepare('SELECT 1 AS ok').first();
+      return json({ ok: result?.ok === 1, ready: result?.ok === 1 });
+    } catch {
+      return json({ ok: false, ready: false }, 503);
+    }
   }
 
   if (url.pathname === '/api/info') {
-    return json({
-      ok: true,
-      service: 'PROCHÉLIA API',
-      version: VERSION,
-      database: !!env.DB,
-      routes: [
-        '/api/health','/api/prestations','/api/core/schema',
-        '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
-      ],
-      writes: { missions: false, bootstrap: true },
-      status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
-    });
+    return json({ ok: true, service: 'BELYBUZ', status: 'AVAILABLE' });
   }
 
-  return json({ ok: false, error: 'NOT_FOUND', service: 'PROCHÉLIA API', version: VERSION }, 404);
+  return json({ ok: false, error: 'NOT_FOUND', service: 'BELYBUZ' }, 404);
 }
 
 
@@ -1441,24 +1578,68 @@ async function copilotRecommend(env, input) {
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
 }
 
+async function resolveOperationalActorScope(env,auth,missionId=null){
+  const role=auth?.user?.role, userId=auth?.user?.id;
+  if(!role||!userId) return {ok:false,status:401,error:'UNAUTHENTICATED'};
+  if(role==='gerante'){
+    if(!missionId) return {ok:true,client_id:null,company_id:null,intervenant_id:null,mission_id:null};
+    const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? LIMIT 1').bind(missionId).first();
+    if(!mission) return {ok:false,status:404,error:'MISSION_NOT_FOUND'};
+    return {ok:true,client_id:mission.client_id,company_id:null,intervenant_id:mission.intervenant_id,mission_id:mission.id};
+  }
+  if(role==='client'){
+    const client=await env.DB.prepare('SELECT id FROM clients WHERE user_id=? LIMIT 1').bind(userId).first();
+    if(!client) return {ok:false,status:403,error:'CLIENT_PROFILE_NOT_FOUND'};
+    if(!missionId) return {ok:true,client_id:client.id,company_id:null,intervenant_id:null,mission_id:null};
+    const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? AND client_id=? LIMIT 1').bind(missionId,client.id).first();
+    if(!mission) return {ok:false,status:404,error:'MISSION_NOT_FOUND'};
+    return {ok:true,client_id:client.id,company_id:null,intervenant_id:mission.intervenant_id,mission_id:mission.id};
+  }
+  if(role==='intervenant'){
+    const intervenant=await env.DB.prepare('SELECT id FROM intervenants WHERE user_id=? LIMIT 1').bind(userId).first();
+    if(!intervenant) return {ok:false,status:403,error:'INTERVENANT_PROFILE_NOT_FOUND'};
+    if(!missionId) return {ok:true,client_id:null,company_id:null,intervenant_id:intervenant.id,mission_id:null};
+    const mission=await env.DB.prepare('SELECT id,client_id,intervenant_id FROM missions WHERE id=? AND intervenant_id=? LIMIT 1').bind(missionId,intervenant.id).first();
+    if(!mission) return {ok:false,status:404,error:'MISSION_NOT_FOUND'};
+    return {ok:true,client_id:mission.client_id,company_id:null,intervenant_id:intervenant.id,mission_id:mission.id};
+  }
+  if(role==='entreprise'){
+    let profiles;
+    try{
+      profiles=await env.DB.prepare("SELECT id FROM business_profiles WHERE owner_user_id=? AND status='active' ORDER BY created_at DESC LIMIT 2").bind(userId).all();
+    }catch{
+      return {ok:false,status:503,error:'COMPANY_SCOPE_NOT_VERIFIED'};
+    }
+    const rows=profiles.results||[];
+    if(rows.length!==1) return {ok:false,status:403,error:'COMPANY_PROFILE_NOT_UNIQUE'};
+    if(missionId) return {ok:false,status:403,error:'COMPANY_MISSION_LINK_NOT_VERIFIED'};
+    return {ok:true,client_id:null,company_id:rows[0].id,intervenant_id:null,mission_id:null};
+  }
+  return {ok:false,status:403,error:'ROLE_SCOPE_NOT_SUPPORTED'};
+}
+
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
   const body=await readJson(request)||{};
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
+  const scope=await resolveOperationalActorScope(env,gate.auth,clean(body.mission_id)||null);
+  if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
   const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
   const impact=String(body.impact_level||'LOW').toUpperCase();
   const priority=CASE_PRIORITIES[impact]||10;
-  const rec=await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  const suggested=await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  // Case creation is never an execution approval. Even low-impact cases stay
+  // open until an authenticated manager explicitly approves the action.
+  const rec={...suggested,mode:'MANAGER_APPROVAL',solution:{...(suggested.solution||{}),automatic:false,requires_manager:true}};
   const id=crypto.randomUUID();
-  const requiresManager=rec.mode==='MANAGER_APPROVAL' ? 1 : 0;
-  const status=rec.action==='AUTO_RESOLVE' ? 'AUTO_PENDING' : 'OPEN';
+  const requiresManager=1;
+  const status='OPEN';
   await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,caseType,'API',phase,priority,status,rec.mode,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
+    .bind(id,caseType,'API',phase,priority,status,rec.mode,scope.client_id,scope.company_id,scope.intervenant_id,scope.mission_id,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode).run();
   await journal(env,'copilot',null,'CASE_CREATED','operational_case',id,'OK',{caseType,impact});
-  if(rec.action==='AUTO_RESOLVE') await executeOperationalCase(env,id,null,true);
-  return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:rec.action==='AUTO_RESOLVE'?'AUTO_EXECUTED':'WAITING_MANAGER'},201);
+  return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:'WAITING_MANAGER',execution_enabled:false},201);
 }
 
 
@@ -1471,12 +1652,28 @@ async function getTableColumns(env, table) {
 
 async function enqueueAction(env, caseId, actionType, payload, idempotencyKey) {
   const key = clean(idempotencyKey) || `${caseId}:${actionType}`;
+  const normalizedPayload = payload || {};
+  const payloadJson = stableJson(normalizedPayload);
   const existing = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
-  if (existing) return { created:false, id:existing.id, status:existing.status };
+  if (existing) {
+    const same = existing.case_id===caseId && existing.action_type===actionType &&
+      stableJson(JSON.parse(existing.payload_json||'{}'))===payloadJson;
+    if (!same) return {created:false,conflict:true,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ACTION_OR_PAYLOAD'};
+    return { created:false, id:existing.id, status:existing.status };
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
-    .bind(id,caseId,actionType,key,JSON.stringify(payload||{})).run();
-  return { created:true, id, status:'PENDING' };
+  try {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
+      .bind(id,caseId,actionType,key,payloadJson).run();
+    return { created:true, id, status:'PENDING' };
+  } catch (error) {
+    const raced = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
+    if (!raced) throw error;
+    const same = raced.case_id===caseId && raced.action_type===actionType &&
+      stableJson(JSON.parse(raced.payload_json||'{}'))===payloadJson;
+    if (!same) return {created:false,conflict:true,error:'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ACTION_OR_PAYLOAD'};
+    return {created:false,id:raced.id,status:raced.status};
+  }
 }
 
 async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=false) {
@@ -1485,7 +1682,8 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
   const solution = rec?.solution || {};
   const results = [];
 
-  // Safe, idempotent operational effects that do not require an external PSP/provider.
+  // Mission-linked effects remain proposals in the outbox until a separately
+  // authenticated adapter validates the current mission state and ownership.
   if (c.mission_id && (action === 'AUTO_RESOLVE' || action === 'CONTINUITY' || action === 'RESOLVE_CASE')) {
     const queued = await enqueueAction(env,c.id,'MISSION_VERIFY_AND_NOTIFY',{mission_id:c.mission_id,case_id:c.id,reason:c.case_type},`${c.id}:mission-verify-notify`);
     results.push({action:'MISSION_VERIFY_AND_NOTIFY',...queued});
@@ -1493,31 +1691,21 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
 
   if (action === 'SEARCH_REPLACEMENT' || c.case_type === 'absence_intervenant' || c.case_type === 'retard_intervenant') {
     const replacementId = clean(context.replacement_intervenant_id || context.replacement_id);
-    if (replacementId && c.mission_id) {
-      const cols = await getTableColumns(env,'missions');
-      if (cols.includes('intervenant_id')) {
-        await env.DB.prepare('UPDATE missions SET intervenant_id=? WHERE id=?').bind(replacementId,c.mission_id).run();
-        results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
-      } else {
-        const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`);
-        results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:'MISSION_SCHEMA_NEEDS_REVIEW'});
-      }
-    } else {
-      const queued=await enqueueAction(env,c.id,'SEARCH_REPLACEMENT',{mission_id:c.mission_id||null,criteria:context.replacement_criteria||{},case_type:c.case_type},`${c.id}:search-replacement`);
-      results.push({action:'SEARCH_REPLACEMENT',...queued});
-    }
+    const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{
+      mission_id:c.mission_id||null,
+      proposed_intervenant_id:replacementId||null,
+      criteria:context.replacement_criteria||{},
+      requires_eligibility_and_availability_check:true
+    },`${c.id}:replacement:${replacementId||'search'}`);
+    results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:'TRUSTED_ASSIGNMENT_VALIDATION_REQUIRED'});
   }
 
   if (context.reschedule_start_at && c.mission_id) {
-    const cols=await getTableColumns(env,'missions');
-    const target = cols.includes('start_at') ? 'start_at' : (cols.includes('scheduled_at') ? 'scheduled_at' : null);
-    if (target) {
-      await env.DB.prepare(`UPDATE missions SET ${target}=? WHERE id=?`).bind(String(context.reschedule_start_at),c.mission_id).run();
-      results.push({action:'RESCHEDULE_MISSION',mission_id:c.mission_id,field:target,status:'EXECUTED'});
-    } else {
-      const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{mission_id:c.mission_id,start_at:context.reschedule_start_at},`${c.id}:reschedule:${context.reschedule_start_at}`);
-      results.push({action:'RESCHEDULE_MISSION',...queued,reason:'MISSION_SCHEMA_NEEDS_REVIEW'});
-    }
+    const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{
+      mission_id:c.mission_id,start_at:context.reschedule_start_at,
+      requires_current_state_and_date_validation:true
+    },`${c.id}:reschedule:${context.reschedule_start_at}`);
+    results.push({action:'RESCHEDULE_MISSION',...queued,reason:'TRUSTED_RESCHEDULE_VALIDATION_REQUIRED'});
   }
 
   if (context.client_notification || c.client_id || c.company_id) {
@@ -1525,13 +1713,13 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
     results.push({action:'NOTIFY_CLIENT',...queued});
   }
 
-  // Financial actions are deliberately queued for the real PSP adapter; no fake money movement.
+  // Financial actions remain queued until the reviewed PSP refund adapter exists.
   if (context.refund_cents || action === 'REFUND_REQUEST') {
     const queued=await enqueueAction(env,c.id,'PSP_REFUND_REVIEW',{mission_id:c.mission_id||null,amount_cents:Math.max(0,Number(context.refund_cents||0)),reason:c.description||c.case_type},`${c.id}:psp-refund`);
     results.push({action:'PSP_REFUND_REVIEW',...queued});
   }
 
-  await journal(env,automatic?'copilot':'gerante',actorId,'CASE_BUSINESS_ACTIONS_EXECUTED','operational_case',c.id,'OK',{results});
+  await journal(env,automatic?'copilot':'gerante',actorId,'CASE_BUSINESS_ACTIONS_QUEUED','operational_case',c.id,'OK',{results});
   return results;
 }
 
@@ -1541,16 +1729,17 @@ async function processActionOutbox(request, env) {
   const rows=await env.DB.prepare(`SELECT * FROM action_outbox WHERE status='PENDING' ORDER BY created_at ASC LIMIT 50`).all();
   const processed=[];
   for(const row of (rows.results||[])) {
-    const payload=row.payload_json?JSON.parse(row.payload_json):{};
+    // The processor only classifies records; it never needs to deserialize untrusted payloads.
+    // Malformed legacy payloads must not abort the entire batch or block later rows.
     // Provider-dependent actions stay queued until the corresponding adapter/secret is configured.
-    const external = ['PSP_REFUND_REVIEW','NOTIFY_CLIENT','SEARCH_REPLACEMENT','RESCHEDULE_MISSION','ASSIGN_REPLACEMENT'].includes(String(row.action_type));
-    if(external) {
-      await env.DB.prepare(`UPDATE action_outbox SET status='WAITING_PROVIDER',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind('External adapter/provider required for final execution.',row.id).run();
-      processed.push({id:row.id,status:'WAITING_PROVIDER',action_type:row.action_type});
-      continue;
-    }
-    await env.DB.prepare(`UPDATE action_outbox SET status='COMPLETED',processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(row.id).run();
-    processed.push({id:row.id,status:'COMPLETED',action_type:row.action_type,payload});
+    const external = ['PSP_REFUND_REVIEW','NOTIFY_CLIENT','SEARCH_REPLACEMENT','RESCHEDULE_MISSION','ASSIGN_REPLACEMENT','MISSION_VERIFY_AND_NOTIFY'].includes(String(row.action_type));
+    const knownInternal=[];
+    const nextStatus=external?'WAITING_PROVIDER':(knownInternal.includes(String(row.action_type))?'COMPLETED':'WAITING_REVIEW');
+    const reason=external?'Dedicated external adapter/provider required.':(nextStatus==='WAITING_REVIEW'?'Unknown action type is quarantined; no implicit completion.':null);
+    const update=await env.DB.prepare(`UPDATE action_outbox SET status=?,last_error=?,processed_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'`)
+      .bind(nextStatus,reason,nextStatus==='COMPLETED'?new Date().toISOString():null,row.id).run();
+    const changed=Number(update.meta?.changes||0)===1;
+    processed.push({id:row.id,status:changed?nextStatus:'ALREADY_CLAIMED_OR_CHANGED',action_type:row.action_type,reason});
   }
   await journal(env,'gerante',gate.auth.user.id,'ACTION_OUTBOX_PROCESSED','system',null,'OK',{count:processed.length});
   return json({ok:true,version:VERSION,processed},200);
@@ -1563,13 +1752,29 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
   const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
-  const resolution={executed:true,automatic,action:rec.action||'RESOLVE',steps:rec.solution?.steps||[],business_results:businessResults,executed_at:new Date().toISOString()};
-  await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
-    .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
-  await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`).bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
-  await journal(env,automatic?'copilot':'gerante',approverId,automatic?'AUTO_CASE_RESOLVED':'CASE_RESOLVED','operational_case',caseId,'OK',resolution);
-  return {ok:true,case_id:caseId,resolution};
+  // A queued outbox row is not a completed business action. Only a trusted
+  // downstream adapter may return an explicit verified execution result.
+  const verified=businessResults.length>0 && businessResults.every(x =>
+    x?.verified===true && ['EXECUTED','COMPLETED'].includes(String(x.status||'').toUpperCase())
+  );
+  const status=verified?'RESOLVED':'WAITING_ACTION';
+  const resolution={
+    executed:verified,
+    queued:!verified,
+    automatic,
+    action:rec.action||'RESOLVE',
+    steps:rec.solution?.steps||[],
+    business_results:businessResults,
+    executed_at:verified?new Date().toISOString():null
+  };
+  await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER',verified?'COMPLETED':'QUEUED',JSON.stringify(rec),JSON.stringify(resolution),verified?new Date().toISOString():null).run();
+  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,requires_manager=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
+    .bind(status,JSON.stringify(resolution),verified?0:1,verified?new Date().toISOString():null,caseId).run();
+  await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`)
+    .bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
+  await journal(env,automatic?'copilot':'gerante',approverId,verified?'CASE_RESOLVED':'CASE_ACTIONS_QUEUED','operational_case',caseId,verified?'OK':'WAITING_ACTION',resolution);
+  return {ok:true,case_id:caseId,status,resolution};
 }
 
 async function approveOperationalCase(request, env) {
@@ -1781,13 +1986,26 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
-  const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
-  const id=crypto.randomUUID();await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`).bind(id,String(b.client_type||'B2C'),b.client_id||null,b.company_id||null,b.mission_id||null,b.category,String(b.severity||'LOW'),b.description||null).run();
-  const caseType=SIMPLE_CASES.has(b.category)?b.category:'reclamation_client';
-  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({case_type:caseType,client_id:b.client_id,company_id:b.company_id,mission_id:b.mission_id,description:b.description,impact_level:b.severity||'LOW',context:{complaint_id:id}})});
+  const b=await readJson(request)||{};
+  const category=clean(b.category),missionId=clean(b.mission_id)||null;
+  const severity=String(b.severity||'LOW').toUpperCase(),description=String(b.description||'');
+  if(!category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  if(category.length>80||description.length>5000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_COMPLAINT',version:VERSION},400);
+  const scope=await resolveOperationalActorScope(env,gate.auth,missionId);
+  if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  const clientType=gate.auth.user.role==='entreprise'?'B2B':'B2C';
+  const id=crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`)
+    .bind(id,clientType,scope.client_id,scope.company_id,scope.mission_id,category,severity,description||null).run();
+  const caseType=SIMPLE_CASES.has(category)?category:'reclamation_client';
+  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({
+    case_type:caseType,client_id:scope.client_id,company_id:scope.company_id,
+    intervenant_id:scope.intervenant_id,mission_id:scope.mission_id,
+    description,impact_level:severity,context:{complaint_id:id}
+  })});
   const caseResponse=await createOperationalCase(fakeReq,env);const caseJson=await caseResponse.json();
   if(caseJson.case_id)await env.DB.prepare('UPDATE complaints SET resolution_case_id=? WHERE id=?').bind(caseJson.case_id,id).run();
-  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null},201);
+  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null,status:'OPEN'},201);
 }
 
 async function setPhase(request, env) {
@@ -1807,7 +2025,7 @@ async function handleConsolidated(request, env) {
   const url=new URL(request.url);
   const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
-    try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
+    try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
@@ -2187,7 +2405,7 @@ async function handleStrategic(request, env) {
 
   if (strategicPaths.includes(url.pathname)) {
     try { await ensureStrategicSchema(env); }
-    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
+    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION},500); }
   }
 
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
@@ -2304,91 +2522,58 @@ async function dynamicUpdate(env, table, id, updates) {
 
 async function queueAction(env, actionType, entityType, entityId, payload, idem) {
   const key = idem || crypto.randomUUID();
+  const normalizedPayload = payload || {};
+  const payloadJson = stableJson(normalizedPayload);
   const existing = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
-  if (existing) return existing;
+  if (existing) {
+    const same = existing.action_type===actionType && (existing.entity_type||null)===(entityType||null) &&
+      (existing.entity_id||null)===(entityId||null) && stableJson(JSON.parse(existing.payload_json||'{}'))===payloadJson;
+    if (!same) return {id:existing.id,status:'IDEMPOTENCY_CONFLICT',action_type:existing.action_type,payload_json:existing.payload_json};
+    return existing;
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO action_outbox(id,action_type,entity_type,entity_id,idempotency_key,payload_json) VALUES(?,?,?,?,?,?)`)
-    .bind(id,actionType,entityType||null,entityId||null,key,JSON.stringify(payload||{})).run();
+  try {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,action_type,entity_type,entity_id,idempotency_key,payload_json) VALUES(?,?,?,?,?,?)`)
+      .bind(id,actionType,entityType||null,entityId||null,key,payloadJson).run();
+  } catch (error) {
+    const raced = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
+    if (!raced) throw error;
+    const same = raced.action_type===actionType && (raced.entity_type||null)===(entityType||null) &&
+      (raced.entity_id||null)===(entityId||null) && stableJson(JSON.parse(raced.payload_json||'{}'))===payloadJson;
+    if (!same) return {id:raced.id,status:'IDEMPOTENCY_CONFLICT',action_type:raced.action_type,payload_json:raced.payload_json};
+    return raced;
+  }
   return await env.DB.prepare('SELECT * FROM action_outbox WHERE id=?').bind(id).first();
 }
 
 async function executeQueuedAction(env, action) {
   if (!action) return {ok:false,error:'ACTION_NOT_FOUND'};
-  const payload = JSON.parse(action.payload_json||'{}');
-  const now = new Date().toISOString();
-  try {
-    let result = {performed:false,action:action.action_type};
-    if (action.action_type === 'NOTIFY') {
-      const channel = payload.channel || 'IN_APP';
-      if (await tableExists(env,'notification_outbox')) {
-        const id = crypto.randomUUID();
-        const cols = await tableColumns(env,'notification_outbox');
-        const values = {id,channel,status:'PENDING',recipient_id:payload.recipient_id||null,
-          user_id:payload.recipient_id||null,type:payload.type||'OPERATIONAL',
-          title:payload.title||'PROCHÉLIA',message:payload.message||'',payload_json:JSON.stringify(payload)};
-        const usable = Object.entries(values).filter(([k])=>cols.includes(k));
-        if (usable.length) {
-          const sql=`INSERT INTO notification_outbox(${usable.map(x=>x[0]).join(',')}) VALUES(${usable.map(()=>'?').join(',')})`;
-          await env.DB.prepare(sql).bind(...usable.map(x=>x[1])).run();
-          result={performed:true,channel,notification_queued:true};
-        } else result={performed:false,reason:'NOTIFICATION_SCHEMA_INCOMPATIBLE'};
-      } else result={performed:false,reason:'NOTIFICATION_TABLE_MISSING'};
-    } else if (action.action_type === 'RESCHEDULE_MISSION') {
-      result = await dynamicUpdate(env,'missions',action.entity_id,{scheduled_at:payload.scheduled_at,date:payload.date,time:payload.time,status:payload.status||'RESCHEDULED'});
-      result.action='RESCHEDULE_MISSION';
-    } else if (action.action_type === 'ASSIGN_REPLACEMENT') {
-      result = await dynamicUpdate(env,'missions',action.entity_id,{intervenant_id:payload.intervenant_id,assigned_intervenant_id:payload.intervenant_id,status:payload.status||'ASSIGNED'});
-      result.action='ASSIGN_REPLACEMENT';
-    } else if (action.action_type === 'REFUND') {
-      result={performed:false,requires_provider:true,reason:'PSP_EXECUTION_REQUIRED',payload};
-    } else if (action.action_type === 'PAYOUT') {
-      result={performed:false,requires_provider:true,reason:'PSP_EXECUTION_REQUIRED',payload};
-    } else if (action.action_type === 'ACCOUNTING_ENTRY') {
-      if (await tableExists(env,'accounting_ledger')) {
-        const cols=await tableColumns(env,'accounting_ledger');
-        const values={id:crypto.randomUUID(),entry_type:payload.entry_type||'OPERATIONAL',amount_cents:Number(payload.amount_cents||0),
-          debit_cents:Number(payload.debit_cents||0),credit_cents:Number(payload.credit_cents||0),reference_type:action.entity_type,
-          reference_id:action.entity_id,description:payload.description||'',metadata_json:JSON.stringify(payload)};
-        const usable=Object.entries(values).filter(([k])=>cols.includes(k));
-        if(usable.length){
-          await env.DB.prepare(`INSERT INTO accounting_ledger(${usable.map(x=>x[0]).join(',')}) VALUES(${usable.map(()=>'?').join(',')})`).bind(...usable.map(x=>x[1])).run();
-          result={performed:true,accounting_recorded:true};
-        } else result={performed:false,reason:'ACCOUNTING_SCHEMA_INCOMPATIBLE'};
-      } else result={performed:false,reason:'ACCOUNTING_TABLE_MISSING'};
-    } else result={performed:false,reason:'ACTION_TYPE_NOT_IMPLEMENTED'};
-
-    const finalStatus = result.performed ? 'DONE' : (result.requires_provider ? 'WAITING_PROVIDER' : 'FAILED');
-    await env.DB.prepare(`UPDATE action_outbox SET status=?,result_json=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,executed_at=? WHERE id=?`)
-      .bind(finalStatus,JSON.stringify(result),result.performed?now:null,action.id).run();
-    return {ok:true,status:finalStatus,result};
-  } catch(e) {
-    await env.DB.prepare(`UPDATE action_outbox SET status='FAILED',last_error=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
-      .bind(String(e.message||e),action.id).run();
-    return {ok:false,error:'ACTION_EXECUTION_FAILED',message:e.message};
-  }
+  let payload;
+  try { payload=JSON.parse(action.payload_json||'{}'); }
+  catch { return {ok:false,status:'WAITING_REVIEW',error:'INVALID_OUTBOX_PAYLOAD'}; }
+  const now=new Date().toISOString();
+  const type=String(action.action_type||'');
+  // No generic executor may mutate mission, money or accounting state.
+  // Those actions require dedicated, scoped, idempotent and audited adapters.
+  const protectedTypes=['RESCHEDULE_MISSION','ASSIGN_REPLACEMENT','REFUND','PAYOUT','ACCOUNTING_ENTRY'];
+  const status=protectedTypes.includes(type)?'WAITING_PROVIDER':'WAITING_REVIEW';
+  const result={
+    performed:false,
+    action:type,
+    reason:protectedTypes.includes(type)?'DEDICATED_VERIFIED_ADAPTER_REQUIRED':'ACTION_TYPE_NOT_ALLOWLISTED'
+  };
+  await env.DB.prepare(`UPDATE action_outbox SET status=?,result_json=?,last_error=?,attempts=attempts+1,updated_at=CURRENT_TIMESTAMP,executed_at=NULL WHERE id=? AND status IN ('PENDING','FAILED','WAITING_REVIEW')`)
+    .bind(status,JSON.stringify(result),result.reason,action.id).run();
+  return {ok:true,status,result};
 }
 
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
-  const b=await readJson(request)||{};
-  if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
-  if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const solution=JSON.parse(c.proposed_solution_json||'{}');
-  const actions=Array.isArray(b.actions)?b.actions:(Array.isArray(solution.actions)?solution.actions:[]);
-  if(!actions.length)return json({ok:false,error:'NO_ACTIONS_DEFINED',version:VERSION},400);
-  const results=[];
-  for(const a of actions){
-    const q=await queueAction(env,a.action_type||a.type,c.mission_id?'MISSION':'CASE',a.entity_id||c.mission_id,{...a},a.idempotency_key);
-    results.push(await executeQueuedAction(env,q));
-  }
-  const allDone=results.every(x=>x.ok && ['DONE'].includes(x.status));
-  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
-    .bind(allDone?'RESOLVED':'IN_PROGRESS',JSON.stringify({approved_by:gate.auth.user.id,results}),allDone?new Date().toISOString():null,c.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'CASE_EXECUTED','operational_case',c.id,allDone?'OK':'PARTIAL',{results});
-  return json({ok:true,version:VERSION,case_id:c.id,status:allDone?'RESOLVED':'IN_PROGRESS',results});
+  // Manual generic action execution is disabled until each action has a
+  // dedicated adapter with tenant checks, conditional writes and audit proof.
+  await journal(env,'gerante',gate.auth.user.id,'OPERATIONAL_EXECUTION_BLOCKED','system',null,'WAITING_ADAPTER',{});
+  return json({ok:false,error:'OPERATIONAL_EXECUTION_ADAPTER_REQUIRED',execution_enabled:false,version:VERSION},503);
 }
 
 async function scoreClients(request, env) {
@@ -2432,10 +2617,18 @@ async function loyaltyUpdate(request, env) {
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
   await ensureOperationalSchema(env); const b=await readJson(request)||{};
-  if(!b.mission_id)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const missionId=clean(b.mission_id);
+  if(!missionId)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const scope=await resolveOperationalActorScope(env,gate.auth,missionId);
+  if(!scope.ok)return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  const rating=b.rating==null?null:Number(b.rating);
+  if(rating!==null&&(!Number.isFinite(rating)||rating<1||rating>5))return json({ok:false,error:'INVALID_QUALITY_RATING',version:VERSION},400);
+  const category=clean(b.category)||'GENERAL',comment=String(b.comment||'');
+  const severity=String(b.severity||'LOW').toUpperCase();
+  if(category.length>80||comment.length>2000||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity))return json({ok:false,error:'INVALID_QUALITY_EVENT',version:VERSION},400);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,b.mission_id,b.client_id||null,b.company_id||null,b.intervenant_id||null,b.rating==null?null:Number(b.rating),b.category||'GENERAL',b.comment||'',b.severity||'LOW',JSON.stringify(b)).run();
+    .bind(id,scope.mission_id,scope.client_id,scope.company_id,scope.intervenant_id,rating,category,comment,severity,JSON.stringify({source:'authenticated-api',actor_role:gate.auth.user.role})).run();
   return json({ok:true,version:VERSION,id});
 }
 
@@ -2508,7 +2701,7 @@ async function handleV139(request, env) {
     '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
   ];
   if(operationalPaths.includes(url.pathname)){
-    try{await ensureOperationalSchema(env);}catch(e){return json({ok:false,error:'OPERATIONAL_SCHEMA_ERROR',version:VERSION,message:e.message},500);}
+    try{await ensureOperationalSchema(env);}catch(e){return json({ok:false,error:'OPERATIONAL_SCHEMA_ERROR',version:VERSION},500);}
   }
   if(url.pathname==='/api/ops/case/execute'&&request.method==='POST')return operationalExecute(request,env);
   if(url.pathname==='/api/ops/outbox/process'&&request.method==='POST')return processActionOutbox(request,env);
@@ -2672,16 +2865,15 @@ async function processBackgroundJobs(request,env) {
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
 function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
-  // Les clients non-navigateur peuvent ne pas envoyer Origin. Les requêtes navigateur
-  // avec Origin doivent correspondre à une origine explicitement autorisée.
-  if(!origin) return true;
+  // Cookie-authenticated writes without Origin are ambiguous and can enable
+  // cross-site request forgery from clients that omit the header. Require an
+  // explicit trusted Origin whenever a browser session cookie accompanies a write.
+  if(!origin) return !(isMutatingMethod(request.method) && !!getCookie(request,SESSION_COOKIE));
+  // No implicit/legacy browser origins: a deployment must explicitly list
+  // its trusted frontend origins. An empty setting blocks browser writes.
   const configured=clean(env?.CORS_ORIGIN);
-  const defaults=[
-    'https://prochelia.pages.dev',
-    'https://56b01f85.prochelia.pages.dev'
-  ];
-  const allowed=(configured ? configured.split(',') : defaults)
-    .map(x=>String(x).trim()).filter(Boolean);
+  if(!configured) return false;
+  const allowed=configured.split(',').map(x=>String(x).trim()).filter(Boolean);
   return allowed.includes(origin);
 }
 
@@ -2824,11 +3016,23 @@ async function commercialPlaybook(request,env){
 
 async function recruitmentCandidateCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request); const id=crypto.randomUUID();
-  const qualifications=Array.isArray(b?.qualifications)?b.qualifications:[];
-  const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
-  await env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,clean(b?.full_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.metier_code)||null,clean(b?.city)||null,Number.isFinite(Number(b?.radius_km))?Number(b.radius_km):null,JSON.stringify(qualifications),score,clean(b?.notes)||null).run();
-  await env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,clean(b?.metier_code)||null,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${clean(b?.full_name)||'le candidat'} puis vérifier identité, qualifications et documents.`).run();
+  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request)||{};
+  const fullName=clean(b?.full_name);
+  const email=normalizeEmail(b?.email);
+  if(!fullName || (b?.email&&!email)) return json({ok:false,error:'INVALID_CANDIDATE_IDENTITY',version:VERSION},400);
+  const rawQualifications=b?.qualifications===undefined?[]:b.qualifications;
+  if(!Array.isArray(rawQualifications)||rawQualifications.length>30||rawQualifications.some(x=>typeof x!=='string'||!clean(x)||clean(x).length>120)) return json({ok:false,error:'INVALID_CANDIDATE_QUALIFICATIONS',version:VERSION},400);
+  const qualifications=rawQualifications.map(x=>clean(x));
+  const scoreInput=b?.score===undefined?0:Number(b.score);
+  if(!Number.isFinite(scoreInput)) return json({ok:false,error:'INVALID_CANDIDATE_SCORE',version:VERSION},400);
+  const score=Math.round(Math.max(0,Math.min(100,scoreInput)));
+  const radiusInput=b?.radius_km===undefined||b.radius_km===null||b.radius_km===''?null:Number(b.radius_km);
+  if(radiusInput!==null&&(!Number.isFinite(radiusInput)||radiusInput<0||radiusInput>500)) return json({ok:false,error:'INVALID_CANDIDATE_RADIUS',version:VERSION},400);
+  const id=crypto.randomUUID(),metierCode=clean(b?.metier_code)||null;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,fullName,email,clean(b?.phone)||null,metierCode,clean(b?.city)||null,radiusInput,JSON.stringify(qualifications),score,clean(b?.notes)||null),
+    env.DB.prepare(`INSERT INTO recruitment_tasks(id,candidate_id,metier_code,status,step,priority,notes) VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,metierCode,'OPEN','SCREENING',Math.max(10,score),`Qualifier ${fullName} puis vérifier identité, qualifications et documents.`)
+  ]);
   await journal(env,'gerante',gate.auth.user.id,'RECRUITMENT_CANDIDATE_CREATED','recruitment_candidate',id,'OK',{score});
   return json({ok:true,version:VERSION,candidate_id:id,score,next_step:'SCREENING_AND_DOCUMENT_CHECK'},201);
 }
@@ -2935,73 +3139,90 @@ async function financeRowsForUser(env, user) {
   const role = String(user.role||'').toUpperCase();
   const uid = user.id;
   const params = [];
-  let where = '';
+  let paymentFrom = 'payment_transactions p';
+  let where = '1=1';
   if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
     where = '1=1';
   } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
+    paymentFrom = 'payment_transactions p JOIN intervenants finance_intervenant ON finance_intervenant.id=p.intervenant_id';
+    where = 'finance_intervenant.user_id=?'; params.push(uid);
+  } else if (['CLIENT','CLIENT_SOCIAL'].includes(role)) {
+    paymentFrom = 'payment_transactions p JOIN clients finance_client ON finance_client.id=p.client_id';
+    where = 'finance_client.user_id=?'; params.push(uid);
   } else {
-    where = 'client_id=?'; params.push(uid);
+    // Company and support payment ownership is not represented by the current
+    // payment_transactions schema. Do not guess ownership from coincident IDs.
+    where = '1=0';
   }
 
-  let payments = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
-              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
-              provider_payment_id,provider_payout_id,reason,created_at,updated_at
-         FROM payment_transactions WHERE ${where}
-        ORDER BY created_at DESC LIMIT 5000`
-    ).bind(...params).all();
-    payments = r.results || [];
-  } catch (_) {}
+  // Financial dashboards and exports must never convert database failures
+  // into plausible-looking zero balances. Every source is required; any
+  // failed query rejects the whole read and lets the outer handler fail closed.
+  const paymentResult = await env.DB.prepare(
+    `SELECT p.id,p.mission_id,p.client_id,p.intervenant_id,p.type,p.status,p.gross_cents,p.commission_cents,
+            p.provider_fee_cents,p.refund_cents,p.net_intervenant_cents,p.currency,p.provider,
+            p.provider_payment_id,p.provider_payout_id,p.reason,p.created_at,p.updated_at
+       FROM ${paymentFrom} WHERE ${where}
+      ORDER BY p.created_at DESC LIMIT 5000`
+  ).bind(...params).all();
+  const payments = paymentResult.results || [];
 
-  let ledger = [];
-  try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
-      ledger = r.results || [];
-    } else {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
-      ).bind(uid).all();
-      ledger = r.results || [];
-    }
-  } catch (_) {}
+  const ledgerQuery = ['GERANTE','ADMIN','FINANCE'].includes(role)
+    ? env.DB.prepare(`SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`)
+    : env.DB.prepare(`SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`).bind(uid);
+  const ledgerResult = await ledgerQuery.all();
+  const ledger = ledgerResult.results || [];
 
-  let payouts=[];
-  try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
-      : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
-    const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
+  const payoutQuery = ['GERANTE','ADMIN','FINANCE'].includes(role)
+    ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
+    : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
+  const payoutResult = await payoutQuery.all();
+  const payouts = payoutResult.results || [];
+
+  const validCents=value=>value===null||value===undefined||(Number.isSafeInteger(Number(value))&&Number(value)>=0);
+  const paymentMoneyFields=['gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents'];
+  for(const row of payments){
+    if(paymentMoneyFields.some(field=>!validCents(row[field]))) throw new Error('FINANCE_DATA_INVALID');
+    if(row.currency&&!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+  }
+  for(const row of ledger){
+    if(!validCents(row.amount_cents)||!['IN','OUT'].includes(String(row.direction||'').toUpperCase())) throw new Error('FINANCE_DATA_INVALID');
+    if(row.currency&&!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+  }
+  for(const row of payouts){
+    if(!validCents(row.amount_cents)||!row.currency||!/^[A-Z]{3}$/.test(String(row.currency))) throw new Error('FINANCE_DATA_INVALID');
+  }
+
   return {payments,ledger,payouts};
 }
 
 function financeSummaryFromRows(rows,user) {
   const role=String(user.role||'').toUpperCase();
+  const addCents=(total,value)=>{
+    const next=total+Number(value||0);
+    if(!Number.isSafeInteger(next)) throw new Error('FINANCE_TOTAL_OVERFLOW');
+    return next;
+  };
   let gross=0, refunds=0, commission=0, psp=0, netIntervenant=0, count=0;
   for(const x of rows.payments){
     if(String(x.status||'').toLowerCase()==='failed') continue;
-    gross += Number(x.gross_cents||0);
-    refunds += Number(x.refund_cents||0);
-    commission += Number(x.commission_cents||0);
-    psp += Number(x.provider_fee_cents||0);
-    netIntervenant += Number(x.net_intervenant_cents||0);
+    gross=addCents(gross,x.gross_cents);
+    refunds=addCents(refunds,x.refund_cents);
+    commission=addCents(commission,x.commission_cents);
+    psp=addCents(psp,x.provider_fee_cents);
+    netIntervenant=addCents(netIntervenant,x.net_intervenant_cents);
     count++;
   }
   let ledgerIn=0, ledgerOut=0;
   for(const x of rows.ledger){
     const n=Number(x.amount_cents||0);
-    if(String(x.direction).toUpperCase()==='OUT') ledgerOut+=n; else ledgerIn+=n;
+    if(String(x.direction).toUpperCase()==='OUT') ledgerOut=addCents(ledgerOut,n); else ledgerIn=addCents(ledgerIn,n);
   }
-  const clientNet = gross-refunds;
-  const platformNet = gross-refunds-commission-psp;
+  const clientNet = addCents(gross,-refunds);
+  const platformNet = addCents(addCents(clientNet,-commission),-psp);
+  const ledgerBalance = addCents(ledgerIn,-ledgerOut);
   return {
     role,
     transactions:count,
@@ -3013,7 +3234,7 @@ function financeSummaryFromRows(rows,user) {
     client_net_cents:clientNet, client_net_eur:financeMoney(clientNet),
     platform_net_cents:platformNet, platform_net_eur:financeMoney(platformNet),
     manual_ledger_in_cents:ledgerIn, manual_ledger_out_cents:ledgerOut,
-    manual_ledger_balance_cents:ledgerIn-ledgerOut
+    manual_ledger_balance_cents:ledgerBalance
   };
 }
 
@@ -3037,13 +3258,16 @@ function financeProblemSolution(issueType) {
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
+  const privileged=['GERANTE','ADMIN','FINANCE'].includes(String(auth.user.role||'').toUpperCase());
+  const payments=privileged?rows.payments:rows.payments.map(({provider_payment_id,provider_payout_id,reason,...safe})=>safe);
+  const payouts=privileged?(rows.payouts||[]):(rows.payouts||[]).map(({provider_payout_id,failure_code,...safe})=>safe);
   return json({ok:true,version:VERSION,workspace:{
     owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
     summary,
-    payments:rows.payments,
-    payouts:rows.payouts||[],
+    payments,
+    payouts,
     ledger:rows.ledger,
-    exports:['CSV','JSON','HTML/PDF'],
+    exports:['CSV','JSON','HTML'],
     support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
   }});
 }
@@ -3052,9 +3276,26 @@ async function financeExport(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
+  if(!['csv','json','html'].includes(format)) return json({ok:false,error:'UNSUPPORTED_EXPORT_FORMAT',version:VERSION},400);
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
+  const validDate=value=>{
+    if(!value) return true;
+    const match=/^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/.exec(value);
+    if(!match||Number.isNaN(Date.parse(value))) return false;
+    return new Date(`${match[1]}T00:00:00Z`).toISOString().slice(0,10)===match[1];
+  };
+  if(!validDate(start)||!validDate(end)||(start&&end&&Date.parse(start)>Date.parse(end))) return json({ok:false,error:'INVALID_EXPORT_PERIOD',version:VERSION},400);
   const rows=await financeRowsForUser(env,auth.user);
-  let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
+  const startMs=start?Date.parse(start):null;
+  const endDateOnly=!!end && /^\\d{4}-\\d{2}-\\d{2}$/.test(end);
+  const endMs=end?Date.parse(end)+(endDateOnly?86400000:0):null;
+  const inPeriod=value=>{
+    const timestamp=Date.parse(value);
+    return Number.isFinite(timestamp) && (startMs===null||timestamp>=startMs) &&
+      (endMs===null||(endDateOnly?timestamp<endMs:timestamp<=endMs));
+  };
+  const payments=rows.payments.filter(x=>inPeriod(x.created_at));
+  const ledger=rows.ledger.filter(x=>inPeriod(x.created_at));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
     montant_brut_eur:financeMoney(x.gross_cents), remboursement_eur:financeMoney(x.refund_cents),
@@ -3062,32 +3303,42 @@ async function financeExport(request,env) {
     remuneration_intervenant_eur:financeMoney(x.net_intervenant_cents), devise:x.currency||'EUR',
     motif:x.reason||''
   }));
-  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},auth.user);
+  const summary=financeSummaryFromRows({payments,ledger},auth.user);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
     .bind(id,auth.user.id,auth.user.role,format,start,end,data.length).run();
   await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
-  if(format==='html' || format==='pdf') {
+  if(format==='html') {
     const escHtml=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const body=data.map(r=>`<tr><td>${escHtml(r.date)}</td><td>${escHtml(r.type)}</td><td>${escHtml(r.status)}</td><td>${r.montant_brut_eur.toFixed(2)}</td><td>${r.remboursement_eur.toFixed(2)}</td><td>${r.commission_eur.toFixed(2)}</td><td>${r.frais_psp_eur.toFixed(2)}</td><td>${r.remuneration_intervenant_eur.toFixed(2)}</td></tr>`).join('');
-    const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>PROCHÉLIA — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>PROCHÉLIA — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
-    return new Response(html,{status:200,headers:{'content-type':'text/html; charset=UTF-8','content-disposition':`inline; filename="prochelia-finance-${id}.html"`,'cache-control':'no-store'}});
+    const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>BELYBUZ — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>BELYBUZ — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
+    return new Response(html,{status:200,headers:{'content-type':'text/html; charset=UTF-8','content-disposition':`inline; filename="belybuz-finance-${id}.html"`,'cache-control':'no-store'}});
   }
   const header=['date','type','status','mission_id','montant_brut_eur','remboursement_eur','commission_eur','frais_psp_eur','remuneration_intervenant_eur','devise','motif'];
-  const csv=[header,...data.map(r=>header.map(k=>String(r[k]??'').replace(/"/g,'""')))].map(row=>row.map(v=>`"${v}"`).join(';')).join('\r\n');
-  return new Response('\ufeff'+csv,{status:200,headers:{'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="prochelia-finance-${id}.csv"`,'cache-control':'no-store'}});
+  const csvCell=value=>{
+    let text=String(value??'');
+    // Quoted CSV cells can still be interpreted as formulas by spreadsheet software.
+    if(/^[\s\u0000-\u001f]*[=+@-]/.test(text)) text="'"+text;
+    return `"${text.replace(/"/g,'""')}"`;
+  };
+  const csv=[header,...data.map(r=>header.map(k=>r[k]))].map(row=>row.map(csvCell).join(';')).join('\r\n');
+  return new Response('\ufeff'+csv,{status:200,headers:{'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="belybuz-finance-${id}.csv"`,'cache-control':'no-store'}});
 }
 
 async function financeEntryCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, b=await readJson(request)||{};
-  const amount=Math.round(Number(b.amount_eur)*100);
-  if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
+  const role=String(auth.user.role||'').toUpperCase();
+  if(!['GERANTE','ADMIN','FINANCE'].includes(role)) return json({ok:false,error:'FINANCE_WRITE_FORBIDDEN',version:VERSION},403);
+  const amountInput=b.amount_eur;
+  const amount=typeof amountInput==='number' && Number.isFinite(amountInput) && Number.isSafeInteger(Math.round(amountInput*100)) ? Math.round(amountInput*100) : NaN;
+  const direction=String(b.direction||'').toUpperCase();
+  if(!Number.isSafeInteger(amount)||amount<=0||!clean(b.entry_type)||!['IN','OUT'].includes(direction)) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
+    .bind(id,auth.user.id,auth.user.role,clean(b.entry_type),direction,amount,clean(b.currency)||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{})).run();
   await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
   return json({ok:true,version:VERSION,id});
 }
@@ -3095,12 +3346,16 @@ async function financeEntryCreate(request,env) {
 async function financeProblemCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{}, [issueType,solution]=financeProblemSolution(b.issue_type);
-  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(String(b.severity||'').toUpperCase())?String(b.severity).toUpperCase():'LOW';
-  const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'].includes(issueType);
+  const requestedSeverity=String(b.severity||'HIGH').toUpperCase();
+  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(requestedSeverity)?requestedSeverity:'HIGH';
+  const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING'].includes(issueType);
+  const amountCents=b.amount_cents===undefined||b.amount_cents===null?null:b.amount_cents;
+  if(amountCents!==null&&(!Number.isSafeInteger(amountCents)||amountCents<0)) return json({ok:false,error:'INVALID_FINANCE_CASE_AMOUNT',version:VERSION},400);
+  const metadata=b.metadata&&typeof b.metadata==='object'&&!Array.isArray(b.metadata)?b.metadata:{};
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
+    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,amountCents,clean(b.reference_id)||null,JSON.stringify(metadata)).run();
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
@@ -3115,10 +3370,13 @@ async function financeProblemResolve(request,env) {
   const owner=String(row.user_id)===String(auth.user.id);
   const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  const approved=Boolean(b.approve);
+  const approved=b.approve===true;
+  if(approved&&!manager)return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  if(['RESOLVED','CANCELLED'].includes(String(row.status||'').toUpperCase())) return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
+  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status).run();
+  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
@@ -3302,7 +3560,7 @@ handle = async function(request,env){
       return json(await runNationalBackup(env,'MANUAL'));
     }
     return __procheliaNationalHandle(request,env);
-  }catch(e){return json({ok:false,error:'NATIONAL_CONTINUITY_ERROR',message:String(e.message||e)},500)}
+  }catch(e){return json({ok:false,error:'NATIONAL_CONTINUITY_ERROR'},500)}
 };
 
 /* ============================================================================
@@ -3468,43 +3726,85 @@ async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
-  const category=clean(b.category)||'GENERAL';
-  const severity=String(b.severity||'LOW').toUpperCase();
+  const category=(clean(b.category)||'GENERAL').slice(0,80);
+  const requestedSeverity=String(b.severity||'HIGH').toUpperCase();
+  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(requestedSeverity)?requestedSeverity:'HIGH';
   const scenario=supportScenarioFor(category,severity);
+  const isManager=['GERANTE','ADMIN'].includes(a.role);
+  const requestedCompanyId=clean(b.company_id)||null;
+  const requestedMissionId=clean(b.mission_id)||null;
+  const requestedComplaintId=clean(b.complaint_id)||null;
+  let companyId=null, missionId=null, complaintId=null;
+
+  if(requestedCompanyId){
+    const company=isManager
+      ? await env.DB.prepare(`SELECT id FROM business_profiles WHERE id=? LIMIT 1`).bind(requestedCompanyId).first()
+      : a.role==='SOCIETE'
+        ? await env.DB.prepare(`SELECT id FROM business_profiles WHERE id=? AND owner_user_id=? AND status='active' LIMIT 1`).bind(requestedCompanyId,a.auth.user.id).first()
+        : null;
+    if(!company) return json({ok:false,error:'SUPPORT_REFERENCE_FORBIDDEN',version:VERSION},403);
+    companyId=company.id;
+  }
+  if(requestedMissionId){
+    const mission=isManager
+      ? await env.DB.prepare(`SELECT id FROM missions WHERE id=? LIMIT 1`).bind(requestedMissionId).first()
+      : a.role==='CLIENT'
+        ? await env.DB.prepare(`SELECT m.id FROM missions m JOIN clients c ON c.id=m.client_id WHERE m.id=? AND c.user_id=? LIMIT 1`).bind(requestedMissionId,a.auth.user.id).first()
+        : a.role==='INTERVENANT'
+          ? await env.DB.prepare(`SELECT m.id FROM missions m JOIN intervenants i ON i.id=m.intervenant_id WHERE m.id=? AND i.user_id=? LIMIT 1`).bind(requestedMissionId,a.auth.user.id).first()
+          : null;
+    if(!mission) return json({ok:false,error:'SUPPORT_REFERENCE_FORBIDDEN',version:VERSION},403);
+    missionId=mission.id;
+  }
+  if(requestedComplaintId){
+    const complaint=isManager
+      ? await env.DB.prepare(`SELECT id,mission_id,company_id FROM complaints WHERE id=? LIMIT 1`).bind(requestedComplaintId).first()
+      : a.role==='CLIENT'
+        ? await env.DB.prepare(`SELECT co.id,co.mission_id,co.company_id FROM complaints co JOIN clients c ON c.id=co.client_id WHERE co.id=? AND c.user_id=? LIMIT 1`).bind(requestedComplaintId,a.auth.user.id).first()
+        : a.role==='INTERVENANT'
+          ? await env.DB.prepare(`SELECT co.id,co.mission_id,co.company_id FROM complaints co JOIN missions m ON m.id=co.mission_id JOIN intervenants i ON i.id=m.intervenant_id WHERE co.id=? AND i.user_id=? LIMIT 1`).bind(requestedComplaintId,a.auth.user.id).first()
+          : a.role==='SOCIETE'&&companyId
+            ? await env.DB.prepare(`SELECT co.id,co.mission_id,co.company_id FROM complaints co WHERE co.id=? AND co.company_id=? LIMIT 1`).bind(requestedComplaintId,companyId).first()
+            : null;
+    if(!complaint || (missionId&&complaint.mission_id!==missionId) || (companyId&&complaint.company_id!==companyId)) return json({ok:false,error:'SUPPORT_REFERENCE_FORBIDDEN',version:VERSION},403);
+    complaintId=complaint.id;
+    if(!missionId&&complaint.mission_id) missionId=complaint.mission_id;
+    if(!companyId&&complaint.company_id) companyId=complaint.company_id;
+  }
+  if(a.role==='SOCIETE'&&!companyId) return json({ok:false,error:'COMPANY_CONTEXT_REQUIRED',version:VERSION},400);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
   const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
   const id=crypto.randomUUID();
-  const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
+  let proposed={steps:['collect_evidence','manager_review_required','notify','audit']};
+  if(rule){try{const parsed=JSON.parse(rule.steps_json||'[]');if(Array.isArray(parsed))proposed={steps:parsed};else if(Array.isArray(parsed?.steps))proposed={steps:parsed.steps};}catch(_){/* Corrupt rule data must fall back to the conservative manager-review plan. */}}
   await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+    .bind(id,a.role,a.auth.user.id,companyId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
   let autoResult=null;
   if(auto){
     autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_triage:!!auto,automatic_resolution:false,auto_result:autoResult,manager_approval_required:true});
 }
 
 async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
-  // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
-  // simplement parce qu'il a généré une proposition. Une résolution automatique
-  // n'est clôturée que lorsqu'une action downstream vérifiable a confirmé son succès.
-  const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
-  const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
-  if(!verified){
-    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
-    await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
-    await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
-    return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
-  }
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await supportEvent(env,caseId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
-  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario});
-  return {ok:true,status:'RESOLVED',scenario,closed:true};
+  // Never trust caller-supplied completion claims from the requester payload.
+  // No authenticated downstream executor is wired here.
+  // Keep the case open until a manager explicitly reviews and resolves it.
+  const resolution={
+    scenario,
+    actions:['verify_context','manager_review_required','notify_requester','journal'],
+    status:'ACTION_REQUIRED'
+  };
+  await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL,requires_manager=1 WHERE id=?`)
+    .bind(JSON.stringify(resolution),caseId).run();
+  await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
+  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
+  return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'TRUSTED_DOWNSTREAM_EXECUTION_NOT_IMPLEMENTED'};
 }
 
 async function supportList(request,env){
@@ -3529,8 +3829,10 @@ async function supportResolve(request,env){
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? LIMIT 1`).bind(id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
+  if(['RESOLVED','CANCELLED'].includes(String(row.status||'').toUpperCase())) return json({ok:false,error:'CASE_ALREADY_CLOSED',version:VERSION},409);
   const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=?`).bind(resolution,id).run();
+  const update=await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND status=?`).bind(resolution,id,row.status).run();
+  if(Number(update?.meta?.changes||0)!==1) return json({ok:false,error:'CASE_STATE_CONFLICT',version:VERSION},409);
   await supportEvent(env,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution});
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
@@ -3557,7 +3859,7 @@ handle = async function(request,env){
     if((u.pathname==='/api/support/cases/resolve')&&request.method==='POST') return supportResolve(request,env);
     if((u.pathname==='/api/support/dashboard')&&request.method==='GET') return supportDashboard(request,env);
     return __procheliaComplementHandle(request,env);
-  }catch(e){return json({ok:false,error:'MASTER_COMPLEMENT_ERROR',version:VERSION,message:String(e.message||e)},500)}
+  }catch(e){return json({ok:false,error:'MASTER_COMPLEMENT_ERROR',version:VERSION},500)}
 };
 
 /* ============================================================================
@@ -3581,7 +3883,9 @@ async function productionSafetySchema(env){
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
+  // CF-Connecting-IP is supplied by the trusted Cloudflare edge. Never fall
+  // back to client-controlled X-Forwarded-For for a security decision.
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
   return sha256Hex(`${ip}|${route}`);
 }
 
@@ -3596,20 +3900,25 @@ async function productionRateLimit(request,env){
     path==='/api/complaints' ||
     path==='/api/jobs/process' ||
     path==='/api/system/backup/run';
-  const limit=sensitive ? 20 : 120;
+  const limit =
+    path === '/api/auth/login' ? 10 :
+    path === '/api/auth/bootstrap' ? 5 :
+    sensitive ? 20 : 120;
   const windowSeconds=60;
   const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
   const subject=await productionSubjectHash(request,path);
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
   await ensureFinalHardeningSchema(env);
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
-  }
+  // One atomic UPSERT prevents concurrent requests from losing increments
+  // between a SELECT and UPDATE, which would otherwise bypass the limit.
+  const counter=await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count)
+    VALUES(?,?,?,?,1)
+    ON CONFLICT(bucket,subject_hash,window_start)
+    DO UPDATE SET request_count=security_rate_limits.request_count+1
+    RETURNING request_count`).bind(crypto.randomUUID(),bucket,subject,start).first();
+  const count=Number(counter?.request_count||0);
+  if(!Number.isSafeInteger(count)||count<1) return {ok:false,response:json({ok:false,error:'RATE_LIMIT_STATE_UNAVAILABLE',version:VERSION},503)};
   if(count>limit){
     await productionSafetySchema(env);
     await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)

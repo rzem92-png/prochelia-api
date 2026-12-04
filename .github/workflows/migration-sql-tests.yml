@@ -6,6 +6,7 @@ on:
       - "migrations/**"
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
+      - "tests/test_payment_migration.py"
       - "tests/test_preview_canonical_migrations.py"
       - "scripts/prepare-d1-restore.py"
       - "tests/test_prepare_d1_restore.py"
@@ -17,6 +18,7 @@ on:
     paths:
       - "migrations/**"
       - "tests/test_migrations_sqlite.py"
+      - "tests/test_payment_migration.py"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
@@ -27,14 +29,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Lint isolated production restore workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml
           "$HOME/go/bin/actionlint" .github/workflows/preview-directory-e2e-acceptance.yml
-          "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml
       - name: Validate migration SQL and payment ledger invariants in isolated SQLite
         run: |
           python3 tests/test_migrations_sqlite.py
+          python3 tests/test_payment_migration.py
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py

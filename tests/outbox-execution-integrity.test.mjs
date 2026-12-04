@@ -1,0 +1,55 @@
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const source=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+function section(name,next){
+  const start=source.indexOf(`async function ${name}(`);
+  const end=source.indexOf(`\nasync function ${next}(`,start+1);
+  assert.notEqual(start,-1,`${name} exists`);
+  assert.notEqual(end,-1,`${next} boundary exists`);
+  return source.slice(start,end);
+}
+
+test("outbox idempotency keys reject action, owner and payload conflicts",()=>{
+  const enqueue=section("enqueueAction","executeCaseBusinessAction");
+  const queue=section("queueAction","executeQueuedAction");
+  assert.match(enqueue,/IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ACTION_OR_PAYLOAD/);
+  assert.match(enqueue,/existing\.case_id===caseId/);
+  assert.match(enqueue,/stableJson\(JSON\.parse/);
+  assert.match(queue,/IDEMPOTENCY_CONFLICT/);
+  assert.match(queue,/stableJson\(JSON\.parse/);
+  assert.match(source,/function stableJson\(value\)/);
+});
+
+test("generic action executor cannot mutate mission or accounting state",()=>{
+  const executor=section("executeQueuedAction","operationalExecute");
+  assert.doesNotMatch(executor,/dynamicUpdate\(env,'missions'/);
+  assert.doesNotMatch(executor,/INSERT INTO accounting_ledger/);
+  assert.match(executor,/DEDICATED_VERIFIED_ADAPTER_REQUIRED/);
+  assert.match(executor,/WAITING_REVIEW/);
+});
+
+test("generic operational execution endpoint is disabled until dedicated adapters exist",()=>{
+  const route=section("operationalExecute","scoreClients");
+  assert.match(route,/OPERATIONAL_EXECUTION_ADAPTER_REQUIRED/);
+  assert.match(route,/execution_enabled:false/);
+  assert.doesNotMatch(route,/queueAction\(/);
+});
+
+test("unknown outbox actions are quarantined and never auto-completed",()=>{
+  const processor=section("processActionOutbox","executeOperationalCase");
+  assert.match(processor,/WAITING_REVIEW/);
+  assert.match(processor,/Unknown action type is quarantined/);
+  assert.match(processor,/WHERE id=\? AND status='PENDING'/);
+  assert.doesNotMatch(processor,/SET status='COMPLETED'/);
+  assert.doesNotMatch(processor,/JSON\.parse\(row\.payload_json/);
+  assert.match(processor,/never needs to deserialize untrusted payloads/);
+});
+
+test("case retains manager approval until downstream verification succeeds",()=>{
+  const execution=section("executeOperationalCase","approveOperationalCase");
+  assert.match(execution,/requires_manager=\?/);
+  assert.match(execution,/verified\?0:1/);
+  assert.match(execution,/const status=verified\?'RESOLVED':'WAITING_ACTION'/);
+});
