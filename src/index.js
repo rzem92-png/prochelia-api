@@ -3510,6 +3510,42 @@ async function processBackgroundJobs(request,env) {
   return json({ok:true,version:VERSION,processed:results.length,results});
 }
 
+const MAX_API_REQUEST_BODY_BYTES = 1024 * 1024;
+
+async function boundApiRequestBody(request) {
+  if (!isMutatingMethod(request.method) || !request.body) return {ok:true,request};
+  const declared=request.headers.get('content-length');
+  if (declared !== null) {
+    if (!/^\d+$/.test(declared)) return {ok:false,response:json({ok:false,error:'INVALID_CONTENT_LENGTH',version:VERSION},400)};
+    if (Number(declared) > MAX_API_REQUEST_BODY_BYTES) return {ok:false,response:json({ok:false,error:'REQUEST_BODY_TOO_LARGE',version:VERSION},413)};
+  }
+  const reader=request.body.getReader();
+  const chunks=[];
+  let total=0;
+  try {
+    while (true) {
+      const part=await reader.read();
+      if (part.done) break;
+      total+=part.value.byteLength;
+      if (total > MAX_API_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return {ok:false,response:json({ok:false,error:'REQUEST_BODY_TOO_LARGE',version:VERSION},413)};
+      }
+      chunks.push(part.value);
+    }
+  } catch {
+    return {ok:false,response:json({ok:false,error:'REQUEST_BODY_READ_FAILED',version:VERSION},400)};
+  }
+  const bytes=new Uint8Array(total);
+  let offset=0;
+  for (const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.byteLength; }
+  try {
+    return {ok:true,request:new Request(request,{body:bytes})};
+  } catch {
+    return {ok:false,response:json({ok:false,error:'REQUEST_BODY_RECONSTRUCTION_FAILED',version:VERSION},400)};
+  }
+}
+
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
 function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
@@ -4831,6 +4867,9 @@ handle = async function(request,env){
       const response = await __procheliaProductionSafetyHandle(new Request(request.url,{method:'GET',headers:request.headers}),env);
       return new Response(null,{status:response.status,headers:response.headers});
     }
+    const boundedBody=await boundApiRequestBody(request);
+    if(!boundedBody.ok) return boundedBody.response;
+    request=boundedBody.request;
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
     if (isMutatingMethod(preflightMethod) && !env?.DB) {
