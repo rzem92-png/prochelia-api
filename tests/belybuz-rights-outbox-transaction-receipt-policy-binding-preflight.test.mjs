@@ -67,3 +67,30 @@ test("policy snapshots reject unexpected own fields and unsafe numeric clocks",a
  x.receiptInput.nowMs=x.nowMs;
  assert.equal((await preflight(x)).code,"POLICY_VALUE_INVALID");
 });
+
+test("policy and snapshot expiry are exclusive at the exact current-time boundary",async()=>{
+ let x=await build();
+ x.policySnapshot.expiresAtMs=x.nowMs;
+ x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
+ x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
+ assert.equal((await preflight(x)).code,"POLICY_STALE_OR_EXPIRED");
+ x=await build();
+ x.policySnapshot.snapshotExpiresAtMs=x.nowMs;
+ x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
+ x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
+ assert.equal((await preflight(x)).code,"POLICY_STALE_OR_EXPIRED");
+});
+test("a policy snapshot exactly 120 seconds old is accepted as a candidate but not as current authority",async()=>{
+ const x=await build();
+ x.policySnapshot.observedAtMs=x.nowMs-120000;
+ x.policySnapshot.snapshotExpiresAtMs=x.nowMs+1;
+ x.policySnapshot.expiresAtMs=x.nowMs+5000;
+ x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
+ x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
+ const r=await preflight(x);
+ assert.equal(r.outcome,"receipt_policy_binding_candidate");
+ assert.equal(r.policySnapshotFreshCandidate,true);
+ assert.equal(r.policyCurrent,false);
+ assert.equal(r.issuerAuthorized,false);
+ assert.equal(r.executionAllowed,false);
+});
