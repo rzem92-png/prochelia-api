@@ -117,3 +117,20 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
 });
+
+test("V7 route errors never expose internal exception messages", async () => {
+  const request = new Request("https://example.test/api/v7/check/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{ malformed-json"
+  });
+  const response = await handleV7Route(request, {}, "/api/v7/check/email", null);
+  assert.equal(response.status, 500);
+  const body = await response.json();
+  assert.deepEqual(body, {
+    ok: false,
+    version: "7.0.0",
+    error: "INTERNAL_ERROR"
+  });
+  assert.doesNotMatch(JSON.stringify(body), /Unexpected|JSON|malformed|stack/i);
+});
