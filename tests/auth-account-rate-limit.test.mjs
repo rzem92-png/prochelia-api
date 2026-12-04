@@ -48,4 +48,10 @@ test("production login limiter combines atomic IP and HMAC account buckets and f
   assert.match(implementation, /AUTH_RATE_LIMIT_GUARD_UNAVAILABLE/);
   assert.match(implementation, /scope:'pseudonymous_account'/);
   assert.doesNotMatch(implementation, /INSERT INTO security_rate_limits[^\n]*email/i);
+  const auditStart = source.indexOf('async function strictProductionAudit(request,env){');
+  const auditEnd = source.indexOf('const __procheliaProductionSafetyHandle', auditStart);
+  assert.ok(auditEnd > auditStart);
+  const audit = source.slice(auditStart, auditEnd);
+  assert.match(audit, /code:'AUTH_RATE_LIMIT_PEPPER'/);
+  assert.match(audit, /'AUTH_RATE_LIMIT_PEPPER'/);
 });
