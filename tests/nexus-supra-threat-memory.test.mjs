@@ -176,3 +176,13 @@ test("rejects accessor-backed checkpoint entries without invoking getters", asyn
   assert.equal(result.error, "CHECKPOINT_ENTRY_SCHEMA_INVALID");
   assert.equal(getterCalls, 0);
 });
+
+
+test("rejects duplicate event identifiers to prevent replay-driven severity inflation", () => {
+  const result = correlateThreatEvents({
+    tenantId: "tenant-a",
+    events: [baseEvents[0], { ...baseEvents[0], severity: "critical", count: 1000000 }],
+    now
+  });
+  assert.deepEqual(result, { ok: false, error: "EVENT_ID_DUPLICATE" });
+});
