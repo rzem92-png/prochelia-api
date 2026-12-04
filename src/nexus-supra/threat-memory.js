@@ -18,13 +18,24 @@ const CODES = new Set([
 const SEVERITIES = new Set(["info", "low", "medium", "high", "critical"]);
 const WEIGHTS = Object.freeze({ info: 0, low: 1, medium: 3, high: 7, critical: 12 });
 
-function record(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-function exactKeys(value, keys) {
-  return Object.keys(value).every((key) => keys.includes(key));
+function snapshotRecord(value, allowedKeys) {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return null;
+    const ownKeys = Reflect.ownKeys(value);
+    if (ownKeys.some((key) => typeof key !== "string" || !allowedKeys.includes(key))) return null;
+    const snapshot = Object.create(null);
+    for (const key of ownKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) return null;
+      snapshot[key] = descriptor.value;
+    }
+    return snapshot;
+  } catch {
+    // Proxies and hostile reflection traps are untrusted input, not fatal errors.
+    return null;
+  }
 }
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -62,10 +73,11 @@ export function correlateThreatEvents({ tenantId, events, now = Date.now() } = {
   let earliest = null;
   let latest = null;
 
-  for (const event of events) {
-    if (!record(event) || !exactKeys(event, [
+  for (const inputEvent of events) {
+    const event = snapshotRecord(inputEvent, [
       "eventId", "tenantId", "code", "severity", "count", "occurredAt"
-    ])) return Object.freeze({ ok: false, error: "EVENT_SCHEMA_INVALID" });
+    ]);
+    if (!event) return Object.freeze({ ok: false, error: "EVENT_SCHEMA_INVALID" });
 
     if (typeof event.eventId !== "string" || event.eventId.length < 1 || event.eventId.length > 128) {
       return Object.freeze({ ok: false, error: "EVENT_ID_INVALID" });
@@ -169,10 +181,9 @@ export async function buildAuditCheckpoint({ sequence, previousHash, entries } =
   }
 
   const safeEntries = [];
-  for (const entry of entries) {
-    if (!record(entry) || !exactKeys(entry, ["eventHash", "category", "severity", "occurredAt"])) {
-      return Object.freeze({ ok: false, error: "CHECKPOINT_ENTRY_SCHEMA_INVALID" });
-    }
+  for (const inputEntry of entries) {
+    const entry = snapshotRecord(inputEntry, ["eventHash", "category", "severity", "occurredAt"]);
+    if (!entry) return Object.freeze({ ok: false, error: "CHECKPOINT_ENTRY_SCHEMA_INVALID" });
     if (typeof entry.eventHash !== "string" || !/^[a-f0-9]{64}$/.test(entry.eventHash)) {
       return Object.freeze({ ok: false, error: "EVENT_HASH_INVALID" });
     }
