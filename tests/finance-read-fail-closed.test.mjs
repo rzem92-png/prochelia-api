@@ -118,7 +118,7 @@ test("finance reads reject malformed cents, directions and currency codes before
   assert.match(body, /paymentMoneyFields\.some/);
   assert.match(body, /\['IN','OUT'\]\.includes/);
   assert.match(body, /FINANCE_DATA_INVALID/);
-  assert.match(body, /\^\[A-Z\]\{3\}\$/);
+  assert.match(body, /row\.currency!=='EUR'/);
 });
 
 test("financial aggregate calculations detect integer-cent overflow", () => {
