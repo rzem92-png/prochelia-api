@@ -1482,10 +1482,47 @@ export function isSupportedNonFinancialWebhookEvent(eventType) {
   return new Set(['account.updated','customer.updated']).has(String(eventType || '').trim());
 }
 
+const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+
+export async function readWebhookBodyLimited(request) {
+  const declared = request.headers.get('content-length');
+  if (declared !== null) {
+    if (!/^\d+$/.test(declared)) return {ok:false,tooLarge:false};
+    if (Number(declared) > MAX_WEBHOOK_BODY_BYTES) return {ok:false,tooLarge:true};
+  }
+  if (!request.body) return {ok:true,raw:''};
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > MAX_WEBHOOK_BODY_BYTES) {
+        await reader.cancel();
+        return {ok:false,tooLarge:true};
+      }
+      chunks.push(part.value);
+    }
+  } catch {
+    return {ok:false,tooLarge:false};
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    return {ok:true,raw:new TextDecoder('utf-8',{fatal:true}).decode(bytes)};
+  } catch {
+    return {ok:false,tooLarge:false};
+  }
+}
+
 async function paymentWebhook(request, env) {
-  // Reject unauthenticated and malformed events before any D1 schema access.
-  // This prevents arbitrary callers from triggering CREATE TABLE/INDEX writes.
-  const raw = await request.text();
+  // Bound untrusted input before parsing, signature verification or D1 access.
+  const body = await readWebhookBodyLimited(request);
+  if (!body.ok) return json({ok:false,error:body.tooLarge?'WEBHOOK_BODY_TOO_LARGE':'INVALID_WEBHOOK_BODY',version:VERSION},body.tooLarge?413:400);
+  const raw = body.raw;
   if (!(await verifyWebhookSignature(request, env, raw))) return json({ok:false,error:'INVALID_WEBHOOK_SIGNATURE',version:VERSION},401);
   let event;
   try { event = JSON.parse(raw); } catch { return json({ok:false,error:'INVALID_WEBHOOK_JSON',version:VERSION},400); }
