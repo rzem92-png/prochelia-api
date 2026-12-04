@@ -1,10 +1,10 @@
-name: PROCHÉLIA — sauvegarde D1 preview chiffrée vers R2 EU
+name: PROCHÉLIA — sauvegarde D1 Preview (HARD STOP)
 
 on:
   workflow_dispatch:
     inputs:
       confirm_preview_backup:
-        description: "Saisir exactement BACKUP_PREVIEW_TO_R2_EU pour lancer une sauvegarde de la D1 preview"
+        description: "Workflow désactivé : la procédure de sauvegarde doit être requalifiée."
         required: true
         type: string
 
@@ -16,169 +16,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backup-preview:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_preview_backup == 'BACKUP_PREVIEW_TO_R2_EU' }}
+  backup-hard-stop:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
-      EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
-      EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
-      R2_BUCKET: prochelia-preview-backups-eu-v2
-      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+    timeout-minutes: 2
     steps:
-      - name: Enforce preview-only branch and exact workflow commit
+      - name: Refuse stale or unproven backup operations
         shell: bash
         run: |
           set -euo pipefail
-          case "$GITHUB_REF" in
-            refs/heads/main) ;;
-            *) echo "::error::Preview backup dispatch is restricted to the reviewed main workflow."; exit 1 ;;
-          esac
-          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
-          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
-          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-            test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
-          done
-          # R2 S3 Access Key IDs are 32 characters. Check shape early without ever printing secret values.
-          access_key_length="${#AWS_ACCESS_KEY_ID}"
-          if [[ "$access_key_length" -ne 32 ]]; then
-            echo "::error::R2_EU_ACCESS_KEY_ID is not a valid R2 S3 Access Key ID (received length: $access_key_length; expected: 32). Replace the GitHub secret with the Access Key ID from a Cloudflare R2 API token, not a Cloudflare API token or Secret Access Key."
-            exit 1
-          fi
-
-      - name: Checkout pinned reviewed Preview branch commit (D1 config)
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: 1fc258c9c8d25e5e7b89241504218bf102afbf27
-
-      - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: "22"
-
-      - name: Verify pinned Preview D1 target
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          raw=Path("wrangler.preview-migrations.jsonc").read_text()
-          clean="\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("//"))
-          c=json.loads(clean)
-          dbs=c["d1_databases"]
-          assert len(dbs)==1
-          d=dbs[0]
-          assert d["binding"]=="PREVIEW_DB"
-          assert d["database_name"]=="prochelia-preview-eu-2026-11-17"
-          assert d["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
-          assert d["migrations_dir"]=="migrations-preview-canonical"
-          print("Preview migration-only D1 target verified.")
-          PY
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
-          test -n "$token"
-          export CLOUDFLARE_API_TOKEN="$token"
-          identity="$(npx --yes wrangler@4 whoami 2>&1)" || {
-            echo "::error::Wrangler authentication failed. Check token validity and permissions."
-            exit 1
-          }
-          printf '%s' "$identity" | grep -Fq "$EXPECTED_ACCOUNT_ID"
-          echo "PASS: Wrangler authenticated to the expected Cloudflare account."
-
-      - name: Verify exact EU R2 bucket and Preview D1 jurisdiction before export
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
-          test -n "$token"
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
-          test "$status" = "200" || { echo "::error::EU R2 bucket lookup failed (HTTP $status); no export performed."; exit 1; }
-          jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-r2-eu.json" >/dev/null || { echo "::error::R2 bucket jurisdiction is not explicitly EU."; exit 1; }
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-d1-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
-          test "$status" = "200" || { echo "::error::Preview D1 metadata lookup failed (HTTP $status); no export performed."; exit 1; }
-          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-d1-eu.json" >/dev/null || { echo "::error::Preview D1 is not the exact EU database."; exit 1; }
-          echo "PASS: exact D1 and R2 resources confirmed in EU before backup."
-
-      - name: Install local restore-validation tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends sqlite3 gnupg
-
-      - name: Export preview D1 (read-only)
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$RUNNER_TEMP/prochelia-r2"
-          npx --yes wrangler@4 d1 export "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/prochelia-r2/preview.sql"
-          test -s "$RUNNER_TEMP/prochelia-r2/preview.sql"
-          sha256sum "$RUNNER_TEMP/prochelia-r2/preview.sql" | awk '{print $1}' > "$RUNNER_TEMP/prochelia-r2/plain.sha256"
-          sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" < "$RUNNER_TEMP/prochelia-r2/preview.sql"
-          integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" 'PRAGMA integrity_check;')"
-          test "$integrity" = "ok" || { echo "::error::Local SQLite restore integrity_check failed: $integrity"; exit 1; }
-          foreign_keys="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" 'PRAGMA foreign_key_check;')"
-          test -z "$foreign_keys" || { echo "::error::Local SQLite restore foreign_key_check found violations."; exit 1; }
-          echo "PASS: exported Preview D1 dump restored locally; SQLite integrity_check=ok and foreign_key_check=empty."
-
-      - name: Encrypt backup AES-256 and prepare integrity manifest
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg" "$RUNNER_TEMP/prochelia-r2/preview.sql"
-          test -s "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg"
-          cp "$RUNNER_TEMP/prochelia-r2/plain.sha256" "$RUNNER_TEMP/prochelia-r2/manifest.sha256"
-          rm -f "$RUNNER_TEMP/prochelia-r2/preview.sql"
-
-      - name: Install AWS CLI for S3-compatible Cloudflare R2
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m pip install --user --break-system-packages awscli
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Upload encrypted backup to private R2 EU bucket
-        shell: bash
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/.local/bin:$PATH"
-          key="preview-d1/${EXPECTED_DB_NAME}/$(date -u +%Y/%m/%d)/${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}.sql.gpg"
-          echo "R2_OBJECT_KEY=$key" >> "$GITHUB_ENV"
-          aws s3 cp "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg" "s3://$R2_BUCKET/$key" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
-          aws s3 cp "$RUNNER_TEMP/prochelia-r2/manifest.sha256" "s3://$R2_BUCKET/$key.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
-          echo "R2_OBJECT_KEY=$key" >> "$GITHUB_OUTPUT"
-        id: upload
-
-      - name: Download backup and verify encryption/checksum
-        shell: bash
-        run: |
-          set -euo pipefail
-          key="$R2_OBJECT_KEY"
-          aws s3 cp "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/prochelia-r2/roundtrip.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
-          aws s3 cp "s3://$R2_BUCKET/$key.sha256" "$RUNNER_TEMP/prochelia-r2/roundtrip.manifest.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
-          cmp "$RUNNER_TEMP/prochelia-r2/manifest.sha256" "$RUNNER_TEMP/prochelia-r2/roundtrip.manifest.sha256"
-          cmp "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg" "$RUNNER_TEMP/prochelia-r2/roundtrip.sql.gpg"
-          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/prochelia-r2/roundtrip.sql.gpg" > "$RUNNER_TEMP/prochelia-r2/roundtrip.sql"
-          actual="$(sha256sum "$RUNNER_TEMP/prochelia-r2/roundtrip.sql" | awk '{print $1}')"
-          expected="$(cat "$RUNNER_TEMP/prochelia-r2/manifest.sha256")"
-          test "$actual" = "$expected" || {
-            echo "::error::Decrypted SQL checksum does not match the pre-encryption manifest."
-            exit 1
-          }
-          sqlite3 "$RUNNER_TEMP/prochelia-r2/roundtrip-validation.sqlite" < "$RUNNER_TEMP/prochelia-r2/roundtrip.sql"
-          roundtrip_integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/roundtrip-validation.sqlite" 'PRAGMA integrity_check;')"
-          test "$roundtrip_integrity" = "ok" || { echo "::error::Downloaded backup restore integrity_check failed: $roundtrip_integrity"; exit 1; }
-          roundtrip_foreign_keys="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/roundtrip-validation.sqlite" 'PRAGMA foreign_key_check;')"
-          test -z "$roundtrip_foreign_keys" || { echo "::error::Downloaded backup restore foreign_key_check found violations."; exit 1; }
-          echo "PASS: private R2 upload/download, decryption, checksum, integrity_check and foreign_key_check verified."
+          {
+            echo "## NO-GO — Preview D1 backup disabled"
+            echo
+            echo "No credentials are loaded. No Cloudflare API, database dump, R2 upload/download, encryption, or storage operation is executed."
+            echo
+            echo "Blocking evidence:"
+            echo "- The previous workflow checked out obsolete commit 1fc258c9c8d25e5e7b89241504218bf102afbf27 rather than the reviewed current migration chain."
+            echo "- The canonical Preview migration inventory now contains 37 SQL files (0000–0036); the prior operational workflow did not verify all current blob pins."
+            echo "- The workflow used a logical database export. A local SQLite integrity check does not prove that the export is a transactionally consistent point-in-time snapshot under concurrent writes."
+            echo "- The R2 bucket name differs across provisioning, backup, restore, and Preview deployment workflows; no bucket may be selected by assumption."
+            echo
+            echo "Required before a replacement workflow can be enabled:"
+            echo "1. Pin reviewed source/config and verify every canonical migration filename and Git blob pin."
+            echo "2. Prove a provider-supported consistent snapshot mechanism or formally disable concurrent writes during a controlled snapshot window."
+            echo "3. Reconcile exact account, D1 identity, R2 bucket name, EU jurisdiction, private access, encryption, retention, and object lifecycle."
+            echo "4. Prove encrypted upload/download, authenticated integrity manifest, key handling/rotation, and isolated restoration."
+            echo "5. Validate restore in a dedicated isolated target with explicit production-deny assertions."
+            echo "6. Add tests for snapshot consistency, interrupted uploads, tampering, key rotation, retention, and restore recovery."
+            echo "7. Obtain explicit human approval for the separately reviewed runbook."
+            echo
+            echo "This hard stop is intentional. No backup has been attempted."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Preview D1 backup is intentionally disabled pending consistent-snapshot, 37-migration, R2 identity and isolated-restore requalification."
+          exit 1

@@ -1,15 +1,31 @@
+import importlib.util
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "prepare-d1-restore.py"
 
+_spec = importlib.util.spec_from_file_location("prepare_d1_restore", SCRIPT)
+restore_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(restore_module)
+
 
 class PrepareD1RestoreTests(unittest.TestCase):
+    def test_restore_pins_read_snapshot_before_integrity_and_export(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        begin = source.index('db.execute("BEGIN")')
+        integrity = source.index('db.execute("PRAGMA foreign_key_check")')
+        schema_scan = source.index('SELECT type, name, sql')
+        row_export = source.index('cursor = db.execute(select_sql)')
+        self.assertLess(begin, integrity)
+        self.assertLess(begin, schema_scan)
+        self.assertLess(begin, row_export)
+
     def test_parent_before_child_and_schema_after_data(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -60,6 +76,82 @@ class PrepareD1RestoreTests(unittest.TestCase):
             restored.execute("INSERT INTO children VALUES ('c2', 'p1', 'child 2')")
             self.assertEqual(restored.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 2)
             restored.close()
+
+    def test_failed_restore_serialization_never_publishes_partial_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE safe (value TEXT NOT NULL)")
+            db.execute("INSERT INTO safe VALUES ('force-serialization-failure')")
+            db.commit()
+            db.close()
+
+            with mock.patch.object(restore_module, "sql_literal", side_effect=TypeError("injected serialization failure")):
+                with self.assertRaisesRegex(TypeError, "injected serialization failure"):
+                    restore_module.prepare(source, output)
+
+            self.assertFalse(output.exists(), "the final restore path must never contain a partial artifact")
+            self.assertEqual(list(root.glob(".restore.sql.*.tmp")), [], "temporary artifacts must be cleaned up")
+
+    def test_restore_refuses_source_as_destination_without_modifying_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source.sqlite"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE protected (value TEXT)")
+            db.execute("INSERT INTO protected VALUES ('keep-me')")
+            db.commit()
+            db.close()
+            before = source.read_bytes()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(source)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SOURCE_AND_DESTINATION_MUST_DIFFER", result.stderr)
+            self.assertEqual(source.read_bytes(), before)
+
+    def test_restore_refuses_to_overwrite_existing_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE safe (id INTEGER PRIMARY KEY)")
+            db.commit()
+            db.close()
+            output.write_text("preserve-existing-output", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(output)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("DESTINATION_ALREADY_EXISTS", result.stderr)
+            self.assertEqual(output.read_text(encoding="utf-8"), "preserve-existing-output")
+
+    def test_restore_refuses_dangling_symlink_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            target = root / "not-created.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE safe (id INTEGER PRIMARY KEY)")
+            db.commit()
+            db.close()
+            try:
+                output.symlink_to(target)
+            except (NotImplementedError, OSError) as exc:
+                self.skipTest(f"symlink creation unavailable: {exc}")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(output)],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("DESTINATION_SYMLINK_NOT_ALLOWED", result.stderr)
+            self.assertTrue(output.is_symlink())
+            self.assertFalse(target.exists())
 
     def test_circular_foreign_key_graph_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:

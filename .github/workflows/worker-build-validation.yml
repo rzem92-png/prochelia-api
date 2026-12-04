@@ -3,7 +3,32 @@ name: PROCHÉLIA Worker build validation
 on:
   pull_request:
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/**"
+      - "migrations-preview-canonical/**"
+      - "tests/test_preview_canonical_migrations.py"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/accounting-api-read-integrity.test.mjs"
+      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
+      - "tests/canonical-json-preflight.test.mjs"
+      - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-trial-balance-limit.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/tenant-foundation-unmounted-guard.test.mjs"
+      - "tests/tenant-route-wiring-safety.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
+      - "tests/schema-diagnostic-hardstop.test.mjs"
+      - "tests/public-brand-identity-redaction.test.mjs"
+      - "tests/public-prestations-catalogue-redaction.test.mjs"
+      - "tests/sensitive-route-containment-inventory.test.mjs"
+      - "tests/backup-consistent-snapshot-gate.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/finance-tenant-scope-gate.test.js"
+      - "tests/payments-configured-guard.test.js"
+      - "tests/finance-manager-denial-route.test.mjs"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
@@ -11,7 +36,28 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "src/**"
+      - "migrations-preview-canonical/**"
+      - "tests/test_preview_canonical_migrations.py"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/accounting-api-read-integrity.test.mjs"
+      - "tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs"
+      - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-trial-balance-limit.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/tenant-foundation-unmounted-guard.test.mjs"
+      - "tests/tenant-route-wiring-safety.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
+      - "tests/schema-diagnostic-hardstop.test.mjs"
+      - "tests/public-brand-identity-redaction.test.mjs"
+      - "tests/public-prestations-catalogue-redaction.test.mjs"
+      - "tests/sensitive-route-containment-inventory.test.mjs"
+      - "tests/backup-consistent-snapshot-gate.test.js"
+      - "tests/finance-tenant-scope-gate.test.js"
+      - "tests/finance-manager-denial-route.test.mjs"
       - "wrangler.jsonc"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
@@ -25,19 +71,82 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert exact-head checkout
+        run: |
+          expected="${{ github.event.pull_request.head.sha || github.sha }}"
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$expected"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 22
+          node-version: "22"
           package-manager-cache: false
       - name: Syntax check Worker ES modules
         run: |
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/payment-schema-readiness.js
+          node --experimental-default-type=module --check src/production-rate-limit.js
+          node --experimental-default-type=module --check src/canonical-route-path.js
+          node --experimental-default-type=module --check src/finance-read-integrity.js
+          node --experimental-default-type=module --check src/tenant-resource-authorization.js
+          node --experimental-default-type=module --check src/accounting-api.js
+          node --experimental-default-type=module --check src/public-brand-schema-readiness.js
+          node --experimental-default-type=module --check src/commercial-recruitment-schema-readiness.js
+          node --experimental-default-type=module --check src/national-continuity-schema-readiness.js
+          node --experimental-default-type=module --check src/strategic-schema-readiness.js
+          node --experimental-default-type=module --check src/operational-schema-readiness.js
+          node --experimental-default-type=module --check src/final-hardening-schema-readiness.js
+          node --experimental-default-type=module --check src/consolidated-schema-readiness.js
+          node --experimental-default-type=module --check src/master-complement-schema-readiness.js
+          node --experimental-default-type=module --check src/security-schema-readiness.js
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
+          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/v7-security-tests.yml .github/workflows/worker-build-validation.yml .github/workflows/migration-sql-tests.yml .github/workflows/belybuz-clean-trust-evidence-key-rotation.yml
+      - name: Run tenant resource authorization regression tests
+        run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run candidate accounting trial-balance regressions
+        run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
+      - name: Run bounded accounting trial-balance regression
+        run: node --experimental-default-type=module --test tests/accounting-trial-balance-limit.test.mjs
+      - name: Run candidate accounting posting-integrity regressions
+        run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run accounting API read-integrity regressions
+        run: node --experimental-default-type=module --test tests/accounting-api-read-integrity.test.mjs
+      - name: Run canonical JSON prototype-hook regression tests
+        run: node --experimental-default-type=module --test tests/canonical-json-preflight.test.mjs
+      - name: Run BELYBUZ transaction outcome reconciliation preflight
+        run: node --experimental-default-type=module --test tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs
+      - name: Run payment capability hard-stop regressions
+        run: node --experimental-default-type=module --test tests/payments-configured-guard.test.js
+      - name: Run canonical Preview migration retention regression
+        run: python3 tests/test_preview_canonical_migrations.py
+      - name: Run tenant foundation unmounted guard
+        run: node --experimental-default-type=module --test tests/tenant-foundation-unmounted-guard.test.mjs
+      - name: Run tenant route-wiring safety guard
+        run: node --experimental-default-type=module --test tests/tenant-route-wiring-safety.test.mjs
+      - name: Run bounded HMAC rate-limit regression tests
+        run: node --test tests/production-rate-limit.test.mjs
+      - name: Run shared canonical API path regression tests
+        run: node --test tests/canonical-route-path.test.mjs
+      - name: Run operational tenant hard-stop regression tests
+        run: node --test tests/operational-tenant-scope-hardstop.test.mjs
+      - name: Run schema diagnostic hard-stop regression tests
+        run: node --experimental-default-type=module --test tests/schema-diagnostic-hardstop.test.mjs
+      - name: Run public brand identity redaction regressions
+        run: node --experimental-default-type=module --test tests/public-brand-identity-redaction.test.mjs
+      - name: Run public prestations catalogue redaction regressions
+        run: node --experimental-default-type=module --test tests/public-prestations-catalogue-redaction.test.mjs
+      - name: Run sensitive route containment inventory regressions
+        run: node --experimental-default-type=module --test tests/sensitive-route-containment-inventory.test.mjs
+      - name: Run read-only schema readiness and no-runtime-DDL regressions
+        run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
+      - name: Run backup snapshot and finance tenant-denial regressions
+        run: node --experimental-default-type=module --test tests/backup-consistent-snapshot-gate.test.js tests/finance-tenant-scope-gate.test.js tests/finance-manager-denial-route.test.mjs
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
       - name: Wrangler bundle validation only (no deploy)

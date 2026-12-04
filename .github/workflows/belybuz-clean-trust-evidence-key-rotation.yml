@@ -1,0 +1,168 @@
+name: BELYBUZ clean trust-evidence, key-rotation and retry-approval tests
+
+on:
+  pull_request:
+    paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
+      - "src/belybuz/orbit/creator-data-rights-*.js"
+      - "src/belybuz/orbit/canonical-json-preflight.js"
+      - "tests/belybuz-rights-*.test.mjs"
+      - "tests/canonical-json-preflight.test.mjs"
+      - "src/belybuz/orbit/tool-request-*.js"
+      - "src/belybuz/catalogue/**"
+      - "src/belybuz/orbit/request-lifecycle.js"
+      - "src/belybuz/orbit/discovery-service.js"
+      - "src/belybuz/orbit/idempotency.js"
+      - "src/belybuz/orbit/quota-guard.js"
+      - "src/belybuz/orbit/reservation-guard.js"
+      - "src/belybuz/orbit/reservation-settlement.js"
+      - "src/belybuz/orbit/creator-offer-transparency.js"
+      - "src/belybuz/orbit/creator-acceptance-preflight.js"
+      - "tests/belybuz-tool-request-*.test.mjs"
+      - "tests/belybuz-catalogue-request-discovery.test.mjs"
+      - "tests/belybuz-idempotency.test.mjs"
+      - "tests/belybuz-quota-guard.test.mjs"
+      - "tests/belybuz-reservation-guard.test.mjs"
+      - "tests/belybuz-reservation-settlement.test.mjs"
+      - "tests/belybuz-creator-offer-transparency.test.mjs"
+      - "tests/belybuz-creator-acceptance-preflight.test.mjs"
+      - "docs/belybuz/**"
+      - "tests/belybuz-project-boundary.test.mjs"
+      - "migrations-preview-canonical/**"
+      - "tests/test_preview_canonical_migrations.py"
+      - "scripts/audit-tenant-ownership.py"
+      - "tests/test_audit_tenant_ownership.py"
+      - "scripts/audit-accounting-actor-authority.py"
+      - "tests/test_accounting_actor_authority_audit.py"
+      - "scripts/audit-accounting-reversal-intents.py"
+      - "tests/test_accounting_reversal_intent_audit.py"
+      - "src/tenant-resource-authorization.js"
+      - "src/accounting-api.js"
+      - "tests/accounting-trial-balance-posted-filter.test.mjs"
+      - "tests/accounting-posting-integrity.test.mjs"
+      - "tests/accounting-reversal-idempotency.test.mjs"
+      - "tests/accounting-api-read-integrity.test.mjs"
+      - "tests/accounting-route-unmounted-guard.test.mjs"
+      - "tests/tenant-foundation-unmounted-guard.test.mjs"
+      - "tests/tenant-route-wiring-safety.test.mjs"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "tests/backup-consistent-snapshot-gate.test.js"
+      - "tests/finance-tenant-scope-gate.test.js"
+      - "tests/finance-manager-denial-route.test.mjs"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
+      - "tests/operational-tenant-scope-hardstop.test.mjs"
+      - "tests/schema-diagnostic-hardstop.test.mjs"
+      - "tests/public-brand-identity-redaction.test.mjs"
+      - "tests/support-auto-resolution-untrusted-proof.test.mjs"
+      - "tests/public-prestations-catalogue-redaction.test.mjs"
+      - "tests/metier-catalogue-public-projection.test.mjs"
+      - "tests/ui-config-session-role-isolation.test.mjs"
+      - "tests/sensitive-route-containment-inventory.test.mjs"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "src/*-schema-readiness.js"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - ".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-clean-trust-evidence-key-rotation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert exact-head checkout
+        run: |
+          expected="${{ github.event.pull_request.head.sha || github.sha }}"
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$expected"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+      - name: Assert exact-head checkout and credential isolation
+        run: |
+          workflow=".github/workflows/belybuz-clean-trust-evidence-key-rotation.yml"
+          grep -Fq 'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09' "$workflow"
+          grep -Fq 'actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444' "$workflow"
+          grep -Fq 'persist-credentials: false' "$workflow"
+          grep -Eq 'ref:.*github.event.pull_request.head.sha.*github.sha' "$workflow"
+      - name: Run catalogue, request lifecycle and discovery regressions
+        run: node --experimental-default-type=module --test tests/belybuz-catalogue-request-discovery.test.mjs
+      - name: Run scoped idempotency regressions
+        run: node --experimental-default-type=module --test tests/belybuz-idempotency.test.mjs
+      - name: Run quota guard regressions
+        run: node --experimental-default-type=module --test tests/belybuz-quota-guard.test.mjs
+      - name: Run reservation guard regressions
+        run: node --experimental-default-type=module --test tests/belybuz-reservation-guard.test.mjs
+      - name: Run reservation settlement regressions
+        run: node --experimental-default-type=module --test tests/belybuz-reservation-settlement.test.mjs
+      - name: Run creator offer transparency regressions
+        run: node --experimental-default-type=module --test tests/belybuz-creator-offer-transparency.test.mjs
+      - name: Run creator acceptance preflight regressions
+        run: node --experimental-default-type=module --test tests/belybuz-creator-acceptance-preflight.test.mjs
+      - name: Run clean trust-evidence, key-rotation and retry-approval preflight tests
+        run: node --experimental-default-type=module --test tests/belybuz-rights-outbox-manual-retry-atomic-transaction-plan-preflight.test.mjs tests/belybuz-rights-outbox-receipt-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-transaction-receipt-signature-preflight.test.mjs tests/belybuz-rights-outbox-receipt-signature-policy-binding-preflight.test.mjs tests/belybuz-rights-outbox-transaction-outcome-reconciliation-preflight.test.mjs tests/belybuz-rights-outbox-signed-receipt-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-root-signature-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-root-chain-bundle-preflight.test.mjs tests/belybuz-rights-outbox-revocation-snapshot-canonical-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-root-chain-revocation-digest-bundle-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-pin-provenance-preflight.test.mjs tests/belybuz-rights-outbox-trust-anchor-revocation-bundle-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-signature-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-overlap-preflight.test.mjs tests/belybuz-rights-outbox-key-rotation-cutover-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-signature-verification-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-verification-bundle-binding-preflight.test.mjs tests/belybuz-rights-outbox-verification-key-snapshot-fingerprint-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-quorum-preflight.test.mjs tests/belybuz-rights-outbox-approval-freshness-revocation-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-state-transition-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-idempotency-replay-preflight.test.mjs tests/belybuz-rights-outbox-retention-legal-hold-retry-guard-preflight.test.mjs tests/belybuz-rights-outbox-manual-retry-approval-transaction-binding-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-disposition-preflight.test.mjs tests/belybuz-rights-outbox-claim-cas-plan-preflight.test.mjs tests/belybuz-rights-outbox-dead-letter-eligibility-preflight.test.mjs tests/belybuz-rights-outbox-payload-minimization-preflight.test.mjs tests/belybuz-rights-outbox-retry-backoff-preflight.test.mjs tests/belybuz-rights-outbox-reviewer-authority-policy-preflight.test.mjs tests/belybuz-rights-recommendation.test.mjs tests/belybuz-rights-decision.test.mjs tests/belybuz-rights-authority-snapshot.test.mjs tests/belybuz-rights-decision-ledger-contract.test.mjs tests/belybuz-rights-ledger-append-envelope-preflight.test.mjs tests/belybuz-rights-ledger-idempotency-preflight.test.mjs tests/belybuz-rights-idempotent-replay-disclosure-preflight.test.mjs tests/belybuz-rights-replay-legal-hold-preflight.test.mjs tests/belybuz-rights-retention-review-preflight.test.mjs tests/belybuz-rights-outbox-dispatch-preflight.test.mjs tests/belybuz-rights-outbox-lease-snapshot-preflight.test.mjs tests/belybuz-rights-outbox-source-attestation-preflight.test.mjs tests/belybuz-tool-request-lifecycle-transition-preflight.test.mjs tests/belybuz-tool-request-intake-preflight.test.mjs
+      - name: Run BELYBUZ and PROCHÉLIA runtime boundary regression tests
+        run: node --experimental-default-type=module --test tests/belybuz-project-boundary.test.mjs
+      - name: Run canonical JSON prototype-hook regression tests
+        run: node --experimental-default-type=module --test tests/canonical-json-preflight.test.mjs
+      - name: Validate canonical Preview migration retention policy
+        run: python3 tests/test_preview_canonical_migrations.py
+      - name: Run read-only tenant ownership snapshot audit tests
+        run: python3 tests/test_audit_tenant_ownership.py
+      - name: Run tenant resource authorization regression tests
+        run: node --test tests/tenant-resource-authorization.test.mjs
+      - name: Run candidate accounting trial-balance regressions
+        run: node --experimental-default-type=module --test tests/accounting-trial-balance-posted-filter.test.mjs
+      - name: Run candidate accounting posting-integrity regressions
+        run: node --experimental-default-type=module --test tests/accounting-posting-integrity.test.mjs
+      - name: Run accounting reversal idempotency regressions
+        run: node --experimental-default-type=module --test tests/accounting-reversal-idempotency.test.mjs
+      - name: Run read-only accounting actor-authority snapshot audit tests
+        run: python3 tests/test_accounting_actor_authority_audit.py
+      - name: Run read-only accounting reversal-intent snapshot audit tests
+        run: python3 tests/test_accounting_reversal_intent_audit.py
+      - name: Run accounting API read-integrity regressions
+        run: node --experimental-default-type=module --test tests/accounting-api-read-integrity.test.mjs
+      - name: Run accounting route unmounted guard
+        run: node --experimental-default-type=module --test tests/accounting-route-unmounted-guard.test.mjs
+      - name: Run tenant foundation unmounted guard
+        run: node --experimental-default-type=module --test tests/tenant-foundation-unmounted-guard.test.mjs
+      - name: Run tenant route-wiring safety guard
+        run: node --experimental-default-type=module --test tests/tenant-route-wiring-safety.test.mjs
+      - name: Run operational tenant hard-stop regression tests
+        run: node --test tests/operational-tenant-scope-hardstop.test.mjs
+      - name: Run schema diagnostic hard-stop regression tests
+        run: node --experimental-default-type=module --test tests/schema-diagnostic-hardstop.test.mjs
+      - name: Run public brand identity redaction regressions
+        run: node --experimental-default-type=module --test tests/public-brand-identity-redaction.test.mjs
+      - name: Reject client-forged support execution proof
+        run: node --experimental-default-type=module --test tests/support-auto-resolution-untrusted-proof.test.mjs
+      - name: Run public prestations catalogue redaction regressions
+        run: node --experimental-default-type=module --test tests/public-prestations-catalogue-redaction.test.mjs
+      - name: Run authenticated métier catalogue projection regressions
+        run: node --experimental-default-type=module --test tests/metier-catalogue-public-projection.test.mjs
+      - name: Run authenticated UI config role-isolation regressions
+        run: node --experimental-default-type=module --test tests/ui-config-session-role-isolation.test.mjs
+      - name: Run sensitive route containment inventory regressions
+        run: node --experimental-default-type=module --test tests/sensitive-route-containment-inventory.test.mjs
+      - name: Run bounded HMAC rate-limit regression tests
+        run: node --test tests/production-rate-limit.test.mjs
+      - name: Run shared canonical API path regression tests
+        run: node --test tests/canonical-route-path.test.mjs
+      - name: Run read-only schema readiness and no-runtime-DDL regressions
+        run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
+      - name: Run backup snapshot and finance tenant-denial regressions
+        run: node --experimental-default-type=module --test tests/backup-consistent-snapshot-gate.test.js tests/finance-tenant-scope-gate.test.js tests/finance-manager-denial-route.test.mjs

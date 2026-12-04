@@ -1,4 +1,17 @@
+import { publicBrandSchemaReady } from "./public-brand-schema-readiness.js";
+import { commercialRecruitmentSchemaReady } from "./commercial-recruitment-schema-readiness.js";
+import { nationalContinuitySchemaReady } from "./national-continuity-schema-readiness.js";
+import { strategicSchemaReady } from "./strategic-schema-readiness.js";
+import { operationalSchemaReady } from "./operational-schema-readiness.js";
+import { finalHardeningSchemaReady } from "./final-hardening-schema-readiness.js";
+import { consolidatedSchemaReady } from "./consolidated-schema-readiness.js";
+import { masterComplementSchemaReady } from "./master-complement-schema-readiness.js";
+import { securitySchemaReady } from "./security-schema-readiness.js";
 import { handleV7Route } from "./v7-routes.js";
+import { paymentSchemaReady } from "./payment-schema-readiness.js";
+import { productionRateLimit as productionRateLimitCore } from "./production-rate-limit.js";
+import { normalizeCanonicalApiPath } from "./canonical-route-path.js";
+import { financeQueryRows, financeReadErrorResponse, financeSchemaReady } from "./finance-read-integrity.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -184,8 +197,25 @@ function requireRole(auth, roles) {
 
 async function getPrestations(env) {
   if (!env.DB) return json({ ok: false, database: false, message: 'D1 non connectée' }, 503);
-  const result = await env.DB.prepare('SELECT * FROM prestations ORDER BY id').all();
-  return json({ ok: true, source: 'D1', total: result.results?.length || 0, prestations: result.results || [] });
+  // Public catalogue: expose active offerings only and keep the projection explicit.
+  const result = await env.DB.prepare(
+    'SELECT id, name, description FROM prestations WHERE active = 1 ORDER BY id'
+  ).all();
+  if (result?.success !== true || !Array.isArray(result.results)) {
+    return json({ ok: false, error: 'PRESTATIONS_CATALOGUE_UNAVAILABLE', retryable: true }, 503);
+  }
+  if (result.results.some(row => !row || typeof row !== 'object' || Array.isArray(row) ||
+      !(typeof row.id === 'string' || typeof row.id === 'number') ||
+      typeof row.name !== 'string' ||
+      (row.description != null && typeof row.description !== 'string'))) {
+    return json({ ok: false, error: 'PRESTATIONS_CATALOGUE_UNAVAILABLE', retryable: true }, 503);
+  }
+  const prestations = result.results.map(row => ({
+    id: row.id,
+    name: row.name,
+    description: row.description ?? null
+  }));
+  return json({ ok: true, source: 'D1', total: prestations.length, prestations });
 }
 
 async function health(env) {
@@ -425,81 +455,6 @@ async function authStatus(request, env) {
    Chaîne : identité vérifiée -> compte -> appareil -> mission ->
    présence -> code client -> journal d'audit.
 =============================================================== */
-async function ensureSecuritySchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS identity_verifications (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      level TEXT NOT NULL DEFAULT 'standard',
-      provider TEXT,
-      provider_reference TEXT,
-      verified_at TEXT,
-      expires_at TEXT,
-      rejection_reason TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_identity_verifications_user ON identity_verifications(user_id, status, updated_at)`,
-    `CREATE TABLE IF NOT EXISTS trusted_devices (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      device_hash TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active',
-      first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT,
-      UNIQUE(user_id, device_hash)
-    )`,
-    `CREATE TABLE IF NOT EXISTS mission_security (
-      id TEXT PRIMARY KEY,
-      mission_id TEXT NOT NULL UNIQUE,
-      client_id TEXT NOT NULL,
-      intervenant_id TEXT NOT NULL,
-      risk_level TEXT NOT NULL DEFAULT 'standard',
-      arrival_code_hash TEXT,
-      arrival_expires_at TEXT,
-      arrival_used_at TEXT,
-      end_code_hash TEXT,
-      end_expires_at TEXT,
-      end_used_at TEXT,
-      status TEXT NOT NULL DEFAULT 'prepared',
-      locked_until TEXT,
-      arrival_started_at TEXT,
-      ended_at TEXT,
-      last_presence_at TEXT,
-      last_device_id TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_mission_security_intervenant ON mission_security(intervenant_id, status)`,
-    `CREATE TABLE IF NOT EXISTS mission_security_attempts (
-      id TEXT PRIMARY KEY,
-      security_id TEXT NOT NULL,
-      purpose TEXT NOT NULL,
-      actor_user_id TEXT,
-      device_id TEXT,
-      result TEXT NOT NULL,
-      reason TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_security_attempts_security ON mission_security_attempts(security_id, created_at)`,
-    `CREATE TABLE IF NOT EXISTS security_audit (
-      id TEXT PRIMARY KEY,
-      event_type TEXT NOT NULL,
-      mission_id TEXT,
-      user_id TEXT,
-      actor_role TEXT,
-      result TEXT NOT NULL,
-      metadata_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_security_audit_mission ON security_audit(mission_id, created_at)`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-}
 
 function securityCode() {
   const n = new DataView(randomBytes(4).buffer).getUint32(0) % 1000000;
@@ -531,7 +486,7 @@ async function deviceHash(request, userId) {
 async function securityIdentityStart(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user?403:401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const id = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO identity_verifications (id,user_id,status,level) VALUES (?,?, 'pending','standard')`
@@ -543,7 +498,7 @@ async function securityIdentityStart(request, env) {
 async function securityIdentityApprove(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user?403:401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const verificationId = clean(body?.verification_id);
   const status = clean(body?.status);
@@ -590,7 +545,7 @@ async function deliverSecurityCodes(env, payload) {
 async function securityPrepareMission(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user?403:401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   if(!missionId||!clientId||!intervenantId) return json({ok:false,error:'MISSION_SECURITY_FIELDS_REQUIRED',version:VERSION},400);
@@ -626,7 +581,7 @@ async function securityPrepareMission(request, env) {
 async function securityPresence(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const identity = await requireVerifiedIntervenant(env, auth.user.id);
   if(!identity) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
   const body=await readJson(request), missionId=clean(body?.mission_id);
@@ -666,7 +621,7 @@ export async function consumeMissionSecurityCode(env, securityId, purpose, expec
 async function securityVerifyCode(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body=await readJson(request), missionId=clean(body?.mission_id), purpose=clean(body?.purpose), code=clean(body?.code);
   if(!missionId||!['ARRIVAL','END'].includes(purpose)||!/^[0-9]{6}$/.test(code)) return json({ok:false,error:'INVALID_SECURITY_CODE_REQUEST',version:VERSION},400);
   const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
@@ -721,7 +676,7 @@ async function securityVerifyCode(request, env) {
 async function securityResendCodes(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante','client'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
@@ -741,7 +696,7 @@ async function securityClientCode(request, env) {
 async function securityStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  await ensureSecuritySchema(env);
+  if (!await securitySchemaReady(env.DB)) return json({ok:false,error:'SECURITY_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM security_audit').first();
   return json({ok:true,version:VERSION,security:{identity:'verified_required',device:'bound',presence:'recorded',arrival_code:'single_use',end_code:'single_use',max_attempts:SECURITY_MAX_ATTEMPTS,code_ttl_seconds:SECURITY_CODE_TTL_SECONDS,audit_events:Number(count?.total||0)},user:auth.user},200);
 }
@@ -753,73 +708,6 @@ async function securityStatus(request, env) {
    IMPORTANT : les fonds réels passent par un PSP agréé ; PROCHÉLIA
    conserve le ledger métier, les états, l'idempotence et l'audit.
 =============================================================== */
-async function ensurePaymentSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS payment_accounts (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
-      provider_account_id TEXT, status TEXT NOT NULL DEFAULT 'pending',
-      onboarding_status TEXT NOT NULL DEFAULT 'required',
-      payouts_enabled INTEGER NOT NULL DEFAULT 0,
-      charges_enabled INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS wallets (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, currency TEXT NOT NULL DEFAULT 'EUR',
-      available_cents INTEGER NOT NULL DEFAULT 0, pending_cents INTEGER NOT NULL DEFAULT 0,
-      paid_cents INTEGER NOT NULL DEFAULT 0, reserved_cents INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_transactions (
-      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, mission_id TEXT,
-      client_id TEXT, intervenant_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL,
-      gross_cents INTEGER NOT NULL DEFAULT 0, commission_cents INTEGER NOT NULL DEFAULT 0,
-      provider_fee_cents INTEGER NOT NULL DEFAULT 0, refund_cents INTEGER NOT NULL DEFAULT 0,
-      net_intervenant_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'EUR',
-      provider TEXT, provider_payment_id TEXT, provider_payout_id TEXT,
-      reason TEXT, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_payment_tx_mission ON payment_transactions(mission_id, created_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_payment_tx_intervenant ON payment_transactions(intervenant_id, status, created_at)`,
-    `CREATE TABLE IF NOT EXISTS payout_requests (
-      id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, wallet_id TEXT NOT NULL,
-      user_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR',
-      mode TEXT NOT NULL DEFAULT 'standard', status TEXT NOT NULL DEFAULT 'requested',
-      provider TEXT, provider_payout_id TEXT, failure_code TEXT, failure_message TEXT,
-      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_payout_user ON payout_requests(user_id, status, requested_at)`,
-    `CREATE TABLE IF NOT EXISTS payment_webhook_events (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL,
-      event_type TEXT NOT NULL, signature_valid INTEGER NOT NULL DEFAULT 0,
-      processed INTEGER NOT NULL DEFAULT 0, payload_hash TEXT, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      processed_at TEXT, UNIQUE(provider, event_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_disputes (
-      id TEXT PRIMARY KEY, mission_id TEXT, transaction_id TEXT, client_id TEXT, intervenant_id TEXT,
-      status TEXT NOT NULL DEFAULT 'open', reason TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
-      resolution TEXT, resolved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_reconciliation (
-      id TEXT PRIMARY KEY, provider TEXT NOT NULL, external_id TEXT NOT NULL,
-      internal_transaction_id TEXT, internal_payout_id TEXT, amount_cents INTEGER,
-      currency TEXT, status TEXT NOT NULL DEFAULT 'unmatched', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(provider, external_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS payment_audit (
-      id TEXT PRIMARY KEY, event_type TEXT NOT NULL, transaction_id TEXT, payout_id TEXT,
-      mission_id TEXT, user_id TEXT, result TEXT NOT NULL, metadata_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-}
-
 function moneyCents(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0) return null;
@@ -848,10 +736,23 @@ export function paymentsConfigured(env) {
   return false;
 }
 
+function paymentProviderDisabledResponse() {
+  return json({
+    ok:false,
+    error:'PAYMENT_PROVIDER_NOT_CONFIGURED',
+    version:VERSION,
+    retryable:true,
+    payments_enabled:false,
+    read_enabled:false,
+    write_enabled:false
+  },503);
+}
+
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensurePaymentSchema(env);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
+  if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const provider = paymentProvider(env);
   const accountId = clean(body?.provider_account_id) || null;
@@ -869,7 +770,8 @@ async function paymentOnboard(request, env) {
 async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  await ensurePaymentSchema(env);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
+  if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
   const account=await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
@@ -880,7 +782,8 @@ async function paymentStatus(request, env) {
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensurePaymentSchema(env);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
+  if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
@@ -947,7 +850,8 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
-  await ensurePaymentSchema(env);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
+  if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
   const mode = clean(body?.mode) || 'standard';
@@ -1024,6 +928,7 @@ export function requiresAtomicFinancialSettlement(eventType) {
 }
 
 async function paymentWebhook(request, env) {
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
   // Reject unauthenticated and malformed events before any D1 schema access.
   // This prevents arbitrary callers from triggering CREATE TABLE/INDEX writes.
   const raw = await request.text();
@@ -1040,7 +945,7 @@ async function paymentWebhook(request, env) {
   if (requiresAtomicFinancialSettlement(type)) {
     return json({ok:false,error:'ATOMIC_SETTLEMENT_LEDGER_REQUIRED',version:VERSION,retryable:true},503);
   }
-  await ensurePaymentSchema(env);
+  if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const payloadHash=await sha256Base64url(raw);
   const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO payment_webhook_events (id,provider,event_id,event_type,signature_valid,payload_hash) VALUES (?,?,?,?,1,?)`).bind(crypto.randomUUID(),provider,eventId,type,payloadHash).run();
   if(!inserted.meta?.changes) return json({ok:true,version:VERSION,duplicate:true,event_id:eventId},200);
@@ -1083,7 +988,8 @@ async function paymentWebhook(request, env) {
 async function openPaymentDispute(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
-  await ensurePaymentSchema(env);
+  if (!paymentsConfigured(env)) return paymentProviderDisabledResponse();
+  if (!await paymentSchemaReady(env.DB)) return json({ok:false,error:'PAYMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const body = await readJson(request);
   const missionId = clean(body?.mission_id);
   const reason = clean(body?.reason);
@@ -1324,10 +1230,12 @@ async function handleBase(request, env) {
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
         '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
+        '/api/auth/bootstrap','/api/clients','/api/intervenants','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
-      status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
+      status: 'PREPRODUCTION_FAIL_CLOSED',
+      release_gate: 'NO_GO',
+      payments: { available: false, routes_registered: false, handlers_present_but_unrouted: true, sandbox_e2e: 'NOT_VERIFIED', live_enabled: false, reason: 'PAYMENT_HANDLERS_NOT_CONNECTED_TO_ROUTER' }
     });
   }
 
@@ -1363,43 +1271,6 @@ const SENSITIVE_CASES = new Set([
   'decision_contractuelle','conflit_reglementaire'
 ]);
 
-async function ensureConsolidatedSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY, kind TEXT NOT NULL, display_name TEXT, owner_user_id TEXT, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS métier_catalog (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, label TEXT NOT NULL, category TEXT, active INTEGER NOT NULL DEFAULT 1, rules_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS metier_suggestions (id TEXT PRIMARY KEY, label TEXT NOT NULL, reason TEXT, source TEXT NOT NULL DEFAULT 'copilot', status TEXT NOT NULL DEFAULT 'proposed', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, decided_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS pricing_policies (id TEXT PRIMARY KEY, phase TEXT NOT NULL, service_code TEXT, client_type TEXT NOT NULL, intervenant_floor_cents INTEGER NOT NULL DEFAULT 0, client_ceiling_cents INTEGER NOT NULL DEFAULT 0, platform_fee_fixed_cents INTEGER NOT NULL DEFAULT 0, platform_fee_percent REAL NOT NULL DEFAULT 0, psp_percent REAL NOT NULL DEFAULT 0, psp_fixed_cents INTEGER NOT NULL DEFAULT 0, software_cost_cents INTEGER NOT NULL DEFAULT 0, fuel_cost_per_km_cents INTEGER NOT NULL DEFAULT 0, target_margin_percent REAL NOT NULL DEFAULT 0, market_min_cents INTEGER, market_max_cents INTEGER, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS pricing_quotes (id TEXT PRIMARY KEY, phase TEXT NOT NULL, client_type TEXT NOT NULL, service_code TEXT, distance_km REAL NOT NULL DEFAULT 0, duration_minutes INTEGER NOT NULL DEFAULT 0, client_price_cents INTEGER NOT NULL DEFAULT 0, intervenant_amount_cents INTEGER NOT NULL DEFAULT 0, platform_commission_cents INTEGER NOT NULL DEFAULT 0, psp_cost_cents INTEGER NOT NULL DEFAULT 0, software_cost_cents INTEGER NOT NULL DEFAULT 0, fuel_cost_cents INTEGER NOT NULL DEFAULT 0, estimated_margin_cents INTEGER NOT NULL DEFAULT 0, assumptions_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS operational_cases (id TEXT PRIMARY KEY, case_type TEXT NOT NULL, source TEXT NOT NULL, phase TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 10, status TEXT NOT NULL DEFAULT 'OPEN', auto_mode TEXT NOT NULL DEFAULT 'PROPOSE', client_id TEXT, company_id TEXT, intervenant_id TEXT, mission_id TEXT, impact_level TEXT NOT NULL DEFAULT 'LOW', description TEXT, context_json TEXT NOT NULL DEFAULT '{}', proposed_solution_json TEXT, resolution_json TEXT, requires_manager INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT)`,
-    `CREATE INDEX IF NOT EXISTS idx_cases_status ON operational_cases(status, priority, created_at)`,
-    `CREATE TABLE IF NOT EXISTS case_actions (id TEXT PRIMARY KEY, case_id TEXT NOT NULL, action_code TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PROPOSED', payload_json TEXT NOT NULL DEFAULT '{}', result_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS copilot_log (id TEXT PRIMARY KEY, case_id TEXT, action_type TEXT NOT NULL, recommendation TEXT NOT NULL, confidence REAL NOT NULL DEFAULT 0, mode TEXT NOT NULL, approved_by TEXT, result TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL, entity_type TEXT, entity_id TEXT, result TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS commercial_tasks (id TEXT PRIMARY KEY, company_id TEXT, client_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN', due_at TEXT, priority INTEGER NOT NULL DEFAULT 10, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS recruitment_tasks (id TEXT PRIMARY KEY, candidate_id TEXT, metier_code TEXT, status TEXT NOT NULL DEFAULT 'OPEN', step TEXT NOT NULL DEFAULT 'SCREENING', priority INTEGER NOT NULL DEFAULT 10, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS complaints (id TEXT PRIMARY KEY, client_type TEXT NOT NULL, client_id TEXT, company_id TEXT, mission_id TEXT, category TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN', severity TEXT NOT NULL DEFAULT 'LOW', description TEXT, resolution_case_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS accounting_ledger (id TEXT PRIMARY KEY, reference_type TEXT NOT NULL, reference_id TEXT NOT NULL, account_code TEXT NOT NULL, direction TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR', label TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE INDEX IF NOT EXISTS idx_ledger_ref ON accounting_ledger(reference_type, reference_id, created_at)`,
-    `CREATE TABLE IF NOT EXISTS business_expenses (id TEXT PRIMARY KEY, category TEXT NOT NULL, supplier TEXT, amount_cents INTEGER NOT NULL, recurring INTEGER NOT NULL DEFAULT 0, period TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS notification_outbox (id TEXT PRIMARY KEY, channel TEXT NOT NULL, recipient_ref TEXT NOT NULL, template TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sent_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS compliance_events (id TEXT PRIMARY KEY, type TEXT NOT NULL, severity TEXT NOT NULL, entity_type TEXT, entity_id TEXT, status TEXT NOT NULL DEFAULT 'OPEN', details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT)`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-  const defaults = {
-    project_phase:'TEST',
-    fuel_cost_per_km_cents:'20',
-    default_margin_percent:'15',
-    software_monthly_cost_cents:'0',
-    automation_policy:'simple_low_impact_auto_sensitive_manager',
-    b2b_model:'company_pays_intervenant_platform_bills_commission',
-    b2c_model:'client_pays_platform_platform_pays_intervenant'
-  };
-  for (const [key,value] of Object.entries(defaults)) {
-    await env.DB.prepare(`INSERT OR IGNORE INTO platform_settings(key,value_json) VALUES(?,?)`).bind(key, JSON.stringify(value)).run();
-  }
-}
 
 async function getSetting(env,key,fallback=null) {
   const r=await env.DB.prepare('SELECT value_json FROM platform_settings WHERE key=? LIMIT 1').bind(key).first();
@@ -1537,7 +1408,7 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
 
 async function processActionOutbox(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env);
+  if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const rows=await env.DB.prepare(`SELECT * FROM action_outbox WHERE status='PENDING' ORDER BY created_at ASC LIMIT 50`).all();
   const processed=[];
   for(const row of (rows.results||[])) {
@@ -1606,8 +1477,18 @@ async function getJournal(request, env) {
 
 async function metiers(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','entreprise','client','intervenant']); if(gate.error)return gate.error;
-  const r=await env.DB.prepare('SELECT * FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
-  return json({ok:true,version:VERSION,metiers:r.results||[]});
+  // The catalogue is global reference data, but its internal rules and audit
+  // timestamps are not part of the client-facing contract.
+  const r=await env.DB.prepare('SELECT id,code,label,category FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
+  if(r?.success!==true || !Array.isArray(r.results) || r.results.some(row =>
+    !row || typeof row!=='object' || Array.isArray(row) ||
+    !(typeof row.id==='string' || typeof row.id==='number') ||
+    typeof row.code!=='string' || typeof row.label!=='string' ||
+    (row.category!==null && row.category!==undefined && typeof row.category!=='string')
+  )) return json({ok:false,error:'METIER_CATALOG_UNAVAILABLE',retryable:true,version:VERSION},503);
+  return json({ok:true,version:VERSION,metiers:r.results.map(row=>({
+    id:row.id,code:row.code,label:row.label,category:row.category??null
+  }))});
 }
 
 async function suggestMetier(request, env) {
@@ -1805,10 +1686,7 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
-  if (consolidatedPath) {
-    try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
+  // No dispatcher-level schema writes: handlers must enforce method/auth before any schema readiness or initialization.
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
@@ -1836,118 +1714,6 @@ const PROMOTION_TYPES = new Set([
   'FILL_RATE','CUSTOM'
 ]);
 
-async function ensureStrategicSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS promotions (
-      id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      phase TEXT NOT NULL,
-      client_type TEXT NOT NULL DEFAULT 'ALL',
-      service_code TEXT,
-      zone_code TEXT,
-      discount_type TEXT NOT NULL DEFAULT 'PERCENT',
-      discount_value REAL NOT NULL DEFAULT 0,
-      min_amount_cents INTEGER NOT NULL DEFAULT 0,
-      max_discount_cents INTEGER,
-      budget_cents INTEGER,
-      used_cents INTEGER NOT NULL DEFAULT 0,
-      target_margin_percent REAL NOT NULL DEFAULT 0,
-      intervenant_protection_cents INTEGER NOT NULL DEFAULT 0,
-      starts_at TEXT NOT NULL,
-      ends_at TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'DRAFT',
-      auto_apply INTEGER NOT NULL DEFAULT 0,
-      requires_manager INTEGER NOT NULL DEFAULT 1,
-      rationale TEXT,
-      rules_json TEXT NOT NULL DEFAULT '{}',
-      created_by TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_promotions_active
-      ON promotions(status, phase, client_type, starts_at, ends_at)`,
-    `CREATE TABLE IF NOT EXISTS promotion_recommendations (
-      id TEXT PRIMARY KEY,
-      promotion_id TEXT,
-      phase TEXT NOT NULL,
-      service_code TEXT,
-      client_type TEXT NOT NULL,
-      zone_code TEXT,
-      recommendation_type TEXT NOT NULL,
-      suggested_discount_type TEXT NOT NULL,
-      suggested_discount_value REAL NOT NULL,
-      expected_conversion REAL,
-      expected_revenue_cents INTEGER,
-      expected_margin_cents INTEGER,
-      risk_level TEXT NOT NULL DEFAULT 'LOW',
-      rationale TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'PROPOSED',
-      approved_by TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      decided_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_promotion_reco_status
-      ON promotion_recommendations(status, created_at)`,
-    `CREATE TABLE IF NOT EXISTS commercial_events (
-      id TEXT PRIMARY KEY,
-      event_type TEXT NOT NULL,
-      client_id TEXT,
-      company_id TEXT,
-      promotion_id TEXT,
-      service_code TEXT,
-      zone_code TEXT,
-      amount_cents INTEGER,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_commercial_events
-      ON commercial_events(event_type, created_at)`,
-    `CREATE TABLE IF NOT EXISTS market_signals (
-      id TEXT PRIMARY KEY,
-      source TEXT NOT NULL,
-      signal_type TEXT NOT NULL,
-      service_code TEXT,
-      zone_code TEXT,
-      observed_value REAL,
-      unit TEXT,
-      confidence REAL NOT NULL DEFAULT 0,
-      observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}'
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_market_signals
-      ON market_signals(signal_type, service_code, zone_code, observed_at)`,
-    `CREATE TABLE IF NOT EXISTS client_value_scores (
-      id TEXT PRIMARY KEY,
-      client_id TEXT,
-      company_id TEXT,
-      segment TEXT NOT NULL,
-      score REAL NOT NULL DEFAULT 0,
-      churn_risk REAL NOT NULL DEFAULT 0,
-      lifetime_value_cents INTEGER NOT NULL DEFAULT 0,
-      last_activity_at TEXT,
-      next_best_action TEXT,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(client_id, company_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS strategic_alerts (
-      id TEXT PRIMARY KEY,
-      alert_type TEXT NOT NULL,
-      severity TEXT NOT NULL DEFAULT 'MEDIUM',
-      entity_type TEXT,
-      entity_id TEXT,
-      recommendation TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      closed_at TEXT
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-}
 
 function promotionCandidate(input) {
   const phase = String(input.phase || 'TEST').toUpperCase();
@@ -1978,7 +1744,7 @@ function promotionCandidate(input) {
 async function recommendPromotions(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
 
   const b = await readJson(request) || {};
   const phase = String(b.phase || await getSetting(env, 'project_phase', 'TEST')).toUpperCase();
@@ -2077,7 +1843,7 @@ async function recommendPromotions(request, env) {
 async function createPromotion(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
 
   const b = await readJson(request) || {};
   const code = clean(b.code);
@@ -2122,7 +1888,7 @@ async function createPromotion(request, env) {
 async function promotionList(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante','entreprise','client']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const status = new URL(request.url).searchParams.get('status');
   const q = status
     ? 'SELECT * FROM promotions WHERE status=? ORDER BY created_at DESC LIMIT 200'
@@ -2134,7 +1900,7 @@ async function promotionList(request, env) {
 async function activatePromotion(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b = await readJson(request) || {};
   if (!b.promotion_id) return json({ok:false,error:'PROMOTION_ID_REQUIRED',version:VERSION},400);
 
@@ -2153,7 +1919,7 @@ async function activatePromotion(request, env) {
 async function strategicDashboard(request, env) {
   const gate = await requireAuthRole(request, env, ['gerante']);
   if (gate.error) return gate.error;
-  await ensureStrategicSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
 
   const queries = {
     active_promotions: `SELECT COUNT(*) n FROM promotions WHERE status='ACTIVE'`,
@@ -2178,17 +1944,7 @@ async function strategicDashboard(request, env) {
 
 async function handleStrategic(request, env) {
   const url = new URL(request.url);
-  const strategicPaths = [
-    '/api/strategic/promotions/recommend',
-    '/api/strategic/promotions',
-    '/api/strategic/promotions/activate',
-    '/api/strategic/dashboard'
-  ];
-
-  if (strategicPaths.includes(url.pathname)) {
-    try { await ensureStrategicSchema(env); }
-    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
+  // Strategic handlers authenticate before any schema initialization.
 
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
     return recommendPromotions(request, env);
@@ -2214,70 +1970,6 @@ async function handleStrategic(request, env) {
 // Complète V13.7.0 sans supprimer le socle existant.
 // ================================================================
 
-async function ensureOperationalSchema(env) {
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS action_outbox (
-      id TEXT PRIMARY KEY, case_id TEXT, action_type TEXT NOT NULL, entity_type TEXT,
-      entity_id TEXT, idempotency_key TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'PENDING',
-      payload_json TEXT NOT NULL DEFAULT '{}', result_json TEXT, attempts INTEGER NOT NULL DEFAULT 0,
-      last_error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, executed_at TEXT, processed_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_action_outbox_status ON action_outbox(status,created_at)`,
-    `CREATE TABLE IF NOT EXISTS copilot_briefings (
-      id TEXT PRIMARY KEY, phase TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 10,
-      category TEXT NOT NULL, title TEXT NOT NULL, recommendation TEXT NOT NULL,
-      action_type TEXT, entity_type TEXT, entity_id TEXT, impact_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      closed_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_copilot_briefings_open ON copilot_briefings(status,priority,created_at)`,
-    `CREATE TABLE IF NOT EXISTS loyalty_events (
-      id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, event_type TEXT NOT NULL,
-      points INTEGER NOT NULL DEFAULT 0, amount_cents INTEGER NOT NULL DEFAULT 0,
-      metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS loyalty_balances (
-      id TEXT PRIMARY KEY, client_id TEXT, company_id TEXT, points INTEGER NOT NULL DEFAULT 0,
-      tier TEXT NOT NULL DEFAULT 'STANDARD', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(client_id,company_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS quality_events (
-      id TEXT PRIMARY KEY, mission_id TEXT, client_id TEXT, company_id TEXT, intervenant_id TEXT,
-      rating REAL, category TEXT, comment TEXT, severity TEXT NOT NULL DEFAULT 'LOW',
-      metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS b2b_leads (
-      id TEXT PRIMARY KEY, company_name TEXT NOT NULL, contact_name TEXT, email TEXT,
-      phone TEXT, source TEXT, status TEXT NOT NULL DEFAULT 'NEW', estimated_value_cents INTEGER DEFAULT 0,
-      next_action TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS capacity_snapshots (
-      id TEXT PRIMARY KEY, zone_code TEXT, service_code TEXT, snapshot_date TEXT NOT NULL,
-      demand_count INTEGER NOT NULL DEFAULT 0, supply_count INTEGER NOT NULL DEFAULT 0,
-      fill_rate REAL NOT NULL DEFAULT 0, unused_capacity INTEGER NOT NULL DEFAULT 0,
-      recommendation TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_capacity_date ON capacity_snapshots(snapshot_date,zone_code,service_code)`,
-    `CREATE TABLE IF NOT EXISTS finance_forecasts (
-      id TEXT PRIMARY KEY, period TEXT NOT NULL, scenario TEXT NOT NULL,
-      revenue_cents INTEGER NOT NULL DEFAULT 0, commission_cents INTEGER NOT NULL DEFAULT 0,
-      payout_cents INTEGER NOT NULL DEFAULT 0, provider_fee_cents INTEGER NOT NULL DEFAULT 0,
-      refund_cents INTEGER NOT NULL DEFAULT 0, estimated_margin_cents INTEGER NOT NULL DEFAULT 0,
-      confidence REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS system_checks (
-      id TEXT PRIMARY KEY, check_type TEXT NOT NULL, status TEXT NOT NULL,
-      details_json TEXT NOT NULL DEFAULT '{}', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-  const actionInfo = await env.DB.prepare('PRAGMA table_info(action_outbox)').all();
-  const actionColumns = (actionInfo.results || []).map(x => String(x.name));
-  if (!actionColumns.includes('case_id')) await env.DB.prepare('ALTER TABLE action_outbox ADD COLUMN case_id TEXT').run();
-  if (!actionColumns.includes('processed_at')) await env.DB.prepare('ALTER TABLE action_outbox ADD COLUMN processed_at TEXT').run();
-}
 
 async function tableExists(env, table) {
   const r = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=? LIMIT 1").bind(table).first();
@@ -2371,7 +2063,7 @@ async function executeQueuedAction(env, action) {
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
+  if (!await consolidatedSchemaReady(env.DB)) return json({ok:false,error:'CONSOLIDATED_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b=await readJson(request)||{};
   if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
@@ -2393,7 +2085,7 @@ async function operationalExecute(request, env) {
 
 async function scoreClients(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureStrategicSchema(env); await ensureOperationalSchema(env);
+  if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const rows=[];
   if(await tableExists(env,'payment_transactions')){
     const r=await env.DB.prepare(`SELECT client_id,COUNT(*) tx_count,COALESCE(SUM(gross_cents),0) gross,MAX(created_at) last_activity FROM payment_transactions WHERE client_id IS NOT NULL GROUP BY client_id LIMIT 1000`).all();
@@ -2414,7 +2106,7 @@ async function scoreClients(request, env) {
 
 async function loyaltyUpdate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env);
+  if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b=await readJson(request)||{}; if(!b.client_id&&!b.company_id)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
   const points=Math.max(-100000,Math.min(100000,Number(b.points||0)));
   const id=crypto.randomUUID();
@@ -2431,7 +2123,7 @@ async function loyaltyUpdate(request, env) {
 
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env); const b=await readJson(request)||{};
+  if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); const b=await readJson(request)||{};
   if(!b.mission_id)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO quality_events(id,mission_id,client_id,company_id,intervenant_id,rating,category,comment,severity,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)`)
@@ -2441,7 +2133,7 @@ async function qualityCreate(request, env) {
 
 async function capacityDashboard(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env);
+  if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   let missions=0, available=0;
   if(await tableExists(env,'missions')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM missions WHERE date(created_at)>=date('now','-7 day')`).first(); missions=Number(r?.n||0); }
   if(await tableExists(env,'users')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE role IN ('intervenant','aide_soignant','infirmier') AND status IN ('ACTIVE','active')`).first(); available=Number(r?.n||0); }
@@ -2475,7 +2167,7 @@ async function financeForecast(request, env) {
 
 async function copilotBriefing(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureStrategicSchema(env); await ensureOperationalSchema(env);
+  if (!await consolidatedSchemaReady(env.DB)) return json({ok:false,error:'CONSOLIDATED_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const phase=await getSetting(env,'project_phase','TEST'); const items=[];
   const open=await env.DB.prepare(`SELECT * FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 20`).all();
   for(const c of (open.results||[])) items.push({priority:Number(c.priority||10),category:'OPERATIONS',title:c.description||c.case_type,recommendation:c.proposed_solution_json||'Analyser et proposer une résolution',entity_type:'CASE',entity_id:c.id});
@@ -2490,26 +2182,21 @@ async function copilotBriefing(request, env) {
 
 async function systemAudit(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env);
+  if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const checks=[];
   const required=['users','sessions','payment_transactions','operational_cases','promotions','promotion_recommendations','accounting_ledger','notification_outbox','action_outbox'];
   for(const t of required){ const exists=await tableExists(env,t); checks.push({table:t,status:exists?'OK':'MISSING'}); }
   const paymentCols=await tableColumns(env,'payment_transactions');
   checks.push({check:'payment_schema',status:['gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents'].every(x=>paymentCols.includes(x))?'OK':'INCOMPLETE',columns:paymentCols});
   const overall=checks.every(x=>x.status==='OK');
-  await env.DB.prepare(`INSERT INTO system_checks(id,check_type,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),'PRODUCTION_READINESS',overall?'OK':'ATTENTION',JSON.stringify(checks)).run();
+  // GET audit remains read-only; durable audit writes require an explicit mutation workflow.
   return json({ok:true,version:VERSION,production_readiness:overall?'OK':'ATTENTION',checks});
 }
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
-  const operationalPaths=[
-    '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
-    '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
-  ];
-  if(operationalPaths.includes(url.pathname)){
-    try{await ensureOperationalSchema(env);}catch(e){return json({ok:false,error:'OPERATIONAL_SCHEMA_ERROR',version:VERSION,message:e.message},500);}
-  }
+  // Schema initialization is deferred to each handler after its own auth/role gate.
+  // Never run request-time DDL merely because an unauthenticated caller selected a route.
   if(url.pathname==='/api/ops/case/execute'&&request.method==='POST')return operationalExecute(request,env);
   if(url.pathname==='/api/ops/outbox/process'&&request.method==='POST')return processActionOutbox(request,env);
   if(url.pathname==='/api/copilot/briefing'&&request.method==='GET')return copilotBriefing(request,env);
@@ -2531,41 +2218,6 @@ async function handleV139(request, env) {
 // changements métier explicitement décidés, pas des trous structurels.
 // ================================================================
 
-async function ensureFinalHardeningSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS system_config_checks (
-      id TEXT PRIMARY KEY, check_code TEXT NOT NULL, status TEXT NOT NULL,
-      details_json TEXT NOT NULL DEFAULT '{}', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_system_config_checks_code ON system_config_checks(check_code,checked_at)`,
-    `CREATE TABLE IF NOT EXISTS idempotency_records (
-      id TEXT PRIMARY KEY, scope TEXT NOT NULL, idem_key TEXT NOT NULL,
-      request_hash TEXT, response_json TEXT, status_code INTEGER,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope,idem_key)
-    )`,
-    `CREATE TABLE IF NOT EXISTS background_jobs (
-      id TEXT PRIMARY KEY, job_type TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0,
-      max_attempts INTEGER NOT NULL DEFAULT 5, run_after TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      locked_at TEXT, last_error TEXT, result_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      completed_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_background_jobs_ready ON background_jobs(status,run_after,created_at)`,
-    `CREATE TABLE IF NOT EXISTS security_rate_limits (
-      id TEXT PRIMARY KEY, bucket TEXT NOT NULL, subject_hash TEXT NOT NULL,
-      window_start TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0,
-      UNIQUE(bucket,subject_hash,window_start)
-    )`,
-    `CREATE TABLE IF NOT EXISTS integration_registry (
-      id TEXT PRIMARY KEY, integration_code TEXT NOT NULL UNIQUE, category TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'NOT_CONFIGURED', required_secrets_json TEXT NOT NULL DEFAULT '[]',
-      capabilities_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, details_json TEXT NOT NULL DEFAULT '{}'
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
-}
 
 function finalSecretConfigured(env, key) {
   return typeof env?.[key] === 'string' && env[key].trim().length > 0;
@@ -2584,10 +2236,20 @@ async function registerIntegration(env, code, category, required, capabilities, 
 async function productionConfigCheck(env, { persist = false } = {}) {
   if (!env?.DB) throw new Error('DATABASE_REQUIRED');
   // Readiness GETs must inspect current state, not auto-create or mutate schema.
-  if (persist) {
-    await ensureConsolidatedSchema(env); await ensurePaymentSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
-  }
   const checks=[];
+  checks.push({code:'CONSOLIDATED_SCHEMA',status:await consolidatedSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'OPERATIONAL_SCHEMA',status:await operationalSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'STRATEGIC_SCHEMA',status:await strategicSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'FINAL_HARDENING_SCHEMA',status:await finalHardeningSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'SECURITY_SCHEMA',status:await securitySchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'NATIONAL_CONTINUITY_SCHEMA',status:await nationalContinuitySchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'COMMERCIAL_RECRUITMENT_SCHEMA',status:await commercialRecruitmentSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'MASTER_COMPLEMENT_SCHEMA',status:await masterComplementSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'PUBLIC_BRAND_SCHEMA',status:await publicBrandSchemaReady(env.DB)?'OK':'MISSING'});
+  // Schema presence is never sufficient to authorize payments: tenant ownership,
+  // authenticated scope and historical reconciliation are separate hard gates.
+  checks.push({code:'PAYMENT_TENANT_SCOPE',status:await paymentSchemaReady(env.DB)?'OK':'MISSING'});
+  checks.push({code:'RATE_LIMIT_HASH_KEY',status:typeof env?.RATE_LIMIT_HASH_SECRET==='string'&&env.RATE_LIMIT_HASH_SECRET.length>=32&&env.RATE_LIMIT_HASH_SECRET.length<=512?'OK':'NOT_CONFIGURED'});
   const requiredTables=['users','sessions','missions','payment_transactions','payment_webhook_events','payment_disputes','operational_cases','action_outbox','notification_outbox','accounting_ledger','promotions','promotion_recommendations','activity_journal','compliance_events'];
   for(const t of requiredTables) checks.push({code:`TABLE:${t}`,status:await tableExists(env,t)?'OK':'MISSING'});
   const pspRequired=['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'];
@@ -2599,16 +2261,18 @@ async function productionConfigCheck(env, { persist = false } = {}) {
   const missionCols=await tableColumns(env,'missions');
   const usefulMissionCols=['id','client_id','intervenant_id'];
   checks.push({code:'MISSION_CORE_COLUMNS',status:usefulMissionCols.every(x=>missionCols.includes(x))?'OK':'INCOMPLETE',missing:usefulMissionCols.filter(x=>!missionCols.includes(x))});
-  if (persist) {
+  const blocking=checks.filter(x=>['MISSING','INCOMPLETE'].includes(x.status));
+  const externalNotConfigured=checks.filter(x=>x.status==='NOT_CONFIGURED' && ['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','RATE_LIMIT_HASH_KEY'].includes(x.code));
+  const overall=blocking.length===0 && externalNotConfigured.length===0;
+  const finalHardeningReady=checks.some(x=>x.code==='FINAL_HARDENING_SCHEMA' && x.status==='OK');
+  // Internal persistence is skipped unless the migration-backed audit schema is already present.
+  if (persist && finalHardeningReady) {
     await registerIntegration(env,'PSP','PAYMENT',['PAYMENT_PROVIDER','PAYMENT_WEBHOOK_SECRET'],['charge','refund','payout','webhook','reconciliation'],finalSecretConfigured(env,'PAYMENT_PROVIDER')&&finalSecretConfigured(env,'PAYMENT_WEBHOOK_SECRET')?'CONFIGURED':'NOT_CONFIGURED');
     await registerIntegration(env,'NOTIFICATIONS','MESSAGING',['NOTIFICATION_PROVIDER'],['email','sms','push'],finalSecretConfigured(env,'NOTIFICATION_PROVIDER')?'CONFIGURED':'NOT_CONFIGURED');
     await registerIntegration(env,'MAPS','LOCATION',['MAPS_PROVIDER','MAPS_API_KEY'],['distance','geocoding','routing'],finalSecretConfigured(env,'MAPS_API_KEY')?'CONFIGURED':'NOT_CONFIGURED');
     await registerIntegration(env,'MARKET_DATA','COMMERCIAL',['MARKET_DATA_PROVIDER'],['market_prices','competitor_signals'],finalSecretConfigured(env,'MARKET_DATA_PROVIDER')?'CONFIGURED':'NOT_CONFIGURED');
+    for(const c of checks) await env.DB.prepare(`INSERT INTO system_config_checks(id,check_code,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),c.code,c.status,JSON.stringify(c)).run();
   }
-  const blocking=checks.filter(x=>['MISSING','INCOMPLETE'].includes(x.status));
-  const externalNotConfigured=checks.filter(x=>x.status==='NOT_CONFIGURED' && ['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET'].includes(x.code));
-  const overall=blocking.length===0 && externalNotConfigured.length===0;
-  if (persist) for(const c of checks) await env.DB.prepare(`INSERT INTO system_config_checks(id,check_code,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),c.code,c.status,JSON.stringify(c)).run();
   return {overall,checks,blocking:blocking.length,externalNotConfigured:externalNotConfigured.length};
 }
 
@@ -2621,7 +2285,7 @@ async function finalProductionAudit(request,env) {
 
 async function copilotNextActions(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env); await ensureStrategicSchema(env); await ensureFinalHardeningSchema(env);
+  if (!await consolidatedSchemaReady(env.DB)) return json({ok:false,error:'CONSOLIDATED_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await strategicSchemaReady(env.DB)) return json({ok:false,error:'STRATEGIC_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await finalHardeningSchemaReady(env.DB)) return json({ok:false,error:'FINAL_HARDENING_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const phase=await getSetting(env,'project_phase','TEST');
   const items=[];
   const cases=await env.DB.prepare(`SELECT id,case_type,priority,status,impact_level,description,proposed_solution_json FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 30`).all();
@@ -2635,7 +2299,7 @@ async function copilotNextActions(request,env) {
 }
 
 async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
-  await ensureFinalHardeningSchema(env);
+  if (!await finalHardeningSchemaReady(env.DB)) throw new Error('FINAL_HARDENING_SCHEMA_NOT_READY');
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO background_jobs(id,job_type,payload_json,max_attempts) VALUES(?,?,?,?)`).bind(id,jobType,JSON.stringify(payload),maxAttempts).run();
   return id;
@@ -2643,7 +2307,7 @@ async function enqueueBackgroundJob(env, jobType, payload={}, maxAttempts=5) {
 
 async function processBackgroundJobs(request,env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureFinalHardeningSchema(env); await ensureOperationalSchema(env);
+  if (!await finalHardeningSchemaReady(env.DB)) return json({ok:false,error:'FINAL_HARDENING_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await operationalSchemaReady(env.DB)) return json({ok:false,error:'OPERATIONAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const rows=await env.DB.prepare(`SELECT * FROM background_jobs WHERE status='PENDING' AND run_after<=CURRENT_TIMESTAMP ORDER BY created_at LIMIT 25`).all();
   const results=[];
   for(const job of rows.results||[]) {
@@ -2695,47 +2359,6 @@ function securityOriginAllowed(request,env){
 // autorisées et aux règles RGPD/anti-spam applicables.
 // ================================================================
 
-async function ensureCommercialRecruitmentSchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql=[
-    `CREATE TABLE IF NOT EXISTS commercial_prospects (
-      id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'B2B', company_name TEXT, contact_name TEXT,
-      email TEXT, phone TEXT, website TEXT, sector TEXT, city TEXT, postal_code TEXT,
-      source TEXT, need TEXT, estimated_potential_cents INTEGER, score INTEGER NOT NULL DEFAULT 0,
-      stage TEXT NOT NULL DEFAULT 'QUALIFICATION', status TEXT NOT NULL DEFAULT 'OPEN',
-      next_action TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_commercial_prospects_priority ON commercial_prospects(status,score DESC,updated_at)`,
-    `CREATE TABLE IF NOT EXISTS commercial_playbooks (
-      id TEXT PRIMARY KEY, target_type TEXT NOT NULL, stage TEXT NOT NULL,
-      objective TEXT NOT NULL, script TEXT NOT NULL, objections_json TEXT NOT NULL DEFAULT '[]',
-      followup_json TEXT NOT NULL DEFAULT '[]', metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS recruitment_candidates (
-      id TEXT PRIMARY KEY, full_name TEXT, email TEXT, phone TEXT, metier_code TEXT,
-      city TEXT, radius_km REAL, qualifications_json TEXT NOT NULL DEFAULT '[]',
-      documents_status TEXT NOT NULL DEFAULT 'TO_VERIFY', identity_status TEXT NOT NULL DEFAULT 'TO_VERIFY',
-      score INTEGER NOT NULL DEFAULT 0, stage TEXT NOT NULL DEFAULT 'SOURCING',
-      status TEXT NOT NULL DEFAULT 'OPEN', notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_recruitment_candidates ON recruitment_candidates(status,score DESC,updated_at)`,
-    `CREATE TABLE IF NOT EXISTS copilot_growth_actions (
-      id TEXT PRIMARY KEY, category TEXT NOT NULL, target_type TEXT NOT NULL, title TEXT NOT NULL,
-      recommendation TEXT NOT NULL, expected_impact_json TEXT NOT NULL DEFAULT '{}',
-      priority INTEGER NOT NULL DEFAULT 10, status TEXT NOT NULL DEFAULT 'PROPOSED',
-      approved_by TEXT, executed_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS sales_results (
-      id TEXT PRIMARY KEY, prospect_id TEXT, stage TEXT NOT NULL, outcome TEXT NOT NULL,
-      amount_cents INTEGER, margin_cents INTEGER, source TEXT, notes TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
-  ];
-  for(const q of sql) await env.DB.prepare(q).run();
-}
 
 function commercialStageGuide(stage){
   const s=String(stage||'FIRST_CONTACT').toUpperCase();
@@ -2796,7 +2419,7 @@ function makeSalesKit(body){
 
 async function commercialProspectCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
+  if (!await commercialRecruitmentSchemaReady(env.DB)) return json({ok:false,error:'COMMERCIAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); const b=await readJson(request);
   const id=crypto.randomUUID(); const kind=String(b?.kind||'B2B').toUpperCase();
   const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
   await env.DB.prepare(`INSERT INTO commercial_prospects(id,kind,company_name,contact_name,email,phone,website,sector,city,postal_code,source,need,estimated_potential_cents,score,next_action,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,kind,clean(b?.company_name)||null,clean(b?.contact_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.website)||null,clean(b?.sector)||null,clean(b?.city)||null,clean(b?.postal_code)||null,clean(b?.source)||'COPILOTE',clean(b?.need)||null,Number.isFinite(Number(b?.estimated_potential_cents))?Math.max(0,Math.round(Number(b.estimated_potential_cents))):null,score,clean(b?.next_action)||'PREMIER_CONTACT',clean(b?.notes)||null).run();
@@ -2806,7 +2429,7 @@ async function commercialProspectCreate(request,env){
 
 async function commercialProspectSheet(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
+  if (!await commercialRecruitmentSchemaReady(env.DB)) return json({ok:false,error:'COMMERCIAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); const b=await readJson(request);
   const kit=makeSalesKit(b); const id=clean(b?.prospect_id)||null;
   let prospect=null; if(id) prospect=await env.DB.prepare('SELECT * FROM commercial_prospects WHERE id=? LIMIT 1').bind(id).first();
   const p=prospect||b; const potential=Number(p?.estimated_potential_cents||0);
@@ -2817,14 +2440,14 @@ async function commercialProspectSheet(request,env){
 
 async function commercialPlaybook(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request); const kit=makeSalesKit(b); const id=crypto.randomUUID();
+  if (!await commercialRecruitmentSchemaReady(env.DB)) return json({ok:false,error:'COMMERCIAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); const b=await readJson(request); const kit=makeSalesKit(b); const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO commercial_playbooks(id,target_type,stage,objective,script,objections_json,followup_json,metadata_json) VALUES(?,?,?,?,?,?,?,?)`).bind(id,kit.target_type,kit.stage,kit.objective,kit.opening,JSON.stringify(kit.objections),JSON.stringify(kit.followups),JSON.stringify({benefits:kit.benefits,questions:kit.questions,closing:kit.closing})).run();
   return json({ok:true,version:VERSION,playbook_id:id,playbook:kit},201);
 }
 
 async function recruitmentCandidateCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request); const id=crypto.randomUUID();
+  if (!await commercialRecruitmentSchemaReady(env.DB)) return json({ok:false,error:'COMMERCIAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); const b=await readJson(request); const id=crypto.randomUUID();
   const qualifications=Array.isArray(b?.qualifications)?b.qualifications:[];
   const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
   await env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,clean(b?.full_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.metier_code)||null,clean(b?.city)||null,Number.isFinite(Number(b?.radius_km))?Number(b.radius_km):null,JSON.stringify(qualifications),score,clean(b?.notes)||null).run();
@@ -2835,7 +2458,7 @@ async function recruitmentCandidateCreate(request,env){
 
 async function recruitmentSheet(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
+  if (!await commercialRecruitmentSchemaReady(env.DB)) return json({ok:false,error:'COMMERCIAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); const b=await readJson(request);
   const target=clean(b?.metier_code)||'METIER_A_DEFINIR'; const zone=clean(b?.city)||'zone à définir';
   const intro=`PROCHÉLIA recherche des intervenants pour renforcer sa capacité dans ${zone}. Le rôle consiste à réaliser les missions correspondant à votre métier, dans un cadre organisé, avec suivi des documents, des missions et des paiements.`;
   const objections=[{objection:'« Je veux comprendre le fonctionnement avant de m’inscrire. »',answer:'« C’est normal. Nous vous expliquons d’abord le parcours, les documents requis, les règles de mission et le fonctionnement des paiements avant toute activation. »'},{objection:'« Est-ce que je suis obligé d’accepter toutes les missions ? »',answer:'« Les règles exactes dépendent du cadre contractuel et du fonctionnement de la plateforme ; elles sont présentées clairement avant l’activation. »'}];
@@ -2844,7 +2467,7 @@ async function recruitmentSheet(request,env){
 
 async function growthDashboard(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); await ensureConsolidatedSchema(env);
+  if (!await commercialRecruitmentSchemaReady(env.DB)) return json({ok:false,error:'COMMERCIAL_SCHEMA_NOT_READY',retryable:true,version:VERSION},503); if (!await consolidatedSchemaReady(env.DB)) return json({ok:false,error:'CONSOLIDATED_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const p=await env.DB.prepare(`SELECT COUNT(*) n, COALESCE(AVG(score),0) avg_score FROM commercial_prospects WHERE status='OPEN'`).first();
   const r=await env.DB.prepare(`SELECT COUNT(*) n, COALESCE(AVG(score),0) avg_score FROM recruitment_candidates WHERE status='OPEN'`).first();
   const ct=await env.DB.prepare(`SELECT COUNT(*) n FROM commercial_tasks WHERE status='OPEN'`).first();
@@ -2856,68 +2479,17 @@ async function growthDashboard(request,env){
 
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
-async function ensureFinanceWorkspaceSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql = [
-    `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      entry_type TEXT NOT NULL,
-      direction TEXT NOT NULL DEFAULT 'IN',
-      amount_cents INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      label TEXT,
-      reference_type TEXT,
-      reference_id TEXT,
-      status TEXT NOT NULL DEFAULT 'posted',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_user ON finance_workspace_entries(user_id, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_ref ON finance_workspace_entries(reference_type, reference_id)`,
-    `CREATE TABLE IF NOT EXISTS finance_export_log (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      format TEXT NOT NULL,
-      period_start TEXT,
-      period_end TEXT,
-      row_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_export_user ON finance_export_log(user_id, created_at DESC)`,
-    `CREATE TABLE IF NOT EXISTS finance_resolution_cases (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      issue_type TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      severity TEXT NOT NULL DEFAULT 'LOW',
-      description TEXT,
-      proposed_solution TEXT,
-      resolution TEXT,
-      amount_cents INTEGER,
-      reference_id TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      resolved_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`
-  ];
-  for (const q of sql) await env.DB.prepare(q).run();
-}
-
 function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+  // Only personal-data roles with user-ID row predicates are allowed.
+  // GERANTE, ADMIN, SUPPORT and FINANCE stay denied until tenant/resource scope exists.
+  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT'].includes(String(role||'').toUpperCase());
 }
 
 async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
-  await ensureFinanceWorkspaceSchema(env);
+  try { await financeSchemaReady(env.DB); } catch { return { response: json({ok:false,error:'FINANCE_SCHEMA_NOT_READY',version:VERSION},503) }; }
   return { auth };
 }
 
@@ -2934,52 +2506,24 @@ function financeIso(v) {
 async function financeRowsForUser(env, user) {
   const role = String(user.role||'').toUpperCase();
   const uid = user.id;
-  const params = [];
-  let where = '';
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-    where = '1=1';
-  } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
-  } else {
-    where = 'client_id=?'; params.push(uid);
-  }
+  const paymentScope = role === 'INTERVENANT' ? 'intervenant_id=?' : 'client_id=?';
 
-  let payments = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
-              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
-              provider_payment_id,provider_payout_id,reason,created_at,updated_at
-         FROM payment_transactions WHERE ${where}
-        ORDER BY created_at DESC LIMIT 5000`
-    ).bind(...params).all();
-    payments = r.results || [];
-  } catch (_) {}
+  const payments = await financeQueryRows(env.DB,
+    `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
+            provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
+            provider_payment_id,provider_payout_id,reason,created_at,updated_at
+       FROM payment_transactions WHERE ${paymentScope}
+      ORDER BY created_at DESC LIMIT 5001`,[uid],"payments");
 
-  let ledger = [];
-  try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
-      ledger = r.results || [];
-    } else {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
-      ).bind(uid).all();
-      ledger = r.results || [];
-    }
-  } catch (_) {}
+  const ledger = await financeQueryRows(env.DB,
+    `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+       FROM finance_workspace_entries WHERE user_id=?
+      ORDER BY created_at DESC LIMIT 5001`,[uid],"ledger");
 
-  let payouts=[];
-  try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
-      : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
-    const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
+  const payouts = await financeQueryRows(env.DB,
+    `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
+       FROM payout_requests WHERE user_id=?
+      ORDER BY requested_at DESC LIMIT 5001`,[uid],"payouts");
   return {payments,ledger,payouts};
 }
 
@@ -3036,12 +2580,17 @@ function financeProblemSolution(issueType) {
 
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
+  const {auth}=a;
+  let rows;
+  try { rows=await financeRowsForUser(env,auth.user); }
+  catch(e) { const failure=financeReadErrorResponse(e); return json(failure.body,failure.status); }
+  const summary=financeSummaryFromRows(rows,auth.user);
   return json({ok:true,version:VERSION,workspace:{
     owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
     summary,
+    data_integrity:{complete:true,truncated:false,row_limit_per_source:5000},
     payments:rows.payments,
-    payouts:rows.payouts||[],
+    payouts:rows.payouts,
     ledger:rows.ledger,
     exports:['CSV','JSON','HTML/PDF'],
     support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
@@ -3053,7 +2602,9 @@ async function financeExport(request,env) {
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const rows=await financeRowsForUser(env,auth.user);
+  let rows;
+  try { rows=await financeRowsForUser(env,auth.user); }
+  catch(e) { const failure=financeReadErrorResponse(e); return json(failure.body,failure.status); }
   let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
@@ -3109,16 +2660,17 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? LIMIT 1').bind(id).first();
+  // Resolve only the caller's own case; managers are denied in financeAuth
+  // until tenant/resource authorization is implemented.
+  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const role=String(auth.user.role||'').toUpperCase();
-  const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
-  if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
+  // Re-check ownership in the write predicate to close the read/update race.
+  const updated=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`)
+    .bind(status,resolution,id,auth.user.id).run();
+  if(!updated.meta?.changes) return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
@@ -3183,6 +2735,7 @@ async function handle(request,env){
 export default {
   fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
+    if (env?.BACKUP_AUTOMATION_ENABLED !== 'true') return;
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }
@@ -3204,20 +2757,6 @@ const NATIONAL_SCALE_DEFAULTS = Object.freeze({
   documentsStorage:'R2', backupFrequency:'DAILY', backupRetentionDays:90
 });
 
-async function ensureNationalContinuitySchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sqls=[
-    `CREATE TABLE IF NOT EXISTS platform_scale_config(id TEXT PRIMARY KEY,key TEXT NOT NULL UNIQUE,value_json TEXT NOT NULL,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS backup_runs(id TEXT PRIMARY KEY,status TEXT NOT NULL,trigger_type TEXT NOT NULL,storage_provider TEXT,started_at TEXT DEFAULT CURRENT_TIMESTAMP,completed_at TEXT,object_count INTEGER DEFAULT 0,row_count INTEGER DEFAULT 0,error_message TEXT,metadata_json TEXT)`,
-    `CREATE TABLE IF NOT EXISTS backup_objects(id TEXT PRIMARY KEY,backup_run_id TEXT NOT NULL,object_key TEXT NOT NULL,table_name TEXT,row_count INTEGER DEFAULT 0,byte_size INTEGER DEFAULT 0,checksum TEXT,encrypted INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE INDEX IF NOT EXISTS idx_backup_runs_date ON backup_runs(status,started_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_backup_objects_run ON backup_objects(backup_run_id)`,
-    `CREATE INDEX IF NOT EXISTS idx_scale_key ON platform_scale_config(key)`
-  ];
-  for(const q of sqls) await env.DB.prepare(q).run();
-  for(const [k,v] of Object.entries(NATIONAL_SCALE_DEFAULTS))
-    await env.DB.prepare(`INSERT OR IGNORE INTO platform_scale_config(id,key,value_json) VALUES(?,?,?)`).bind(crypto.randomUUID(),k,JSON.stringify(v)).run();
-}
 
 function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode(...u8.subarray(i,i+0x8000));return btoa(s)}
 async function backupEncrypt(text,secret){
@@ -3237,52 +2776,22 @@ async function backupTables(env){
   return (r.results||[]).map(x=>String(x.name));
 }
 async function runNationalBackup(env,trigger='MANUAL'){
-  await ensureNationalContinuitySchema(env);
-  if(!env.BACKUP_BUCKET) throw new Error('BACKUP_R2_NOT_CONFIGURED');
-  const secret=env.BACKUP_ENCRYPTION_KEY;
-  if(!secret) throw new Error('BACKUP_ENCRYPTION_KEY_REQUIRED');
-  const runId=crypto.randomUUID(), day=new Date().toISOString().slice(0,10);
-  await env.DB.prepare(`INSERT INTO backup_runs(id,status,trigger_type,storage_provider,metadata_json) VALUES(?,?,?,?,?)`).bind(runId,'RUNNING',trigger,'R2',JSON.stringify({version:VERSION,scope:'FULL_LOGICAL_DB'})).run();
-  let objects=0,rowsTotal=0;
-  try{
-    for(const table of await backupTables(env)){
-      let offset=0, tableRows=0;
-      while(true){
-        const safe=table.replace(/"/g,'""');
-        const r=await env.DB.prepare(`SELECT * FROM "${safe}" LIMIT ? OFFSET ?`).bind(500,offset).all();
-        const rows=r.results||[]; if(!rows.length) break;
-        const plain=rows.map(x=>JSON.stringify(x)).join('\n')+'\n';
-        const enc=await backupEncrypt(plain,secret);
-        const key=`prochelia/backups/${day}/${runId}/${table}/part-${String(offset/500).padStart(8,'0')}.json.enc`;
-        await env.BACKUP_BUCKET.put(key,enc,{httpMetadata:{contentType:'application/octet-stream'}});
-        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,rows.length,new TextEncoder().encode(enc).byteLength,await backupHash(enc)).run();
-        objects++; rowsTotal+=rows.length; tableRows+=rows.length; offset+=rows.length;
-        if(rows.length<500) break;
-      }
-      if(!tableRows){
-        const key=`prochelia/backups/${day}/${runId}/${table}/empty.json.enc`,enc=await backupEncrypt('',secret);
-        await env.BACKUP_BUCKET.put(key,enc,{httpMetadata:{contentType:'application/octet-stream'}});
-        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,0,new TextEncoder().encode(enc).byteLength,await backupHash(enc)).run();
-        objects++;
-      }
-    }
-    await env.DB.prepare(`UPDATE backup_runs SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=? WHERE id=?`).bind(objects,rowsTotal,runId).run();
-    return {ok:true,runId,status:'COMPLETED',objectCount:objects,rowCount:rowsTotal,storage:'R2',encrypted:true};
-  }catch(e){
-    await env.DB.prepare(`UPDATE backup_runs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=?,error_message=? WHERE id=?`).bind(objects,rowsTotal,String(e.message||e),runId).run();
-    throw e;
-  }
+  if (env?.BACKUP_AUTOMATION_ENABLED !== 'true') throw new Error('BACKUP_AUTOMATION_DISABLED');
+  // Logical table-by-table LIMIT/OFFSET is not a consistent D1 snapshot.
+  // No D1/R2 write is permitted until an externally verified snapshot provider exists.
+  throw new Error('BACKUP_SNAPSHOT_UNSUPPORTED');
 }
+
 async function nationalScaleStatus(env){
-  await ensureNationalContinuitySchema(env);
+  if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const c=await env.DB.prepare(`SELECT key,value_json FROM platform_scale_config ORDER BY key`).all();
   const t=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
-  return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:true,encrypted:true},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
+  return {ok:true,mode:'NATIONAL_SCALE',artificialUserCap:false,unlimitedInBusinessRules:true,database:'D1',documents:'R2_RECOMMENDED',backups:{provider:'R2',automatic:false,enabled:false,consistentSnapshot:false,encryptedAtRestByApplication:false,status:'BLOCKED_UNTIL_CONSISTENT_SNAPSHOT_PROVIDER'},pagination:{cursorRecommended:true,maxPageSize:100},tables:(t.results||[]).map(x=>x.name),config:(c.results||[])};
 }
 async function backupStatus(env){
-  await ensureNationalContinuitySchema(env);
+  if (!await nationalContinuitySchemaReady(env.DB)) throw new Error('NATIONAL_SCHEMA_NOT_READY');
   const r=await env.DB.prepare(`SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20`).all();
-  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,automatic:true,frequency:'DAILY',retentionDays:90,runs:r.results||[]};
+  return {ok:true,configured:!!env.BACKUP_BUCKET&&!!env.BACKUP_ENCRYPTION_KEY,supported:false,enabled:false,automatic:false,consistency:'UNSUPPORTED',reason:'Consistent snapshot/export provider is not integrated; logical paging is unsafe.',frequency:null,retentionDays:null,runs:r.results||[]};
 }
 
 const __procheliaNationalHandle = handle;
@@ -3367,45 +2876,6 @@ const PROCHELIA_UI = Object.freeze({
   }
 });
 
-async function ensureProcheliaMasterComplementSchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sqls=[
-    `CREATE TABLE IF NOT EXISTS brand_identity (id TEXT PRIMARY KEY, brand_key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, visual_json TEXT NOT NULL, uniqueness_policy_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS brand_assets (id TEXT PRIMARY KEY, asset_type TEXT NOT NULL, asset_name TEXT NOT NULL, storage_key TEXT, checksum TEXT, version TEXT, status TEXT NOT NULL DEFAULT 'ACTIVE', metadata_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS brand_clearance_log (id TEXT PRIMARY KEY, search_type TEXT NOT NULL, term TEXT NOT NULL, source TEXT, result TEXT, evidence_ref TEXT, checked_at TEXT DEFAULT CURRENT_TIMESTAMP, notes TEXT)`,
-    `CREATE TABLE IF NOT EXISTS interface_profiles (id TEXT PRIMARY KEY, role TEXT NOT NULL UNIQUE, config_json TEXT NOT NULL, version TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS support_cases (id TEXT PRIMARY KEY, source_role TEXT NOT NULL, requester_id TEXT, company_id TEXT, mission_id TEXT, complaint_id TEXT, category TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'LOW', status TEXT NOT NULL DEFAULT 'OPEN', description TEXT, proposed_resolution TEXT, resolution TEXT, requires_manager INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS support_case_events (id TEXT PRIMARY KEY, case_id TEXT NOT NULL, actor_role TEXT, actor_id TEXT, event_type TEXT NOT NULL, details_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS copilot_resolution_rules (id TEXT PRIMARY KEY, scenario_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL, severity TEXT NOT NULL, auto_allowed INTEGER NOT NULL DEFAULT 0, manager_approval_required INTEGER NOT NULL DEFAULT 1, steps_json TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE INDEX IF NOT EXISTS idx_support_cases_status ON support_cases(status,severity,created_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_support_case_events_case ON support_case_events(case_id,created_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_brand_assets_type ON brand_assets(asset_type,status)`,
-    `CREATE INDEX IF NOT EXISTS idx_clearance_term ON brand_clearance_log(term,checked_at)`
-  ];
-  for(const q of sqls) await env.DB.prepare(q).run();
-  await env.DB.prepare(`INSERT OR IGNORE INTO brand_identity(id,brand_key,name,visual_json,uniqueness_policy_json) VALUES(?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),'PROCHELIA',PROCHELIA_BRAND.name,JSON.stringify(PROCHELIA_BRAND.visual),JSON.stringify(PROCHELIA_BRAND.uniqueness_policy)).run();
-  for(const [role,config] of Object.entries(PROCHELIA_UI)){
-    await env.DB.prepare(`INSERT OR IGNORE INTO interface_profiles(id,role,config_json,version) VALUES(?,?,?,?)`)
-      .bind(crypto.randomUUID(),role,JSON.stringify(config),VERSION).run();
-  }
-  const rules={
-    DELAY_LIGHT:{category:'DELAY',severity:'LOW',auto:1,manager:0,steps:['verify_mission','recalculate_eta','notify_client','journal','close_if_resolved']},
-    NOTIFICATION_FAILED:{category:'TECHNICAL',severity:'LOW',auto:1,manager:0,steps:['retry_notification','verify_delivery','fallback_channel','journal','close_if_resolved']},
-    DOCUMENT_REMINDER:{category:'DOCUMENT',severity:'LOW',auto:1,manager:0,steps:['identify_missing_document','notify_owner','create_follow_up','journal']},
-    SIMPLE_REFUND_CHECK:{category:'PAYMENT',severity:'LOW',auto:1,manager:0,steps:['reconcile_transaction','verify_refund_eligibility','prepare_or_execute_allowed_action','notify','journal']},
-    DUPLICATE_PAYMENT:{category:'PAYMENT',severity:'HIGH',auto:0,manager:1,steps:['freeze_duplicate_action','reconcile_psp','calculate_exposure','propose_resolution','manager_approval','notify','journal']},
-    IDENTITY_SECURITY:{category:'SECURITY',severity:'CRITICAL',auto:0,manager:1,steps:['lock_sensitive_action','preserve_evidence','risk_assessment','manager_approval','notify_if_required','journal']},
-    DATA_INCIDENT:{category:'RGPD_SECURITY',severity:'CRITICAL',auto:0,manager:1,steps:['contain','preserve_evidence','classify','compliance_review','manager_approval','journal']},
-    LEGAL_DISPUTE:{category:'LEGAL',severity:'CRITICAL',auto:0,manager:1,steps:['collect_evidence','freeze_irreversible_action','legal_review','manager_approval','notify','journal']},
-    INTERVENANT_ABSENT:{category:'REPLACEMENT',severity:'HIGH',auto:0,manager:1,steps:['verify_absence','check_available_intervenants','propose_replacement','manager_approval','notify','journal']},
-    CLIENT_COMPLAINT:{category:'COMPLAINT',severity:'MEDIUM',auto:1,manager:0,steps:['acknowledge','collect_evidence','reconcile_mission','reconcile_finance','propose_resolution','notify','journal','close_if_resolved']}
-  };
-  for(const [k,v] of Object.entries(rules)){
-    await env.DB.prepare(`INSERT OR IGNORE INTO copilot_resolution_rules(id,scenario_key,category,severity,auto_allowed,manager_approval_required,steps_json) VALUES(?,?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),k,v.category,v.severity,v.auto,v.manager,JSON.stringify(v.steps)).run();
-  }
-}
 
 function supportRoleAllowed(role){return ['CLIENT','SOCIETE','INTERVENANT','GERANTE','ADMIN'].includes(String(role||'').toUpperCase())}
 function supportRoleNormalize(role){
@@ -3439,16 +2909,31 @@ async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
 }
 
 async function brandIdentityEndpoint(request,env){
-  await ensureProcheliaMasterComplementSchema(env);
-  const r=await env.DB.prepare(`SELECT * FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
-  const assets=await env.DB.prepare(`SELECT asset_type,asset_name,storage_key,checksum,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
-  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r||null,assets:assets.results||[],visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
+  if (!await publicBrandSchemaReady(env.DB)) return json({ok:false,error:'BRAND_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
+  // Public metadata must not expose internal row IDs, object-storage keys,
+  // checksums, or private JSON columns. Keep the SQL projection explicit.
+  const r=await env.DB.prepare(`SELECT name,status FROM brand_identity WHERE brand_key='PROCHELIA' LIMIT 1`).first();
+  const assets=await env.DB.prepare(`SELECT asset_type,asset_name,version,status FROM brand_assets WHERE status='ACTIVE' ORDER BY asset_type,asset_name`).all();
+  if (r && (typeof r.name !== 'string' || typeof r.status !== 'string')) return json({ok:false,error:'BRAND_METADATA_UNAVAILABLE',retryable:true,version:VERSION},503);
+  if (assets?.success !== true || !Array.isArray(assets.results) || assets.results.some(asset =>
+    !asset || typeof asset !== 'object' || Array.isArray(asset) ||
+    typeof asset.asset_type !== 'string' || typeof asset.asset_name !== 'string' ||
+    !((typeof asset.version === 'string') || (typeof asset.version === 'number' && Number.isFinite(asset.version))) ||
+    typeof asset.status !== 'string'
+  )) return json({ok:false,error:'BRAND_METADATA_UNAVAILABLE',retryable:true,version:VERSION},503);
+  const publicAssets=assets.results.map(asset=>({
+    asset_type:asset.asset_type,
+    asset_name:asset.asset_name,
+    version:asset.version,
+    status:asset.status
+  }));
+  return json({ok:true,version:VERSION,brand:{name:PROCHELIA_BRAND.name,identity:r?{name:r.name,status:r.status}:null,assets:publicAssets,visual:PROCHELIA_BRAND.visual,uniqueness_policy:PROCHELIA_BRAND.uniqueness_policy,note:'L’originalité graphique interne est une spécification de création ; l’exclusivité juridique doit être confirmée par les recherches de similarités et le dépôt de marque.'}});
 }
 
 async function brandClearanceRecord(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
-  await ensureProcheliaMasterComplementSchema(env);
+  if (!await masterComplementSchemaReady(env.DB)) return json({ok:false,error:'MASTER_COMPLEMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b=await readJson(request)||{};
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO brand_clearance_log(id,search_type,term,source,result,evidence_ref,notes) VALUES(?,?,?,?,?,?,?)`)
@@ -3458,15 +2943,19 @@ async function brandClearanceRecord(request,env){
 }
 
 async function interfaceConfigEndpoint(request,env){
-  await ensureProcheliaMasterComplementSchema(env);
-  const url=new URL(request.url); const requested=supportRoleNormalize(url.searchParams.get('role')||'');
-  if(requested && PROCHELIA_UI[requested]) return json({ok:true,version:VERSION,role:requested,config:PROCHELIA_UI[requested],brand:PROCHELIA_BRAND.visual});
-  return json({ok:true,version:VERSION,interfaces:PROCHELIA_UI,brand:PROCHELIA_BRAND.visual});
+  const gate=await requireAuthRole(request,env,['gerante','entreprise','client','intervenant']);
+  if(gate.error)return gate.error;
+  // Never trust a caller-supplied role selector: derive the UI projection from
+  // the authenticated session so one account cannot enumerate other roles.
+  const role=supportRoleNormalize(gate.auth.user.role);
+  const config=PROCHELIA_UI[role];
+  if(!config) return json({ok:false,error:'UI_CONFIG_FORBIDDEN',version:VERSION},403);
+  return json({ok:true,version:VERSION,role,config,brand:PROCHELIA_BRAND.visual});
 }
 
 async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  await ensureProcheliaMasterComplementSchema(env);
+  if (!await masterComplementSchemaReady(env.DB)) return json({ok:false,error:'MASTER_COMPLEMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b=await readJson(request)||{};
   const category=clean(b.category)||'GENERAL';
   const severity=String(b.severity||'LOW').toUpperCase();
@@ -3482,34 +2971,26 @@ async function supportCreate(request,env){
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
   let autoResult=null;
   if(auto){
-    autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+    autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario);
   }
   return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
 }
 
-async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
+async function supportAutoResolve(env,caseId,actorId,actorRole,scenario){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
-  // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
-  // simplement parce qu'il a généré une proposition. Une résolution automatique
-  // n'est clôturée que lorsqu'une action downstream vérifiable a confirmé son succès.
-  const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
-  const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
-  if(!verified){
-    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
-    await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
-    await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
-    return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
-  }
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await supportEvent(env,caseId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
-  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario});
-  return {ok:true,status:'RESOLVED',scenario,closed:true};
+  // No trusted downstream execution receipt is implemented yet. Never accept
+  // request-body flags or caller context as proof that an action was completed.
+  const resolution={scenario,status:'ACTION_REQUIRED',reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
+  await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`)
+    .bind(JSON.stringify(resolution),caseId).run();
+  await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
+  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
+  return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
 }
-
 async function supportList(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  await ensureProcheliaMasterComplementSchema(env);
+  if (!await masterComplementSchemaReady(env.DB)) return json({ok:false,error:'MASTER_COMPLEMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const u=new URL(request.url),status=clean(u.searchParams.get('status')||'');
   const isManager=['GERANTE','ADMIN'].includes(a.role);
   let r;
@@ -3524,7 +3005,7 @@ async function supportList(request,env){
 async function supportResolve(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
-  await ensureProcheliaMasterComplementSchema(env);
+  if (!await masterComplementSchemaReady(env.DB)) return json({ok:false,error:'MASTER_COMPLEMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? LIMIT 1`).bind(id).first();
@@ -3539,7 +3020,7 @@ async function supportResolve(request,env){
 async function supportDashboard(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
-  await ensureProcheliaMasterComplementSchema(env);
+  if (!await masterComplementSchemaReady(env.DB)) return json({ok:false,error:'MASTER_COMPLEMENT_SCHEMA_NOT_READY',retryable:true,version:VERSION},503);
   const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases GROUP BY status,severity ORDER BY status,severity`).all();
   const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases ORDER BY created_at DESC LIMIT 30`).all();
   return json({ok:true,version:VERSION,dashboard:{breakdown:rows.results||[],recent:recent.results||[],policy:{simple_low_impact:'AUTOMATIQUE_APRES_CONTROLE',sensitive_or_high_impact:'VALIDATION_GERANTE',security_legal_rgpd:'ESCALADE_IMMEDIATE'}}});
@@ -3570,59 +3051,15 @@ handle = async function(request,env){
    - traçabilité des blocages de sécurité
    ============================================================================ */
 
-async function productionSafetySchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS production_security_events (
-    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, route TEXT, subject_hash TEXT,
-    decision TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
-  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_prod_sec_events_date ON production_security_events(event_type,created_at)`).run();
-}
-
-async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
-}
-
 async function productionRateLimit(request,env){
-  if(!isMutatingMethod(request.method)) return {ok:true};
-  const path=new URL(request.url).pathname;
-  const sensitive =
-    path.startsWith('/api/auth/') ||
-    path.startsWith('/api/security/') ||
-    path.startsWith('/api/payments/') ||
-    path.startsWith('/api/support/') ||
-    path==='/api/complaints' ||
-    path==='/api/jobs/process' ||
-    path==='/api/system/backup/run';
-  const limit=sensitive ? 20 : 120;
-  const windowSeconds=60;
-  const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
-  const subject=await productionSubjectHash(request,path);
-  const now=Math.floor(Date.now()/1000);
-  const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
-  await ensureFinalHardeningSchema(env);
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
-  }
-  if(count>limit){
-    await productionSafetySchema(env);
-    await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
-    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:Math.max(1,windowSeconds-(now%windowSeconds))},429,{'retry-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
-  }
-  return {ok:true};
+  return productionRateLimitCore(request,env,json,VERSION);
 }
 
 async function strictProductionAudit(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   const result=await productionConfigCheck(env);
   const extra=[
+    {code:'RATE_LIMIT_HASH_KEY',status:typeof env?.RATE_LIMIT_HASH_SECRET==='string'&&env.RATE_LIMIT_HASH_SECRET.length>=32&&env.RATE_LIMIT_HASH_SECRET.length<=512?'OK':'NOT_CONFIGURED'},
     {code:'SECURITY_CODE_DELIVERY',status:finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK')&&finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK_SECRET')?'OK':'NOT_CONFIGURED'},
     {code:'CORS_ORIGIN',status:finalSecretConfigured(env,'CORS_ORIGIN')?'OK':'NOT_CONFIGURED'},
     {code:'BACKUP_R2',status:env.BACKUP_BUCKET&&finalSecretConfigured(env,'BACKUP_ENCRYPTION_KEY')?'OK':'NOT_CONFIGURED'},
@@ -3643,14 +3080,15 @@ async function strictProductionAudit(request,env){
     {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'}
   ];
   checks.push(...releaseEvidence);
-  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
+  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','RATE_LIMIT_HASH_KEY','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
   const blocking=checks.filter(x=>blockingCodes.has(x.code)&&x.status!=='OK');
-  const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2'].includes(x.code)).every(x=>x.status==='OK');
+  const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','RATE_LIMIT_HASH_KEY','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2'].includes(x.code)).every(x=>x.status==='OK');
   const overall=configurationReady && releaseEvidence.every(x=>x.status==='OK');
   // GET production-check is read-only: no config writes or journal side effects.
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+// Normalize fail-closed support scope paths without changing the route URL.
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -3660,6 +3098,105 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
+    const supportContainmentPath=normalizeCanonicalApiPath(preflightPath);
+    if(supportContainmentPath===null){
+      return json({ok:false,error:'INVALID_PATH_ENCODING',version:VERSION},400);
+    }
+    const blockedSupportMethods={
+      '/api/complaints':['POST'],
+      '/api/support/cases':['GET','POST'],
+      '/api/support/cases/resolve':['POST'],
+      '/api/support/dashboard':['GET']
+    };
+    if(Object.hasOwn(blockedSupportMethods,supportContainmentPath)){
+      const allowed=blockedSupportMethods[supportContainmentPath];
+      if(!allowed.includes(preflightMethod)){
+        return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
+      }
+      return json({ok:false,error:supportContainmentPath==='/api/complaints'?'COMPLAINT_SCOPE_NOT_READY':'SUPPORT_TENANT_SCOPE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
+    }
+    const blockedPaymentMethods={
+      '/api/payments/onboard':['POST'],
+      '/api/payments/status':['GET'],
+      '/api/payments/mission/create':['POST'],
+      '/api/payments/mission/finalize':['POST'],
+      '/api/payments/payout':['POST'],
+      '/api/payments/webhook':['POST'],
+      '/api/payments/dispute':['POST'],
+      '/api/payments/dispute/resolve':['POST']
+    };
+    if(Object.hasOwn(blockedPaymentMethods,supportContainmentPath)){
+      const allowed=blockedPaymentMethods[supportContainmentPath];
+      if(!allowed.includes(preflightMethod)){
+        return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
+      }
+      return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,retryable:true,payments_enabled:false,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
+    }
+    const blockedOperationalMethods={
+      '/api/cases':['POST'],
+      '/api/cases/approve':['POST'],
+      '/api/ops/dashboard':['GET'],
+      '/api/journal':['GET'],
+      '/api/ops/case/execute':['POST'],
+      '/api/ops/outbox/process':['POST'],
+      '/api/copilot/briefing':['GET'],
+      '/api/clients/score':['POST'],
+      '/api/loyalty/update':['POST'],
+      '/api/quality':['POST'],
+      '/api/capacity/dashboard':['GET'],
+      '/api/finance/forecast':['POST'],
+      '/api/system/audit':['GET'],
+      '/api/finance/dashboard':['GET'],
+      '/api/finance/export':['GET'],
+      '/api/finance/entry':['POST'],
+      '/api/finance/problem':['POST'],
+      '/api/finance/problem/resolve':['POST'],
+      '/api/finance/summary':['GET'],
+      '/api/pricing/quote':['POST'],
+      '/api/strategic/promotions/recommend':['POST'],
+      '/api/strategic/promotions':['GET','POST'],
+      '/api/strategic/promotions/activate':['POST'],
+      '/api/strategic/dashboard':['GET'],
+      '/api/settings/phase':['POST'],
+      '/api/metiers/suggest':['POST'],
+      '/api/clients':['GET'],
+      '/api/intervenants':['GET'],
+      '/api/security/identity/approve':['POST'],
+      '/api/security/mission/prepare':['POST'],
+      '/api/security/status':['GET'],
+      '/api/copilot/next-actions':['GET'],
+      '/api/copilot/commercial/prospect':['POST'],
+      '/api/copilot/commercial/prospect-sheet':['POST'],
+      '/api/copilot/recruitment/candidate':['POST'],
+      '/api/copilot/growth-dashboard':['GET'],
+      '/api/jobs/process':['POST'],
+      '/api/system/final-audit':['GET'],
+      '/api/system/production-check':['GET'],
+      '/api/consolidated/info':['GET'],
+      // Schema diagnostics expose internal table structure and row counts.
+      // Keep them closed until an authenticated, redacted audit surface exists.
+      '/api/core/schema':['GET'],
+      '/api/missions/schema':['GET'],
+    '/api/system/scale':['GET'],
+    '/api/system/backups':['GET'],
+    '/api/system/backup/run':['POST'],
+    '/api/security/identity/start':['POST'],
+    '/api/security/presence':['POST'],
+    '/api/security/code/verify':['POST'],
+    '/api/security/resend':['POST'],
+    '/api/security/client-code':['GET'],
+    '/api/copilot/commercial/playbook':['POST'],
+    '/api/copilot/recruitment/sheet':['POST'],
+    '/api/brand/clearance':['POST']
+    };
+    if(Object.hasOwn(blockedOperationalMethods,supportContainmentPath)){
+      const allowed=blockedOperationalMethods[supportContainmentPath];
+      if(!allowed.includes(preflightMethod)){
+        return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':allowed.join(', ')});
+      }
+      const backupUnsupported=['/api/system/scale','/api/system/backups','/api/system/backup/run'].includes(supportContainmentPath);
+      return json({ok:false,error:backupUnsupported?'BACKUP_SNAPSHOT_UNSUPPORTED':'OPERATIONAL_TENANT_SCOPE_NOT_READY',version:VERSION,retryable:!backupUnsupported,read_enabled:false,write_enabled:false,tenant_scoped:false},503);
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when

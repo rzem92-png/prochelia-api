@@ -3,20 +3,86 @@ name: PROCHÉLIA migration SQL tests
 on:
   pull_request:
     paths:
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
       - "migrations/**"
       - "migrations-preview-canonical/**"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
+      - "src/*-schema-readiness.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
       - "tests/test_migrations_sqlite.py"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "src/tenant-resource-authorization.js"
+      - "tests/backup-consistent-snapshot-gate.test.js"
+      - "tests/finance-tenant-scope-gate.test.js"
+      - "tests/finance-manager-denial-route.test.mjs"
       - "tests/test_preview_canonical_migrations.py"
       - "scripts/prepare-d1-restore.py"
+      - "scripts/audit-tenant-ownership.py"
+      - "scripts/audit-accounting-reversal-intents.py"
+      - "scripts/audit-accounting-actor-authority.py"
       - "tests/test_prepare_d1_restore.py"
+      - "tests/test_audit_tenant_ownership.py"
+      - "tests/test_accounting_reversal_intent_audit.py"
+      - "tests/test_accounting_actor_authority_audit.py"
+      - "tests/test_accounting_posting_chronology.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
+      - ".github/workflows/provision-preview-r2-eu.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/backup-preview-d1.yml"
+      - ".github/workflows/restore-preview-d1-test-v2.yml"
+      - ".github/workflows/restore-preview-d1-test.yml"
+      - ".github/workflows/backup-production-d1-to-r2.yml"
+      - ".github/workflows/deploy-preview-worker-manual.yml"
       - ".github/workflows/migration-sql-tests.yml"
   push:
     branches: [main]
     paths:
-      - "migrations/**"
+      - "docs/security/BELYBUZ_TENANT_RESOURCE_INVENTORY_2026-12-02.md"
+      - "migrations-preview-canonical/**"
+      - "src/index.js"
+      - "src/production-rate-limit.js"
+      - "src/canonical-route-path.js"
+      - "src/*-schema-readiness.js"
+      - "tests/production-rate-limit.test.mjs"
+      - "tests/canonical-route-path.test.mjs"
+      - "tests/*-schema-readiness.test.js"
+      - "tests/consolidated-dispatch-no-ddl.test.js"
+      - "tests/no-runtime-ddl-regression.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - "tests/tenant-resource-authorization.test.mjs"
+      - "src/tenant-resource-authorization.js"
+      - "tests/backup-consistent-snapshot-gate.test.js"
+      - "tests/finance-tenant-scope-gate.test.js"
+      - "tests/finance-manager-denial-route.test.mjs"
+      - "scripts/prepare-d1-restore.py"
+      - "scripts/audit-tenant-ownership.py"
+      - "scripts/audit-accounting-reversal-intents.py"
+      - "scripts/audit-accounting-actor-authority.py"
+      - "tests/test_prepare_d1_restore.py"
+      - "tests/test_audit_tenant_ownership.py"
+      - "tests/test_accounting_reversal_intent_audit.py"
+      - "tests/test_accounting_actor_authority_audit.py"
+      - "tests/test_accounting_posting_chronology.py"
       - "tests/test_migrations_sqlite.py"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
+      - ".github/workflows/provision-preview-r2-eu.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/backup-preview-d1.yml"
+      - ".github/workflows/restore-preview-d1-test-v2.yml"
+      - ".github/workflows/restore-preview-d1-test.yml"
+      - ".github/workflows/backup-production-d1-to-r2.yml"
+      - ".github/workflows/restore-production-backup-isolated-test.yml"
+      - ".github/workflows/deploy-preview-worker-manual.yml"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
@@ -26,15 +92,49 @@ jobs:
   migration-sql:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Lint isolated production restore workflow
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert exact-head checkout
+        run: |
+          expected="${{ github.event.pull_request.head.sha || github.sha }}"
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$expected"
+      - name: Set up Node 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+      - name: Lint operational Preview and validation workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml
-          "$HOME/go/bin/actionlint" .github/workflows/preview-directory-e2e-acceptance.yml
-          "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml
+          "$HOME/go/bin/actionlint" \
+            .github/workflows/preview-directory-e2e-acceptance.yml \
+            .github/workflows/apply-preview-d1-migrations.yml \
+            .github/workflows/backup-preview-d1-to-r2-eu.yml \
+            .github/workflows/provision-preview-r2-eu.yml \
+            .github/workflows/restore-preview-r2-backup-isolated-test.yml \
+            .github/workflows/backup-preview-d1.yml \
+            .github/workflows/restore-preview-d1-test-v2.yml \
+            .github/workflows/restore-preview-d1-test.yml \
+            .github/workflows/backup-production-d1-to-r2.yml \
+            .github/workflows/restore-production-backup-isolated-test.yml \
+            .github/workflows/deploy-preview-worker-manual.yml \
+            .github/workflows/migration-sql-tests.yml \
+            .github/workflows/v7-security-tests.yml \
+            .github/workflows/worker-build-validation.yml
       - name: Validate migration SQL and payment ledger invariants in isolated SQLite
         run: |
           python3 tests/test_migrations_sqlite.py
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py
+          python3 tests/test_audit_tenant_ownership.py
+          python3 tests/test_accounting_reversal_intent_audit.py
+          python3 tests/test_accounting_actor_authority_audit.py
+          python3 tests/test_accounting_posting_chronology.py
+          node --test tests/tenant-resource-authorization.test.mjs
+          node --test tests/production-rate-limit.test.mjs tests/canonical-route-path.test.mjs
+      - name: Run read-only schema readiness and no-runtime-DDL regressions
+        run: node --experimental-default-type=module --test tests/public-brand-schema-readiness.test.js tests/commercial-recruitment-schema-readiness.test.js tests/consolidated-dispatch-no-ddl.test.js tests/national-continuity-schema-readiness.test.js tests/strategic-schema-readiness.test.js tests/operational-schema-readiness.test.js tests/final-hardening-schema-readiness.test.js tests/consolidated-schema-readiness.test.js tests/master-complement-schema-readiness.test.js tests/security-schema-readiness.test.js tests/no-runtime-ddl-regression.test.mjs
+      - name: Run backup snapshot and finance tenant-denial regressions
+        run: node --experimental-default-type=module --test tests/backup-consistent-snapshot-gate.test.js tests/finance-tenant-scope-gate.test.js tests/finance-manager-denial-route.test.mjs
