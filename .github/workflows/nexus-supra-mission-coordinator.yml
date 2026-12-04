@@ -1,0 +1,28 @@
+name: BELYBUZ Nexus Supra security mission coordinator
+
+on:
+  pull_request:
+    paths:
+      - "src/nexus-supra/core.js"
+      - "src/nexus-supra/threat-memory.js"
+      - "src/nexus-supra/mission-coordinator.js"
+      - "tests/nexus-supra-mission-coordinator.test.mjs"
+      - ".github/workflows/nexus-supra-mission-coordinator.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  security-mission-coordinator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Run Nexus Supra security mission tests
+        run: node --experimental-default-type=module --test tests/nexus-supra-mission-coordinator.test.mjs
