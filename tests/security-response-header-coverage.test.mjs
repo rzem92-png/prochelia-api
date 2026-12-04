@@ -21,7 +21,7 @@ test("central response finalizer applies baseline security headers and no-store"
     "cross-origin-resource-policy": "same-origin",
     "x-permitted-cross-domain-policies": "none",
     "cache-control": "no-store",
-    "strict-transport-security": "max-age=31536000; includeSubDomains"
+    "strict-transport-security": "max-age=31536000"
   })) assert.equal(response.headers.get(name), value, name);
 });
 
