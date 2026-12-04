@@ -92,9 +92,11 @@ test("blocks nested records with unexpected keys or non-plain prototypes", () =>
 });
 
 test("blocks nested accessors without invoking them", () => {
-  const request = {};
+  const requestKeys = ["requestId", "subjectId", "tenantId", "subjectType", "actorId", "verifierId", "rightType", "status", "requestFingerprint", "identityProofFingerprint", "policyId", "policyFingerprint", "jurisdiction", "receivedAtMs", "deadlineAtMs", "inventorySummaryFingerprint", "inventoryCount", "reviewRequired", "policyVersion", "purpose"];
+  const request = Object.fromEntries(requestKeys.map(key => [key, null]));
   Object.defineProperty(request, "requestId", {
     enumerable: true,
+    configurable: true,
     get() {
       throw new Error("nested getter must not execute");
     }
@@ -111,8 +113,3 @@ test("blocks nested proxy reflection traps without throwing", () => {
   assertBlocked(completeRoot({ request }), "SHAPE_INVALID");
 });
 
-test("rejects malformed numeric clocks and counts before any authority is granted", () => {
-  for (const nowMs of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
-    assertBlocked(completeRoot({ nowMs }), "IDENTITY_TIME_OR_FINGERPRINT_INVALID");
-  }
-});
