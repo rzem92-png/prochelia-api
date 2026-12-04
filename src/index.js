@@ -4622,6 +4622,26 @@ async function productionSubjectHash(request, route){
   return sha256Hex(`${ip}|${route}`);
 }
 
+export async function hashLoginRateLimitSubject(secret, email) {
+  const normalized = normalizeEmail(email);
+  if (typeof secret !== 'string' || secret.length < 32 || !validEmail(normalized)) {
+    throw new Error('AUTH_RATE_LIMIT_SECRET_OR_EMAIL_INVALID');
+  }
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = new Uint8Array(await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(`prochelia:auth-login:v1:${normalized}`)
+  ));
+  return Array.from(mac, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function productionRateLimit(request,env){
   if(!isMutatingMethod(request.method)) return {ok:true};
   const path=new URL(request.url).pathname;
@@ -4655,12 +4675,53 @@ async function productionRateLimit(request,env){
   if(count>limit){
     await productionSafetySchema(env);
     await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
-    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:Math.max(1,windowSeconds-(now%windowSeconds))},429,{'retry-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
+      .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds,scope:'ip'})).run();
+    const retry=Math.max(1,windowSeconds-(now%windowSeconds));
+    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retry},429,{'retry-after':String(retry)})};
+  }
+
+  // IP throttling alone is bypassable by credential-stuffing campaigns spread
+  // across many source addresses. Add a second pseudonymous account bucket.
+  // The account identifier is HMACed with a dedicated Worker secret: no raw
+  // email and no dictionary-reversible plain SHA-256 digest is persisted.
+  if(path==='/api/auth/login'){
+    let loginEmail=null;
+    try {
+      const loginBody=await request.clone().json();
+      const candidate=normalizeEmail(loginBody?.email);
+      if(validEmail(candidate)) loginEmail=candidate;
+    } catch {
+      // Malformed payloads remain covered by the IP bucket and normal schema validation.
+    }
+    if(loginEmail){
+      const pepper=env?.AUTH_RATE_LIMIT_PEPPER;
+      if(typeof pepper!=='string'||pepper.length<32){
+        return {ok:false,response:json({ok:false,error:'AUTH_RATE_LIMIT_GUARD_UNAVAILABLE',version:VERSION},503)};
+      }
+      const accountHash=await hashLoginRateLimitSubject(pepper,loginEmail);
+      const accountWindowSeconds=15*60;
+      const accountLimit=40;
+      const accountStart=new Date(Math.floor(now/accountWindowSeconds)*accountWindowSeconds*1000).toISOString();
+      const accountCounter=await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count)
+        VALUES(?,?,?,?,1)
+        ON CONFLICT(bucket,subject_hash,window_start)
+        DO UPDATE SET request_count=security_rate_limits.request_count+1
+        RETURNING request_count`).bind(crypto.randomUUID(),'AUTH_ACCOUNT:/api/auth/login',accountHash,accountStart).first();
+      const accountCount=Number(accountCounter?.request_count||0);
+      if(!Number.isSafeInteger(accountCount)||accountCount<1){
+        return {ok:false,response:json({ok:false,error:'AUTH_RATE_LIMIT_STATE_UNAVAILABLE',version:VERSION},503)};
+      }
+      if(accountCount>accountLimit){
+        await productionSafetySchema(env);
+        await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
+          .bind(crypto.randomUUID(),'AUTH_ACCOUNT_RATE_LIMIT','/api/auth/login',accountHash,'BLOCKED',JSON.stringify({limit:accountLimit,windowSeconds:accountWindowSeconds,scope:'pseudonymous_account'})).run();
+        const retry=Math.max(1,accountWindowSeconds-(now%accountWindowSeconds));
+        return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retry},429,{'retry-after':String(retry)})};
+      }
+    }
   }
   return {ok:true};
 }
-
 async function strictProductionAudit(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   const result=await productionConfigCheck(env);
