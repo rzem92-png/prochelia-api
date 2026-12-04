@@ -45,7 +45,8 @@ test("streaming request-body guard accepts exactly one mebibyte and reconstructs
     json: (payload, status) => new Response(JSON.stringify(payload), { status }),
     VERSION: "test",
     MAX_API_REQUEST_BODY_BYTES: 1024 * 1024,
-    Request
+    Request,
+    Headers
   });
   const bytes = new Uint8Array(1024 * 1024);
   const request = new Request("https://api.example.test/test", { method: "POST", body: bytes });
@@ -64,7 +65,8 @@ test("streaming request-body guard cancels a chunked body one byte over the cap"
     json: (payload, status) => new Response(JSON.stringify(payload), { status }),
     VERSION: "test",
     MAX_API_REQUEST_BODY_BYTES: 1024 * 1024,
-    Request
+    Request,
+    Headers
   });
   let cancelled = false;
   const stream = new ReadableStream({
@@ -91,7 +93,8 @@ test("declared oversized Content-Length is rejected before reading the body", as
     json: (payload, status) => new Response(JSON.stringify(payload), { status }),
     VERSION: "test",
     MAX_API_REQUEST_BODY_BYTES: 1024 * 1024,
-    Request
+    Request,
+    Headers
   });
   const request = new Request("https://api.example.test/test", {
     method: "POST",
