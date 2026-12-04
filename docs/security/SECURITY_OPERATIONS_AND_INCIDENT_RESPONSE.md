@@ -208,3 +208,28 @@ Any failed critical gate is NO-GO. A passing CI suite is evidence for its select
 This document is a design and operational gate. It does not mean that all listed controls are implemented, monitored, staffed, externally audited or certified. The repository's current session and payment findings remain subject to exact-head source review and real non-production evidence. No remote database migration, production deployment, production secret change or payment activation is authorized by this document.
 
 Production remains NO-GO until the evidence in section 9 is complete.
+
+## 11. Backup encryption implementation finding — migration required
+
+A source inspection of the current national backup helper in `src/index.js` found that `backupEncrypt(text, secret)` currently:
+- hashes the configured `BACKUP_ENCRYPTION_KEY` with SHA-256 and imports that digest directly as an AES-GCM key;
+- generates a fresh 96-bit random IV for each encrypted chunk;
+- serializes a version-1 envelope containing `v`, `alg`, `iv` and `data`;
+- does not include a per-backup salt, a wrapped per-backup data-encryption key, a KMS key identifier/version, or authenticated additional context binding the ciphertext to its backup run, table, tenant/scope and schema version.
+
+AES-256-GCM is an authenticated encryption primitive, but the current construction is not a managed envelope-encryption system. Its security and recoverability depend on the entropy, custody, availability and rotation of one configured secret. Rotation without preserving the old key can make retained backups unreadable. A copied secret can expose all backups encrypted under it. A random IV alone does not solve key custody or lifecycle.
+
+### Required migration — do not switch formats in place
+
+1. Inventory all backup writers, restore readers, verification jobs, historical v1 objects, key sources and retention periods.
+2. Keep a read-only v1 decrypt path for retained backups until their retention expires or they are safely re-encrypted and independently verified.
+3. Design a v2 envelope using a fresh random data-encryption key (DEK) per backup or bounded object set, AES-256-GCM with unique nonce, and KMS/HSM wrapping under a versioned key-encryption key (KEK).
+4. Authenticate context including environment, backup run ID, object/table, schema version, format version and intended jurisdiction; reject cross-context substitution.
+5. Store only the wrapped DEK and non-secret key/version metadata beside ciphertext. Never export plaintext keys to logs, CI artifacts, application responses or Nexus Supra.
+6. Implement controlled rotation, revocation, key recovery, cryptographic erasure and dual-control access. Test that old and new key versions can be restored according to policy.
+7. Test tampered ciphertext, IV, tag, wrapped key and context; wrong key; cross-object substitution; partial uploads; interrupted runs; replay; and restore from a clean isolated target.
+8. Require a verified restore drill and independent cryptographic review before promoting v2.
+
+### Current release implication
+
+The current v1 helper must not be described as quantum-resistant or as KMS-backed envelope encryption. Do not change the writer or delete/overwrite existing backups until the complete restore path, historical compatibility, key custody and rollback plan have been reviewed. Production remains NO-GO.
