@@ -175,7 +175,7 @@ export function correlateThreatEvents({ tenantId, events, now = Date.now() } = {
   return Object.freeze({
     ok: true,
     tenantId,
-    eventCount: events.length,
+    eventCount: safeEvents.length,
     window: earliest === null ? null : Object.freeze({
       from: new Date(earliest).toISOString(),
       to: new Date(latest).toISOString()
