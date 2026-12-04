@@ -271,10 +271,10 @@ test("manual finance entries cannot be tagged with a non-EUR currency when amoun
 
 test("finance append-only triggers are migration-owned and never created by Worker runtime schema helpers", () => {
   const start = source.indexOf("async function ensureFinanceWorkspaceSchema(env) {");
-  const end = source.indexOf("\\nfunction financeRoleAllowed", start);
+  const end = source.indexOf("\nfunction financeRoleAllowed", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
-  assert.doesNotMatch(body, /CREATE\\s+TRIGGER/i);
+  assert.doesNotMatch(body, /CREATE\s+TRIGGER/i);
   assert.match(body, /CREATE TABLE IF NOT EXISTS finance_workspace_entries/);
 });
