@@ -6,6 +6,10 @@ on:
       - "src/**"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
+      - ".github/workflows/deploy-supra-preview-manual.yml"
+      - ".github/workflows/preview-directory-e2e-acceptance.yml"
+      - "tests/preview-remote-mutation-workflow-hardstop.test.mjs"
+      - "tests/preview-e2e-workflow.test.mjs"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
   push:
@@ -34,10 +38,12 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
-      - name: Lint guarded Preview deployment workflow
+      - name: Test remote Preview mutation hard stops
+        run: node --test tests/preview-remote-mutation-workflow-hardstop.test.mjs tests/preview-e2e-workflow.test.mjs
+      - name: Lint guarded Preview workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
+          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/deploy-supra-preview-manual.yml .github/workflows/preview-directory-e2e-acceptance.yml
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
       - name: Wrangler bundle validation only (no deploy)
