@@ -4814,3 +4814,24 @@ handle = async function(request,env){
     return json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500);
   }
 };
+
+// Apply defense-in-depth response headers at the outermost Worker boundary so
+// early denials, rate-limit responses, diagnostics and normal routes all share
+// the same baseline. HSTS is emitted only for HTTPS requests.
+const __procheliaResponseSecurityHandle = handle;
+handle = async function(request, env) {
+  const response = await __procheliaResponseSecurityHandle(request, env);
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('X-Permitted-Cross-Domain-Policies', 'none');
+  if (new URL(request.url).protocol === 'https:') {
+    headers.set('Strict-Transport-Security', 'max-age=31536000');
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+};
