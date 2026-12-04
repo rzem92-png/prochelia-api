@@ -1,0 +1,75 @@
+# BELYBUZ — Session lifecycle security and implementation gates
+
+Status: security specification and audit evidence only. This document does not claim that idle expiry, session rotation, device binding, or global revocation are implemented.
+
+## 1. Audited baseline
+
+At the audited branch snapshot (parent commit `5bdfc7ed2570ec2ff7d69189f4a4c1bfae20ccde`):
+
+- Session bearer tokens are generated from 32 random bytes.
+- The database stores a SHA-256 digest of the token, not the bearer token.
+- The cookie is HttpOnly, Secure, SameSite=Lax, Path=/, with a seven-day Max-Age.
+- The database session row has `id`, `user_id`, `token_hash`, `expires_at`, and `created_at`.
+- Authentication checks the absolute expiry and active user status.
+- Logout deletes the current token digest.
+- Expired sessions are cleaned for a user at successful login.
+- Duplicate session cookies are rejected by the parser in the preceding security change.
+
+Observed gaps to close before production: no idle timeout or last-activity tracking; no explicit revocation timestamp/reason; no session-family rotation/reuse detection; no audited all-device revocation workflow; and no demonstrated periodic global expired-session cleanup. The canonical Preview bootstrap shown in the audit also does not declare a foreign key or explicit index for `sessions.user_id`. Verify every deployed schema lineage before changing it.
+
+## 2. Required session lifecycle
+
+Implement only through a reviewed additive migration and compatible code rollout:
+
+1. Preserve the existing seven-day absolute expiry as a hard upper bound; add a separately configurable idle expiry with a conservative initial policy (for example 30 minutes for privileged roles and 12 hours for ordinary users, subject to product/legal review).
+2. Record `last_seen_at` and update it with throttling (not on every request) to avoid a write amplification/DoS vector. Use an atomic conditional update so concurrent requests cannot extend an already expired or revoked session.
+3. Add `revoked_at` and a bounded `revocation_reason_code`; never store secrets, raw tokens, or unnecessary personal data in audit metadata.
+4. Rotate the session after authentication and privilege elevation. If refresh-token semantics are introduced, store only keyed/hash digests, rotate atomically, detect reuse, and revoke the entire token family on reuse.
+5. Provide an authenticated “revoke all sessions” action for account recovery and security response. Require recent re-authentication and stronger step-up authentication for privileged roles.
+6. Revoke sessions when an account is disabled, credentials are reset, MFA is reset, or a material role/permission change occurs.
+7. Keep cookie flags HttpOnly, Secure, SameSite=Lax (or stricter where compatible), host-only, and Path=/; do not expose bearer tokens to JavaScript or URLs.
+8. Enforce CSRF protections on cookie-authenticated state changes, including Origin and Fetch Metadata checks; test legitimate same-origin and non-browser API clients separately.
+9. Add a scheduled, bounded cleanup process for expired/revoked rows. Cleanup must be idempotent, rate-limited, observable, and safe under retries.
+
+## 3. Migration and compatibility gates
+
+- Inventory all active migration directories, canonical Preview snapshots, test fixtures, and deployment manifests before choosing a migration number.
+- Keep production and Preview migration sequences coherent; never execute a remote migration as part of this work.
+- Add indexes only after examining query plans and D1 write costs. Candidate index: `(user_id, expires_at)`; uniqueness of `token_hash` must remain enforced.
+- Do not add a foreign key until historical orphan rows and every schema lineage have been checked. If added, test D1/SQLite enforcement and delete semantics explicitly.
+- Test upgrade from each supported existing schema, clean install, repeated migration, rollback/recovery strategy, and mixed-version rollout.
+- Do not invalidate all existing sessions unexpectedly during rollout. Define a compatibility window and explicit revocation policy.
+- Never log cookie values, raw bearer tokens, password hashes, HMAC peppers, encryption keys, or authorization headers.
+
+## 4. Required adversarial tests
+
+- Expired absolute and idle sessions are rejected at boundary times.
+- Revoked sessions remain rejected even when a client replays a previously valid cookie.
+- Concurrent activity and revocation cannot resurrect a session.
+- Rotation is atomic; concurrent refresh attempts cannot create two valid descendants.
+- Reuse of a rotated token revokes its family and emits a redacted security event.
+- Disabled users, password resets, MFA resets, and role changes invalidate the intended sessions.
+- Duplicate, malformed, oversized, percent-encoded, and shadowed cookies fail closed.
+- Cross-site POST/PUT/PATCH/DELETE attempts are rejected; same-origin and explicitly supported API clients continue to work.
+- Session lookup and cleanup remain tenant-independent and cannot disclose whether another user's token exists.
+- Rate limits protect login, refresh, recovery, and revoke-all endpoints without locking out unrelated users.
+- Every test runs against the exact PR head SHA in CI.
+
+## 5. Encryption and post-quantum readiness
+
+- Keep TLS protection, storage encryption, and application-level end-to-end encryption distinct in design and claims.
+- Classify data first. Use provider-managed encryption at rest as a baseline, not as proof of end-to-end confidentiality.
+- For sensitive application payloads, require envelope encryption with authenticated encryption (for example AES-256-GCM), unique nonces, authenticated context binding tenant/object/schema/version, and strict key versioning.
+- Data-encryption keys must be wrapped by a managed KMS/HSM-controlled key-encryption key. Keys must never be stored beside ciphertext, exposed to the AI model, or embedded in source code.
+- Define rotation, revocation, backup/restore, access separation, and cryptographic erasure before rollout.
+- Build a crypto-agility interface and versioned ciphertext envelope. Do not invent a home-grown hybrid KEM or claim application-level post-quantum protection.
+- Adopt ML-KEM/ML-DSA only through reviewed, maintained implementations and supported platform primitives. Verify negotiated TLS groups from telemetry; edge TLS does not automatically make stored data or application payloads post-quantum.
+- Maintain a migration plan for “harvest now, decrypt later” sensitive data, including retention minimization and re-encryption strategy.
+
+## 6. Nexus Supra authority boundary
+
+Nexus Supra may monitor security signals, correlate redacted events, recommend mitigations, and prepare change proposals. It must not receive raw session tokens, passwords, signing keys, KMS key material, or unrestricted database/network access. Its tools must be default-deny and tenant-scoped. Revocation of sessions, key rotation, permission changes, financial actions, and deployment require separately authorized, action-bound human approval and tamper-evident audit evidence. A kill switch and independent human override are mandatory.
+
+## 7. Release decision
+
+Production remains NO-GO until the code, migrations, adversarial tests, D1 restore drill, key custody, incident response, tenant isolation, legal/privacy review, and independent security review are complete. This specification is a checklist, not evidence that these controls have already been implemented.
