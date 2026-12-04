@@ -75,6 +75,7 @@ export function correlateThreatEvents({ tenantId, events, now = Date.now() } = {
   let critical = false;
   let earliest = null;
   let latest = null;
+  const seenEventIds = new Set();
 
   for (const inputEvent of events) {
     const event = snapshotRecord(inputEvent, [
@@ -85,6 +86,8 @@ export function correlateThreatEvents({ tenantId, events, now = Date.now() } = {
     if (typeof event.eventId !== "string" || event.eventId.length < 1 || event.eventId.length > 128) {
       return Object.freeze({ ok: false, error: "EVENT_ID_INVALID" });
     }
+    if (seenEventIds.has(event.eventId)) return Object.freeze({ ok: false, error: "EVENT_ID_DUPLICATE" });
+    seenEventIds.add(event.eventId);
     if (event.tenantId !== tenantId) {
       return Object.freeze({ ok: false, error: "CROSS_TENANT_EVENT_REJECTED" });
     }
