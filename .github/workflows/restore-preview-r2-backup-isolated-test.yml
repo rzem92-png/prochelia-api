@@ -153,7 +153,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name;" --json > "$RUNNER_TEMP/pre-restore.json"
+          npx --yes wrangler@4.171.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name;" --json > "$RUNNER_TEMP/pre-restore.json"
           jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/pre-restore.json" >/dev/null || {
             echo "::error::Isolated restore database is not empty. No remote write performed."
             exit 1
@@ -168,7 +168,7 @@ jobs:
           test "$RESTORE_DB_ID" = "3caebbc6-982a-4562-96a7-e509185e9e9a"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
+          npx --yes wrangler@4.171.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
           echo "SQL restored only to prochelia-r2-restore-validation-2026-11."
 
       - name: Verify restored D1 integrity, foreign keys, tables and migration inventory
@@ -177,11 +177,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
+          npx --yes wrangler@4.171.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
           jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed."; exit 1; }
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
+          npx --yes wrangler@4.171.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
           jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed."; exit 1; }
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
+          npx --yes wrangler@4.171.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
           jq -e '[.. | objects | select(has("results")) | .results[]? | select(.table_count > 0 and .migration_count > 0)] | any' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty."; exit 1; }
           echo "SUCCESS: isolated D1 restore passed quick_check, foreign_key_check and non-empty schema/migration inventory."
           cat "$RUNNER_TEMP/inventory.json" >> "$GITHUB_STEP_SUMMARY"
