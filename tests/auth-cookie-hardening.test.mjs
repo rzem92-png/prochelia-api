@@ -55,3 +55,45 @@ test("session resolver rejects expired sessions and inactive accounts", () => {
   assert.match(body, /if \(row\.status !== 'active'\) return null/);
   assert.match(body, /s\.token_hash = \?/);
 });
+
+
+test("cookie-authenticated mutations require an explicit trusted Origin", () => {
+  const start = source.indexOf("function securityOriginAllowed(request,env){");
+  const end = source.indexOf("\n}\n", start);
+  assert.notEqual(start, -1, "securityOriginAllowed must exist");
+  assert.notEqual(end, -1, "securityOriginAllowed must be complete");
+  const body = source.slice(start, end + 3);
+  const isMutatingMethod = method => ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+  const clean = value => typeof value === "string" ? value.trim() : "";
+  const check = runInNewContext(`(${body})`, {
+    isMutatingMethod,
+    clean,
+    getCookie,
+    SESSION_COOKIE: "prochelia_session"
+  });
+  const req = (method, origin, cookie) => ({
+    method,
+    headers: {
+      get(name) {
+        const key = name.toLowerCase();
+        if (key === "origin") return origin;
+        if (key === "cookie") return cookie;
+        return null;
+      }
+    }
+  });
+  const env = { CORS_ORIGIN: "https://app.example.test, https://admin.example.test" };
+  assert.equal(check(req("POST", "https://app.example.test", "prochelia_session=abc"), env), true);
+  assert.equal(check(req("POST", "https://evil.example", "prochelia_session=abc"), env), false);
+  assert.equal(check(req("POST", null, "prochelia_session=abc"), env), false);
+  assert.equal(check(req("POST", null, null), env), true);
+  assert.equal(check(req("POST", "https://app.example.test", "prochelia_session=abc"), {}), false);
+  assert.equal(check(req("GET", "https://evil.example", "prochelia_session=abc"), env), false);
+});
+
+test("origin rejection runs before persistent rate limiting", () => {
+  const guard = source.indexOf("if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env))");
+  const limiter = source.indexOf("const rate=await productionRateLimit(request,env)", guard);
+  assert.notEqual(guard, -1, "mutating Origin guard must exist");
+  assert.ok(limiter > guard, "Origin guard must run before rate-limit database access");
+});
