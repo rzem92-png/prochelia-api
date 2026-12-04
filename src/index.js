@@ -4208,7 +4208,7 @@ async function handle(request,env){
     headers.set('referrer-policy','no-referrer');
     headers.set('permissions-policy','geolocation=(self),camera=(),microphone=()');
     headers.set('cache-control','no-store');
-    if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
+    if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   } catch(error) {
     return json({ok:false,error:'INTERNAL_ERROR',version:VERSION},500);
