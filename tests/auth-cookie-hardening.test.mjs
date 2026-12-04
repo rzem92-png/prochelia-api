@@ -71,19 +71,24 @@ test("cookie-authenticated mutations require an explicit trusted Origin", () => 
     getCookie,
     SESSION_COOKIE: "prochelia_session"
   });
-  const req = (method, origin, cookie) => ({
+  const req = (method, origin, cookie, fetchSite = null) => ({
     method,
     headers: {
       get(name) {
         const key = name.toLowerCase();
         if (key === "origin") return origin;
         if (key === "cookie") return cookie;
+        if (key === "sec-fetch-site") return fetchSite;
         return null;
       }
     }
   });
   const env = { CORS_ORIGIN: "https://app.example.test, https://admin.example.test" };
   assert.equal(check(req("POST", "https://app.example.test", "prochelia_session=abc"), env), true);
+  assert.equal(check(req("POST", "https://app.example.test", "prochelia_session=abc", "cross-site"), env), false);
+  assert.equal(check(req("POST", "https://app.example.test", "prochelia_session=abc", "same-origin"), env), true);
+  assert.equal(check(req("POST", "https://app.example.test", "prochelia_session=abc", "same-site"), env), true);
+  assert.equal(check(req("POST", "https://app.example.test", null, "cross-site"), env), false);
   assert.equal(check(req("POST", "https://evil.example", "prochelia_session=abc"), env), false);
   assert.equal(check(req("POST", null, "prochelia_session=abc"), env), false);
   assert.equal(check(req("POST", null, null), env), true);
