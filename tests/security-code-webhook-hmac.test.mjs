@@ -45,3 +45,28 @@ test("sender requires HTTPS, disables redirects, and does not use the legacy sec
   assert.match(implementation, /idempotency-key/);
   assert.doesNotMatch(implementation, /sha256Base64url\(secret \+ '\.' \+ body\)/);
 });
+
+
+test("security-code webhook sender requires an exact DNS hostname allowlist", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function deliverSecurityCodes(env, payload) {");
+  const end = source.indexOf("\n}\n", start);
+  const implementation = source.slice(start, end);
+  assert.match(implementation, /SECURITY_CODE_WEBHOOK_HOSTS/);
+  assert.match(implementation, /allowlist\.includes\(hostname\)/);
+  assert.match(implementation, /validDnsName/);
+  assert.match(implementation, /ipLiteral/);
+  assert.match(implementation, /forbiddenLocal/);
+  assert.match(implementation, /redirect:'error'/);
+});
+
+test("webhook allowlist is exact and does not permit wildcard or suffix matching", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function deliverSecurityCodes(env, payload) {");
+  const end = source.indexOf("\n}\n", start);
+  const implementation = source.slice(start, end);
+  assert.match(implementation, /!allowlist\.includes\(hostname\)/);
+  assert.doesNotMatch(implementation, /hostname\.endsWith\([^)]*allowlist|allowlist\.some\([^)]*endsWith/);
+});
