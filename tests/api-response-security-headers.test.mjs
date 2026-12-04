@@ -42,10 +42,12 @@ test("outer API middleware hardens every early and normal response path", () => 
     "__procheliaProductionSafetyHandle",
     "PRODUCTION_SAFETY_ERROR"
   ]) {
-    const index = wrapper.indexOf(marker);
+    const index = wrapper.lastIndexOf(marker);
     assert.notEqual(index, -1, `missing response path ${marker}`);
-    const before = wrapper.slice(Math.max(0, index - 180), index + 220);
-    assert.ok(before.includes("applyApiSecurityHeaders"), `response path not hardened: ${marker}`);
+    const returnIndex = wrapper.lastIndexOf("return", index);
+    assert.ok(returnIndex >= 0, `missing return for ${marker}`);
+    const returnExpression = wrapper.slice(returnIndex, index + marker.length);
+    assert.ok(returnExpression.includes("applyApiSecurityHeaders"), `response path not hardened: ${marker}`);
   }
 });
 
