@@ -37,7 +37,7 @@ test("mission code verification requires presence recorded within the five-minut
 
 test("persistent rate limiting increments atomically under concurrent requests", () => {
   const start = source.indexOf("async function productionRateLimit(request,env)");
-  const end = source.indexOf("\\nasync function strictProductionAudit", start + 1);
+  const end = source.indexOf("\nasync function strictProductionAudit", start + 1);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
@@ -50,7 +50,7 @@ test("persistent rate limiting increments atomically under concurrent requests",
 
 test("cookie-authenticated writes without Origin are rejected", () => {
   const start = source.indexOf("function securityOriginAllowed(request,env)");
-  const end = source.indexOf("\\n\\n", start + 1);
+  const end = source.indexOf("\n\\n", start + 1);
   assert.notEqual(start, -1);
   const body = source.slice(start, end);
   assert.match(body, /const mutating=isMutatingMethod\\(request\\.method\\)/);
@@ -73,7 +73,7 @@ test("login and bootstrap use stricter per-IP rate limits than general writes", 
 
 test("browser writes require an explicit CORS_ORIGIN allowlist with no legacy fallback", () => {
   const start = source.indexOf("function securityOriginAllowed(request,env)");
-  const end = source.indexOf("\\n\\n", start + 1);
+  const end = source.indexOf("\n\\n", start + 1);
   assert.notEqual(start, -1);
   const body = source.slice(start, end);
   assert.match(body, /if\\(!configured\\) return false/);
