@@ -3510,6 +3510,50 @@ async function processBackgroundJobs(request,env) {
   return json({ok:true,version:VERSION,processed:results.length,results});
 }
 
+const MAX_API_REQUEST_BODY_BYTES = 1024 * 1024;
+
+async function boundApiRequestBody(request) {
+  if (!isMutatingMethod(request.method) || !request.body) return {ok:true,request};
+  const declared=request.headers.get('content-length');
+  if (declared !== null) {
+    if (!/^\d+$/.test(declared)) return {ok:false,response:json({ok:false,error:'INVALID_CONTENT_LENGTH',version:VERSION},400)};
+    if (Number(declared) > MAX_API_REQUEST_BODY_BYTES) return {ok:false,response:json({ok:false,error:'REQUEST_BODY_TOO_LARGE',version:VERSION},413)};
+  }
+  const reader=request.body.getReader();
+  const chunks=[];
+  let total=0;
+  try {
+    while (true) {
+      const part=await reader.read();
+      if (part.done) break;
+      total+=part.value.byteLength;
+      if (total > MAX_API_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return {ok:false,response:json({ok:false,error:'REQUEST_BODY_TOO_LARGE',version:VERSION},413)};
+      }
+      chunks.push(part.value);
+    }
+  } catch {
+    return {ok:false,response:json({ok:false,error:'REQUEST_BODY_READ_FAILED',version:VERSION},400)};
+  }
+  const bytes=new Uint8Array(total);
+  let offset=0;
+  for (const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.byteLength; }
+  try {
+    const headers=new Headers(request.headers);
+    headers.delete('content-length');
+    return {ok:true,request:new Request(request.url,{
+      method:request.method,
+      headers,
+      body:bytes,
+      redirect:request.redirect,
+      signal:request.signal
+    })};
+  } catch {
+    return {ok:false,response:json({ok:false,error:'REQUEST_BODY_RECONSTRUCTION_FAILED',version:VERSION},400)};
+  }
+}
+
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
 function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
@@ -4138,7 +4182,7 @@ async function handleCommercialRecruitment(request,env){
 
 async function handle(request,env){
   try {
-    if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return applyApiSecurityHeaders(json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403),request);
     const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
@@ -4803,6 +4847,22 @@ async function strictProductionAudit(request,env){
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+function applyApiSecurityHeaders(response,request){
+  const headers=new Headers(response.headers);
+  headers.set('x-content-type-options','nosniff');
+  headers.set('x-frame-options','DENY');
+  headers.set('referrer-policy','no-referrer');
+  headers.set('permissions-policy','geolocation=(),camera=(),microphone=()');
+  headers.set('cache-control','no-store');
+  headers.set('x-permitted-cross-domain-policies','none');
+  headers.set('cross-origin-opener-policy','same-origin');
+  headers.set('cross-origin-resource-policy','same-origin');
+  try {
+    if(new URL(request.url).protocol==='https:') headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
+  } catch {}
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -4817,32 +4877,35 @@ handle = async function(request,env){
     // This keeps forbidden cross-origin writes a deterministic 403 even when
     // the database is unavailable, instead of masking them as a generic 500.
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
-      return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+      return applyApiSecurityHeaders(json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403),request);
     }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
-      if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
-      return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
+      if (preflightMethod !== 'POST') return applyApiSecurityHeaders(json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'}),request);
+      return applyApiSecurityHeaders(json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403),request);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
-      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});
+      return applyApiSecurityHeaders(json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'}),request);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod === 'HEAD') {
       const response = await __procheliaProductionSafetyHandle(new Request(request.url,{method:'GET',headers:request.headers}),env);
-      return new Response(null,{status:response.status,headers:response.headers});
+      return applyApiSecurityHeaders(new Response(null,{status:response.status,headers:response.headers}),request);
     }
+    const boundedBody=await boundApiRequestBody(request);
+    if(!boundedBody.ok) return applyApiSecurityHeaders(boundedBody.response,request);
+    request=boundedBody.request;
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
     if (isMutatingMethod(preflightMethod) && !env?.DB) {
-      return json({ok:false,error:'DATABASE_UNAVAILABLE',database:false,version:VERSION},503);
+      return applyApiSecurityHeaders(json({ok:false,error:'DATABASE_UNAVAILABLE',database:false,version:VERSION},503),request);
     }
     const rate=await productionRateLimit(request,env);
-    if(!rate.ok) return rate.response;
+    if(!rate.ok) return applyApiSecurityHeaders(rate.response,request);
     const u=new URL(request.url);
-    if(u.pathname==='/api/system/final-audit' && request.method==='GET') return strictProductionAudit(request,env);
-    if(u.pathname==='/api/system/production-check' && request.method==='GET') return strictProductionAudit(request,env);
-    return __procheliaProductionSafetyHandle(request,env);
+    if(u.pathname==='/api/system/final-audit' && request.method==='GET') return applyApiSecurityHeaders(await strictProductionAudit(request,env),request);
+    if(u.pathname==='/api/system/production-check' && request.method==='GET') return applyApiSecurityHeaders(await strictProductionAudit(request,env),request);
+    return applyApiSecurityHeaders(await __procheliaProductionSafetyHandle(request,env),request);
   }catch(e){
-    return json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500);
+    return applyApiSecurityHeaders(json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500),request);
   }
 };
