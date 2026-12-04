@@ -60,7 +60,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --no-save --no-audit --no-fund wrangler@4
+          npm install --no-save --no-audit --no-fund wrangler@4.171.0
           ./node_modules/.bin/wrangler --version
 
       - name: Comparer les tables et les nombres de lignes en lecture seule
