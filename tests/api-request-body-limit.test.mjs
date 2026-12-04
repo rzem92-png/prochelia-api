@@ -30,7 +30,8 @@ test("the size guard is restricted to mutating methods and preserves non-mutatin
   const end = source.indexOf("\n}\n", start);
   const body = source.slice(start, end);
   assert.match(body, /!isMutatingMethod\(request\.method\) \|\| !request\.body/);
-  assert.match(body, /new Request\(request\.url,\{/);\n  assert.match(body, /headers\.delete\('content-length'\)/);
+  assert.match(body, /new Request\(request\.url,\{/);
+  assert.match(body, /headers\.delete\('content-length'\)/);
 });
 
 
