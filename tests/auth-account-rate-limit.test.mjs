@@ -34,7 +34,7 @@ test("login account pseudonym rejects missing/weak pepper and invalid email", as
 test("production login limiter combines atomic IP and HMAC account buckets and fails closed without pepper", async () => {
   const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   const start = source.indexOf("async function productionRateLimit(request,env){");
-  const end = source.indexOf("\n}\n\nasync function strictProductionAudit", start);
+  const end = source.indexOf("\n}\nasync function strictProductionAudit", start);
   assert.notEqual(start, -1);
   assert.ok(end > start);
   const implementation = source.slice(start, end);
