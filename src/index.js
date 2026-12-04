@@ -3540,7 +3540,15 @@ async function boundApiRequestBody(request) {
   let offset=0;
   for (const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.byteLength; }
   try {
-    return {ok:true,request:new Request(request,{body:bytes})};
+    const headers=new Headers(request.headers);
+    headers.delete('content-length');
+    return {ok:true,request:new Request(request.url,{
+      method:request.method,
+      headers,
+      body:bytes,
+      redirect:request.redirect,
+      signal:request.signal
+    })};
   } catch {
     return {ok:false,response:json({ok:false,error:'REQUEST_BODY_RECONSTRUCTION_FAILED',version:VERSION},400)};
   }
