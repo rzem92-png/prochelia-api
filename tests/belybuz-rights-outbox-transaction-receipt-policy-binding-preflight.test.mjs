@@ -88,7 +88,7 @@ test("a policy snapshot with an exactly 120-second validity interval is accepted
  x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
  x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
  const r=await preflight(x);
- assert.equal(r.outcome,"receipt_policy_binding_candidate");
+ assert.equal(r.outcome,"receipt_policy_binding_candidate",JSON.stringify(r));
  assert.equal(r.policySnapshotFreshCandidate,true);
  assert.equal(r.policyCurrent,false);
  assert.equal(r.issuerAuthorized,false);
