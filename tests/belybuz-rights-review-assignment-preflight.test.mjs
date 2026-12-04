@@ -85,3 +85,34 @@ test("never upgrades a shape-only candidate into review or fulfilment authority"
   const result = creatorDataRightsReviewAssignmentPreflight(completeRoot());
   assert.deepEqual(result, { outcome: "blocked", code: "SHAPE_INVALID" });
 });
+
+test("blocks nested records with unexpected keys or non-plain prototypes", () => {
+  assertBlocked(completeRoot({ request: { unexpected: true } }), "SHAPE_INVALID");
+  assertBlocked(completeRoot({ request: Object.assign(Object.create({ inherited: true }), {}) }), "SHAPE_INVALID");
+});
+
+test("blocks nested accessors without invoking them", () => {
+  const request = {};
+  Object.defineProperty(request, "requestId", {
+    enumerable: true,
+    get() {
+      throw new Error("nested getter must not execute");
+    }
+  });
+  assertBlocked(completeRoot({ request }), "SHAPE_INVALID");
+});
+
+test("blocks nested proxy reflection traps without throwing", () => {
+  const request = new Proxy({}, {
+    ownKeys() {
+      throw new Error("nested hostile ownKeys");
+    }
+  });
+  assertBlocked(completeRoot({ request }), "SHAPE_INVALID");
+});
+
+test("rejects malformed numeric clocks and counts before any authority is granted", () => {
+  for (const nowMs of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    assertBlocked(completeRoot({ nowMs }), "IDENTITY_TIME_OR_FINGERPRINT_INVALID");
+  }
+});
