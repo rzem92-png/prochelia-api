@@ -53,7 +53,8 @@ test("cookie-authenticated writes without Origin are rejected", () => {
   const end = source.indexOf("\n\n", start + 1);
   assert.notEqual(start, -1);
   const body = source.slice(start, end);
-  assert.match(body, /if\(!origin\) return !\(isMutatingMethod\(request\.method\) && !!getCookie\(request,SESSION_COOKIE\)\)/);
+  assert.match(body, /const mutating=isMutatingMethod\(request\.method\)/);
+  assert.match(body, /if\(!origin\) return !\(mutating && !!getCookie\(request,SESSION_COOKIE\)\)/);
 });
 
 test("rate-limit identity never trusts a client-supplied X-Forwarded-For fallback", () => {
