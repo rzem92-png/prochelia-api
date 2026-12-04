@@ -1,3 +1,8 @@
+/**
+ * Pure product catalogue only: no route, persistence, payment or payout behavior.
+ * The audience option is a presentation selector, NOT an authorization check.
+ * Any caller exposing internal_preview must enforce server-side role and tenant access.
+ */
 const concepts = [
   {
     id: "TIME",
