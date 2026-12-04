@@ -31,9 +31,9 @@ test("oversized webhook bodies fail before any schema initialization or event pe
 });
 
 test("bounded reader accepts a valid small UTF-8 payload", async () => {
-  const request = new Request("https://example.test/webhook", { method:"POST", body:"{\\"ok\\":true}" });
+  const request = new Request("https://example.test/webhook", { method:"POST", body:'{"ok":true}' });
   const result = await readWebhookBodyLimited(request);
-  assert.deepEqual(result, {ok:true,raw:"{\\"ok\\":true}"});
+  assert.deepEqual(result, {ok:true,raw:'{"ok":true}'});
 });
 
 test("bounded reader rejects a declared oversized body without consuming it", async () => {
