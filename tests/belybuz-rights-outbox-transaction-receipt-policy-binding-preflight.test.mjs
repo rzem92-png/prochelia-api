@@ -39,3 +39,30 @@ test("policy fingerprint and expected tuple mismatches are rejected",async()=>{l
 test("signer policy and tenant/event/consumer/issuer bindings are mandatory",async()=>{let x=await build();x.receiptInput.signerSnapshot.policyFingerprint="d".repeat(64);assert.equal((await preflight(x)).code,"SIGNER_POLICY_BINDING_INVALID");x=await build();x.policySnapshot.tenantId="tenant-other";x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;assert.equal((await preflight(x)).code,"SIGNER_POLICY_BINDING_INVALID")});
 test("hostile policy accessors are rejected without invoking getters",async()=>{const x=await build();let touched=0;Object.defineProperty(x.policySnapshot,"policyId",{enumerable:true,configurable:true,get(){touched++;return "policy-1"}});const r=await preflight(x);assert.equal(r.outcome,"blocked");assert.equal(touched,0)});
 test("hostile root and nested receipt input proxies fail closed",async()=>{const x=await build();const root=new Proxy(x,{ownKeys(){throw Error("trap")}});assert.equal((await preflight(root)).code,"INPUT_SHAPE");const y=await build();y.receiptInput=new Proxy(y.receiptInput,{ownKeys(){throw Error("nested trap")}});assert.equal((await preflight(y)).code,"RECEIPT_INPUT_SHAPE_INVALID")});
+
+test("policy snapshots reject stale observations beyond the bounded freshness window",async()=>{
+ const x=await build();
+ x.policySnapshot.observedAtMs=900;
+ x.policySnapshot.snapshotExpiresAtMs=2101;
+ x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
+ x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
+ assert.equal((await preflight(x)).code,"POLICY_STALE_OR_EXPIRED");
+});
+test("policy issuer, event and consumer must each match the signed-key scope",async()=>{
+ for(const field of ["issuer","eventId","consumer"]){
+  const x=await build();
+  x.policySnapshot[field]="other-"+field;
+  x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
+  Object.assign(x.expectedPolicy,{policyFingerprint:x.policySnapshot.policyFingerprint});
+  assert.equal((await preflight(x)).code,"SIGNER_POLICY_BINDING_INVALID",field);
+ }
+});
+test("policy snapshots reject unexpected own fields and unsafe numeric clocks",async()=>{
+ let x=await build();
+ x.policySnapshot.extra="unexpected";
+ assert.equal((await preflight(x)).code,"POLICY_SHAPE_INVALID");
+ x=await build();
+ x.nowMs=Number.MAX_SAFE_INTEGER+1;
+ x.receiptInput.nowMs=x.nowMs;
+ assert.equal((await preflight(x)).code,"POLICY_VALUE_INVALID");
+});
