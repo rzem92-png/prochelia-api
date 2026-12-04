@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-test("isolated local Worker supports ML-KEM-768 and ML-DSA-44 operations", async () => {
+test("isolated local Worker supports ML-KEM-768 and ML-DSA-44 operations", { timeout: 75000 }, async () => {
   const port = 8791;
   const endpoint = `http://127.0.0.1:${port}/self-test`;
   const child = spawn("npx", [
@@ -38,7 +38,7 @@ test("isolated local Worker supports ML-KEM-768 and ML-DSA-44 operations", async
         throw new Error(`Local Wrangler exited early. Output: ${output}`);
       }
       try {
-        response = await fetch(endpoint);
+        response = await fetch(endpoint, { signal: AbortSignal.timeout(2000) });
         if (response.status !== 404) break;
       } catch {
         // The local Worker is still starting.
