@@ -148,20 +148,26 @@ async function verifyPassword(password, stored) {
 
 function getCookie(request, name) {
   const raw = request.headers.get('cookie') || '';
+  let found = false;
+  let value = null;
   for (const part of raw.split(';')) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
     if (key !== name) continue;
+    // Duplicate credential cookies are ambiguous across proxies/frameworks.
+    // Fail closed rather than allowing cookie-shadowing/parser differentials.
+    if (found) return null;
+    found = true;
     // Cookie headers are attacker-controlled. A malformed percent escape must
     // be treated as an invalid credential, never allowed to throw through auth.
     try {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      value = decodeURIComponent(part.slice(idx + 1).trim());
     } catch {
       return null;
     }
   }
-  return null;
+  return found ? value : null;
 }
 
 function sessionCookie(token, maxAge = SESSION_TTL_SECONDS) {

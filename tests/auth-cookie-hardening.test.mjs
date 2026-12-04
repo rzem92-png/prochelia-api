@@ -27,6 +27,11 @@ test("missing session cookie remains unauthenticated", () => {
   assert.equal(getCookie(request("other=x"), "prochelia_session"), null);
 });
 
+test("duplicate session cookies fail closed instead of selecting parser-dependent value", () => {
+  assert.equal(getCookie(request("prochelia_session=first; prochelia_session=second"), "prochelia_session"), null);
+  assert.equal(getCookie(request("other=x; prochelia_session=first; prochelia_session=second"), "prochelia_session"), null);
+});
+
 test("session cookie is host-scoped, HttpOnly, Secure and SameSite=Lax", () => {
   const start = source.indexOf("function sessionCookie(token, maxAge = SESSION_TTL_SECONDS) {");
   const end = source.indexOf("\n}\n", start);
