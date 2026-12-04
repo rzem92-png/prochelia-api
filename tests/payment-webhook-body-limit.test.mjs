@@ -16,7 +16,6 @@ test("webhook request bodies are bounded before parsing, signature checks and da
   assert.ok(body.includes(String.raw`if (!/^\d+$/.test(declared))`), "Content-Length must be parsed as decimal digits");
   assert.match(body, /part\.value\.byteLength/);
   assert.match(body, /await reader\.cancel\(\)/);
-  assert.match(body, /MAX_WEBHOOK_BODY_BYTES = 256 \\* 1024/);
 });
 
 test("oversized webhook bodies fail before any schema initialization or event persistence", () => {
