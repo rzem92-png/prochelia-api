@@ -6,34 +6,57 @@ Status: architecture and acceptance requirements only. This document does **not*
 
 Protect confidentiality, integrity, authenticity, availability, and recoverability of customer, worker, company, identity, operational, financial, and audit data against current attacks and plausible future cryptanalytic capabilities, including store-now-decrypt-later collection. No system can honestly promise to be "unbreakable" or immune to every future attack. The objective is layered, independently testable risk reduction and safe migration.
 
-## Cryptographic baseline and post-quantum direction
+## Cryptographic standards and design
 
-1. **Do not invent cryptography.** Use only maintained, independently reviewed implementations and provider-supported protocols. Never implement primitives, key exchange, signature verification, nonce generation, or certificate parsing in application code.
-2. **Hybrid transport first.** Require modern TLS 1.3 where supported; evaluate provider-supported hybrid post-quantum key establishment (classical + NIST-standardized ML-KEM) at the edge/origin and between internal services. Verify actual negotiated groups in production telemetry before claiming protection. A browser-to-edge PQ handshake alone does not prove every downstream hop is PQ protected.
+1. **Do not invent cryptography.** Use maintained, independently reviewed implementations and provider-supported protocols. Never implement primitives, key exchange, signature verification, nonce generation, or certificate parsing in application code.
+2. **Hybrid transport first.** Require modern TLS 1.3 where supported; evaluate provider-supported hybrid post-quantum key establishment (classical + NIST-standardized ML-KEM) at the edge/origin and between internal services. Verify actual negotiated groups per hop before claiming protection. A browser-to-edge PQ handshake alone does not prove every downstream hop is PQ protected.
 3. **NIST standards mapping.**
-   - FIPS 203 ML-KEM is a key-encapsulation mechanism, not a bulk data-encryption algorithm.
-   - FIPS 204 ML-DSA and FIPS 205 SLH-DSA are signature families for future signing and verification use cases.
-   - Select parameter sets, libraries, formats, and interoperability profiles only after provider/runtime support, performance, key custody, and independent review are established.
-4. **Symmetric data protection.** For application-level envelope encryption, prefer authenticated encryption such as AES-256-GCM (or an approved provider-supported equivalent), unique nonces, authenticated context binding, and independently managed data-encryption keys (DEKs). Use a key-encryption key (KEK) in a managed KMS/HSM where available. Do not store plaintext keys in D1, R2, logs, source control, build artifacts, or AI context.
-5. **Crypto-agility.** Every encrypted object must carry a versioned algorithm/key identifier and format metadata. Define dual-read/migration and rollback-safe rotation before deployment. Avoid hard-coded algorithms and irreversible data formats.
-6. **Hashing and password storage.** Use platform-standard password hashing with per-user salts and a reviewed work factor; do not use a fast general-purpose hash for passwords. Use SHA-256/384/512 only for appropriate integrity/fingerprinting purposes, with domain separation where protocols require it. Prefer SHA-384/512 or standardized post-quantum signatures for long-lived signing contexts after reviewed support exists.
-7. **Backups.** Encrypt backups before leaving the trust boundary, separate backup keys from data keys, restrict restore roles, verify authenticated integrity and retention, and regularly exercise isolated restore. A backup is not safe merely because its bucket is private or region-restricted.
+   - FIPS 203 ML-KEM is a key-encapsulation mechanism, not bulk data encryption.
+   - FIPS 204 ML-DSA and FIPS 205 SLH-DSA are post-quantum signature families.
+   - ML-KEM-768/1024 and ML-DSA parameter sets require protocol, interoperability, performance, custody, and independent review before production use.
+4. **Application data encryption.** Use authenticated encryption such as AES-256-GCM (or an approved equivalent), unique nonces, authenticated context binding (tenant/object/schema/version), and versioned ciphertext envelopes. ML-KEM establishes shared key material; it does not encrypt payloads by itself. Use a reviewed construction such as HPKE only when its selected PQ suite is supported, interoperable, and independently reviewed.
+5. **Key custody.** Wrap data-encryption keys using a managed KMS/HSM-controlled key-encryption key. Separate production, staging, preview, and development keys. Define rotation, revocation, compromise response, backup/restore, dual control, and cryptographic erasure before rollout. Never store plaintext keys in D1, R2, logs, source control, build artifacts, or AI context.
+6. **Crypto-agility.** Every encrypted object carries a versioned algorithm/key identifier and format metadata. Define dual-read/migration and rollback-safe rotation before deployment.
+7. **Password storage and integrity.** Passwords require a reviewed password-hashing scheme with per-user salts and a calibrated work factor; do not use fast general-purpose hashes for passwords. Use hash/signature algorithms only for their intended protocol roles.
+8. **Backups.** Encrypt backups before leaving the trust boundary, separate backup keys from data keys, restrict restore roles, verify authenticated integrity and retention, and regularly exercise isolated restore.
 
-### Cloudflare-specific deployment reality (verified against current provider documentation, 2026-12-04)
+## Cloudflare-specific deployment reality (verified 2026-12-04)
 
-- Cloudflare documents hybrid X25519MLKEM768 for inbound TLS 1.3 to proxied hostnames when the client supports it. TLS 1.3 being enabled alone does not prove a particular client negotiated PQ key agreement.
-- Cloudflare documents outbound edge-to-origin hybrid key agreement support. Automatic key exchange can prefer PQ hybrid when the origin supports it; disabling classical fallback without checking every origin and external destination can break requests (for example, TLS handshake failures).
-- Cloudflare's published product matrix distinguishes visitor-to-edge, internal Cloudflare service connections, edge-to-origin, and Tunnel legs. Do not infer that one protected leg makes the entire application data path post-quantum. Internal service migration is not represented as universally complete.
-- Verify actual negotiation using the documented HTTP Requests Logpush fields `ClientTLSKeyExchangeGroup` and `OriginTLSKeyExchangeGroup`, and retain per-hop evidence. A dashboard toggle or provider capability statement is not proof of the negotiated algorithm on this application's traffic.
-- Cloudflare Workers Web Crypto documentation currently lists classical Web Crypto algorithms such as AES-GCM, ECDH, ECDSA, HMAC, HKDF and PBKDF2; it does not list ML-KEM or ML-DSA as supported Web Crypto algorithms. Do not attempt to call them through `crypto.subtle` or claim application-level PQ signatures in this Worker without a separately supported, reviewed implementation.
-- R2 documentation states that objects are encrypted at rest using provider-managed AES-256 keys. This is a useful platform baseline, but it is not customer-controlled envelope encryption and does not by itself provide post-quantum key management. Confirm product-specific D1 guarantees separately.
-- Provider capabilities and product coverage can change. Re-check the current matrix and account/zone settings before implementation, then validate live negotiated key-exchange telemetry.
+### Transport layer
 
-Provider references:
-- https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-cloudflare-products/
-- https://developers.cloudflare.com/use-cases/solutions/protect-traffic-post-quantum-encryption/
+- Cloudflare documents hybrid X25519MLKEM768 for TLS connections where the client/origin supports it. TLS 1.3 being enabled alone does not prove a particular client negotiated PQ key agreement.
+- Distinguish visitor-to-edge, edge-to-origin, internal Cloudflare service connections, Tunnel legs, and third-party destinations. Do not infer that one protected leg makes the entire application data path post-quantum.
+- Verify actual negotiated groups using Cloudflare's documented HTTP Requests Logpush fields `ClientTLSKeyExchangeGroup` and `OriginTLSKeyExchangeGroup`, and retain per-hop evidence. A dashboard setting or provider capability statement is not proof of this application's negotiated algorithm.
+
+### Workers application cryptography — important October 2026 update
+
+Cloudflare announced on 1 October 2026 that Workers Web Crypto can expose post-quantum primitives behind the opt-in compatibility flag `webcrypto_modern_algorithms`. Current provider documentation lists:
+
+- ML-KEM-768 and ML-KEM-1024 for key encapsulation/decapsulation.
+- ML-DSA-44, ML-DSA-65, and ML-DSA-87 for signing/verification.
+- `SubtleCrypto.supports()`, `getPublicKey()`, and JWK support for the documented modern algorithms.
+
+Important limits:
+
+- This API is opt-in and based on an evolving draft; feature-detect support and pin/test the exact Workers compatibility date and runtime behavior.
+- ML-KEM only establishes shared secret material. It is not payload encryption and does not by itself define a complete secure protocol.
+- Cloudflare's initial modern-algorithms support does not itself provide HPKE or a complete application encryption protocol. A reviewed HPKE implementation/protocol and AEAD key schedule are still required.
+- ML-KEM-512 is not listed as supported. Do not assume browser, Node, other runtimes, or all Worker environments expose the same API.
+- No application-level PQ encryption or signature control is implemented in this project merely because the runtime exposes these primitives.
+- Do not enable the compatibility flag in the production configuration until isolated compatibility tests, protocol review, interoperability tests, key custody, performance analysis, rollback, and independent review pass.
+
+References:
 - https://developers.cloudflare.com/workers/runtime-apis/web-crypto/
-- https://developers.cloudflare.com/r2/reference/data-security/
+- https://developers.cloudflare.com/changelog/post/2026-09-28-webcrypto-modern-algorithms/
+- https://blog.cloudflare.com/workers-ml-kem-ml-dsa-support/
+- https://developers.cloudflare.com/ssl/post-quantum-cryptography/
+- https://csrc.nist.gov/pubs/fips/203/final
+- https://csrc.nist.gov/pubs/fips/204/final
+- https://csrc.nist.gov/pubs/fips/205/final
+
+### R2 and database storage
+
+R2 provider-managed encryption at rest is a platform baseline, not customer-controlled envelope encryption or application-level end-to-end encryption. Confirm current D1/R2 guarantees, contractual scope, and data-residency requirements. Do not claim stored D1/R2 data is post-quantum encrypted merely because transport TLS is hybrid or storage is encrypted at rest.
 
 ## Data classification and protection boundaries
 
@@ -42,22 +65,14 @@ Provider references:
 - **Internal:** operational metadata, security events, non-public configuration. Least privilege, integrity controls, retention limits.
 - **Public:** explicitly approved catalog and marketing content only.
 
-D1 and R2 platform encryption at rest is a baseline, not a substitute for application-level key separation, tenant authorization, access logging, and restore controls. Confirm the exact provider guarantees and contractual scope before relying on them.
-
-## Key custody and lifecycle
-
-- Use a managed KMS/HSM or dedicated secrets/key-management service; separate production, staging, preview, and development keys and accounts.
-- Apply least privilege, workload identity, short-lived credentials, key-use policies, audit every administrative/key operation, and require dual control for high-impact production key actions.
-- Separate KEKs, DEKs, webhook secrets, session-signing secrets, and backup keys. Never reuse one secret across purposes or environments.
-- Rotation must support overlapping key versions, explicit activation/retirement windows, revocation, compromise response, and tested recovery. Rotation without a decryptability/recovery plan is a data-loss risk.
-- No key material in GitHub Actions logs, artifacts, PR comments, client bundles, D1/R2 plaintext columns, or prompts to Nexus Supra.
+D1/R2 platform encryption at rest is a baseline, not a substitute for application-level key separation, tenant authorization, access logging, and restore controls.
 
 ## Application and infrastructure controls
 
-- **Identity/session:** secure, HttpOnly, SameSite cookies; CSRF protections for state changes; session rotation/revocation; short-lived scoped tokens; MFA for privileged operators; step-up authorization for payouts, key operations, exports, and role changes.
+- **Identity/session:** secure HttpOnly SameSite cookies; CSRF protections; session rotation/revocation; short-lived scoped tokens; MFA for privileged operators; step-up authorization for payouts, key operations, exports, and role changes.
 - **Authorization:** deny by default; server-derived tenant and actor scope; object-level authorization on every read/write; no trust in caller-supplied role, tenant, price, paid state, settlement, or ownership.
-- **Financial integrity:** append-only ledger, atomic compare-and-set state transitions, server-verified PSP evidence, idempotency bound to owner + amount + currency + operation, independent reconciliation. Keep financial webhook settlement blocked until these conditions and provider-specific signature/replay validation are complete.
-- **Webhooks/API:** strict body limits, schema allowlists, provider-native signature verification, timestamp tolerance, replay protection, idempotency, rate limits, abuse controls, and generic errors. The current project HMAC is not a substitute for a provider's official signature protocol.
+- **Financial integrity:** append-only ledger, atomic compare-and-set state transitions, server-verified PSP evidence, idempotency bound to owner + amount + currency + operation, independent reconciliation.
+- **Webhooks/API:** strict body limits, schema allowlists, provider-native signature verification, timestamp tolerance, replay protection, idempotency, rate limits, abuse controls, and generic errors. Project HMAC is not a substitute for a provider's official signature protocol.
 - **Tenant isolation:** query-level tenant predicates, ownership checks, no cross-tenant identifiers, adversarial cross-tenant tests, and explicit data-export boundaries.
 - **Supply chain:** pinned action versions/SHAs, dependency lockfiles, automated vulnerability and secret scanning, SBOM, provenance/attestation where supported, protected branches, reviewed changes, reproducible builds, and exact-commit CI.
 - **Runtime:** least-privilege service bindings, separate environments, no public administrative routes, rate limits, WAF/bot controls where available, safe error handling, security headers, dependency update policy, and monitored resource ceilings.
@@ -71,7 +86,7 @@ Mandatory constraints:
 - Read-only by default; explicit allowlisted tools and narrowly scoped workload identities.
 - No direct access to plaintext secrets, raw key material, production payment credentials, or unrestricted customer data.
 - No self-granted permissions, policy edits, disabling controls, production deployment, key destruction/rotation, payouts, refunds, or data exports.
-- Human approval and dual control for high-impact actions; emergency automation limited to pre-approved reversible containment (for example, rate-limit or temporary quarantine) with audit and expiry.
+- Human approval and dual control for high-impact actions; emergency automation limited to pre-approved reversible containment with audit and expiry.
 - Treat prompts, uploaded files, webhooks, and customer content as untrusted input; defend against prompt injection and tool-output manipulation.
 - Log decision evidence, policy version, action, actor, approval, and outcome without logging sensitive payloads.
 - Fail closed if policy, identity, audit, or approval services are unavailable.
@@ -100,7 +115,7 @@ This proposal is **not implemented cryptography**. Until an approved design, pro
 ## Delivery sequence
 
 P0: inventory and threat model; close webhook body-limit regression tests; provider-native webhook verification; secrets and environment separation.
-P1: managed key custody, envelope-encryption prototype in isolated test environment, crypto-agility metadata and rotation/recovery tests.
-P2: provider-supported hybrid PQ TLS validation across each hop; assess ML-KEM/ML-DSA/SLH-DSA use cases and interoperability.
+P1: test Workers PQ primitive support in isolated Preview with feature detection; prototype a reviewed PQ/hybrid HPKE envelope without production data or keys; measure payload size, CPU, and interoperability.
+P2: managed key custody, envelope-encryption prototype, versioned ciphertext metadata, rotation/recovery tests, and per-hop hybrid TLS validation.
 P3: backup encryption and isolated restore proof; independent penetration test; incident response and operational acceptance.
 P4: staged rollout only after all gates, explicit approval, monitoring, and rollback plan.
