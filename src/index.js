@@ -3475,11 +3475,18 @@ async function processBackgroundJobs(request,env) {
 
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
 function securityOriginAllowed(request,env){
+  const mutating=isMutatingMethod(request.method);
+  // Fetch Metadata is an independent browser signal. Reject an explicitly
+  // cross-site state-changing request even if it supplies an allowed Origin.
+  // Non-browser clients normally omit this header and remain subject to the
+  // explicit Origin/session-cookie rules below.
+  const fetchSite=clean(request.headers.get('sec-fetch-site')).toLowerCase();
+  if(mutating && fetchSite==='cross-site') return false;
   const origin=request.headers.get('origin');
   // Cookie-authenticated writes without Origin are ambiguous and can enable
   // cross-site request forgery from clients that omit the header. Require an
   // explicit trusted Origin whenever a browser session cookie accompanies a write.
-  if(!origin) return !(isMutatingMethod(request.method) && !!getCookie(request,SESSION_COOKIE));
+  if(!origin) return !(mutating && !!getCookie(request,SESSION_COOKIE));
   // No implicit/legacy browser origins: a deployment must explicitly list
   // its trusted frontend origins. An empty setting blocks browser writes.
   const configured=clean(env?.CORS_ORIGIN);
