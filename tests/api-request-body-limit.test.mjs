@@ -43,6 +43,7 @@ test("streaming request-body guard accepts exactly one mebibyte and reconstructs
     isMutatingMethod: method => ["POST", "PUT", "PATCH", "DELETE"].includes(method),
     json: (payload, status) => new Response(JSON.stringify(payload), { status }),
     VERSION: "test",
+    MAX_API_REQUEST_BODY_BYTES: 1024 * 1024,
     Request
   });
   const bytes = new Uint8Array(1024 * 1024);
@@ -61,6 +62,7 @@ test("streaming request-body guard cancels a chunked body one byte over the cap"
     isMutatingMethod: method => ["POST", "PUT", "PATCH", "DELETE"].includes(method),
     json: (payload, status) => new Response(JSON.stringify(payload), { status }),
     VERSION: "test",
+    MAX_API_REQUEST_BODY_BYTES: 1024 * 1024,
     Request
   });
   let cancelled = false;
@@ -87,6 +89,7 @@ test("declared oversized Content-Length is rejected before reading the body", as
     isMutatingMethod: method => ["POST", "PUT", "PATCH", "DELETE"].includes(method),
     json: (payload, status) => new Response(JSON.stringify(payload), { status }),
     VERSION: "test",
+    MAX_API_REQUEST_BODY_BYTES: 1024 * 1024,
     Request
   });
   const request = new Request("https://api.example.test/test", {
