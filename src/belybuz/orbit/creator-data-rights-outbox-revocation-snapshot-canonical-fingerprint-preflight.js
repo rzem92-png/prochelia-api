@@ -14,6 +14,6 @@ async function evaluate(x){if(!exact(x,INPUT))return blocked("INPUT_SHAPE");cons
  if(r.revocationFingerprint!==f)return blocked("EXPECTED_FINGERPRINT_BINDING_INVALID");
  try{if(!globalThis.crypto?.subtle||!globalThis.TextEncoder)return blocked("CRYPTO_UNAVAILABLE");const digest=await globalThis.crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonical(r)));const actual=[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,"0")).join("");if(actual!==r.revocationFingerprint)return blocked("FINGERPRINT_MISMATCH")}catch{return blocked("FINGERPRINT_COMPUTATION_FAILED")}
  if(r.status==="unknown")return blocked("REVOCATION_UNKNOWN");if(r.status==="revoked")return blocked("KEY_REVOKED");
- return {outcome:"revocation_snapshot_fingerprint_candidate",revocationFingerprintConsistent:true,revocationVerified:false,authorityVerified:false,statusCandidate:r.status,scopeBound:true,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false};
+ return {outcome:"revocation_snapshot_fingerprint_candidate",revocationFingerprintConsistent:true,revocationVerified:false,authorityVerified:false,statusCandidate:r.status,revocationFingerprint:r.revocationFingerprint,scopeBound:true,mutationPerformed:false,retryPermitted:false,dispatchAttempted:false,executionAllowed:false};
 }
 export async function creatorDataRightsOutboxRevocationSnapshotCanonicalFingerprintPreflight(input){try{return await evaluate(input)}catch{return blocked("UNSAFE_INPUT")}}
