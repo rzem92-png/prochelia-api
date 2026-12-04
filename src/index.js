@@ -85,6 +85,36 @@ async function sha256Base64url(value) {
   return base64url(new Uint8Array(digest));
 }
 
+async function hmacSha256Base64url(secret, value) {
+  if (typeof secret !== 'string' || secret.length < 32) throw new Error('WEBHOOK_SECRET_TOO_SHORT');
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+  return base64url(new Uint8Array(signature));
+}
+
+function approvedSecurityWebhookUrl(value, allowlistValue) {
+  try {
+    const url = new URL(value);
+    const allowed = String(allowlistValue || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    const host = url.hostname.toLowerCase();
+    const isIpLiteral = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':');
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash) return null;
+    if (url.port && url.port !== '443') return null;
+    if (isIpLiteral || !host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
+        host.endsWith('.local') || host.endsWith('.internal')) return null;
+    if (!allowed.includes(host)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 async function hashPassword(password) {
   const salt = randomBytes(16);
   const key = await crypto.subtle.importKey(
@@ -564,10 +594,13 @@ async function securityIdentityApprove(request, env) {
 }
 
 async function deliverSecurityCodes(env, payload) {
-  const webhook = clean(env.SECURITY_CODE_WEBHOOK);
-  if (!webhook) return {ok:false,error:'SECURITY_CODE_WEBHOOK_NOT_CONFIGURED'};
+  const configuredUrl = clean(env.SECURITY_CODE_WEBHOOK);
+  if (!configuredUrl) return {ok:false,error:'SECURITY_CODE_WEBHOOK_NOT_CONFIGURED'};
+  const url = approvedSecurityWebhookUrl(configuredUrl, env.SECURITY_CODE_WEBHOOK_HOSTS);
+  if (!url) return {ok:false,error:'SECURITY_CODE_WEBHOOK_EGRESS_NOT_ALLOWED'};
   const secret = clean(env.SECURITY_CODE_WEBHOOK_SECRET);
-  if (!secret) return {ok:false,error:'SECURITY_CODE_WEBHOOK_SECRET_NOT_CONFIGURED'};
+  if (!secret || secret.length < 32) return {ok:false,error:'SECURITY_CODE_WEBHOOK_SECRET_INVALID'};
+  if (!payload?.security_id || !payload?.mission_id || !payload?.client_id) return {ok:false,error:'SECURITY_CODE_WEBHOOK_EVENT_ID_REQUIRED'};
   const body = JSON.stringify({
     event:'PROCHELIA_SECURITY_CODES',
     mission_id:payload.mission_id,
@@ -577,14 +610,30 @@ async function deliverSecurityCodes(env, payload) {
     end_code:payload.end_code,
     end_expires_at:payload.end_expires_at
   });
-  const signature = await sha256Base64url(secret + '.' + body);
-  const response = await fetch(webhook,{
-    method:'POST',
-    headers:{'content-type':'application/json','x-prochelia-signature':signature},
-    body
-  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  // Stable business-event identity: retries of this security record reuse the same event ID.
+  const eventId = payload.security_id;
+  const signature = await hmacSha256Base64url(secret, `${timestamp}.${eventId}.${body}`);
+  let response;
+  try {
+    response = await fetch(url.toString(), {
+      method:'POST',
+      redirect:'error',
+      signal:AbortSignal.timeout(8000),
+      headers:{
+        'content-type':'application/json',
+        'x-prochelia-timestamp':String(timestamp),
+        'x-prochelia-event-id':eventId,
+        'x-prochelia-signature':`v1=${signature}`,
+        'idempotency-key':eventId
+      },
+      body
+    });
+  } catch {
+    return {ok:false,error:'NOTIFICATION_PROVIDER_UNREACHABLE'};
+  }
   if (!response.ok) return {ok:false,error:'NOTIFICATION_PROVIDER_REJECTED'};
-  return {ok:true,channel:'authenticated_notification_webhook'};
+  return {ok:true,channel:'authenticated_hmac_webhook',event_id:eventId};
 }
 
 async function securityPrepareMission(request, env) {
@@ -607,6 +656,7 @@ async function securityPrepareMission(request, env) {
   ).bind(id,missionId,clientId,intervenantId,clean(body?.risk_level)||'standard',await sha256Base64url(arrival),arrivalExpiry,await sha256Base64url(end),endExpiry).run();
   await securityAudit(env,'MISSION_SECURITY_PREPARED',missionId,auth.user.id,auth.user.role,'OK',{intervenant_id:intervenantId,risk_level:clean(body?.risk_level)||'standard'});
   const delivery = await deliverSecurityCodes(env, {
+    security_id: id,
     mission_id: missionId,
     client_id: clientId,
     arrival_code: arrival,
