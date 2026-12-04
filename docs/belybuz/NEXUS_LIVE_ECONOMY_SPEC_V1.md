@@ -134,3 +134,14 @@ Do not claim “quantum-proof” or “unbreakable.” Maintain crypto-agility a
 ## 12. Current evidence boundary
 
 The current repository search found a Live Studio catalogue entry marked `prototype` and `internal`, plus creator-tool catalogue and offer-transparency tests. It did not establish that the proposed gift ecosystem, View Pool, live payout workflow, or complete PSP settlement journey is implemented and operational. This document is a product/security specification only; it creates no runtime feature and authorises no deployment or payment activation.
+
+
+## 13. Baseline audit finding — accounting ledger is not yet a creator payout ledger
+
+A read of `migrations-preview-canonical/0018_consolidated_business_schema.sql` at baseline `6e43fbe35424ea249ae1057303844cbd73bed16d` shows the legacy `accounting_ledger` table has: id, reference_type, reference_id, account_code, direction, amount_cents, currency, label, metadata_json, created_at. That definition alone does not demonstrate tenant ownership, beneficiary scope, balanced journal transactions, immutable append-only enforcement, uniqueness/idempotency for business events, settlement state, or PSP reconciliation.
+
+The same migration defines `notification_outbox` with a generic `payload_json` field and no demonstrated encryption-at-application layer or mission-security delivery consumer. Do not assume it is safe for secret mission codes or financial payout messages without a dedicated data classification, encryption/key-custody, tenant authorization, retry/lease, and retention design.
+
+The source search also found a generic `INSERT INTO accounting_ledger` path that filters supplied fields against discovered columns and inserts a single row. This is not proof of a balanced double-entry transaction or an immutable ledger. Before creator gifts or payouts can use any ledger path, map all writers and readers, identify the actual canonical finance schema, and prove atomic multi-line postings, tenant-scoped ownership, reversal semantics, idempotency, and reconciliation. Do not retrofit the legacy table in place or run a remote migration without a separately reviewed migration plan and approval.
+
+**P0 acceptance:** isolated D1 integration tests must prove a complete gift purchase, host allocation, platform fee, PSP fee treatment, payout hold, payout, refund, chargeback, duplicate/reordered webhook, and cross-tenant denial; every journal transaction balances by currency and cannot be silently edited or deleted. Independent reconciliation must match PSP settlement evidence. Until then, the live gift/payout economy remains specification-only and disabled.
