@@ -1,0 +1,27 @@
+name: BELYBUZ isolated post-quantum primitive smoke test
+
+on:
+  pull_request:
+    paths:
+      - "tests/fixtures/pq-crypto-smoke-worker.mjs"
+      - "tests/pq-crypto-smoke.test.mjs"
+      - "wrangler.pq-smoke.jsonc"
+      - ".github/workflows/pq-crypto-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pq-primitive-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Run isolated local ML-KEM and ML-DSA smoke test
+        run: node --test tests/pq-crypto-smoke.test.mjs
