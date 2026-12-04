@@ -19,6 +19,22 @@ Protect confidentiality, integrity, authenticity, availability, and recoverabili
 6. **Hashing and password storage.** Use platform-standard password hashing with per-user salts and a reviewed work factor; do not use a fast general-purpose hash for passwords. Use SHA-256/384/512 only for appropriate integrity/fingerprinting purposes, with domain separation where protocols require it. Prefer SHA-384/512 or standardized post-quantum signatures for long-lived signing contexts after reviewed support exists.
 7. **Backups.** Encrypt backups before leaving the trust boundary, separate backup keys from data keys, restrict restore roles, verify authenticated integrity and retention, and regularly exercise isolated restore. A backup is not safe merely because its bucket is private or region-restricted.
 
+### Cloudflare-specific deployment reality (verified against current provider documentation, 2026-12-04)
+
+- Cloudflare documents hybrid X25519MLKEM768 for inbound TLS 1.3 to proxied hostnames when the client supports it. TLS 1.3 being enabled alone does not prove a particular client negotiated PQ key agreement.
+- Cloudflare documents outbound edge-to-origin hybrid key agreement support. Automatic key exchange can prefer PQ hybrid when the origin supports it; disabling classical fallback without checking every origin and external destination can break requests (for example, TLS handshake failures).
+- Cloudflare's published product matrix distinguishes visitor-to-edge, internal Cloudflare service connections, edge-to-origin, and Tunnel legs. Do not infer that one protected leg makes the entire application data path post-quantum. Internal service migration is not represented as universally complete.
+- Verify actual negotiation using the documented HTTP Requests Logpush fields `ClientTLSKeyExchangeGroup` and `OriginTLSKeyExchangeGroup`, and retain per-hop evidence. A dashboard toggle or provider capability statement is not proof of the negotiated algorithm on this application's traffic.
+- Cloudflare Workers Web Crypto documentation currently lists classical Web Crypto algorithms such as AES-GCM, ECDH, ECDSA, HMAC, HKDF and PBKDF2; it does not list ML-KEM or ML-DSA as supported Web Crypto algorithms. Do not attempt to call them through `crypto.subtle` or claim application-level PQ signatures in this Worker without a separately supported, reviewed implementation.
+- R2 documentation states that objects are encrypted at rest using provider-managed AES-256 keys. This is a useful platform baseline, but it is not customer-controlled envelope encryption and does not by itself provide post-quantum key management. Confirm product-specific D1 guarantees separately.
+- Provider capabilities and product coverage can change. Re-check the current matrix and account/zone settings before implementation, then validate live negotiated key-exchange telemetry.
+
+Provider references:
+- https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-cloudflare-products/
+- https://developers.cloudflare.com/use-cases/solutions/protect-traffic-post-quantum-encryption/
+- https://developers.cloudflare.com/workers/runtime-apis/web-crypto/
+- https://developers.cloudflare.com/r2/reference/data-security/
+
 ## Data classification and protection boundaries
 
 - **Restricted:** credentials, session secrets, identity documents, payment/PSP tokens, financial evidence, recovery secrets, encryption keys. Minimize collection; encrypt at application layer where justified; never log.
