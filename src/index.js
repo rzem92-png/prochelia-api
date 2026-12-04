@@ -4847,6 +4847,19 @@ async function strictProductionAudit(request,env){
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+function finalizeSecurityResponse(response,request){
+  const headers=new Headers(response.headers);
+  headers.set('x-content-type-options','nosniff');
+  headers.set('x-frame-options','DENY');
+  headers.set('referrer-policy','no-referrer');
+  headers.set('permissions-policy','geolocation=(self),camera=(),microphone=()');
+  headers.set('cross-origin-resource-policy','same-origin');
+  headers.set('x-permitted-cross-domain-policies','none');
+  headers.set('cache-control','no-store');
+  if(new URL(request.url).protocol==='https:') headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -4861,35 +4874,35 @@ handle = async function(request,env){
     // This keeps forbidden cross-origin writes a deterministic 403 even when
     // the database is unavailable, instead of masking them as a generic 500.
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
-      return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+      return finalizeSecurityResponse(json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403),request);
     }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
-      if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
-      return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
+      if (preflightMethod !== 'POST') return finalizeSecurityResponse(json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'}),request);
+      return finalizeSecurityResponse(json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403),request);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
-      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});
+      return finalizeSecurityResponse(json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'}),request);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod === 'HEAD') {
       const response = await __procheliaProductionSafetyHandle(new Request(request.url,{method:'GET',headers:request.headers}),env);
-      return new Response(null,{status:response.status,headers:response.headers});
+      return finalizeSecurityResponse(new Response(null,{status:response.status,headers:response.headers}),request);
     }
     const boundedBody=await boundApiRequestBody(request);
-    if(!boundedBody.ok) return boundedBody.response;
+    if(!boundedBody.ok) return finalizeSecurityResponse(boundedBody.response,request);
     request=boundedBody.request;
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
     if (isMutatingMethod(preflightMethod) && !env?.DB) {
-      return json({ok:false,error:'DATABASE_UNAVAILABLE',database:false,version:VERSION},503);
+      return finalizeSecurityResponse(json({ok:false,error:'DATABASE_UNAVAILABLE',database:false,version:VERSION},503),request);
     }
     const rate=await productionRateLimit(request,env);
-    if(!rate.ok) return rate.response;
+    if(!rate.ok) return finalizeSecurityResponse(rate.response,request);
     const u=new URL(request.url);
-    if(u.pathname==='/api/system/final-audit' && request.method==='GET') return strictProductionAudit(request,env);
-    if(u.pathname==='/api/system/production-check' && request.method==='GET') return strictProductionAudit(request,env);
-    return __procheliaProductionSafetyHandle(request,env);
+    if(u.pathname==='/api/system/final-audit' && request.method==='GET') return finalizeSecurityResponse(await strictProductionAudit(request,env),request);
+    if(u.pathname==='/api/system/production-check' && request.method==='GET') return finalizeSecurityResponse(await strictProductionAudit(request,env),request);
+    return finalizeSecurityResponse(await __procheliaProductionSafetyHandle(request,env),request);
   }catch(e){
-    return json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500);
+    return finalizeSecurityResponse(json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500),request);
   }
 };
