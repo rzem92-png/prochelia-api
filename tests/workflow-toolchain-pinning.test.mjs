@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../.github/workflows/", import.meta.url));
-const files = (await readdir(root)).filter(name => /\\.ya?ml$/i.test(name)).sort();
+const files = (await readdir(root)).filter(name => /\.ya?ml$/i.test(name)).sort();
 const workflows = await Promise.all(files.map(async name => ({
   name,
   content: await readFile(join(root, name), "utf8")
@@ -15,7 +15,7 @@ test("every external GitHub Action reference is pinned to a full commit SHA", ()
   const violations = [];
   for (const workflow of workflows) {
     for (const [index, line] of workflow.content.split("\n").entries()) {
-      const match = line.match(/^\\s*-\\s*uses:\\s*([^\\s#]+)/);
+      const match = line.match(/^\s*-\s*uses:\s*([^\s#]+)/);
       if (!match) continue;
       const reference = match[1];
       if (reference.startsWith("./")) continue;
@@ -32,10 +32,10 @@ test("every Wrangler package invocation uses the exact reviewed version", () => 
   let pinnedInvocations = 0;
   for (const workflow of workflows) {
     for (const [index, line] of workflow.content.split("\n").entries()) {
-      if (/wrangler@4(?:\\s|$)/.test(line)) {
+      if (/wrangler@4(?:\s|$)/.test(line)) {
         violations.push(`${workflow.name}:${index + 1}: floating Wrangler version`);
       }
-      if (/wrangler@4\\.171\\.0(?:\\s|$)/.test(line)) pinnedInvocations++;
+      if (/wrangler@4\.171\.0(?:\s|$)/.test(line)) pinnedInvocations++;
     }
   }
   assert.deepEqual(violations, [], "Floating Wrangler CLI versions detected");
