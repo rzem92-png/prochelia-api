@@ -1,0 +1,132 @@
+name: PROCHÉLIA — comparer les volumes D1 sans modification
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_read_only:
+        description: "Confirmer que les deux bases seront interrogées en lecture seule"
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prochelia-d1-readonly-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Comparer préproduction et restauration v2
+    if: ${{ inputs.confirm_read_only == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
+      PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      TEST_DB_NAME: prochelia-restore-test-v2
+      TEST_DB_ID: a3526c2a-39cb-49ab-97c4-979138145f33
+    steps:
+      - name: Vérifier le jeton et les deux cibles exactes
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::Secret Cloudflare manquant."; exit 1; }
+          token="$CLOUDFLARE_API_TOKEN"
+          token="${token#Bearer }"
+          token="${token#bearer }"
+          token="$(printf '%s' "$token" | tr -d '\r\n')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/token.json" --write-out '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          [[ "$status" == "200" ]] && [[ "$(jq -r '.success // false' "$RUNNER_TEMP/token.json")" == "true" ]] && [[ "$(jq -r '.result.status // ""' "$RUNNER_TEMP/token.json")" == "active" ]] || { echo "::error::Jeton Cloudflare invalide ou inactif."; exit 1; }
+          for target in preview test; do
+            if [[ "$target" == "preview" ]]; then name="$PREVIEW_DB_NAME"; id="$PREVIEW_DB_ID"; else name="$TEST_DB_NAME"; id="$TEST_DB_ID"; fi
+            http="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-$target.json" --write-out '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$name")"
+            [[ "$http" == "200" ]] || { echo "::error::Impossible de vérifier la base $target (HTTP $http)."; exit 1; }
+            matches="$(jq --arg n "$name" --arg id "$id" '[.result[]? | select(.name == $n and .uuid == $id)] | length' "$RUNNER_TEMP/d1-$target.json")"
+            [[ "$matches" == "1" ]] || { echo "::error::Nom/UUID inattendu pour $target ; arrêt."; exit 1; }
+          done
+          [[ "$PREVIEW_DB_ID" != "$TEST_DB_ID" ]] || { echo "::error::Les deux UUID doivent être distincts."; exit 1; }
+          echo "Les deux bases sont identifiées exactement. Aucune écriture ne sera effectuée."
+      - name: Installer Wrangler une seule fois
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Préparer l'outil D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-audit --no-fund wrangler@4
+          ./node_modules/.bin/wrangler --version
+      - name: Comparer les tables et les nombres de lignes en lecture seule
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          export CLOUDFLARE_API_TOKEN
+          out="$RUNNER_TEMP/d1-compare"
+          mkdir -p "$out"
+          for target in preview test; do
+            if [[ "$target" == "preview" ]]; then db="$PREVIEW_DB_NAME"; id="$PREVIEW_DB_ID"; else db="$TEST_DB_NAME"; id="$TEST_DB_ID"; fi
+            config="$out/$target-wrangler.json"
+            cat > "$config" <<EOF
+          {
+            "name": "prochelia-readonly-$target",
+            "compatibility_date": "2026-09-25",
+            "d1_databases": [
+              { "binding": "DB", "database_name": "$db", "database_id": "$id" }
+            ]
+          }
+          EOF
+            raw="$out/$target-tables.json"
+            if ! timeout 60s ./node_modules/.bin/wrangler d1 execute "$db" --remote --config "$config" --command="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name;" --json > "$raw"; then
+              echo "::error::Échec de lecture de la liste des tables pour $target."
+              exit 1
+            fi
+            jq -e . "$raw" >/dev/null
+            jq -r '[.. | objects | select(has("results")) | .results[]? | .name? // empty] | map(select(type == "string")) | unique | .[]' "$raw" > "$out/$target-tables.txt"
+            [[ -s "$out/$target-tables.txt" ]] || { echo "::error::Aucune table détectée pour $target ; arrêt par sécurité."; exit 1; }
+            counts="$out/$target-row-counts.csv"
+            printf 'table,row_count\n' > "$counts"
+            while IFS= read -r table; do
+              [[ "$table" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "::error::Nom de table inattendu ; arrêt."; exit 1; }
+              one="$out/$target-count-$table.json"
+              query="SELECT COUNT(*) AS row_count FROM \"$table\";"
+              if ! timeout 45s ./node_modules/.bin/wrangler d1 execute "$db" --remote --config "$config" --command="$query" --json > "$one"; then
+                echo "::error::Échec du comptage pour une table ($target)."
+                exit 1
+              fi
+              jq -e . "$one" >/dev/null
+              count="$(jq -r '[.. | objects | select(has("results")) | .results[]? | .row_count? // .count? // empty] | first // empty' "$one")"
+              [[ "$count" =~ ^[0-9]+$ ]] || { echo "::error::Comptage non numérique ; arrêt."; exit 1; }
+              printf '"%s",%s\n' "$table" "$count" >> "$counts"
+            done < "$out/$target-tables.txt"
+          done
+          {
+            echo "## Comparaison D1 en lecture seule"
+            echo "Aucune instruction d'écriture n'a été exécutée."
+            cat "$out/preview-row-counts.csv"
+            cat "$out/test-row-counts.csv"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Comparer les écarts de tables et de volumes
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/d1-compare"
+          diff -u "$out/preview-tables.txt" "$out/test-tables.txt" > "$out/table-schema-diff.txt" || true
+          awk -F, 'NR==FNR {gsub(/"/,"",$1); a[$1]=$2; next} {gsub(/"/,"",$1); b[$1]=$2} END {for (t in a) {x=a[t]+0; y=(t in b)?b[t]+0:0; print t "," x "," y "," y-x} for (t in b) if (!(t in a)) print t ",0," b[t] "," b[t]}' "$out/preview-row-counts.csv" "$out/test-row-counts.csv" | sort > "$out/row-count-diff.csv"
+      - name: Publier les rapports CSV sans données personnelles
+        uses: actions/upload-artifact@v6
+        with:
+          name: prochelia-d1-readonly-comparison-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/d1-compare/preview-row-counts.csv
+            ${{ runner.temp }}/d1-compare/test-row-counts.csv
+            ${{ runner.temp }}/d1-compare/row-count-diff.csv
+            ${{ runner.temp }}/d1-compare/table-schema-diff.txt
+          if-no-files-found: error
+          retention-days: 30

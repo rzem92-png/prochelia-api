@@ -4,7 +4,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 config_text = (ROOT / "wrangler.production-backup.jsonc").read_text()
-workflow = (ROOT / ".github/workflows/backup-production-d1-to-r2.yml").read_text()
+workflow = (ROOT / "docs/disabled-workflow-reference/2026-12-03/backup-production-d1-to-r2.yml").read_text()
 
 # The pinned JSONC file uses full-line // comments only; mirror the workflow parser.
 config = json.loads("\n".join(
