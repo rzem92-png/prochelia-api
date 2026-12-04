@@ -607,10 +607,6 @@ class PaymentMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(sqlite3.IntegrityError, "PAYMENT_ACCOUNT_QUARANTINE_APPEND_ONLY"):
             self.db.execute("DELETE FROM payment_account_legacy_quarantine WHERE account_id='legacy-active'")
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_mission_payment_and_audit_transaction_roll_back_together(self):
         # Mirrors the D1 batch transaction contract used by createMissionPayment:
         # if the mandatory audit insert fails, the payment insert must not survive.
@@ -687,3 +683,6 @@ if __name__ == "__main__":
             self.db.execute("SELECT payment_id FROM mission_payment_audit_atomicity_success WHERE id='audit-ok'").fetchone()[0],
             "payment-ok",
         )
+
+if __name__ == "__main__":
+    unittest.main()
