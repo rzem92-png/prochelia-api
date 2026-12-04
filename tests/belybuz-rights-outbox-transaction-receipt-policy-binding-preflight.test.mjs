@@ -42,9 +42,9 @@ test("hostile root and nested receipt input proxies fail closed",async()=>{const
 
 test("policy snapshots reject stale observations beyond the bounded freshness window",async()=>{
  const x=await build();
- x.policySnapshot.observedAtMs=0;
- x.policySnapshot.expiresAtMs=200000;
- x.policySnapshot.snapshotExpiresAtMs=120001;
+ x.policySnapshot.observedAtMs=x.nowMs-120001;
+ x.policySnapshot.expiresAtMs=x.nowMs+5000;
+ x.policySnapshot.snapshotExpiresAtMs=x.nowMs+1;
  x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
  x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
  assert.equal((await preflight(x)).code,"POLICY_STALE_OR_EXPIRED");
