@@ -136,3 +136,43 @@ test("rejects invalid checkpoint sequence and previous hash", async () => {
     sequence: 2, previousHash: "not-a-hash", entries: [{ eventHash: "a".repeat(64), category: "AUDIT_GAP", severity: "high", occurredAt: "2026-12-04T14:59:00.000Z" }]
   })).error, "PREVIOUS_HASH_INVALID");
 });
+
+
+test("rejects accessor-backed and hostile proxy event records without executing getters", () => {
+  let getterCalls = 0;
+  const accessorEvent = Object.defineProperty({ ...baseEvents[0] }, "severity", {
+    enumerable: true,
+    get() { getterCalls += 1; return "critical"; }
+  });
+  const getterResult = correlateThreatEvents({
+    tenantId: "tenant-a", events: [accessorEvent], now
+  });
+  assert.equal(getterResult.error, "EVENT_SCHEMA_INVALID");
+  assert.equal(getterCalls, 0);
+
+  const hostileProxy = new Proxy({ ...baseEvents[0] }, {
+    ownKeys() { throw new Error("hostile reflection trap"); }
+  });
+  const proxyResult = correlateThreatEvents({
+    tenantId: "tenant-a", events: [hostileProxy], now
+  });
+  assert.equal(proxyResult.error, "EVENT_SCHEMA_INVALID");
+});
+
+test("rejects accessor-backed checkpoint entries without invoking getters", async () => {
+  let getterCalls = 0;
+  const entry = {
+    eventHash: "a".repeat(64),
+    category: "AUDIT_GAP",
+    severity: "high"
+  };
+  Object.defineProperty(entry, "occurredAt", {
+    enumerable: true,
+    get() { getterCalls += 1; return "2026-12-04T14:59:00.000Z"; }
+  });
+  const result = await buildAuditCheckpoint({
+    sequence: 1, previousHash: null, entries: [entry]
+  });
+  assert.equal(result.error, "CHECKPOINT_ENTRY_SCHEMA_INVALID");
+  assert.equal(getterCalls, 0);
+});
