@@ -641,7 +641,13 @@ async function deliverSecurityCodes(env, payload) {
   let target;
   try {
     target = new URL(webhook);
-    if (target.protocol !== 'https:' || target.username || target.password || target.hash) {
+    const hostname=target.hostname.toLowerCase().replace(/\\.$/,'');
+    const allowlist=clean(env.SECURITY_CODE_WEBHOOK_HOSTS).split(',').map(value=>value.trim().toLowerCase().replace(/\\.$/,'')).filter(Boolean);
+    const validDnsName=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(hostname);
+    const ipLiteral=hostname.startsWith('[')||/^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(hostname);
+    const forbiddenLocal=hostname==='localhost'||hostname.endsWith('.localhost')||hostname.endsWith('.local')||hostname.endsWith('.internal');
+    if (target.protocol !== 'https:' || target.username || target.password || target.hash ||
+        !validDnsName || ipLiteral || forbiddenLocal || !allowlist.includes(hostname)) {
       return {ok:false,error:'SECURITY_CODE_WEBHOOK_URL_INVALID'};
     }
   } catch {
