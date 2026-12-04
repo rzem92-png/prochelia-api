@@ -218,3 +218,20 @@ test("sparse arrays and accessor-backed event slots are rejected", () => {
   accessorEvents.length = 1;
   assert.equal(correlateThreatEvents({ tenantId: "tenant-a", events: accessorEvents, now }).error, "EVENT_BATCH_INVALID");
 });
+
+
+test("uses the trusted snapshot length without rereading a hostile array proxy", () => {
+  const hostileArray = new Proxy([...baseEvents], {
+    get(target, property, receiver) {
+      if (property === "length") throw new Error("untrusted length read");
+      return Reflect.get(target, property, receiver);
+    }
+  });
+  const result = correlateThreatEvents({
+    tenantId: "tenant-a",
+    events: hostileArray,
+    now
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.eventCount, 3);
+});
