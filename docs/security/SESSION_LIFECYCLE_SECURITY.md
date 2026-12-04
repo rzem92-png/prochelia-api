@@ -113,3 +113,29 @@ The repository alone does not establish which exact migration history produced t
 5. Only then implement a shared revocation-aware session resolver and tests proving all protected routes use it.
 
 No remote database was queried or changed during this audit. No migration, deployment, secret, payment, or production setting was modified. Production remains NO-GO.
+
+
+## 10. Runtime and workflow evidence added after the initial specification audit
+
+Inspected `src/index.js` and the Preview migration files at the candidate branch head:
+
+- `createSession()` creates a 32-byte random bearer token, stores only its SHA-256 digest, and inserts `id,user_id,token_hash,expires_at`.
+- `getSessionUser()` resolves the digest, checks absolute `expires_at`, joins the account, and rejects accounts whose status is not `active`.
+- The resolver does not currently enforce idle expiry, `last_seen_at`, a revocation timestamp, a session-family generation, or a server-side device/session binding.
+- `logout()` deletes only the current token digest. There is no demonstrated revoke-all or family-wide replay/reuse response in the inspected auth flow.
+- `login()` removes expired sessions for the same user before creating a new one; it does not revoke all previously valid sessions.
+- The inspected auth router exposes login, logout, status, me and bootstrap. No password-reset or authenticated password-change route was found in the inspected auth router segment; a repository-wide lifecycle inventory is still required before concluding none exists elsewhere.
+- The canonical `sessions` table has only `id,user_id,token_hash,expires_at,created_at`; no lifecycle columns are present in that baseline.
+- Existing cookie controls remain useful: Secure, HttpOnly, SameSite=Lax, host-scoped Path=/, duplicate-cookie rejection and malformed-percent-encoding fail-closed behavior.
+
+### Current CI evidence
+
+After the documentation update, PR #804 head is `c436c02d791a7c62a8b11a81860204de8945a7d3`. GitHub reports the `V7 security regression tests` run `47330003491` completed successfully on that exact head. The exact-checkout assertion, Actionlint, V7 authorization regression suite and cleanup steps all completed successfully. This validates the workflow's selected checks only; it is not a full application security certification or proof of session lifecycle controls.
+
+### Migration workflow pinning caveat
+
+The inspected manual Preview migration workflow checks out a fixed commit (`1fc258c9c8d25e5e7b89241504218bf102afbf27`) and expects the canonical chain through `0022_supra_persisted_approvals.sql`. The current audited candidate tree additionally contains `0023_finance_workspace_entries_append_only.sql`. This is a deliberate/potentially stale pinned migration baseline that must be reconciled before changing or applying any Preview migration. Do not silently update the pin or the expected list: first establish the reviewed migration release and its matching code/config/tests.
+
+### Next safe gate
+
+Perform a complete route and account-lifecycle inventory (including user creation, role changes, disable/reactivate, credential reset, password changes, bootstrap, session creation, logout and all privileged actions), then reconcile the actual Preview D1 migration ledger with the pinned workflow baseline using a specifically authorized read-only audit. No runtime change or remote migration is authorized by this document.
