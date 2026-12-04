@@ -39,9 +39,12 @@ function snapshotRecord(value, allowedKeys) {
 }
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
-  if (record(value)) {
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value);
+    const snapshot = snapshotRecord(value, keys);
+    if (!snapshot) throw new TypeError("NON_CANONICAL_RECORD");
     const out = {};
-    for (const key of Object.keys(value).sort()) out[key] = canonical(value[key]);
+    for (const key of keys.sort()) out[key] = canonical(snapshot[key]);
     return out;
   }
   return value;
