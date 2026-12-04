@@ -25,7 +25,7 @@ test("central API response hardening sets baseline browser and cache headers", (
 });
 
 test("outer API middleware hardens every early and normal response path", () => {
-  const start = source.indexOf("handle = async function(request,env){");
+  const start = source.lastIndexOf("handle = async function(request,env){");
   const end = source.indexOf("\n};", start);
   assert.notEqual(start, -1);
   assert.ok(end > start);
