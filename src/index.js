@@ -4877,7 +4877,7 @@ handle = async function(request,env){
     // This keeps forbidden cross-origin writes a deterministic 403 even when
     // the database is unavailable, instead of masking them as a generic 500.
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
-      return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+      return applyApiSecurityHeaders(json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403),request);
     }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
