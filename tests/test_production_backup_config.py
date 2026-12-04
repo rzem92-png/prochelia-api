@@ -31,7 +31,7 @@ assert env_value("R2_BUCKET") == "prochelia-production-backups-eu", "Production 
 required_guards = [
     'github.event.inputs.confirm_production_backup == \'BACKUP_PRODUCTION_D1\'',
     'test "$GITHUB_REF" = "refs/heads/main"',
-    'wrangler@4 d1 export "$EXPECTED_DB_NAME" --remote --config wrangler.production-backup.jsonc',
+    'wrangler@4.171.0 d1 export "$EXPECTED_DB_NAME" --remote --config wrangler.production-backup.jsonc',
     "PRAGMA integrity_check;",
     "Verify live production D1 name and UUID through Cloudflare API",
     "api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID",
