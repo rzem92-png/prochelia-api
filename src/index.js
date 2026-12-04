@@ -84,12 +84,6 @@ async function sha256Base64url(value) {
   const digest = await crypto.subtle.digest('SHA-256', data);
   return base64url(new Uint8Array(digest));
 }
-async function sha256Hex(value) {
-  const data = new TextEncoder().encode(String(value));
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 async function hashPassword(password) {
   const salt = randomBytes(16);
   const key = await crypto.subtle.importKey(
@@ -3276,7 +3270,6 @@ async function runNationalBackup(env,trigger='MANUAL'){
   }catch(e){
     // Persist only a fixed failure code; provider/DB messages may contain sensitive internals.
     await env.DB.prepare(`UPDATE backup_runs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=?,error_message=? WHERE id=?`).bind(objects,rowsTotal,'BACKUP_FAILED',runId).run();
-    console.error('NATIONAL_BACKUP_FAILED', e?.name || 'Error');
     throw e;
   }
 }
@@ -3309,7 +3302,7 @@ handle = async function(request,env){
       return json(await runNationalBackup(env,'MANUAL'));
     }
     return __procheliaNationalHandle(request,env);
-  }catch(e){console.error('NATIONAL_CONTINUITY_FAILURE',e?.name||'Error');return json({ok:false,error:'BACKUP_OPERATION_FAILED'},500)}
+  }catch{return json({ok:false,error:'BACKUP_OPERATION_FAILED'},500)}
 };
 
 /* ============================================================================
