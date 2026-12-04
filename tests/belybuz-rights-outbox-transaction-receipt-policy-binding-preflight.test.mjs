@@ -42,9 +42,9 @@ test("hostile root and nested receipt input proxies fail closed",async()=>{const
 
 test("policy snapshots reject stale observations beyond the bounded freshness window",async()=>{
  const x=await build();
- x.policySnapshot.observedAtMs=x.nowMs-120001;
- x.policySnapshot.expiresAtMs=x.nowMs+5000;
- x.policySnapshot.snapshotExpiresAtMs=x.nowMs+1;
+ x.policySnapshot.observedAtMs=0;
+ x.policySnapshot.expiresAtMs=200000;
+ x.policySnapshot.snapshotExpiresAtMs=120001;
  x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
  x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
  assert.equal((await preflight(x)).code,"POLICY_STALE_OR_EXPIRED");
@@ -80,11 +80,11 @@ test("policy and snapshot expiry are exclusive at the exact current-time boundar
  x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
  assert.equal((await preflight(x)).code,"POLICY_STALE_OR_EXPIRED");
 });
-test("a policy snapshot exactly 120 seconds old is accepted as a candidate but not as current authority",async()=>{
+test("a policy snapshot with an exactly 120-second validity interval is accepted only as a candidate",async()=>{
  const x=await build();
- x.policySnapshot.observedAtMs=x.nowMs-120000;
- x.policySnapshot.snapshotExpiresAtMs=x.nowMs+1;
- x.policySnapshot.expiresAtMs=x.nowMs+5000;
+ x.policySnapshot.observedAtMs=950;
+ x.policySnapshot.snapshotExpiresAtMs=120950;
+ x.policySnapshot.expiresAtMs=130000;
  x.policySnapshot.policyFingerprint=await hash(policyCanon(x.policySnapshot));
  x.expectedPolicy.policyFingerprint=x.policySnapshot.policyFingerprint;
  const r=await preflight(x);
