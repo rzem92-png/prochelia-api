@@ -87,3 +87,29 @@ The candidate source file `src/index.js` at this branch's audited snapshot uses 
 The authentication query does **not** currently predicate on `last_seen_at`, `idle_expires_at`, or `revoked_at`, and does not update session activity. Therefore idle expiry and revocation timestamps are not runtime-enforced by this resolver, even if similarly named columns exist in another migration lineage or another subsystem. The canonical Preview bootstrap at `migrations-preview-canonical/0000_auth_foundation.sql` defines only `id`, `user_id`, `token_hash`, `expires_at`, and `created_at` for sessions. Do not infer that a later schema or production database is identical without a complete migration inventory.
 
 This source inspection is evidence for the implementation gap, not a claim that the full repository has no other session-related controls. The next implementation must trace every authentication path and every session creation, logout, password-reset, account-disable, and role-change path before choosing an additive schema change. It must include tests proving that every protected route uses the same revocation-aware resolver.
+
+
+## 9. Migration-lineage audit (2026-12-04)
+
+A repository-tree inspection at this candidate head identified two distinct SQL migration directories and two different Wrangler configurations:
+
+- `migrations-preview-canonical/` contains the ordered canonical Preview chain `0000` through `0023` (24 SQL files). Its `0000_auth_foundation.sql` creates `users` and `sessions`; later canonical files are tested from an empty SQLite database by `tests/test_preview_canonical_migrations.py`.
+- `migrations/` contains a separate production/legacy-looking chain `0001` through `0018` (18 SQL files). It contains two different files with the same numeric prefix: `0005_payment_processor_schema.sql` and `0005_payment_runtime_schema.sql`.
+- `migrations/0001_core_business_schema.sql` explicitly states that `users` and `sessions` must already exist, but this directory has no `0000_auth_foundation.sql` or other visible auth-foundation migration in the audited tree.
+- `wrangler.preview-migrations.jsonc` explicitly sets `migrations_dir` to `migrations-preview-canonical` and names the Preview D1 binding.
+- `wrangler.jsonc` declares a production D1 database binding and a Preview binding, but does not declare a `migrations_dir` in the inspected file.
+- `tests/test_migrations_sqlite.py` applies the files in `migrations/` in lexicographic order, but deliberately skips `0015_payment_wallet_ledger_scope_guard.sql` until it seeds a legacy opening balance; this test is payment/ledger coverage, not proof of the deployed auth schema.
+
+### Consequence
+
+The repository alone does not establish which exact migration history produced the database currently bound to the Worker, nor whether the separate `migrations/` chain is applied by a deployment workflow, a manual process, or an external baseline. The duplicate `0005` prefix also means a generic numeric migration runner must not be assumed safe for this directory.
+
+### Mandatory evidence before any session migration or runtime change
+
+1. Read-only inspection of every deployment/migration workflow and its exact config, target binding, and command.
+2. Obtain the actual schema and migration ledger for each non-production D1 target through an explicitly read-only, authorized procedure; never infer it from repository files.
+3. Reconcile the schema with all migration files, fixtures, clean-install tests, and deployed Worker versions.
+4. Define a unique, additive migration path for each supported lineage, with tested upgrade, repeated application, rollback/recovery, and mixed-version behavior.
+5. Only then implement a shared revocation-aware session resolver and tests proving all protected routes use it.
+
+No remote database was queried or changed during this audit. No migration, deployment, secret, payment, or production setting was modified. Production remains NO-GO.
