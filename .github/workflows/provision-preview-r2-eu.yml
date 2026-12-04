@@ -55,10 +55,10 @@ jobs:
           export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN#Bearer }"
           BUCKET="prochelia-preview-backups-eu-locked"
           # Never reuse or relabel the existing default-jurisdiction bucket.
-          if npx --yes wrangler@4 r2 bucket info "$BUCKET" --jurisdiction eu --json > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
+          if npx --yes wrangler@4.171.0 r2 bucket info "$BUCKET" --jurisdiction eu --json > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
             echo "The dedicated EU bucket already exists; skip creation and verify it."
           else
-            npx --yes wrangler@4 r2 bucket create "$BUCKET" --jurisdiction eu
+            npx --yes wrangler@4.171.0 r2 bucket create "$BUCKET" --jurisdiction eu
           fi
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket.json" --write-out '%{http_code}' \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$BUCKET" \
