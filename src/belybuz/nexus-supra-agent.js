@@ -1,6 +1,7 @@
 import { Agent } from "agents";
 import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "./nexus-supra-evidence.js";
+import { readRequestTextLimited } from "./nexus-supra-body.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -10,34 +11,6 @@ const MAX_REASONING_CALLS_PER_HOUR = 3;
 const MAX_REASONING_CALLS_PER_DAY = 12;
 const MAX_EVIDENCE_CALLS_PER_HOUR = 6;
 const MAX_EVIDENCE_CALLS_PER_DAY = 24;
-export async function readRequestTextLimited(request, maxBytes) {
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel("REQUEST_BODY_TOO_LARGE");
-        throw new RangeError("REQUEST_BODY_TOO_LARGE");
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
