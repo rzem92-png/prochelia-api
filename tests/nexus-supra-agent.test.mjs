@@ -223,8 +223,8 @@ test("NEXUS connector evidence rejects oversized response bodies", async () => {
   const evidence = await collectNexusEvidence({
     NEXUS_GITHUB_READ_TOKEN: "ghp_" + "x".repeat(32)
   }, fetchImpl);
-  assert.equal(evidence.github.status, "NOT_CONNECTED");
-  assert.equal(evidence.github.reason, "GITHUB_READ_FAILED");
+  assert.equal(evidence.github.status, "DEGRADED");
+  assert.ok(evidence.github.repositories.every((repository) => repository.status === "ERROR"));
 });
 
 test("NEXUS Stripe evidence rejects live or unrestricted keys without making a request", async () => {
