@@ -37,6 +37,10 @@ jobs:
           echo "EXPECTED_SHA=$EXPECTED_SHA"
           echo "ACTUAL_SHA=$ACTUAL_SHA"
           test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
       - name: Validate complete canonical Preview migration chain in isolated SQLite
         run: python3 tests/test_preview_canonical_migrations.py
       - name: Validate tenant context authorization contract
