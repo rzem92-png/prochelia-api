@@ -1592,13 +1592,22 @@ async function getOperationsDashboard(request, env) {
     notifications:"SELECT COUNT(*) AS n FROM notification_outbox WHERE status='PENDING'",
     ledger:"SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger"
   };
-  const out={}; for(const [k,q] of Object.entries(queries)){
-    const table={open_cases:'operational_cases',auto_cases:'operational_cases',complaints:'complaints',commercial:'commercial_tasks',recruitment:'recruitment_tasks',notifications:'notification_outbox',ledger:'accounting_ledger'}[k];
-    if(!await tableExists(env,table)){out[k]=0;continue;}
-    const r=await env.DB.prepare(q).first();out[k]=Number(r?.n||0);
+  const metricTables=[...new Set(['operational_cases','complaints','commercial_tasks','recruitment_tasks','notification_outbox','accounting_ledger'])];
+  try {
+    const missing=[];
+    for(const table of metricTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'OPERATIONS_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    const entries=await Promise.all(Object.entries(queries).map(async ([key,sql])=>{
+      const result=await env.DB.prepare(sql).first();
+      if(!result || result.n===undefined || result.n===null) throw new Error('METRIC_RESULT_UNAVAILABLE');
+      return [key,Number(result.n)];
+    }));
+    const out=Object.fromEntries(entries);
+    const phase=await tableExists(env,'platform_settings')?await getSetting(env,'project_phase','TEST'):'TEST';
+    return json({ok:true,version:VERSION,phase,automation:'simple_low_impact_auto_sensitive_manager',dashboard:out},200);
+  } catch (_) {
+    return json({ok:false,error:'OPERATIONS_DATA_UNAVAILABLE',version:VERSION},503);
   }
-  const phase=await tableExists(env,'platform_settings')?await getSetting(env,'project_phase','TEST'):'TEST';
-  return json({ok:true,version:VERSION,phase,automation:'simple_low_impact_auto_sensitive_manager',dashboard:out},200);
 }
 
 async function getJournal(request, env) {
@@ -1785,14 +1794,25 @@ async function pricingQuote(request, env) {
 
 async function financeSummary(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions`).first().catch(()=>null);
-  const ledger=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first().catch(()=>null);
-  const expenses=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first().catch(()=>null);
-  const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing','held')`).first().catch(()=>null);
-  const paid=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first().catch(()=>null);
-  const payouts=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first().catch(()=>null);
-  const disputed=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first().catch(()=>null);
-  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  const requiredTables=['payment_transactions','accounting_ledger','business_expenses','payout_requests','payment_disputes'];
+  try {
+    const missing=[];
+    for(const table of requiredTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'FINANCE_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    const [tx,ledger,expenses,pending,paid,payouts,disputed]=await Promise.all([
+      env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing','held')`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first()
+    ]);
+    if(!tx||!ledger||!expenses||!pending||!paid||!payouts||!disputed) throw new Error('FINANCE_QUERY_RESULT_UNAVAILABLE');
+    return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx.gross||0),commission_cents:Number(tx.commission||0),provider_fee_cents:Number(tx.provider_fee||0),refund_cents:Number(tx.refunds||0),intervenant_cents:Number(tx.intervenant||0),ledger_balance_cents:Number(ledger.balance||0),expenses_cents:Number(expenses.total||0),net_estimate_cents:Number(ledger.balance||0)-Number(expenses.total||0),pending_cents:Number(pending.total||0),pending_transactions:Number(pending.n||0),paid_cents:Number(paid.total||0),paid_transactions:Number(paid.n||0),payouts_pending_cents:Number(payouts.total||0),payouts_pending:Number(payouts.n||0),disputed_cents:Number(disputed.total||0),disputes_pending:Number(disputed.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  } catch (_) {
+    return json({ok:false,error:'FINANCE_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function complaintCreate(request, env) {
