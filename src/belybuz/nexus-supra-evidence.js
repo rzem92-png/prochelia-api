@@ -8,6 +8,8 @@ function unavailable(reason) {
   return { status: "NOT_CONNECTED", reason };
 }
 
+const MAX_EVIDENCE_RESPONSE_BYTES = 256 * 1024;
+
 async function getJson(fetchImpl, url, headers) {
   const result = await fetchImpl(url, {
     method: "GET",
@@ -16,7 +18,40 @@ async function getJson(fetchImpl, url, headers) {
     redirect: "error"
   });
   if (!result.ok) return { ok: false, status: result.status };
-  return { ok: true, data: await result.json() };
+  const declaredLength = Number(result.headers.get("content-length") || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_EVIDENCE_RESPONSE_BYTES) {
+    return { ok: false, status: 413 };
+  }
+  if (!result.body) return { ok: false, status: 502 };
+  const reader = result.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_EVIDENCE_RESPONSE_BYTES) {
+        await reader.cancel("EVIDENCE_RESPONSE_TOO_LARGE");
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return { ok: true, data: JSON.parse(text) };
+  } catch {
+    return { ok: false, status: 502 };
+  }
 }
 
 export async function collectNexusEvidence(env, fetchImpl = fetch) {
