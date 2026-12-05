@@ -273,3 +273,14 @@ test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and
   assert.match(agent, /evidenceCallsDay: dayCalls \+ 1/);
   assert.match(agent, /Reserve before network I\/O/);
 });
+
+
+test("NEXUS input guard rejects IBANs, French national identifiers, payment cards and common provider secrets", () => {
+  assert.equal(containsSensitiveInput("IBAN FR76 3000 6000 0112 3456 7890 189"), true);
+  assert.equal(containsSensitiveInput("NIR 1 84 12 75 108 123 45"), true);
+  assert.equal(containsSensitiveInput("Carte 4111 1111 1111 1111"), true);
+  assert.equal(containsSensitiveInput("Webhook whsec_abcdefghijklmnopqrstuvwxyz123456"), true);
+  assert.equal(containsSensitiveInput("AWS AKIA1234567890ABCDEF"), true);
+  assert.equal(containsSensitiveInput(null), true);
+  assert.equal(containsSensitiveInput("Prioriser le correctif des permissions de Preview"), false);
+});
