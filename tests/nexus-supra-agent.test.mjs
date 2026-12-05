@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
+import { collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -149,4 +150,63 @@ test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub cre
   assert.equal(containsSensitiveInput("token github_pat_abcdefghijklmnopqrstuvwxyz123456"), true);
   assert.equal(containsSensitiveInput("-----BEGIN PRIVATE KEY-----"), true);
   assert.equal(containsSensitiveInput("Prioriser la correction des tests de sécurité Preview"), false);
+});
+
+
+test("NEXUS evidence adapters make only fixed GET requests and return sanitized read-only summaries", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url: String(url), method: options.method, authorization: options.headers.authorization });
+    let payload = {};
+    if (String(url).includes("api.github.com") && String(url).includes("/pulls?")) {
+      payload = [{ number: 12, title: "Preview security review", state: "open", draft: true, base: { ref: "main" }, head: { sha: "a".repeat(40) }, user: { login: "not-exposed" } }];
+    } else if (String(url).includes("api.github.com")) {
+      payload = { workflow_runs: [{ name: "Build", status: "completed", conclusion: "success", head_sha: "b".repeat(40), actor: { login: "not-exposed" } }] };
+    } else if (String(url).includes("/workers/scripts")) {
+      payload = { result: [{ id: "belybuz-preview", modified_on: "2026-12-05T00:00:00Z", secrets: ["must-not-leak"] }] };
+    } else if (String(url).includes("/d1/database")) {
+      payload = { result: [{ name: "preview-db", jurisdiction: "eu", version: "production" }] };
+    } else if (String(url).includes("/r2/buckets")) {
+      payload = { result: [{ name: "preview-backups", location: "WEUR" }] };
+    } else if (String(url).includes("api.stripe.com")) {
+      payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
+    }
+    return new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const evidence = await collectNexusEvidence({
+    NEXUS_GITHUB_READ_TOKEN: "ghp_" + "x".repeat(32),
+    NEXUS_CLOUDFLARE_READ_TOKEN: "cf_" + "x".repeat(32),
+    NEXUS_CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    NEXUS_STRIPE_TEST_READ_KEY: "rk_test_" + "x".repeat(32)
+  }, fetchImpl);
+  assert.equal(evidence.github.status, "CONNECTED_READ_ONLY");
+  assert.equal(evidence.cloudflare.status, "CONNECTED_READ_ONLY");
+  assert.equal(evidence.stripe.status, "CONNECTED_TEST_READ_ONLY");
+  assert.equal(evidence.stripe.livemode, false);
+  assert.equal(calls.length, 8);
+  assert.ok(calls.every((call) => call.method === "GET"));
+  assert.ok(calls.every((call) => ["api.github.com", "api.cloudflare.com", "api.stripe.com"].some((host) => call.url.startsWith("https://" + host + "/"))));
+  assert.ok(calls.every((call) => call.url.startsWith("https://")));
+  const serialized = JSON.stringify(evidence);
+  assert.equal(serialized.includes("must-not-leak"), false);
+  assert.equal(serialized.includes("acct_must_not_leak"), false);
+  assert.equal(serialized.includes("not-exposed"), false);
+});
+
+test("NEXUS Stripe evidence rejects live or unrestricted keys without making a request", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return new Response("{}", { status: 200 }); };
+  const evidence = await collectNexusEvidence({
+    NEXUS_STRIPE_TEST_READ_KEY: "sk_live_" + "x".repeat(40)
+  }, fetchImpl);
+  assert.equal(evidence.stripe.status, "NOT_CONNECTED");
+  assert.equal(calls, 0);
+});
+
+test("NEXUS exposes evidence only through GET and allows evidence-backed reasoning only by explicit boolean", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /pathname\.endsWith\("\/evidence"\)/);
+  assert.match(agent, /collectNexusEvidence\(this\.env\)/);
+  assert.match(agent, /include_evidence/);
+  assert.match(agent, /evidence_included: Boolean\(evidence\)/);
 });
