@@ -14,8 +14,8 @@ records what this code actually implements.
 - Instance name: `executive`.
 - Route: `GET /agents/nexus-supra/executive/status` (or the base
   `/agents/nexus-supra/executive`).
-- SQLite-backed Agent state, with a durable hourly heartbeat scheduled through
-  the Agents SDK scheduler.
+- SQLite-backed Agent state, with an hourly Worker Cron that wakes the named
+  Durable Object and invokes its read-only heartbeat endpoint.
 - Production and Preview Wrangler configurations declare the same additive
   SQLite class migration. The D1 schema is not migrated by this change.
 
@@ -32,7 +32,8 @@ The scheduled check is read-only against D1:
 - presence check for `users`, `sessions`, `missions` and
   `activity_journal` in `sqlite_master`.
 
-The latest status is persisted in the Agent's own Durable Object state. No
+The hourly Cron wakes the Agent even when no browser is connected. The latest
+status is persisted in the Agent's own Durable Object state. No
 business records or personal data are selected.
 
 ## Explicit non-capabilities
