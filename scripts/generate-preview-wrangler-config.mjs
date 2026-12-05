@@ -13,7 +13,7 @@ if (!production.d1_databases?.some((db) => db.binding === "DB" && db.database_id
 
 const preview = {
   name: "prochelia-api-preview",
-  main: "src/index.js",
+  main: "src/nexus-entry.js",
   compatibility_date: "2026-12-04",
   compatibility_flags: ["nodejs_compat"],
   durable_objects: {
