@@ -3750,7 +3750,25 @@ handle = async function(request,env){
       '/api/loyalty/update',
       '/api/pricing/quote',
       '/api/clients/score',
-      '/api/finance/forecast'
+      '/api/finance/forecast',
+      '/api/metiers/suggest',
+      '/api/strategic/promotions/recommend',
+      '/api/strategic/promotions',
+      '/api/strategic/promotions/activate',
+      '/api/finance/entry',
+      '/api/finance/problem',
+      '/api/finance/problem/resolve',
+      '/api/copilot/commercial/prospect',
+      '/api/copilot/commercial/prospect-sheet',
+      '/api/copilot/commercial/playbook',
+      '/api/copilot/recruitment/candidate',
+      '/api/copilot/recruitment/sheet',
+      '/api/jobs/process',
+      '/api/brand/clearance',
+      '/api/support/cases',
+      '/api/support/cases/resolve',
+      '/api/settings/phase',
+      '/api/system/backup/run'
     ]);
     if (tenantScopedWriteRoutes.has(preflightPath) && isMutatingMethod(preflightMethod)) {
       return json({
