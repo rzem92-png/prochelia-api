@@ -127,10 +127,10 @@ test("operational GET handlers do not create schemas or write snapshots", () => 
   const briefing = extract("copilotBriefing", "systemAudit");
   const audit = extract("systemAudit", "handleV139");
   const dispatcher = extract("handleV139", "ensureFinalHardeningSchema");
-  assert.doesNotMatch(capacity, /ensure\\w*Schema|\\.(?:run|batch)\\(/);
-  assert.doesNotMatch(briefing, /ensure\\w*Schema|\\.(?:run|batch)\\(/);
-  assert.doesNotMatch(audit, /ensure\\w*Schema|\\.(?:run|batch)\\(/);
-  assert.doesNotMatch(dispatcher, /ensure\\w*Schema/);
+  assert.doesNotMatch(capacity, /ensure\w*Schema|\.(?:run|batch)\(/);
+  assert.doesNotMatch(briefing, /ensure\w*Schema|\.(?:run|batch)\(/);
+  assert.doesNotMatch(audit, /ensure\w*Schema|\.(?:run|batch)\(/);
+  assert.doesNotMatch(dispatcher, /ensure\w*Schema/);
   assert.match(briefing, /requireAuthRole/);
   assert.match(audit, /requireAuthRole/);
   assert.match(capacity, /requireAuthRole/);
