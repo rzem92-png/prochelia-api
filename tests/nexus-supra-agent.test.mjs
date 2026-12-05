@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { containsSensitiveInput } from "../src/belybuz/nexus-supra-agent.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -138,4 +139,13 @@ test("NEXUS rejects common personal data and credentials before invoking Workers
   assert.match(agent, /github_pat_/);
   assert.match(agent, /PRIVATE KEY/);
   assert.match(agent, /\+33/);
+});
+
+test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub credentials and private keys", () => {
+  assert.equal(containsSensitiveInput("Analyse le parcours client test@example.test"), true);
+  assert.equal(containsSensitiveInput("Appeler au 0612345678"), true);
+  assert.equal(containsSensitiveInput("clé sk_live_12345678901234567890"), true);
+  assert.equal(containsSensitiveInput("token github_pat_abcdefghijklmnopqrstuvwxyz123456"), true);
+  assert.equal(containsSensitiveInput("-----BEGIN PRIVATE KEY-----"), true);
+  assert.equal(containsSensitiveInput("Prioriser la correction des tests de sécurité Preview"), false);
 });
