@@ -49,6 +49,7 @@ test("Production and Preview configs declare the same additive SQLite agent clas
   assert.match(previewGenerator, /name: "NexusSupra", class_name: "NexusSupraAgent"/);
   assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
   assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"\] \}/);
+  assert.match(previewGenerator, /https:\/\/979f6dc7\.prochelia\.pages\.dev/);
 });
 
 
