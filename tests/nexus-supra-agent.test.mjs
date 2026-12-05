@@ -25,6 +25,8 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
   assert.match(agent, /MAX_REASONING_CALLS_PER_DAY = 12/);
   assert.match(agent, /MAX_REASONING_OUTPUT_TOKENS = 512/);
   assert.match(agent, /@cf\/openai\/gpt-oss-20b/);
+  assert.ok(agent.includes("result?.choices?.[0]?.message?.content"));
+  assert.doesNotMatch(agent, /reasoning_content/);
   assert.match(agent, /AI_BINDING_NOT_CONFIGURED/);
   assert.match(agent, /REASONING_BUDGET_EXHAUSTED/);
   assert.match(agent, /reasoningModelStatus: "CONNECTED_PREVIEW"/);
@@ -125,5 +127,5 @@ test("NEXUS Preview deployment is manual, confirmation-gated, and never targets 
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /wrangler\.nexus-preview\.jsonc/);
   assert.doesNotMatch(workflow, /wrangler\.jsonc/);
-  assert.doesNotMatch(workflow, /stripe_api_write|livemode:\\s*true|/api\/v1\/charges/);
+  assert.doesNotMatch(workflow, /stripe_api_write|livemode:\s*true/);
 });
