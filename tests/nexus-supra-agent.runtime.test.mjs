@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import workerEntry from "../src/nexus-entry.js";
 
 const worker = exports.default;
 const agentPath = "https://belybuz.test/agents/nexus-supra/executive/status";
@@ -107,11 +108,11 @@ describe("NEXUS SUPRA real Workers runtime", () => {
 
   it("executes the real hourly Worker scheduled handler and awaits its Durable Object heartbeat", async () => {
     expect(Boolean(env.NexusSupra)).toBe(true);
-    expect(typeof worker.scheduled).toBe("function");
-    expect(worker.scheduled.toString()).toContain("getAgentByName");
+    expect(typeof workerEntry.scheduled).toBe("function");
+    expect(workerEntry.scheduled.toString()).toContain("getAgentByName");
     expect({ cron: "0 * * * *" }.cron).toBe("0 * * * *");
     const pending = [];
-    await worker.scheduled(
+    await workerEntry.scheduled(
       { cron: "0 * * * *" },
       env,
       { waitUntil(promise) { pending.push(promise); } }
