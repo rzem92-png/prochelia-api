@@ -8,6 +8,8 @@ const MAX_REASONING_INPUT_CHARS = 3000;
 const MAX_REASONING_OUTPUT_TOKENS = 512;
 const MAX_REASONING_CALLS_PER_HOUR = 3;
 const MAX_REASONING_CALLS_PER_DAY = 12;
+const MAX_EVIDENCE_CALLS_PER_HOUR = 6;
+const MAX_EVIDENCE_CALLS_PER_DAY = 24;
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -48,7 +50,11 @@ export class NexusSupraAgent extends Agent {
       github: "NOT_CONNECTED",
       cloudflare: "NOT_CONNECTED",
       stripe: "NOT_CONNECTED"
-    }
+    },
+    evidenceCallsHour: 0,
+    evidenceCallsDay: 0,
+    evidenceWindowStartedAt: null,
+    evidenceDay: null
   };
 
   async onStart() {
@@ -67,7 +73,31 @@ export class NexusSupraAgent extends Agent {
     return result;
   }
 
-  async supervisorEvidenceRefresh() {
+  async refreshEvidence() {
+    const now = Date.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    const previous = this.state || {};
+    const windowStartedAt = Number(previous.evidenceWindowStartedAt || 0);
+    const hourCalls = now - windowStartedAt >= 60 * 60 * 1000
+      ? 0
+      : Number(previous.evidenceCallsHour || 0);
+    const dayCalls = previous.evidenceDay === day
+      ? Number(previous.evidenceCallsDay || 0)
+      : 0;
+    if (hourCalls >= MAX_EVIDENCE_CALLS_PER_HOUR ||
+        dayCalls >= MAX_EVIDENCE_CALLS_PER_DAY) {
+      return { ok: false, status: 429, error: "EVIDENCE_BUDGET_EXHAUSTED" };
+    }
+
+    // Reserve before network I/O; scheduled and operator-triggered refreshes share one budget.
+    this.setState({
+      ...previous,
+      evidenceWindowStartedAt: hourCalls === 0 ? now : windowStartedAt,
+      evidenceCallsHour: hourCalls + 1,
+      evidenceDay: day,
+      evidenceCallsDay: dayCalls + 1
+    });
+
     const evidence = await collectNexusEvidence(this.env);
     const connectorStatuses = {
       github: evidence.github.status,
@@ -79,7 +109,13 @@ export class NexusSupraAgent extends Agent {
       connectorStatuses,
       lastEvidenceRefreshAt: evidence.collected_at
     });
-    return connectorStatuses;
+    return { ok: true, evidence, connectorStatuses };
+  }
+
+  async supervisorEvidenceRefresh() {
+    const result = await this.refreshEvidence();
+    if (!result.ok) return result;
+    return result.connectorStatuses;
   }
 
   async onRequest(request) {
