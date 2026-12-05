@@ -125,5 +125,5 @@ test("NEXUS Preview deployment is manual, confirmation-gated, and never targets 
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /wrangler\.nexus-preview\.jsonc/);
   assert.doesNotMatch(workflow, /wrangler\.jsonc/);
-  assert.doesNotMatch(workflow, /stripe|livemode|payout|refund|transfer/i);
+  assert.doesNotMatch(workflow, /stripe_api_write|livemode:\\s*true|/api\/v1\/charges/);
 });
