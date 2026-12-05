@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+test("NEXUS runtime is durable and schedules a recurring heartbeat", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /export class NexusSupraAgent extends Agent/);
+  assert.match(agent, /scheduleEvery\(3600,\s*"heartbeat"/);
+  assert.match(agent, /this\.setState\(/);
+  assert.match(agent, /SELECT 1 AS ok/);
+  assert.match(agent, /sqlite_master/);
+});
+
+test("NEXUS heartbeat contains no business or financial write path", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.doesNotMatch(agent, /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|REPLACE\s+INTO)\b/i);
+  assert.doesNotMatch(agent, /stripe|payment_intent|payout|transfer/i);
+  assert.doesNotMatch(agent, /github\.com|api\.github\.com|cloudflare\.com\/client\/v4/i);
+});
+
+test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
+  const worker = await read("../src/index.js");
+  assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
+  assert.match(worker, /getSessionUser\(request, env\)/);
+  assert.match(worker, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
+  assert.match(worker, /onBeforeRequest:\s*authorize/);
+  assert.match(worker, /onBeforeConnect:\s*authorize/);
+});
+
+test("Production and Preview configs declare the same additive SQLite agent class", async () => {
+  const production = JSON.parse(await read("../wrangler.jsonc"));
+  const previewGenerator = await read("../scripts/generate-preview-wrangler-config.mjs");
+  assert.ok(production.compatibility_flags.includes("nodejs_compat"));
+  assert.ok(production.durable_objects.bindings.some((binding) =>
+    binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
+  assert.ok(production.migrations.some((migration) =>
+    migration.tag === "v1" && migration.new_sqlite_classes.includes("NexusSupraAgent")));
+  assert.match(previewGenerator, /name: "NexusSupra", class_name: "NexusSupraAgent"/);
+  assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
+});
