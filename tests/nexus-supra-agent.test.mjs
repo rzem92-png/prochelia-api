@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { containsSensitiveInput } from "../src/belybuz/nexus-supra-agent.js";
+import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
