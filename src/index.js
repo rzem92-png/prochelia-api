@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { resolveTenantContext } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1142,55 +1143,69 @@ async function paymentAdminResolve(request, env) {
    Authenticated, bounded and deterministic directory pagination.
    Personal fields are limited to those required by the manager UI.
 =============================================================== */
-function parseDirectoryOffset(url) {
-  const raw = url.searchParams.get('offset') ?? '0';
-  if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
 export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
-
+  if (!auth?.user?.id) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
+  if (!env.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE",version:VERSION},503);
+  const resourceType = kind === "clients" ? "client" : kind === "intervenants" ? "intervenant" : null;
+  if (!resourceType) return json({ok:false,error:"INVALID_DIRECTORY_KIND",version:VERSION},400);
+  const tenantResult = await resolveTenantContext(request, env.DB, auth.user, "directory:read");
+  if (!tenantResult.ok) return json({ok:false,error:tenantResult.error,version:VERSION},tenantResult.status);
   const url = new URL(request.url);
-  const offset = parseDirectoryOffset(url);
-  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
-
+  const rawOffset = url.searchParams.get("offset");
+  const offset = rawOffset === null ? 0 : Number(rawOffset);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000000) {
+    return json({ok:false,error:"INVALID_OFFSET",version:VERSION},400);
+  }
   const pageSize = 100;
   const limit = pageSize + 1;
-  let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  const tenantId = tenantResult.tenant.organization_id;
+  const tenantUserId = tenantResult.tenant.user_id;
+  const tenantRole = tenantResult.tenant.role;
+  try {
+    // Re-check the exact active membership and role in the resource query.
+    // This closes the revocation/role-change race between tenant resolution
+    // and the subsequent directory SELECT.
+    const activeMembership = `EXISTS (
+      SELECT 1
+        FROM organization_memberships om
+        JOIN organizations o ON o.id = om.organization_id
+       WHERE om.user_id = ?
+         AND om.organization_id = ?
+         AND om.role = ?
+         AND om.status = 'active'
+         AND o.status = 'active'
+    )`;
+    const sql = resourceType === "client"
+      ? `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM clients c
+           JOIN users u ON u.id = c.user_id
+           JOIN organization_resource_links l
+             ON l.resource_type = 'client' AND l.resource_id = c.id
+            AND l.organization_id = ? AND l.status = 'active'
+          WHERE ${activeMembership}
+          ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+      : `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM intervenants i
+           JOIN users u ON u.id = i.user_id
+           JOIN organization_resource_links l
+             ON l.resource_type = 'intervenant' AND l.resource_id = i.id
+            AND l.organization_id = ? AND l.status = 'active'
+          WHERE ${activeMembership}
+          ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`;
+    const result = await env.DB.prepare(sql).bind(tenantId,tenantUserId,tenantId,tenantRole,limit,offset).all();
+    const fetched = result?.results || [];
+    const hasMore = fetched.length > pageSize;
+    const items = fetched.slice(0,pageSize);
+    return json({ok:true,version:VERSION,items,pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},has_more:hasMore,next_offset:hasMore ? offset + pageSize : null});
+  } catch (_) {
+    return json({ok:false,error:"TENANT_DIRECTORY_UNAVAILABLE",version:VERSION},503);
   }
-
-  const fetched = rows.results || [];
-  const hasMore = fetched.length > pageSize;
-  const items = fetched.slice(0, pageSize);
-  return json({
-    ok:true,
-    version:VERSION,
-    items,
-    pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
-    has_more:hasMore,
-    next_offset:hasMore ? offset + pageSize : null
-  });
 }
+
 
 async function handleBase(request, env) {
   const url = new URL(request.url);
