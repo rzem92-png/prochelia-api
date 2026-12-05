@@ -100,3 +100,42 @@ No D1 schema/data changes, no API behavior changes, no secrets or permissions ch
 - API central audit issue: #830.
 - NEXUS SUPRA read-only runtime: PR #846. Its heartbeat reports `TENANT_ISOLATION: NOT_VERIFIED` until these gates pass.
 - Governance and human approval model: PR #835.
+
+
+## 10. Exact source-code findings confirmed on the audited API main
+
+The following observations were rechecked against `src/index.js` on the audited main snapshot (the file blob returned by GitHub was `d54e20f81407228e56b9580053f212905200089d`; the code-search result references main commit `f61cec35604c26e06d8f036ec275cb246a1d494c`). They are source-level findings, not a live exploitation test.
+
+### Directory
+
+`directoryList(request, env, kind)`:
+- requires an authenticated session and the role string `gerante`;
+- the clients query joins `clients` to `users`, but has no organization or membership predicate;
+- the intervenants query joins `intervenants` to `users`, but has no organization or membership predicate;
+- pagination is bounded (100 rows) but pagination does not create tenant isolation;
+- `GET /api/clients` and `GET /api/intervenants` route to this function.
+
+Required remediation: resolve an active organization membership server-side and constrain both queries by the verified organization/profile relationship. Do not accept an organization identifier as sufficient authorization.
+
+### Finance
+
+`financeRowsForUser(env, user)` currently:
+- sets payment transaction predicate to `1=1` for `GERANTE`, `ADMIN` and `FINANCE`;
+- selects all `finance_workspace_entries` for those roles without an organization predicate;
+- selects all `payout_requests` for those roles without an organization predicate;
+- only scopes other users by a user identifier (`intervenant_id`, `client_id`, or `user_id`), which is not a substitute for validating mission/organization ownership and participant access.
+
+`financeAuth()` permits a broad set of role labels, including `SUPPORT`, while the downstream row resolver uses a separate role-specific branching policy. The role matrix must be unified and documented; role names must never act as a tenant boundary.
+
+Required remediation: scope payment transactions, ledger entries, payout requests, summaries, exports and every downstream aggregate to the server-resolved organization/account and the user's explicit permission. Separate platform-level support access from ordinary tenant finance access.
+
+### Existing schema evidence is insufficient
+
+The current canonical consolidated migration defines `business_profiles(id, kind, display_name, owner_user_id, status, ...)`. Other operational tables include some `company_id` columns, but the audited directory and finance reads above do not use a consistent membership/organization join. This is not sufficient to retrofit a safe tenant filter without first defining what each profile/company represents and mapping historical records.
+
+### Immediate containment and acceptance
+
+- Keep these paths production-blocked until tenant-aware authorization is implemented.
+- Add regression tests that seed two organizations with overlapping roles and assert that manager A, finance A, and support A cannot read any records belonging to B through directory, payments, ledger, payouts, summaries, exports, pagination, IDs, or filters.
+- Test platform administrator access separately as an explicit audited capability, not a side effect of the `ADMIN` label.
+- Treat query errors and unresolved ownership as fail-closed; do not silently return a global fallback or an empty-but-successful response that masks a policy failure.
