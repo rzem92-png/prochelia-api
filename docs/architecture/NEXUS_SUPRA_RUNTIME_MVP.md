@@ -9,6 +9,7 @@ records what this code actually implements.
 ## Runtime
 
 - Cloudflare Agents SDK `agents@0.35.0`.
+- Worker entrypoint: `src/nexus-entry.js`; the Node-testable API module remains `src/index.js` and does not import the Cloudflare runtime.
 - Durable Object class: `NexusSupraAgent`.
 - Binding: `NexusSupra`.
 - Instance name: `executive`.
