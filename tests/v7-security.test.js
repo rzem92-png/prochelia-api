@@ -99,14 +99,11 @@ test("directory listing fails closed for manager until tenant ownership is imple
   assert.equal(dbCalls,0);
 });
 
-test("intervenant directory returns the deterministic final-page contract", async () => {
-  let query;
-  const env={DB:{prepare(sql){query=sql;return {bind(){return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(response.status,200);
-  const body=await response.json();
-  assert.equal(body.items[0].id,"provider-1");
-  assert.equal(body.has_more,false);
-  assert.equal(body.next_offset,null);
-  assert.match(query,/FROM intervenants i JOIN users u/);
+test("intervenant directory fails closed without verified organization ownership", async () => {
+  let dbCalls=0;
+  const env={DB:{prepare(){dbCalls++;throw new Error("global directory query must not run");}}};
+  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"TENANT_SCOPE_REQUIRED");
+  assert.equal(dbCalls,0);
 });
