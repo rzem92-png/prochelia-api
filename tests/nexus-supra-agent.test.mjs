@@ -129,3 +129,13 @@ test("NEXUS Preview deployment is manual, confirmation-gated, and never targets 
   assert.doesNotMatch(workflow, /wrangler\.jsonc/);
   assert.doesNotMatch(workflow, /stripe_api_write|livemode:\s*true/);
 });
+
+test("NEXUS rejects common personal data and credentials before invoking Workers AI", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /SENSITIVE_INPUT_NOT_ALLOWED/);
+  assert.match(agent, /containsSensitiveInput\(payload\.task\)/);
+  assert.match(agent, /A-Z0-9\.\_%/);
+  assert.match(agent, /github_pat_/);
+  assert.match(agent, /PRIVATE KEY/);
+  assert.match(agent, /\+33/);
+});
