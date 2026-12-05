@@ -102,3 +102,29 @@ test("consolidated info is a real Worker read and performs no D1 writes", async 
     call.operation === "first" && /sqlite_master/i.test(call.sql)
   ), "the Worker should inspect optional settings using a read-only query");
 });
+
+
+const paymentRoutes = [
+  "/api/payments/onboard",
+  "/api/payments/status",
+  "/api/payments/mission/create",
+  "/api/payments/mission/finalize",
+  "/api/payments/payout",
+  "/api/payments/webhook",
+  "/api/payments/dispute",
+  "/api/payments/dispute/resolve"
+];
+
+test("all payment API routes fail closed before any D1 access", async () => {
+  for (const path of paymentRoutes) {
+    for (const method of ["GET", "POST"]) {
+      const DB = instrumentedD1();
+      const response = await invoke(path, method, DB);
+      assert.equal(response.status, 503, method + " " + path);
+      const body = await response.json();
+      assert.equal(body.error, "PAYMENTS_DISABLED");
+      assert.equal(body.write_enabled, false);
+      assert.deepEqual(DB.calls, [], method + " " + path + " must not touch D1");
+    }
+  }
+});
