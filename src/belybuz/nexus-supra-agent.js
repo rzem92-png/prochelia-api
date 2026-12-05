@@ -1,6 +1,6 @@
 import { Agent } from "agents";
 
-const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal"];
+const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -58,6 +58,15 @@ export class NexusSupraAgent extends Agent {
         financial_execution: false,
         autonomous_deployments: false
       },
+      capability_status: {
+        reasoning_model: "NOT_CONNECTED",
+        github_read_evidence: "NOT_CONNECTED",
+        cloudflare_read_evidence: "NOT_CONNECTED",
+        stripe_sandbox: "NOT_CONNECTED",
+        tenant_isolation: "NOT_VERIFIED",
+        business_writes: "DISABLED",
+        production_actions: "DISABLED"
+      },
       next_phase: [
         "tenant-scoped authorization",
         "read-only GitHub and Cloudflare evidence adapters",
@@ -94,6 +103,26 @@ export class NexusSupraAgent extends Agent {
           status: missing.length === 0 ? "PASS" : "WARN",
           missing
         });
+        if (present.has("d1_migrations")) {
+          const registry = await this.env.DB.prepare(
+            "SELECT COUNT(*) AS count, MAX(name) AS latest FROM d1_migrations"
+          ).first();
+          checks.push({
+            id: "MIGRATION_REGISTRY",
+            status: Number(registry?.count || 0) > 0 ? "OBSERVED" : "WARN",
+            applied_count: Number(registry?.count || 0),
+            latest_migration: registry?.latest || null
+          });
+          if (Number(registry?.count || 0) === 0) status = "DEGRADED";
+        } else {
+          checks.push({ id: "MIGRATION_REGISTRY", status: "NOT_PRESENT" });
+          status = "DEGRADED";
+        }
+
+        // A table inventory is not proof of tenant isolation. Keep this gate
+        // explicitly blocked until membership and cross-tenant tests are signed off.
+        checks.push({ id: "TENANT_ISOLATION", status: "NOT_VERIFIED" });
+
         if (ping?.ok !== 1 || missing.length > 0) status = "DEGRADED";
       }
     } catch (error) {
