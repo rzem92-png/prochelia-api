@@ -96,7 +96,8 @@ export async function resolveTenantResource(db, tenant, resourceType, resourceId
   if (!RESOURCE_TYPES.has(resourceType) ||
       typeof resourceId !== "string" ||
       resourceId.length === 0 ||
-      resourceId.length > 128) {
+      resourceId.length > 128 ||
+      !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(resourceId)) {
     return failure(400, "INVALID_TENANT_RESOURCE");
   }
   if (!db?.prepare) return failure(503, "TENANT_DATABASE_UNAVAILABLE");
