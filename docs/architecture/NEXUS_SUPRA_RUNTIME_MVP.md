@@ -30,12 +30,19 @@ allowed. Every request is checked again before the Agent receives it.
 
 The scheduled check is read-only against D1:
 - `SELECT 1` connectivity probe;
-- presence check for `users`, `sessions`, `missions` and
-  `activity_journal` in `sqlite_master`.
+- presence check for `users`, `sessions`, `missions`,
+  `activity_journal` and `business_profiles` in `sqlite_master`;
+- read-only inventory of the `d1_migrations` registry (count and latest
+  migration name), or an explicit degraded status when the registry is absent;
+- explicit `TENANT_ISOLATION: NOT_VERIFIED` status. Schema/table presence is
+  never treated as proof of tenant isolation.
 
 The hourly Cron wakes the Agent even when no browser is connected. The latest
 status is persisted in the Agent's own Durable Object state. No
-business records or personal data are selected.
+business records or personal data are selected. The status response also
+reports that the reasoning model, GitHub/Cloudflare evidence adapters and
+Stripe Sandbox connector are not connected, and that business writes and
+Production actions remain disabled.
 
 ## Explicit non-capabilities
 
