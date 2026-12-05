@@ -2,7 +2,14 @@
   "name": "belybuz-api",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test:nexus-runtime": "vitest run --config vitest.nexus.config.mjs"
+  },
   "dependencies": {
     "agents": "0.35.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "vitest": "5.1.2"
   }
 }
