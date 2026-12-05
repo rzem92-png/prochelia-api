@@ -878,24 +878,25 @@ async function paymentStatus(request, env) {
 }
 
 async function createMissionPayment(request, env) {
-  const auth=await getSessionUser(request,env);
-  if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensurePaymentSchema(env);
-  const body=await readJson(request);
-  const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
-  const gross=moneyCents(body?.gross_eur), commission=moneyCents(body?.commission_eur);
-  if(!missionId||!clientId||!intervenantId||gross===null||commission===null||commission>gross) return json({ok:false,error:'INVALID_PAYMENT_AMOUNT_OR_PARTIES',version:VERSION},400);
-  const idem=clean(request.headers.get('idempotency-key'))||clean(body?.idempotency_key);
-  if(!idem) return json({ok:false,error:'IDEMPOTENCY_KEY_REQUIRED',version:VERSION},400);
-  const old=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first();
-  if(old) return json({ok:true,version:VERSION,idempotent_replay:true,transaction:old},200);
-  const net=gross-commission;
-  const txId=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO payment_transactions
-    (id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,net_intervenant_cents,currency,provider,reason)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(txId,idem,missionId,clientId,intervenantId,'MISSION_CHARGE','pending',gross,commission,net,'EUR',paymentProvider(env),'MISSION_PAYMENT_CREATED').run();
-  await paymentAudit(env,'MISSION_PAYMENT_CREATED',{transaction_id:txId,mission_id:missionId,user_id:auth.user.id,metadata:{gross_cents:gross,commission_cents:commission,net_cents:net}},'OK');
-  return json({ok:true,version:VERSION,transaction_id:txId,status:'pending',gross_cents:gross,commission_cents:commission,net_intervenant_cents:net,provider:paymentProvider(env),next:paymentsConfigured(env)?'PSP_CHARGE_REQUIRED':'PAYMENT_PROVIDER_NOT_CONFIGURED'},201);
+  const auth = await getSessionUser(request, env);
+  if (!requireRole(auth, ['gerante'])) {
+    return json({
+      ok: false,
+      error: auth?.user ? 'FORBIDDEN' : 'UNAUTHENTICATED',
+      version: VERSION
+    }, auth?.user ? 403 : 401);
+  }
+
+  // Fail closed until mission -> business ownership and active membership
+  // are represented by a canonical server-side relationship and enforced here.
+  // A global role alone is not sufficient authorization to create a payment.
+  return json({
+    ok: false,
+    error: 'MISSION_TENANT_AUTHORIZATION_NOT_CONFIGURED',
+    message: 'La création de paiement est temporairement indisponible tant que le rattachement sécurisé mission/entreprise et les droits actifs ne sont pas validés.',
+    version: VERSION,
+    write_enabled: false
+  }, 503);
 }
 
 async function finalizeMissionPayment(request, env) {
