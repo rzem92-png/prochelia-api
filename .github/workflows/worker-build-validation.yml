@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "package.json"
+      - "package-lock.json"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
@@ -15,6 +16,7 @@ on:
     paths:
       - "src/**"
       - "package.json"
+      - "package-lock.json"
       - "wrangler.jsonc"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
