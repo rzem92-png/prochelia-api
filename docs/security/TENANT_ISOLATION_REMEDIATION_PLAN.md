@@ -1,0 +1,102 @@
+# BELYBUZ — Tenant isolation: design and remediation gates
+
+Date: 2026-12-05  
+Status: Draft architecture decision; no schema or data changes authorized.
+
+## 1. Why this is a P0
+
+The current API audit found directory and finance reads that are not scoped to an organization:
+- `directoryList()` authorizes a `gerante` session, but its client/intervenant queries do not constrain results through an organization owner or active membership.
+- `financeRowsForUser()` uses an effectively global predicate for `GERANTE`, `ADMIN` and `FINANCE` on financial records.
+- `business_profiles.owner_user_id` and some `company_id` columns exist, but there is no demonstrated, consistent membership model covering all business and financial records.
+
+This is evidence of missing tenant-scoped authorization in the audited code paths. It is not, by itself, evidence that a specific cross-tenant disclosure has been exploited. Until fixed and tested, tenant isolation is **NOT VERIFIED** and Production remains NO-GO.
+
+## 2. Security invariants
+
+1. A tenant is an organization/business account, not a role string and not a client-supplied ID.
+2. The server resolves the active organization from the authenticated session and a current, active membership. A request parameter, URL, header, form field, or JWT claim alone cannot grant tenant scope.
+3. Every tenant-owned read, write, export, search, count, aggregate, attachment, and background job is scoped to the resolved organization before data is returned or mutated.
+4. Platform operations are distinct from tenant administration. A platform administrator does not silently inherit routine access to all tenant content; exceptional access is explicit, time-bound, reason-coded, logged, and reviewable.
+5. Mission access is participant-aware: the client, assigned provider, and authorized organization operators see only the mission data required for their role. One party's membership must not grant access to another unrelated tenant.
+6. Financial records inherit an immutable organization/mission scope. A finance role is scoped to its organization and permitted ledger accounts; it is not a global bypass.
+7. Missing, ambiguous, inactive, or inconsistent ownership fails closed. Never fall back to an unfiltered query.
+8. Tenant isolation must be proven with negative cross-tenant tests, not inferred from schema names or a successful happy path.
+
+## 3. Proposed identity and relationship model
+
+Use explicit organizations and memberships as the authorization root:
+
+- `organizations`: stable organization ID, legal/display identity, country, lifecycle status, timestamps.
+- `organization_memberships`: organization ID, user ID, organization-scoped role, status, invited/activated/revoked timestamps; unique active membership constraints and indexes on (user_id, status) and (organization_id, status).
+- `business_profiles`: retain only as a profile/organization metadata layer if its current semantics are confirmed; do not assume every profile is an organization or silently map it to one.
+- Organization-owned business records: add a non-null `organization_id` only after ownership semantics and historical mapping are approved. Keep foreign keys and indexes.
+- Marketplace identity records: decide explicitly whether a client/intervenant profile is global to a person, organization-owned, or has both a global identity and organization-specific relationship. If profiles can participate in multiple organizations, model that with explicit link tables rather than one guessed tenant column.
+- `missions`: persist the contracting organization (when applicable) and keep client/provider participant references. Enforce access through the mission's organization and/or explicit participant relationship; do not infer access from a user's broad role.
+- `paiements`, `payment_wallet_ledger`, `wallets`, `finance_workspace_entries`, `finance_export_log`, refunds/disputes and payout records: carry or derive a validated immutable organization/mission/account scope. Never authorize from a client-supplied `company_id` alone.
+- Complaints, support cases, documents, notifications, attachments, audit events, exports, background jobs and search indexes: define and propagate the same scope; prevent indirect cross-tenant leaks through counts, metadata, filenames, URLs, logs or caches.
+
+The exact table mapping must be produced from the complete migration chain and all query/write paths before implementation. This document deliberately does not prescribe a blind bulk migration.
+
+## 4. Authorization contract
+
+Introduce one shared server-side resolver, conceptually:
+
+`resolveTenantContext(request, sessionUser, resource?) -> { organizationId, membershipId, role, permissions }`
+
+It must:
+- verify the current session and active user status;
+- resolve an explicit active organization membership server-side;
+- enforce organization-scoped role and permission;
+- validate resource ownership/organization membership in the same query or transaction;
+- reject stale, revoked, ambiguous, missing or cross-organization context;
+- record privileged access and denial events without logging secrets or unnecessary personal data.
+
+Use centralized policy helpers for directory, missions, support, documents, finance, exports and background workers. Avoid scattered role-only checks and avoid `WHERE 1=1` authorization shortcuts.
+
+## 5. Historical data migration — no guessed ownership
+
+Before writing any migration:
+1. Inventory all tables, columns, foreign keys, views, triggers, indexes, queries, API routes, scheduled jobs and exports.
+2. Produce a record-level ownership mapping report for Preview only, with counts of mapped, ambiguous, orphaned and conflicting rows.
+3. Identify the authoritative source for each mapping (existing owner user, verified business profile, contract/mission relationship, ledger/account reference).
+4. Do not assign records to the first admin, infer from email domains, timestamps, names, or current role, or use a blanket default organization.
+5. Quarantine ambiguous/orphaned records from tenant-facing reads until manually reconciled under an audited process.
+6. Design additive, restartable migrations with backup/restore proof and rollback/recovery plan. Preserve identifiers and financial history.
+7. Reconcile Preview and Production schema divergence before any migration planning for Production. Production currently lacks a migration registry and materially diverges from Preview; do not copy Preview schema into Production.
+
+## 6. Required test matrix
+
+Create at least two organizations (A and B), users with owner/manager/finance/client/provider roles, plus a separately modeled platform operator.
+
+For every endpoint and data path, assert:
+- A manager sees only A's directory, missions, support cases, documents and financial records.
+- B manager sees only B's records.
+- A user cannot read, update, delete, export, search, count, attach, or infer B records by changing IDs, query parameters, pagination offsets, filters, sort keys, filenames or resource URLs.
+- A finance user can see only authorized A ledger/account entries; no role-string bypass.
+- Mission participants see only their own mission and permitted fields; unassigned providers and unrelated organizations are denied.
+- Revoked membership and disabled user/session immediately lose access.
+- Missing organization context, unknown organization IDs, malformed IDs and inconsistent ownership fail closed.
+- Caches, background jobs, notifications, WebSockets, analytics, admin dashboards and exports preserve tenant scope.
+- Platform break-glass access requires explicit permission, reason, expiry and immutable audit trail.
+
+Tests must include both positive and negative assertions and run against an isolated D1 fixture with representative historical data.
+
+## 7. Rollout gates
+
+- Gate A — inventory: complete table/API/query/worker matrix and ownership report.
+- Gate B — policy: approve role matrix, organization semantics, marketplace identity model and break-glass policy.
+- Gate C — migration: additive migration tested on disposable Preview clone; no ambiguous records silently assigned.
+- Gate D — enforcement: shared tenant resolver applied to all routes, exports, workers and finance operations.
+- Gate E — verification: automated cross-tenant denial tests, security review, audit log review and restore test.
+- Gate F — release: staged Preview acceptance and explicit owner approval. Production remains blocked until schema drift and all other P0 gates are resolved.
+
+## 8. Explicitly out of scope for this design commit
+
+No D1 schema/data changes, no API behavior changes, no secrets or permissions changes, no Cloudflare deployment, no Stripe calls, no financial execution, no merge, and no Production action.
+
+## 9. Related work
+
+- API central audit issue: #830.
+- NEXUS SUPRA read-only runtime: PR #846. Its heartbeat reports `TENANT_ISOLATION: NOT_VERIFIED` until these gates pass.
+- Governance and human approval model: PR #835.
