@@ -88,22 +88,15 @@ test("directory listing rejects anonymous and non-manager callers before databas
   assert.equal(requests.length,0);
 });
 
-test("directory listing validates offsets and returns a bounded pagination contract", async () => {
-  const rows=Array.from({length:101},(_,i)=>({id:"client-"+i}));
-  let boundValues;
-  const env={DB:{prepare(){return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
-  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(invalid.status,400);
-  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(response.status,200);
-  const body=await response.json();
-  assert.equal(body.items.length,100);
-  assert.equal(body.has_more,true);
-  assert.equal(body.next_offset,100);
-  assert.deepEqual(boundValues,[101,0]);
-  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(large.status,200);
-  assert.deepEqual(boundValues,[101,50001]);
+test("directory listing fails closed for manager until tenant ownership is implemented", async () => {
+  let dbCalls=0;
+  const env={DB:{prepare(){dbCalls++;throw new Error("global directory query must not run");}}};
+  for (const kind of ["clients","intervenants"]) {
+    const response=await directoryList(new Request("https://example.test/api/"+kind),env,kind,async()=>({user:{id:"manager-1",role:"gerante"}}));
+    assert.equal(response.status,503);
+    assert.equal((await response.json()).error,"TENANT_SCOPE_REQUIRED");
+  }
+  assert.equal(dbCalls,0);
 });
 
 test("intervenant directory returns the deterministic final-page contract", async () => {
