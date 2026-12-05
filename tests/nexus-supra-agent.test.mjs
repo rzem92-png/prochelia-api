@@ -31,6 +31,7 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   assert.match(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
   assert.match(worker, /onBeforeRequest:\s*authorize/);
   assert.match(worker, /onBeforeConnect:\s*authorize/);
+  assert.match(worker, /route\?\.className !== "NexusSupra"/);
   assert.match(api, /getSessionUser\(request, env\)/);
   assert.match(api, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
   assert.match(api, /securityOriginAllowed\(request, env\)/);
