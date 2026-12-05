@@ -2901,43 +2901,40 @@ function financeIso(v) {
 }
 
 async function financeRowsForUser(env, user) {
-  const role = String(user.role||'').toUpperCase();
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
+  const role = String(user?.role||'').toUpperCase();
+  if (['GERANTE','ADMIN','FINANCE','OWNER','MANAGER'].includes(role)) {
     throw new Error('FINANCE_TENANT_SCOPE_REQUIRED');
   }
+  if (!['CLIENT','INTERVENANT'].includes(role) || !user?.id) {
+    throw new Error('FINANCE_USER_SCOPE_REQUIRED');
+  }
+  if (!env?.DB?.prepare) throw new Error('FINANCE_DATABASE_UNAVAILABLE');
   const uid = user.id;
   const where = role === 'INTERVENANT' ? 'intervenant_id=?' : 'client_id=?';
 
-  let payments = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
-              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
-              provider_payment_id,provider_payout_id,reason,created_at,updated_at
-         FROM payment_transactions WHERE ${where}
-        ORDER BY created_at DESC LIMIT 5000`
-    ).bind(uid).all();
-    payments = r.results || [];
-  } catch (_) {}
-
-  let ledger = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-         FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
-    ).bind(uid).all();
-    ledger = r.results || [];
-  } catch (_) {}
-
-  let payouts=[];
-  try {
-    const r=await env.DB.prepare(
-      `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
-         FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`
-    ).bind(uid).all();
-    payouts=r.results||[];
-  } catch (_) {}
-  return {payments,ledger,payouts};
+  // Database failures must propagate to the route-level error handler.
+  // Returning empty arrays here would disguise an unavailable finance ledger
+  // as a successful response with no transactions.
+  const paymentResult = await env.DB.prepare(
+    `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
+            provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
+            provider_payment_id,provider_payout_id,reason,created_at,updated_at
+       FROM payment_transactions WHERE ${where}
+      ORDER BY created_at DESC LIMIT 5000`
+  ).bind(uid).all();
+  const ledgerResult = await env.DB.prepare(
+    `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+       FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
+  ).bind(uid).all();
+  const payoutResult = await env.DB.prepare(
+    `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
+       FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`
+  ).bind(uid).all();
+  return {
+    payments: paymentResult?.results || [],
+    ledger: ledgerResult?.results || [],
+    payouts: payoutResult?.results || []
+  };
 }
 
 function financeSummaryFromRows(rows,user) {
