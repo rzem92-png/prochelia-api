@@ -6,6 +6,7 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "package.json"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
@@ -20,6 +21,7 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "package.json"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
@@ -40,6 +42,10 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Install runtime dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Verify Cloudflare Agents SDK
+        run: npm ls agents
       - name: Lint guarded Preview deployment workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
