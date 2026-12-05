@@ -78,32 +78,41 @@ test("audit actor is taken from authenticated session, not request body", async 
 });
 
 
-test("directory listing rejects anonymous and non-manager callers before database reads", async () => {
+test("directory listing rejects anonymous callers and requires a verified tenant before reading resources", async () => {
   const requests=[];
-  const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async all(){return {results:[]};}};}}};
+  const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};}};}}};
   const unauth=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
   assert.equal(unauth.status,401);
-  const denied=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"client-1",role:"client"}}));
-  assert.equal(denied.status,403);
-  assert.equal(requests.length,0);
+  const noTenant=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(noTenant.status,403);
+  assert.equal((await noTenant.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED");
+  assert.equal(requests.length,1);
+  assert.match(requests[0],/FROM organization_memberships/);
 });
 
-test("directory listing fails closed for manager until tenant ownership is implemented", async () => {
-  let dbCalls=0;
-  const env={DB:{prepare(){dbCalls++;throw new Error("global directory query must not run");}}};
-  for (const kind of ["clients","intervenants"]) {
-    const response=await directoryList(new Request("https://example.test/api/"+kind),env,kind,async()=>({user:{id:"manager-1",role:"gerante"}}));
-    assert.equal(response.status,503);
-    assert.equal((await response.json()).error,"TENANT_SCOPE_REQUIRED");
-  }
-  assert.equal(dbCalls,0);
+test("directory reads are bound to active organization membership and explicit resource links", async () => {
+  const calls=[];
+  const env={DB:{prepare(sql){const call={sql,args:[]};calls.push(call);return {bind(...args){call.args=args;return this;},async first(){return {membership_id:"m-1",organization_id:"org-A",user_id:"manager-1",organization_role:"MANAGER",organization_status:"active",membership_status:"active"};},async all(){return {results:[{id:"client-A",user_id:"user-A"}]};}};}}};
+  const request=new Request("https://example.test/api/clients",{headers:{"x-belybuz-organization-id":"org-A"}});
+  const response=await directoryList(request,env,"clients",async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.items[0].id,"client-A");
+  assert.equal(calls.length,2);
+  assert.match(calls[0].sql,/om\.status = 'active'/);
+  assert.deepEqual(calls[0].args,["manager-1","org-A"]);
+  assert.match(calls[1].sql,/organization_resource_links/);
+  assert.match(calls[1].sql,/l\.organization_id = \?/);
+  assert.match(calls[1].sql,/l\.status = 'active'/);
+  assert.deepEqual(calls[1].args,["org-A",101,0]);
 });
 
-test("intervenant directory fails closed without verified organization ownership", async () => {
-  let dbCalls=0;
-  const env={DB:{prepare(){dbCalls++;throw new Error("global directory query must not run");}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager-1",role:"gerante"}}));
-  assert.equal(response.status,503);
-  assert.equal((await response.json()).error,"TENANT_SCOPE_REQUIRED");
-  assert.equal(dbCalls,0);
+test("directory read rejects cross-tenant membership and does not query resource rows", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){throw new Error("resource query must not run");}};}}};
+  const request=new Request("https://example.test/api/intervenants",{headers:{"x-belybuz-organization-id":"org-B"}});
+  const response=await directoryList(request,env,"intervenants",async()=>({user:{id:"manager-A",role:"gerante"}}));
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED");
+  assert.equal(statements.length,1);
 });
