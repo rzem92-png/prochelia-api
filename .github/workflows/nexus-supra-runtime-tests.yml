@@ -26,12 +26,12 @@ on:
       - ".github/workflows/nexus-supra-runtime-tests.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   nexus-runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -50,10 +50,50 @@ jobs:
           package-manager-cache: false
       - name: Generate npm lockfile without lifecycle scripts
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit generated lockfile to this same-repository Draft PR branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "build: lock NEXUS Workers runtime test dependencies"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
+          echo "LOCKFILE_COMMIT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Assert lockfile commit is present in this worktree
+        run: |
+          LOCKFILE_COMMIT_SHA="$(git rev-parse HEAD)"
+          echo "LOCKFILE_COMMIT_SHA=$LOCKFILE_COMMIT_SHA"
+          git status --short
+          test -f package-lock.json
       - name: Verify clean reproducible dependency installation
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify pinned Cloudflare Agents SDK
+        run: npm ls agents
       - name: Run real Cloudflare Workers NEXUS tests
         run: npm run test:nexus-runtime
+      - name: Run V7 authorization and payment security regression suite
+        run: node --experimental-default-type=module --test tests/v7-security.test.js tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs
+      - name: Syntax check Worker ES modules
+        run: |
+          node --experimental-default-type=module --check src/index.js
+          node --experimental-default-type=module --check src/nexus-entry.js
+          node --experimental-default-type=module --check src/v7.js
+          node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/belybuz/nexus-supra-agent.js
+      - name: Lint guarded Preview deployment workflows
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/apply-preview-d1-migrations.yml .github/workflows/preview-directory-e2e-acceptance.yml .github/workflows/provision-preview-r2-eu.yml .github/workflows/backup-preview-d1-to-r2-eu.yml .github/workflows/restore-preview-r2-backup-isolated-test.yml .github/workflows/nexus-supra-runtime-tests.yml
+      - name: Generate isolated Preview deployment config
+        run: node scripts/generate-preview-wrangler-config.mjs
+      - name: Wrangler bundle validation only (no deploy)
+        run: |
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
       - name: Publish generated lockfile for review
         uses: actions/upload-artifact@v6
         with:
