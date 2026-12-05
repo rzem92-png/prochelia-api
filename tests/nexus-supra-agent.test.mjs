@@ -48,3 +48,18 @@ test("Production and Preview configs declare the same additive SQLite agent clas
   assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
   assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"\] \}/);
 });
+
+
+test("NEXUS reports migration lineage and keeps tenant and external authorities explicitly blocked", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /business_profiles/);
+  assert.match(agent, /SELECT COUNT\(\*\) AS count, MAX\(name\) AS latest FROM d1_migrations/);
+  assert.match(agent, /id: "MIGRATION_REGISTRY"/);
+  assert.match(agent, /id: "TENANT_ISOLATION", status: "NOT_VERIFIED"/);
+  assert.match(agent, /reasoning_model: "NOT_CONNECTED"/);
+  assert.match(agent, /github_read_evidence: "NOT_CONNECTED"/);
+  assert.match(agent, /cloudflare_read_evidence: "NOT_CONNECTED"/);
+  assert.match(agent, /stripe_sandbox: "NOT_CONNECTED"/);
+  assert.match(agent, /business_writes: "DISABLED"/);
+  assert.match(agent, /production_actions: "DISABLED"/);
+});
