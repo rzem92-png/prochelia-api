@@ -3183,6 +3183,9 @@ async function handle(request,env){
 }
 
 async function nexusSupraRoute(request, env) {
+  if (!securityOriginAllowed(request, env)) {
+    return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+  }
   const auth = await getSessionUser(request, env).catch(() => null);
   if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
   const role = String(auth.user.role || "").toUpperCase();
@@ -3191,6 +3194,9 @@ async function nexusSupraRoute(request, env) {
   }
 
   const authorize = async (_request, route) => {
+    if (!securityOriginAllowed(_request, env)) {
+      return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+    }
     if (route?.className !== "NexusSupraAgent") {
       return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" }, 404);
     }
