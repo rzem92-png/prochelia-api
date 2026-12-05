@@ -106,6 +106,8 @@ describe("NEXUS SUPRA real Workers runtime", () => {
   });
 
   it("executes the real hourly Worker scheduled handler and awaits its Durable Object heartbeat", async () => {
+    expect(env.NexusSupra).toBeDefined();
+    expect(typeof worker.scheduled).toBe("function");
     const pending = [];
     await worker.scheduled(
       { cron: "0 * * * *" },
