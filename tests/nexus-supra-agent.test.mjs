@@ -7,7 +7,8 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 test("NEXUS runtime is durable and schedules a recurring heartbeat", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
   assert.match(agent, /export class NexusSupraAgent extends Agent/);
-  assert.match(agent, /scheduleEvery\(3600,\s*"heartbeat"/);
+  assert.match(agent, /async heartbeat\(\)/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/heartbeat"\)/);
   assert.match(agent, /this\.setState\(/);
   assert.match(agent, /SELECT 1 AS ok/);
   assert.match(agent, /sqlite_master/);
@@ -38,8 +39,10 @@ test("Production and Preview configs declare the same additive SQLite agent clas
   assert.ok(production.compatibility_flags.includes("nodejs_compat"));
   assert.ok(production.durable_objects.bindings.some((binding) =>
     binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
+  assert.ok(production.triggers.crons.includes("0 * * * *"));
   assert.ok(production.migrations.some((migration) =>
     migration.tag === "v1" && migration.new_sqlite_classes.includes("NexusSupraAgent")));
   assert.match(previewGenerator, /name: "NexusSupra", class_name: "NexusSupraAgent"/);
   assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
+  assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"\] \}/);
 });
