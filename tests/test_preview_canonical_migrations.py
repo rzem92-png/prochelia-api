@@ -436,12 +436,12 @@ print("PASS: tenant membership lifecycle, cross-tenant event isolation, append-o
 db.execute("UPDATE tenant_memberships SET status='ACTIVE', accepted_at=CURRENT_TIMESTAMP WHERE id='membership-a-reinvite'")
 db.execute("""
     INSERT INTO sessions(id, user_id, token_hash, expires_at, active_tenant_id)
-    VALUES ('session-a', 'user-a', 'synthetic-token-hash-a', '2027-01-01T00:00:00Z', 'tenant-a')
+    VALUES ('session-a', 'user-a', 'synthetic-token-hash-a', '2099-01-01T00:00:00Z', 'tenant-a')
 """)
 try:
     db.execute("""
         INSERT INTO sessions(id, user_id, token_hash, expires_at, active_tenant_id)
-        VALUES ('session-cross-tenant', 'user-a', 'synthetic-token-hash-cross', '2027-01-01T00:00:00Z', 'tenant-b')
+        VALUES ('session-cross-tenant', 'user-a', 'synthetic-token-hash-cross', '2099-01-01T00:00:00Z', 'tenant-b')
     """)
     raise AssertionError("Session insert with a non-member tenant was incorrectly accepted")
 except sqlite3.IntegrityError as exc:
@@ -797,7 +797,7 @@ db.execute("""
       'market-opportunity-a', 'market-tenant-a', 'market-mission-opportunity',
       'market-consent-a', 'CLEANING', 'Nettoyage ponctuel d’un logement',
       'Aubergenville', '78', '2026-11-23T09:00:00Z', '2026-11-23T11:00:00Z',
-      4000, 'EUR', '["cleaning"]', 'market-client-a', '2027-01-01T00:00:00Z'
+      4000, 'EUR', '["cleaning"]', 'market-client-a', '2099-01-01T00:00:00Z'
     )
 """)
 db.execute("""
@@ -922,7 +922,7 @@ db.execute("""
       'market-opportunity-revoke', 'market-tenant-a', 'market-mission-revoke',
       'market-consent-revoke', 'CLEANING', 'Nettoyage ponctuel d’un logement',
       'Aubergenville', '2026-11-24T09:00:00Z', '2026-11-24T11:00:00Z',
-      4000, 'EUR', 'market-client-a', '2027-01-01T00:00:00Z'
+      4000, 'EUR', 'market-client-a', '2099-01-01T00:00:00Z'
     )
 """)
 db.execute("UPDATE mission_opportunity_consents SET revoked_at=CURRENT_TIMESTAMP WHERE id='market-consent-revoke'")
