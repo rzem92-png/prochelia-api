@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
+import { readRequestTextLimited } from "../src/belybuz/nexus-supra-agent.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -146,6 +147,23 @@ test("NEXUS rejects common personal data and credentials before invoking Workers
   assert.ok(guard.includes("+33"));
 });
 
+test("NEXUS reads request bodies with a streaming byte limit before parsing", async () => {
+  const small = new Request("https://example.test/reason", {
+    method: "POST",
+    body: JSON.stringify({ task: "Analyse les tests Preview" })
+  });
+  assert.equal(await readRequestTextLimited(small, 256), '{"task":"Analyse les tests Preview"}');
+
+  const oversized = new Request("https://example.test/reason", {
+    method: "POST",
+    body: "x".repeat(4096)
+  });
+  await assert.rejects(
+    readRequestTextLimited(oversized, 128),
+    (error) => error instanceof RangeError && error.message === "REQUEST_BODY_TOO_LARGE"
+  );
+});
+
 test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub credentials and private keys", () => {
   assert.equal(containsSensitiveInput("Analyse le parcours client test@example.test"), true);
   assert.equal(containsSensitiveInput("Appeler au 0612345678"), true);
@@ -194,6 +212,19 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   assert.equal(serialized.includes("must-not-leak"), false);
   assert.equal(serialized.includes("acct_must_not_leak"), false);
   assert.equal(serialized.includes("not-exposed"), false);
+});
+
+test("NEXUS connector evidence rejects oversized response bodies", async () => {
+  const oversizedPayload = JSON.stringify([{ number: 1, title: "x".repeat(300 * 1024) }]);
+  const fetchImpl = async () => new Response(oversizedPayload, {
+    status: 200,
+    headers: { "content-type": "application/json" }
+  });
+  const evidence = await collectNexusEvidence({
+    NEXUS_GITHUB_READ_TOKEN: "ghp_" + "x".repeat(32)
+  }, fetchImpl);
+  assert.equal(evidence.github.status, "NOT_CONNECTED");
+  assert.equal(evidence.github.reason, "GITHUB_READ_FAILED");
 });
 
 test("NEXUS Stripe evidence rejects live or unrestricted keys without making a request", async () => {
