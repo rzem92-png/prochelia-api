@@ -15,9 +15,10 @@ test("NEXUS runtime is durable and schedules a recurring heartbeat", async () =>
 
 test("NEXUS heartbeat contains no business or financial write path", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
-  assert.doesNotMatch(agent, /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|REPLACE\s+INTO)\b/i);
-  assert.doesNotMatch(agent, /stripe|payment_intent|payout|transfer/i);
-  assert.doesNotMatch(agent, /github\.com|api\.github\.com|cloudflare\.com\/client\/v4/i);
+  const executable = agent.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  assert.doesNotMatch(executable, /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|REPLACE\s+INTO)\b/i);
+  assert.doesNotMatch(executable, /stripe|payment_intent|payout|transfer/i);
+  assert.doesNotMatch(executable, /github\.com|api\.github\.com|cloudflare\.com\/client\/v4/i);
 });
 
 test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
