@@ -79,9 +79,12 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /SELECT COUNT\(\*\) AS count, MAX\(name\) AS latest FROM d1_migrations/);
   assert.match(agent, /id: "MIGRATION_REGISTRY"/);
   assert.match(agent, /id: "TENANT_ISOLATION", status: "NOT_VERIFIED"/);
-  assert.match(agent, /github_read_evidence: "NOT_CONNECTED"/);
-  assert.match(agent, /cloudflare_read_evidence: "NOT_CONNECTED"/);
-  assert.match(agent, /stripe_sandbox: "NOT_CONNECTED"/);
+  assert.match(agent, /github_read_evidence: this\.state\?\.connectorStatuses\?\.github/);
+  assert.match(agent, /cloudflare_read_evidence: this\.state\?\.connectorStatuses\?\.cloudflare/);
+  assert.match(agent, /stripe_sandbox: this\.state\?\.connectorStatuses\?\.stripe/);
+  assert.match(agent, /github: "READ_ONLY_EVIDENCE_ONLY"/);
+  assert.match(agent, /cloudflare_control_plane: "READ_ONLY_EVIDENCE_ONLY"/);
+  assert.match(agent, /stripe: "READ_ONLY_TEST_EVIDENCE_ONLY"/);
   assert.match(agent, /business_writes: "DISABLED"/);
   assert.match(agent, /production_actions: "DISABLED"/);
 });
@@ -223,4 +226,17 @@ test("NEXUS supervisor uses durable five-minute health and fifteen-minute eviden
   assert.match(agent, /evidence_refresh_seconds: 900/);
   assert.match(agent, /production_writes: false/);
   assert.match(agent, /financial_execution: false/);
+});
+
+
+test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and daily request budgets", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /MAX_EVIDENCE_CALLS_PER_HOUR = 6/);
+  assert.match(agent, /MAX_EVIDENCE_CALLS_PER_DAY = 24/);
+  assert.match(agent, /async refreshEvidence\(\)/);
+  assert.match(agent, /EVIDENCE_BUDGET_EXHAUSTED/);
+  assert.match(agent, /await this\.refreshEvidence\(\)/);
+  assert.match(agent, /evidenceCallsHour: hourCalls \+ 1/);
+  assert.match(agent, /evidenceCallsDay: dayCalls \+ 1/);
+  assert.match(agent, /Reserve before network I\/O/);
 });
