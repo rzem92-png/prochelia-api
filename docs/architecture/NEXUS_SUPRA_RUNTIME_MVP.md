@@ -1,0 +1,64 @@
+# NEXUS SUPRA — runtime initial (BELYBUZ)
+
+Date: 2026-12-05
+
+This document describes the first deployable runtime tranche. The canonical
+cross-functional governance and authority model remains PR #835; this file
+records what this code actually implements.
+
+## Runtime
+
+- Cloudflare Agents SDK `agents@0.35.0`.
+- Durable Object class: `NexusSupraAgent`.
+- Binding: `NexusSupra`.
+- Instance name: `executive`.
+- Route: `GET /agents/nexus-supra/executive/status` (or the base
+  `/agents/nexus-supra/executive`).
+- SQLite-backed Agent state, with a durable hourly heartbeat scheduled through
+  the Agents SDK scheduler.
+- Production and Preview Wrangler configurations declare the same additive
+  SQLite class migration. The D1 schema is not migrated by this change.
+
+## Authentication
+
+Both HTTP requests and WebSocket connections are checked against the existing
+session cookie and current D1 session. Only roles `GERANTE` and `ADMIN` are
+allowed. Every request is checked again before the Agent receives it.
+
+## Current heartbeat
+
+The scheduled check is read-only against D1:
+- `SELECT 1` connectivity probe;
+- presence check for `users`, `sessions`, `missions` and
+  `activity_journal` in `sqlite_master`.
+
+The latest status is persisted in the Agent's own Durable Object state. No
+business records or personal data are selected.
+
+## Explicit non-capabilities
+
+This tranche is not yet a general autonomous AI executive. It does not yet
+contain an LLM/reasoning model, GitHub or Cloudflare control-plane adapters,
+Stripe access, financial authority, business-data write tools, code execution,
+deployment rights, or customer/tenant data access. It does not run continuously
+in a hot process; Cloudflare wakes the Durable Object for scheduled work and
+requests. The hourly heartbeat is durable and recurring, not a guarantee of
+zero-latency 24/7 monitoring.
+
+## Required next gates
+
+1. Commit and pin a lockfile; validate the Agents SDK bundle on exact PR HEAD.
+2. Run isolated Preview deployment with the new DO binding and prove hourly
+   scheduling, state persistence across eviction/restart, and admin-only route.
+3. Add a read-only evidence adapter for GitHub/Cloudflare using separate,
+   narrowly scoped credentials and redact secrets/PII.
+4. Add proposal records, immutable audit trail, approval/rejection UI, budgets,
+   kill switch, and tenant authorization.
+5. Add a bounded AI reasoning layer only after model availability, cost budget,
+   data-retention and prompt-injection controls are agreed and tested.
+6. Stripe remains test-only; no agent tool may create charges, refunds,
+   transfers, payouts, or alter payment configuration without separate explicit
+   approval and full sandbox tests.
+
+No production deployment, D1 mutation, Stripe action, secret change, or merge
+is part of this tranche.
