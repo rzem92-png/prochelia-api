@@ -104,3 +104,16 @@ test("NEXUS origin policy accepts only this project's hashed Pages previews in P
     CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
   }), false);
 });
+
+test("Dedicated NEXUS Preview worker is isolated from Production and does not depend on R2", async () => {
+  const dedicated = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
+  const production = JSON.parse(await read("../wrangler.jsonc"));
+  assert.equal(dedicated.name, "belybuz-nexus-supra-preview");
+  assert.equal(dedicated.ai.binding, "AI");
+  assert.equal(dedicated.vars.APP_ENV, "preview");
+  assert.equal(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+  assert.notEqual(dedicated.d1_databases[0].database_id, production.d1_databases[0].database_id);
+  assert.equal(dedicated.r2_buckets, undefined);
+  assert.ok(dedicated.durable_objects.bindings.some((binding) => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
+  assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
+});
