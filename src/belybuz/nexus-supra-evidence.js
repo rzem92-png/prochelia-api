@@ -95,7 +95,12 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
           }))
         };
       }));
-      output.github = { status: "CONNECTED_READ_ONLY", repositories: repos };
+      const allRepositoriesConnected = repos.length === API_REPOS.length &&
+        repos.every((item) => item.status === "CONNECTED_READ_ONLY");
+      output.github = {
+        status: allRepositoriesConnected ? "CONNECTED_READ_ONLY" : "DEGRADED",
+        repositories: repos
+      };
     } catch {
       output.github = unavailable("GITHUB_READ_FAILED");
     }
