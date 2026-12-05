@@ -66,7 +66,7 @@ function assertNoDatabaseWrites(DB, label) {
   for (const call of executedSql) {
     assert.match(
       call.sql.trim(),
-      /^(SELECT|WITH|EXPLAIN|PRAGMA)\\b/i,
+      /^(SELECT|WITH|EXPLAIN|PRAGMA)\b/i,
       label + " may only execute read statements"
     );
   }
