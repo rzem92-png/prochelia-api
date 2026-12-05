@@ -107,8 +107,8 @@ export class NexusSupraAgent extends Agent {
       ok: true,
       agent: this.state,
       authority: {
-        github: "NOT_CONNECTED",
-        cloudflare_control_plane: "NOT_CONNECTED",
+        github: "READ_ONLY_EVIDENCE_ONLY",
+        cloudflare_control_plane: "READ_ONLY_EVIDENCE_ONLY",
         stripe: "READ_ONLY_TEST_EVIDENCE_ONLY",
         production_writes: false,
         financial_execution: false,
