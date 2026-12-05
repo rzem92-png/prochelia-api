@@ -3182,7 +3182,7 @@ async function handle(request,env){
   }
 }
 
-async function nexusSupraRoute(request, env) {
+export async function authorizeNexusSupra(request, env) {
   if (!securityOriginAllowed(request, env)) {
     return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
   }
@@ -3192,48 +3192,17 @@ async function nexusSupraRoute(request, env) {
   if (!["GERANTE", "ADMIN"].includes(role)) {
     return json({ ok: false, error: "FORBIDDEN" }, 403);
   }
-
-  const authorize = async (_request, route) => {
-    if (!securityOriginAllowed(_request, env)) {
-      return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
-    }
-    if (route?.className !== "NexusSupraAgent") {
-      return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" }, 404);
-    }
-    const current = await getSessionUser(_request, env).catch(() => null);
-    if (!current?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
-    if (!["GERANTE", "ADMIN"].includes(String(current.user.role || "").toUpperCase())) {
-      return json({ ok: false, error: "FORBIDDEN" }, 403);
-    }
-  };
-
-  return routeAgentRequest(request, env, {
-    onBeforeRequest: authorize,
-    onBeforeConnect: authorize
-  });
+  return null;
 }
 
 export default {
-  async fetch(request,env){
-    if (new URL(request.url).pathname.startsWith("/agents/nexus-supra/")) {
-      return (await nexusSupraRoute(request, env)) || json({ ok: false, error: "AGENT_NOT_FOUND" }, 404);
-    }
-    return handle(request,env);
-  },
+  fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
-    if(event?.cron === '0 * * * *' && env?.NexusSupra){
-      ctx.waitUntil((async()=>{
-        const agent = await getAgentByName(env.NexusSupra,'executive');
-        const result = await agent.fetch(new Request('https://nexus-supra/agents/nexus-supra/executive/heartbeat'));
-        if(!result.ok) throw new Error('NEXUS_SUPRA_HEARTBEAT_FAILED');
-      })());
-    }
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }
   }
 };
-
 
 /* ============================================================================
    PROCHÉLIA — CONSOLIDATION NATIONALE / SAUVEGARDES / SCALABILITÉ
