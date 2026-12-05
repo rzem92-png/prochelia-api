@@ -20,6 +20,7 @@ const preview = {
     bindings: [{ name: "NexusSupra", class_name: "NexusSupraAgent" }]
   },
   migrations: [{ tag: "v1", new_sqlite_classes: ["NexusSupraAgent"] }],
+  triggers: { crons: ["0 * * * *"] },
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
