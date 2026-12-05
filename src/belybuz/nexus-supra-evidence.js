@@ -21,6 +21,7 @@ async function getJson(fetchImpl, url, headers) {
 
 export async function collectNexusEvidence(env, fetchImpl = fetch) {
   const output = {
+    collected_at: new Date().toISOString(),
     github: unavailable("READ_ONLY_TOKEN_NOT_CONFIGURED"),
     cloudflare: unavailable("READ_ONLY_TOKEN_NOT_CONFIGURED"),
     stripe: unavailable("TEST_RESTRICTED_KEY_NOT_CONFIGURED")
@@ -43,7 +44,7 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
         return {
           repository: repo,
           status: "CONNECTED_READ_ONLY",
-          open_pull_requests: (Array.isArray(pulls.data) ? pulls.data : []).map((pr) => ({
+          open_pull_requests: (Array.isArray(pulls.data) ? pulls.data : []).slice(0, 20).map((pr) => ({
             number: Number(pr.number),
             title: String(pr.title || "").slice(0, 180),
             state: pr.state,
@@ -51,7 +52,7 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
             base: String(pr.base?.ref || "").slice(0, 100),
             head_sha: String(pr.head?.sha || "").slice(0, 64)
           })),
-          recent_workflows: (runs.data?.workflow_runs || []).slice(0, 10).map((run) => ({
+          recent_workflows: (runs.data?.workflow_runs || []).slice(0, 5).map((run) => ({
             name: String(run.name || "").slice(0, 120),
             status: run.status,
             conclusion: run.conclusion,
@@ -80,16 +81,16 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
       if ([workers, databases, buckets].every((item) => item.ok)) {
         output.cloudflare = {
           status: "CONNECTED_READ_ONLY",
-          workers: (workers.data?.result || []).map((item) => ({
+          workers: (workers.data?.result || []).slice(0, 50).map((item) => ({
             id: String(item.id || "").slice(0, 120),
             modified_on: item.modified_on || null
           })),
-          d1_databases: (databases.data?.result || []).map((item) => ({
+          d1_databases: (databases.data?.result || []).slice(0, 50).map((item) => ({
             name: String(item.name || "").slice(0, 120),
             jurisdiction: item.jurisdiction || null,
             version: item.version || null
           })),
-          r2_buckets: (buckets.data?.result || []).map((item) => ({
+          r2_buckets: (buckets.data?.result || []).slice(0, 50).map((item) => ({
             name: String(item.name || "").slice(0, 120),
             location: item.location || null
           }))
