@@ -3725,6 +3725,18 @@ handle = async function(request,env){
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     }
+    // Keep every payment surface explicitly unavailable until a reviewed PSP
+    // adapter, tenant authorization, atomic settlement ledger and Sandbox E2E
+    // acceptance exist. Reject before the rate limiter can create D1 writes.
+    if (preflightPath.startsWith('/api/payments/')) {
+      return json({
+        ok:false,
+        error:'PAYMENTS_DISABLED',
+        version:VERSION,
+        write_enabled:false,
+        reason:'Paiements désactivés jusqu’à validation de l’autorisation multi-tenant, de l’adaptateur PSP, du ledger atomique et des tests Sandbox E2E.'
+      },503);
+    }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
