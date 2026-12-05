@@ -36,22 +36,17 @@ export class NexusSupraAgent extends Agent {
     lastError: null
   };
 
-  async onStart() {
-    // Recurring schedules are idempotent and survive DO eviction/restarts.
-    await this.scheduleEvery(3600, "heartbeat", {}, {
-      retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
-    });
-    await this.heartbeat();
-  }
-
   async onRequest(request) {
     const url = new URL(request.url);
     if (request.method !== "GET") {
       return response({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     }
-    if (!url.pathname.endsWith("/status") && !url.pathname.endsWith("/executive")) {
+    if (!url.pathname.endsWith("/status") &&
+        !url.pathname.endsWith("/executive") &&
+        !url.pathname.endsWith("/heartbeat")) {
       return response({ ok: false, error: "NOT_FOUND" }, 404);
     }
+    await this.heartbeat();
     return response({
       ok: true,
       agent: this.state,
