@@ -1,7 +1,7 @@
 import { Agent } from "agents";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
-const REASONING_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
 const MAX_REASONING_INPUT_CHARS = 3000;
 const MAX_REASONING_OUTPUT_TOKENS = 512;
 const MAX_REASONING_CALLS_PER_HOUR = 3;
