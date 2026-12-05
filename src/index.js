@@ -3745,7 +3745,12 @@ handle = async function(request,env){
       '/api/cases/approve',
       '/api/ops/case/execute',
       '/api/ops/outbox/process',
-      '/api/complaints'
+      '/api/complaints',
+      '/api/quality',
+      '/api/loyalty/update',
+      '/api/pricing/quote',
+      '/api/clients/score',
+      '/api/finance/forecast'
     ]);
     if (tenantScopedWriteRoutes.has(preflightPath) && isMutatingMethod(preflightMethod)) {
       return json({
