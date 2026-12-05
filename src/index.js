@@ -3737,6 +3737,48 @@ handle = async function(request,env){
         reason:'Paiements désactivés jusqu’à validation de l’autorisation multi-tenant, de l’adaptateur PSP, du ledger atomique et des tests Sandbox E2E.'
       },503);
     }
+    // Operational writes that reference clients, companies, missions or
+    // complaint records remain disabled until actor -> active membership ->
+    // tenant/business -> resource ownership is enforced server-side.
+    const tenantScopedWriteRoutes = new Set([
+      '/api/cases',
+      '/api/cases/approve',
+      '/api/ops/case/execute',
+      '/api/ops/outbox/process',
+      '/api/complaints',
+      '/api/quality',
+      '/api/loyalty/update',
+      '/api/pricing/quote',
+      '/api/clients/score',
+      '/api/finance/forecast',
+      '/api/metiers/suggest',
+      '/api/strategic/promotions/recommend',
+      '/api/strategic/promotions',
+      '/api/strategic/promotions/activate',
+      '/api/finance/entry',
+      '/api/finance/problem',
+      '/api/finance/problem/resolve',
+      '/api/copilot/commercial/prospect',
+      '/api/copilot/commercial/prospect-sheet',
+      '/api/copilot/commercial/playbook',
+      '/api/copilot/recruitment/candidate',
+      '/api/copilot/recruitment/sheet',
+      '/api/jobs/process',
+      '/api/brand/clearance',
+      '/api/support/cases',
+      '/api/support/cases/resolve',
+      '/api/settings/phase',
+      '/api/system/backup/run'
+    ]);
+    if (tenantScopedWriteRoutes.has(preflightPath) && isMutatingMethod(preflightMethod)) {
+      return json({
+        ok:false,
+        error:'TENANT_AUTHORIZATION_REQUIRED',
+        version:VERSION,
+        write_enabled:false,
+        reason:'Écriture opérationnelle suspendue jusqu’à validation de l’appartenance active au tenant et du contrôle de propriété de chaque ressource.'
+      },503);
+    }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
