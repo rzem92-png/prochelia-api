@@ -4,13 +4,18 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "src/belybuz/nexus-supra-agent.js"
+      - "src/belybuz/nexus-supra-input-guard.js"
       - "package.json"
       - "package-lock.json"
       - "wrangler.jsonc"
+      - "wrangler.nexus-preview.jsonc"
+      - ".github/workflows/deploy-nexus-preview-manual.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
       - "tests/nexus-supra-agent.test.mjs"
+      - "docs/nexus-supra-read-only-connectors.md"
   push:
     branches: [main]
     paths:
@@ -68,3 +73,4 @@ jobs:
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
           npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc --outdir "$RUNNER_TEMP/belybuz-nexus-preview-worker-dry-run"

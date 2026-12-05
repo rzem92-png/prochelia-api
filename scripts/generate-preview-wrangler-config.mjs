@@ -16,6 +16,7 @@ const preview = {
   main: "src/nexus-entry.js",
   compatibility_date: "2026-12-04",
   compatibility_flags: ["nodejs_compat"],
+  ai: { binding: "AI" },
   durable_objects: {
     bindings: [{ name: "NexusSupra", class_name: "NexusSupraAgent" }]
   },
@@ -50,9 +51,10 @@ const preview = {
 if (preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
-    preview.r2_buckets[0].jurisdiction !== "eu") {
-  throw new Error("Preview resources are not isolated and explicitly EU-scoped");
+    preview.r2_buckets[0].jurisdiction !== "eu" ||
+    preview.ai?.binding !== "AI") {
+  throw new Error("Preview resources are not isolated and explicitly configured");
 }
 
 fs.writeFileSync("wrangler.preview.generated.json", JSON.stringify(preview, null, 2));
-console.log("Verified isolated Preview Worker, EU D1 and EU R2 bindings.");
+console.log("Verified isolated Preview Worker, EU D1, EU R2 and Workers AI binding.");

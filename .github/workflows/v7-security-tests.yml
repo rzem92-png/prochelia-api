@@ -6,6 +6,8 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "src/belybuz/nexus-supra-agent.js"
+      - "src/belybuz/nexus-supra-input-guard.js"
       - "package.json"
       - "package-lock.json"
       - "tests/**"
