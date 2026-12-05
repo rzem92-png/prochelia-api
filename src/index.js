@@ -1159,15 +1159,15 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const tenantId = tenantResult.tenant.organization_id;
   try {
     const sql = resourceType === "client"
-      ? \`SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+      ? `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
                 u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
            FROM clients c
            JOIN users u ON u.id = c.user_id
            JOIN organization_resource_links l
              ON l.resource_type = 'client' AND l.resource_id = c.id
             AND l.organization_id = ? AND l.status = 'active'
-          ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?\`
-      : \`SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+          ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+      : `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
                 i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
                 u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
            FROM intervenants i
@@ -1175,7 +1175,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
            JOIN organization_resource_links l
              ON l.resource_type = 'intervenant' AND l.resource_id = i.id
             AND l.organization_id = ? AND l.status = 'active'
-          ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?\`;
+          ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`;
     const result = await env.DB.prepare(sql).bind(tenantId,limit,offset).all();
     const fetched = result?.results || [];
     const hasMore = fetched.length > pageSize;
