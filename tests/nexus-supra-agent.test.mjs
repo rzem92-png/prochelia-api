@@ -24,6 +24,7 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
   assert.match(agent, /MAX_REASONING_CALLS_PER_HOUR = 3/);
   assert.match(agent, /MAX_REASONING_CALLS_PER_DAY = 12/);
   assert.match(agent, /MAX_REASONING_OUTPUT_TOKENS = 512/);
+  assert.match(agent, /@cf\/openai\/gpt-oss-20b/);
   assert.match(agent, /AI_BINDING_NOT_CONFIGURED/);
   assert.match(agent, /REASONING_BUDGET_EXHAUSTED/);
   assert.match(agent, /reasoningModelStatus: "CONNECTED_PREVIEW"/);
