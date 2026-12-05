@@ -26,7 +26,7 @@ jobs:
     env:
       EXPECTED_CHECKOUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -42,5 +42,5 @@ jobs:
           python-version: "3.12"
       - name: Test migration lineage inventory
         run: python -m unittest tests/test_migration_lineage_audit.py
-      - name: Emit migration release gate report
-        run: python scripts/audit-migration-lineage.py
+      - name: Enforce migration release gate (known collision must fail)
+        run: python scripts/audit-migration-lineage.py --strict
