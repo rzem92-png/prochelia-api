@@ -139,3 +139,14 @@ The current canonical consolidated migration defines `business_profiles(id, kind
 - Add regression tests that seed two organizations with overlapping roles and assert that manager A, finance A, and support A cannot read any records belonging to B through directory, payments, ledger, payouts, summaries, exports, pagination, IDs, or filters.
 - Test platform administrator access separately as an explicit audited capability, not a side effect of the `ADMIN` label.
 - Treat query errors and unresolved ownership as fail-closed; do not silently return a global fallback or an empty-but-successful response that masks a policy failure.
+
+
+### Additional finance-path finding: schema DDL during authenticated reads
+
+The audited `financeAuth()` calls `ensureFinanceWorkspaceSchema(env)` before returning an authorized session. That helper executes a list of `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` statements using `.run()`. As a result, a request entering a finance read path can perform DDL as a side effect of authorization/read handling.
+
+Required remediation:
+- remove schema creation from request-time read/authentication paths;
+- move schema changes to reviewed, versioned, additive canonical migrations with explicit Preview-only rollout controls;
+- make finance reads fail closed with a clear schema-not-ready response if required tables are absent;
+- add a regression test asserting that finance GET/auth flows issue no DDL or data writes.
