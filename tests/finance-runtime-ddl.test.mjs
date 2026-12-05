@@ -44,6 +44,10 @@ test("Finance manager dashboards and exports fail closed until tenant scope exis
   assert.doesNotMatch(rows, /WHERE 1=1/);
   assert.match(rows, /finance_workspace_entries WHERE user_id=\?/);
   assert.match(rows, /payout_requests WHERE user_id=\?/);
+  assert.match(rows, /FINANCE_USER_SCOPE_REQUIRED/);
+  assert.match(rows, /\['CLIENT','INTERVENANT'\]\.includes\(role\)/);
+  assert.doesNotMatch(rows, /catch\s*\(_\)\s*\{\s*\}/);
+  assert.doesNotMatch(rows, /payments = \[\];[\s\S]*catch/);
   const dashboard = extractFunction("financeDashboard", "async function financeExport");
   const exportRoute = extractFunction("financeExport", "async function financeEntryCreate");
   assert.match(dashboard, /FINANCE_TENANT_SCOPE_REQUIRED/);
