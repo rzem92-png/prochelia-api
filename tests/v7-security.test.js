@@ -103,7 +103,22 @@ test("directory reads are bound to active organization membership and explicit r
   assert.match(calls[1].sql,/organization_resource_links/);
   assert.match(calls[1].sql,/l\.organization_id = \?/);
   assert.match(calls[1].sql,/l\.status = 'active'/);
-  assert.deepEqual(calls[1].args,["org-A",101,0]);
+  assert.match(calls[1].sql,/EXISTS \([\s\S]*organization_memberships om/);
+  assert.match(calls[1].sql,/om\.status = 'active'/);
+  assert.match(calls[1].sql,/o\.status = 'active'/);
+  assert.deepEqual(calls[1].args,["org-A","manager-1","org-A","MANAGER",101,0]);
+});
+
+
+test("directory resource query rechecks active membership so revocation between checks returns no rows", async () => {
+  const calls=[];
+  const env={DB:{prepare(sql){const call={sql,args:[]};calls.push(call);return {bind(...args){call.args=args;return this;},async first(){return {membership_id:"m-1",organization_id:"org-A",user_id:"manager-1",organization_role:"MANAGER",organization_status:"active",membership_status:"active"};},async all(){return {results:[]};}};}}};
+  const request=new Request("https://example.test/api/clients",{headers:{"x-belybuz-organization-id":"org-A"}});
+  const response=await directoryList(request,env,"clients",async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,200);
+  assert.deepEqual((await response.json()).items,[]);
+  assert.match(calls[1].sql,/EXISTS \([\s\S]*organization_memberships om/);
+  assert.deepEqual(calls[1].args,["org-A","manager-1","org-A","MANAGER",101,0]);
 });
 
 test("directory read rejects cross-tenant membership and does not query resource rows", async () => {
