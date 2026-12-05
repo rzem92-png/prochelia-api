@@ -210,3 +210,17 @@ test("NEXUS exposes evidence only through GET and allows evidence-backed reasoni
   assert.match(agent, /include_evidence/);
   assert.match(agent, /evidence_included: Boolean\(evidence\)/);
 });
+
+
+test("NEXUS supervisor uses durable five-minute health and fifteen-minute evidence schedules", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /async onStart\(\)/);
+  assert.match(agent, /scheduleEvery\(300, "supervisorHeartbeat"/);
+  assert.match(agent, /scheduleEvery\(900, "supervisorEvidenceRefresh"/);
+  assert.match(agent, /async supervisorHeartbeat\(\)/);
+  assert.match(agent, /async supervisorEvidenceRefresh\(\)/);
+  assert.match(agent, /supervisor_heartbeat_seconds: 300/);
+  assert.match(agent, /evidence_refresh_seconds: 900/);
+  assert.match(agent, /production_writes: false/);
+  assert.match(agent, /financial_execution: false/);
+});
