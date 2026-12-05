@@ -1,6 +1,4 @@
 import { handleV7Route } from "./v7-routes.js";
-import { getAgentByName, routeAgentRequest } from "agents";
-export { NexusSupraAgent } from "./belybuz/nexus-supra-agent.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
