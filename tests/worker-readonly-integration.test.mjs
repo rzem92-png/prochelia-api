@@ -128,3 +128,24 @@ test("all payment API routes fail closed before any D1 access", async () => {
     }
   }
 });
+
+
+const tenantScopedWriteRoutes = [
+  "/api/cases",
+  "/api/cases/approve",
+  "/api/ops/case/execute",
+  "/api/ops/outbox/process",
+  "/api/complaints"
+];
+
+test("tenant-scoped operational writes fail closed before any D1 access", async () => {
+  for (const path of tenantScopedWriteRoutes) {
+    const DB = instrumentedD1();
+    const response = await invoke(path, "POST", DB);
+    assert.equal(response.status, 503, "POST " + path);
+    const body = await response.json();
+    assert.equal(body.error, "TENANT_AUTHORIZATION_REQUIRED");
+    assert.equal(body.write_enabled, false);
+    assert.deepEqual(DB.calls, [], "POST " + path + " must not touch D1");
+  }
+});
