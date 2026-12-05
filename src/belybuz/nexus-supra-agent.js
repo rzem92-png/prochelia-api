@@ -6,6 +6,15 @@ const MAX_REASONING_INPUT_CHARS = 3000;
 const MAX_REASONING_OUTPUT_TOKENS = 512;
 const MAX_REASONING_CALLS_PER_HOUR = 3;
 const MAX_REASONING_CALLS_PER_DAY = 12;
+const SENSITIVE_INPUT_PATTERNS = [
+  /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i,
+  /(?:\+33|0033|0)[1-9](?:[\s.-]?\d{2}){4}/,
+  /(?:sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9._~+\/-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_-]?key|password|token|secret)\s*[:=]\s*\S+)/i
+];
+
+function containsSensitiveInput(value) {
+  return SENSITIVE_INPUT_PATTERNS.some((pattern) => pattern.test(value));
+}
 
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -111,6 +120,10 @@ export class NexusSupraAgent extends Agent {
         payload.task.length > MAX_REASONING_INPUT_CHARS ||
         Object.keys(payload).some((key) => key !== "task")) {
       return response({ ok: false, error: "INVALID_TASK" }, 400);
+    }
+
+    if (containsSensitiveInput(payload.task)) {
+      return response({ ok: false, error: "SENSITIVE_INPUT_NOT_ALLOWED" }, 400);
     }
 
     const now = Date.now();
