@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
 
@@ -116,4 +117,21 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+test("operational GET handlers do not create schemas or write snapshots", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  const extract = (name, next) => source.slice(source.indexOf("async function " + name + "("), source.indexOf("async function " + next + "("));
+  const capacity = extract("capacityDashboard", "financeForecast");
+  const briefing = extract("copilotBriefing", "systemAudit");
+  const audit = extract("systemAudit", "handleV139");
+  const dispatcher = extract("handleV139", "ensureFinalHardeningSchema");
+  assert.doesNotMatch(capacity, /ensure\\w*Schema|\\.(?:run|batch)\\(/);
+  assert.doesNotMatch(briefing, /ensure\\w*Schema|\\.(?:run|batch)\\(/);
+  assert.doesNotMatch(audit, /ensure\\w*Schema|\\.(?:run|batch)\\(/);
+  assert.doesNotMatch(dispatcher, /ensure\\w*Schema/);
+  assert.match(briefing, /requireAuthRole/);
+  assert.match(audit, /requireAuthRole/);
+  assert.match(capacity, /requireAuthRole/);
 });
