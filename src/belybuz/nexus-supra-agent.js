@@ -10,6 +10,34 @@ const MAX_REASONING_CALLS_PER_HOUR = 3;
 const MAX_REASONING_CALLS_PER_DAY = 12;
 const MAX_EVIDENCE_CALLS_PER_HOUR = 6;
 const MAX_EVIDENCE_CALLS_PER_DAY = 24;
+export async function readRequestTextLimited(request, maxBytes) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("REQUEST_BODY_TOO_LARGE");
+        throw new RangeError("REQUEST_BODY_TOO_LARGE");
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -185,12 +213,12 @@ export class NexusSupraAgent extends Agent {
 
     let payload;
     try {
-      const raw = await request.text();
-      if (raw.length > MAX_REASONING_INPUT_CHARS + 256) {
+      const raw = await readRequestTextLimited(request, MAX_REASONING_INPUT_CHARS + 256);
+      payload = JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof RangeError && error.message === "REQUEST_BODY_TOO_LARGE") {
         return response({ ok: false, error: "INPUT_TOO_LARGE" }, 413);
       }
-      payload = JSON.parse(raw);
-    } catch {
       return response({ ok: false, error: "INVALID_JSON" }, 400);
     }
 
