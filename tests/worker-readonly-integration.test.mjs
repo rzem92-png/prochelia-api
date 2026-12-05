@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+
+function instrumentedD1() {
+  const calls = [];
+  const DB = {
+    calls,
+    prepare(sql) {
+      calls.push({ operation: "prepare", sql });
+      const statement = {
+        bind(...values) {
+          calls.push({ operation: "bind", sql, values });
+          return statement;
+        },
+        async first() {
+          calls.push({ operation: "first", sql });
+          return null;
+        },
+        async all() {
+          calls.push({ operation: "all", sql });
+          return { results: [] };
+        },
+        async run() {
+          calls.push({ operation: "run", sql });
+          return { success: true, meta: { changes: 0 } };
+        }
+      };
+      return statement;
+    },
+    async batch(statements) {
+      calls.push({ operation: "batch", statements: statements.length });
+      return [];
+    },
+    async exec(sql) {
+      calls.push({ operation: "exec", sql });
+      return { count: 0 };
+    }
+  };
+  return DB;
+}
+
+const readRoutes = [
+  "/api/copilot/briefing",
+  "/api/system/audit",
+  "/api/capacity/dashboard",
+  "/api/ops/dashboard",
+  "/api/journal",
+  "/api/metiers",
+  "/api/finance/summary",
+  "/api/consolidated/info"
+];
+
+async function invoke(path, method, DB) {
+  return worker.fetch(new Request("https://worker.test" + path, { method }), { DB });
+}
+
+function assertNoDatabaseWrites(DB, label) {
+  const writes = DB.calls.filter(call =>
+    ["run", "batch", "exec"].includes(call.operation)
+  );
+  assert.deepEqual(writes, [], label + " must not execute DDL/DML through D1");
+  const executedSql = DB.calls.filter(call =>
+    ["first", "all"].includes(call.operation)
+  );
+  for (const call of executedSql) {
+    assert.match(
+      call.sql.trim(),
+      /^(SELECT|WITH|EXPLAIN|PRAGMA)\b/i,
+      label + " may only execute read statements"
+    );
+  }
+}
+
+test("Worker GET read routes never invoke D1 write methods", async () => {
+  for (const path of readRoutes) {
+    const DB = instrumentedD1();
+    const response = await invoke(path, "GET", DB);
+    assert.ok(response.status >= 200 && response.status < 600);
+    assertNoDatabaseWrites(DB, "GET " + path);
+  }
+});
+
+test("Worker HEAD and OPTIONS requests never invoke D1 write methods", async () => {
+  for (const path of readRoutes) {
+    for (const method of ["HEAD", "OPTIONS"]) {
+      const DB = instrumentedD1();
+      await invoke(path, method, DB);
+      assertNoDatabaseWrites(DB, method + " " + path);
+    }
+  }
+});
+
+test("consolidated info is a real Worker read and performs no D1 writes", async () => {
+  const DB = instrumentedD1();
+  const response = await invoke("/api/consolidated/info", "GET", DB);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.architecture, "UNIQUE_TRANSVERSAL_ENGINE");
+  assertNoDatabaseWrites(DB, "GET /api/consolidated/info");
+  assert.ok(DB.calls.some(call =>
+    call.operation === "first" && /sqlite_master/i.test(call.sql)
+  ), "the Worker should inspect optional settings using a read-only query");
+});
