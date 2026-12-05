@@ -2670,7 +2670,7 @@ async function processBackgroundJobs(request,env) {
 }
 
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
-function securityOriginAllowed(request,env){
+export function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
   // Les clients non-navigateur peuvent ne pas envoyer Origin. Les requêtes navigateur
   // avec Origin doivent correspondre à une origine explicitement autorisée.
@@ -2682,7 +2682,22 @@ function securityOriginAllowed(request,env){
   ];
   const allowed=(configured ? configured.split(',') : defaults)
     .map(x=>String(x).trim()).filter(Boolean);
-  return allowed.includes(origin);
+  if(allowed.includes(origin)) return true;
+
+  // Les URLs de déploiement Preview Cloudflare Pages sont des sous-domaines
+  // hashés de ce projet. N'autoriser ce motif qu'en Preview, jamais en Production.
+  if(String(env?.APP_ENV || '').toLowerCase() !== 'preview') return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === 'https:' &&
+      parsed.origin === origin &&
+      !parsed.port &&
+      !parsed.username &&
+      !parsed.password &&
+      /^[a-f0-9]{8}\\.prochelia\\.pages\\.dev$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 
