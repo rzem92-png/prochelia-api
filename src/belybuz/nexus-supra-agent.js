@@ -161,7 +161,10 @@ export class NexusSupraAgent extends Agent {
       });
       const answer = typeof result === "string"
         ? result
-        : (result?.response || result?.generated_text || "");
+        : (result?.response ||
+          result?.generated_text ||
+          result?.choices?.[0]?.message?.content ||
+          "");
       if (typeof answer !== "string" || !answer.trim()) {
         throw new Error("EMPTY_MODEL_RESPONSE");
       }
