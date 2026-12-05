@@ -153,4 +153,7 @@ test("operational GET handlers do not create schemas or write snapshots", () => 
   assert.match(finance, /FINANCE_DATA_UNAVAILABLE/);
   assert.match(finance, /requiredTables/);
   assert.doesNotMatch(finance, /\\.catch\\(\\(\\)=>null\\)/);
+  assert.match(capacity, /CAPACITY_DATA_UNAVAILABLE/);
+  assert.match(journal, /JOURNAL_DATA_UNAVAILABLE/);
+  assert.match(trades, /METIERS_DATA_UNAVAILABLE/);
 });
