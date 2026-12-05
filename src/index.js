@@ -1615,22 +1615,35 @@ async function getJournal(request, env) {
   const type=new URL(request.url).searchParams.get('type');
   const tables={copilot_log:'SELECT * FROM copilot_log ORDER BY created_at DESC LIMIT 200',activity_journal:'SELECT * FROM activity_journal ORDER BY created_at DESC LIMIT 200',commercial_tasks:'SELECT * FROM commercial_tasks ORDER BY created_at DESC LIMIT 200',recruitment_tasks:'SELECT * FROM recruitment_tasks ORDER BY created_at DESC LIMIT 200',operational_cases:'SELECT * FROM operational_cases ORDER BY created_at DESC LIMIT 200'};
   if(type && !tables[type])return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
-  if(type){
-    if(!await tableExists(env,type))return json({ok:true,version:VERSION,type,rows:[]});
-    const r=await env.DB.prepare(tables[type]).all();return json({ok:true,version:VERSION,type,rows:r.results||[]});
+  try {
+    const requiredTables=type?[type]:Object.keys(tables);
+    const missing=[];
+    for(const table of requiredTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'JOURNAL_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    if(type){
+      const r=await env.DB.prepare(tables[type]).all();
+      return json({ok:true,version:VERSION,type,rows:r.results||[]});
+    }
+    const all={};
+    for(const [k,q] of Object.entries(tables)){
+      const r=await env.DB.prepare(q).all();
+      all[k]=r.results||[];
+    }
+    return json({ok:true,version:VERSION,journals:all});
+  } catch (_) {
+    return json({ok:false,error:'JOURNAL_DATA_UNAVAILABLE',version:VERSION},503);
   }
-  const all={};for(const [k,q] of Object.entries(tables)){
-    if(!await tableExists(env,k)){all[k]=[];continue;}
-    const r=await env.DB.prepare(q).all();all[k]=r.results||[];
-  }
-  return json({ok:true,version:VERSION,journals:all});
 }
 
 async function metiers(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','entreprise','client','intervenant']); if(gate.error)return gate.error;
-  if(!await tableExists(env,'métier_catalog'))return json({ok:true,version:VERSION,metiers:[]});
-  const r=await env.DB.prepare('SELECT * FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
-  return json({ok:true,version:VERSION,metiers:r.results||[]});
+  try {
+    if(!await tableExists(env,'métier_catalog')) return json({ok:false,error:'METIERS_DATA_UNAVAILABLE',version:VERSION},503);
+    const r=await env.DB.prepare('SELECT * FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
+    return json({ok:true,version:VERSION,metiers:r.results||[]});
+  } catch (_) {
+    return json({ok:false,error:'METIERS_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function suggestMetier(request, env) {
@@ -2476,13 +2489,24 @@ async function qualityCreate(request, env) {
 
 async function capacityDashboard(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  let missions=0, available=0;
-  if(await tableExists(env,'missions')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM missions WHERE date(created_at)>=date('now','-7 day')`).first(); missions=Number(r?.n||0); }
-  if(await tableExists(env,'users')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE role IN ('intervenant','aide_soignant','infirmier') AND status IN ('ACTIVE','active')`).first(); available=Number(r?.n||0); }
-  const utilization=available?Math.min(100,Math.round(missions/Math.max(1,available*7)*100)):0;
-  const recommendation=utilization<50?'ACTIVER_PROMOTIONS_CAPACITE':utilization>90?'RENFORCER_RECRUTEMENT':'MAINTENIR';
-  // GET dashboard is intentionally read-only; snapshot persistence belongs to a dedicated POST job.
-  return json({ok:true,version:VERSION,missions_last_7_days:missions,active_intervenants:available,utilization_percent:utilization,recommendation});
+  try {
+    const requiredTables=['missions','users'];
+    const missing=[];
+    for(const table of requiredTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'CAPACITY_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    const [missionResult,userResult]=await Promise.all([
+      env.DB.prepare(`SELECT COUNT(*) n FROM missions WHERE date(created_at)>=date('now','-7 day')`).first(),
+      env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE role IN ('intervenant','aide_soignant','infirmier') AND status IN ('ACTIVE','active')`).first()
+    ]);
+    if(!missionResult||missionResult.n==null||!userResult||userResult.n==null) throw new Error('CAPACITY_RESULT_UNAVAILABLE');
+    const missions=Number(missionResult.n),available=Number(userResult.n);
+    const utilization=available?Math.min(100,Math.round(missions/Math.max(1,available*7)*100)):0;
+    const recommendation=utilization<50?'ACTIVER_PROMOTIONS_CAPACITE':utilization>90?'RENFORCER_RECRUTEMENT':'MAINTENIR';
+    // GET dashboard is intentionally read-only; snapshot persistence belongs to a dedicated POST job.
+    return json({ok:true,version:VERSION,missions_last_7_days:missions,active_intervenants:available,utilization_percent:utilization,recommendation});
+  } catch (_) {
+    return json({ok:false,error:'CAPACITY_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function financeForecast(request, env) {
