@@ -7,6 +7,8 @@ on:
       - "package.json"
       - "package-lock.json"
       - "wrangler.jsonc"
+      - "wrangler.nexus-preview.jsonc"
+      - ".github/workflows/deploy-nexus-preview-manual.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
