@@ -135,7 +135,12 @@ const tenantScopedWriteRoutes = [
   "/api/cases/approve",
   "/api/ops/case/execute",
   "/api/ops/outbox/process",
-  "/api/complaints"
+  "/api/complaints",
+  "/api/quality",
+  "/api/loyalty/update",
+  "/api/pricing/quote",
+  "/api/clients/score",
+  "/api/finance/forecast"
 ];
 
 test("tenant-scoped operational writes fail closed before any D1 access", async () => {
