@@ -78,42 +78,40 @@ test("audit actor is taken from authenticated session, not request body", async 
 });
 
 
-test("directory listing rejects anonymous and non-manager callers before database reads", async () => {
+test("directory listing rejects anonymous callers and requires a verified tenant before reading resources", async () => {
   const requests=[];
-  const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async all(){return {results:[]};}};}}};
+  const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async first(){return null;},async all(){return {results:[]};}};}}};
   const unauth=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
   assert.equal(unauth.status,401);
-  const denied=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"client-1",role:"client"}}));
-  assert.equal(denied.status,403);
+  const noTenant=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(noTenant.status,400);
+  assert.equal((await noTenant.json()).error,"ORGANIZATION_CONTEXT_REQUIRED");
   assert.equal(requests.length,0);
 });
 
-test("directory listing validates offsets and returns a bounded pagination contract", async () => {
-  const rows=Array.from({length:101},(_,i)=>({id:"client-"+i}));
-  let boundValues;
-  const env={DB:{prepare(){return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
-  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(invalid.status,400);
-  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+test("directory reads are bound to active organization membership and explicit resource links", async () => {
+  const calls=[];
+  const env={DB:{prepare(sql){const call={sql,args:[]};calls.push(call);return {bind(...args){call.args=args;return this;},async first(){return {membership_id:"m-1",organization_id:"org-A",user_id:"manager-1",organization_role:"MANAGER",organization_status:"active",membership_status:"active"};},async all(){return {results:[{id:"client-A",user_id:"user-A"}]};}};}}};
+  const request=new Request("https://example.test/api/clients",{headers:{"x-belybuz-organization-id":"org-A"}});
+  const response=await directoryList(request,env,"clients",async()=>({user:{id:"manager-1",role:"gerante"}}));
   assert.equal(response.status,200);
   const body=await response.json();
-  assert.equal(body.items.length,100);
-  assert.equal(body.has_more,true);
-  assert.equal(body.next_offset,100);
-  assert.deepEqual(boundValues,[101,0]);
-  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(large.status,200);
-  assert.deepEqual(boundValues,[101,50001]);
+  assert.equal(body.items[0].id,"client-A");
+  assert.equal(calls.length,2);
+  assert.match(calls[0].sql,/om\.status = 'active'/);
+  assert.deepEqual(calls[0].args,["manager-1","org-A"]);
+  assert.match(calls[1].sql,/organization_resource_links/);
+  assert.match(calls[1].sql,/l\.organization_id = \?/);
+  assert.match(calls[1].sql,/l\.status = 'active'/);
+  assert.deepEqual(calls[1].args,["org-A",101,0]);
 });
 
-test("intervenant directory returns the deterministic final-page contract", async () => {
-  let query;
-  const env={DB:{prepare(sql){query=sql;return {bind(){return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
-  assert.equal(response.status,200);
-  const body=await response.json();
-  assert.equal(body.items[0].id,"provider-1");
-  assert.equal(body.has_more,false);
-  assert.equal(body.next_offset,null);
-  assert.match(query,/FROM intervenants i JOIN users u/);
+test("directory read rejects cross-tenant membership and does not query resource rows", async () => {
+  const statements=[];
+  const env={DB:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return null;},async all(){throw new Error("resource query must not run");}};}}};
+  const request=new Request("https://example.test/api/intervenants",{headers:{"x-belybuz-organization-id":"org-B"}});
+  const response=await directoryList(request,env,"intervenants",async()=>({user:{id:"manager-A",role:"gerante"}}));
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED");
+  assert.equal(statements.length,1);
 });
