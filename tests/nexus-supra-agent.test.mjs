@@ -133,12 +133,13 @@ test("NEXUS Preview deployment is manual, confirmation-gated, and never targets 
 
 test("NEXUS rejects common personal data and credentials before invoking Workers AI", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const guard = await read("../src/belybuz/nexus-supra-input-guard.js");
   assert.match(agent, /SENSITIVE_INPUT_NOT_ALLOWED/);
-  assert.match(agent, /containsSensitiveInput\(payload\.task\)/);
-  assert.match(agent, /A-Z0-9\.\_%/);
-  assert.match(agent, /github_pat_/);
-  assert.match(agent, /PRIVATE KEY/);
-  assert.match(agent, /\+33/);
+  assert.match(agent, /containsSensitiveInput\\(payload\\.task\\)/);
+  assert.match(guard, /A-Z0-9\\._%/);
+  assert.match(guard, /github_pat_/);
+  assert.match(guard, /PRIVATE KEY/);
+  assert.match(guard, /\\+33/);
 });
 
 test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub credentials and private keys", () => {
