@@ -1410,22 +1410,31 @@ async function createMissionPayment(request, env) {
   }
   const net=gross-commission;
   const txId=crypto.randomUUID();
+  const auditId=crypto.randomUUID();
+  const auditMetadata=JSON.stringify({gross_cents:gross,commission_cents:commission,net_cents:net});
   try {
-    await env.DB.prepare(`INSERT INTO payment_transactions
-      (id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,net_intervenant_cents,currency,provider,reason)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(txId,idem,missionId,clientId,intervenantId,'MISSION_CHARGE','pending',gross,commission,net,'EUR',provider,'MISSION_PAYMENT_CREATED').run();
+    // D1 batch is the transaction boundary: payment row and mandatory audit
+    // either commit together or both roll back. Never leave an unaudited row.
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO payment_transactions
+        (id,idempotency_key,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,net_intervenant_cents,currency,provider,reason)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(txId,idem,missionId,clientId,intervenantId,'MISSION_CHARGE','pending',gross,commission,net,'EUR',provider,'MISSION_PAYMENT_CREATED'),
+      env.DB.prepare(`INSERT INTO payment_audit
+        (id,event_type,transaction_id,payout_id,mission_id,user_id,result,metadata_json)
+        VALUES (?,?,?,?,?,?,?,?)`).bind(auditId,'MISSION_PAYMENT_CREATED',txId,null,missionId,auth.user.id,'OK',auditMetadata)
+    ]);
   } catch (error) {
-    // Concurrent retries can race after the initial lookup. Re-read the
-    // unique key and accept only an exact semantic replay.
+    // A concurrent request may win the unique idempotency key. Accept only an
+    // exact semantic replay; an audit failure rolls back the batch and leaves
+    // no payment row, so it is returned as unavailable.
     const raced=await env.DB.prepare('SELECT * FROM payment_transactions WHERE idempotency_key=? LIMIT 1').bind(idem).first().catch(()=>null);
-    if(!raced) {
-      console.error('MISSION_PAYMENT_INSERT_FAILED',error?.name||'D1_ERROR');
-      return json({ok:false,error:'MISSION_PAYMENT_CREATE_UNAVAILABLE',version:VERSION},503);
+    if(raced) {
+      if(!matchesPayload(raced)) return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
+      return json({ok:true,version:VERSION,idempotent_replay:true,transaction:raced},200);
     }
-    if(!matchesPayload(raced)) return json({ok:false,error:'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',version:VERSION},409);
-    return json({ok:true,version:VERSION,idempotent_replay:true,transaction:raced},200);
+    console.error('MISSION_PAYMENT_ATOMIC_CREATE_ABORTED',error?.name||'D1_ERROR');
+    return json({ok:false,error:'MISSION_PAYMENT_CREATE_UNAVAILABLE',version:VERSION},503);
   }
-  await paymentAudit(env,'MISSION_PAYMENT_CREATED',{transaction_id:txId,mission_id:missionId,user_id:auth.user.id,metadata:{gross_cents:gross,commission_cents:commission,net_cents:net}},'OK');
   return json({ok:true,version:VERSION,transaction_id:txId,status:'pending',gross_cents:gross,commission_cents:commission,net_intervenant_cents:net,provider,next:paymentsConfigured(env)?'PSP_CHARGE_REQUIRED':'PAYMENT_PROVIDER_NOT_CONFIGURED'},201);
 }
 

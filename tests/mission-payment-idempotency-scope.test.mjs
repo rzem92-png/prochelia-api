@@ -33,3 +33,21 @@ test("concurrent mission-payment retries re-read the unique idempotency key", ()
 test("mission-payment idempotency keys are bounded", () => {
   assert.match(body, /idem\.length>200/);
 });
+
+test("mission payment and mandatory audit are written in one D1 batch", () => {
+  const batchStart = body.indexOf("await env.DB.batch([");
+  const paymentInsert = body.indexOf("INSERT INTO payment_transactions", batchStart);
+  const auditInsert = body.indexOf("INSERT INTO payment_audit", batchStart);
+  const batchEnd = body.indexOf("\n    ]);", batchStart);
+  assert.ok(batchStart >= 0, "payment creation must use a D1 batch");
+  assert.ok(paymentInsert > batchStart && paymentInsert < batchEnd);
+  assert.ok(auditInsert > paymentInsert && auditInsert < batchEnd);
+  assert.ok(batchEnd > auditInsert, "audit insert must be inside the same batch");
+  assert.doesNotMatch(body.slice(batchEnd), /paymentAudit\s*\(/);
+});
+
+test("atomic batch failure cannot be reported as a successful payment creation", () => {
+  assert.match(body, /MISSION_PAYMENT_ATOMIC_CREATE_ABORTED/);
+  assert.match(body, /MISSION_PAYMENT_CREATE_UNAVAILABLE/);
+  assert.ok(body.indexOf("await env.DB.batch([") < body.indexOf("MISSION_PAYMENT_ATOMIC_CREATE_ABORTED"));
+});
