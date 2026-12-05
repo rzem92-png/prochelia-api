@@ -124,10 +124,12 @@ export class NexusSupraAgent extends Agent {
       return this.reason(request);
     }
     if (request.method === "GET" && url.pathname.endsWith("/evidence")) {
+      const result = await this.refreshEvidence();
+      if (!result.ok) return response({ ok: false, error: result.error }, result.status);
       return response({
         ok: true,
         mode: "READ_ONLY_EVIDENCE",
-        evidence: await collectNexusEvidence(this.env)
+        evidence: result.evidence
       });
     }
     if (request.method !== "GET") {
@@ -242,9 +244,13 @@ export class NexusSupraAgent extends Agent {
     ].join(" ");
 
     try {
-      const evidence = payload.include_evidence
-        ? await collectNexusEvidence(this.env)
+      const evidenceResult = payload.include_evidence
+        ? await this.refreshEvidence()
         : null;
+      if (evidenceResult && !evidenceResult.ok) {
+        return response({ ok: false, error: evidenceResult.error }, evidenceResult.status);
+      }
+      const evidence = evidenceResult?.evidence || null;
       const userContent = evidence
         ? "TÂCHE OPÉRATEUR :\n" + payload.task.trim() +
           "\n\nPREUVES TECHNIQUES EN LECTURE SEULE (non exhaustives) :\n" +
