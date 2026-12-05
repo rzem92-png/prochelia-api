@@ -1160,7 +1160,22 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const pageSize = 100;
   const limit = pageSize + 1;
   const tenantId = tenantResult.tenant.organization_id;
+  const tenantUserId = tenantResult.tenant.user_id;
+  const tenantRole = tenantResult.tenant.role;
   try {
+    // Re-check the exact active membership and role in the resource query.
+    // This closes the revocation/role-change race between tenant resolution
+    // and the subsequent directory SELECT.
+    const activeMembership = `EXISTS (
+      SELECT 1
+        FROM organization_memberships om
+        JOIN organizations o ON o.id = om.organization_id
+       WHERE om.user_id = ?
+         AND om.organization_id = ?
+         AND om.role = ?
+         AND om.status = 'active'
+         AND o.status = 'active'
+    )`;
     const sql = resourceType === "client"
       ? `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
                 u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
@@ -1169,6 +1184,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
            JOIN organization_resource_links l
              ON l.resource_type = 'client' AND l.resource_id = c.id
             AND l.organization_id = ? AND l.status = 'active'
+          WHERE ${activeMembership}
           ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
       : `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
                 i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
@@ -1178,8 +1194,9 @@ export async function directoryList(request, env, kind, resolveSession = getSess
            JOIN organization_resource_links l
              ON l.resource_type = 'intervenant' AND l.resource_id = i.id
             AND l.organization_id = ? AND l.status = 'active'
+          WHERE ${activeMembership}
           ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`;
-    const result = await env.DB.prepare(sql).bind(tenantId,limit,offset).all();
+    const result = await env.DB.prepare(sql).bind(tenantId,tenantUserId,tenantId,tenantRole,limit,offset).all();
     const fetched = result?.results || [];
     const hasMore = fetched.length > pageSize;
     const items = fetched.slice(0,pageSize);
