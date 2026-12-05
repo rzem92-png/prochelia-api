@@ -1,4 +1,5 @@
 import { Agent } from "agents";
+import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -6,7 +7,6 @@ const MAX_REASONING_INPUT_CHARS = 3000;
 const MAX_REASONING_OUTPUT_TOKENS = 512;
 const MAX_REASONING_CALLS_PER_HOUR = 3;
 const MAX_REASONING_CALLS_PER_DAY = 12;
-import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
