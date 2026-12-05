@@ -2694,7 +2694,7 @@ export function securityOriginAllowed(request,env){
       !parsed.port &&
       !parsed.username &&
       !parsed.password &&
-      /^[a-f0-9]{8}\\.prochelia\\.pages\\.dev$/i.test(parsed.hostname);
+      /^[a-f0-9]{8}\.prochelia\.pages\.dev$/i.test(parsed.hostname);
   } catch {
     return false;
   }
