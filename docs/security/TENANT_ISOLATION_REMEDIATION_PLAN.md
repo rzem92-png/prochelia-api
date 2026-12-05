@@ -150,3 +150,24 @@ Required remediation:
 - move schema changes to reviewed, versioned, additive canonical migrations with explicit Preview-only rollout controls;
 - make finance reads fail closed with a clear schema-not-ready response if required tables are absent;
 - add a regression test asserting that finance GET/auth flows issue no DDL or data writes.
+
+
+## 11. Additional Finance mutation and authorization findings (source audit)
+
+The same audited `src/index.js` snapshot shows that tenant isolation must cover mutations and case resolution, not only dashboard reads:
+
+- `financeRoleAllowed()` accepts CLIENT, CLIENT_SOCIAL, SOCIETE, COMPANY, INTERVENANT, GERANTE, ADMIN, FINANCE and SUPPORT. This is a coarse route-entry allowlist, not a permission matrix.
+- `financeEntryCreate()` uses `financeAuth()` and inserts a manual `finance_workspace_entries` row for the authenticated user. It does not resolve an organization/account context or validate a referenced mission/financial object against the caller's tenant. The user ID stored on the row is not sufficient authorization for downstream finance readers.
+- `financeProblemResolve()` fetches a resolution case by its ID alone, then allows a caller if they own the row OR have one of the global role labels GERANTE, ADMIN or FINANCE. There is no organization/membership predicate on the case lookup or manager override. This can permit a manager in one organization to resolve another organization's case if the identifier is known; this is a code-path risk requiring a negative test, not a claim of observed exploitation.
+- `financeProblemCreate()` stores user/role and an optional caller-provided reference ID, but no server-verified organization/mission scope. Resolution and audit must not treat that reference ID as trusted ownership.
+- `financeExport()` creates an export-log row after generating data. The export's authorization and data scope must be derived from the same verified tenant/account context, and the log must retain that immutable scope.
+
+Required remediation:
+1. Define a per-action finance permission matrix (dashboard, export, manual ledger entry, create case, resolve case, payout visibility, refund/dispute actions) for client, provider, organization manager, finance operator, support and platform break-glass.
+2. Resolve organization membership and resource ownership server-side for every finance route, including both reads and writes. Never let a role label alone authorize cross-tenant access.
+3. For case resolution, query the case with its verified tenant scope and perform the authorization check and update atomically; deny unknown, ambiguous or mismatched ownership.
+4. Bind ledger entries and support/finance cases to validated organization/account/mission references; do not accept arbitrary client-supplied reference IDs as proof.
+5. Add two-tenant negative tests for guessed case IDs, manual ledger entries, exports, payout IDs and all manager/finance/support overrides.
+6. Keep financial execution (charges, refunds, transfers and payouts) disabled until the PSP adapter, idempotency, reconciliation, approval and audit gates are separately proven.
+
+These findings are based on static source inspection. They require isolated tests and a reviewed remediation; no live account or financial operation was attempted.
