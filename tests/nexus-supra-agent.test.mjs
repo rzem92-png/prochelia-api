@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
-import { readRequestTextLimited } from "../src/belybuz/nexus-supra-agent.js";
+import { readRequestTextLimited } from "../src/belybuz/nexus-supra-body.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
