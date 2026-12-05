@@ -1,0 +1,63 @@
+name: NEXUS SUPRA Workers runtime tests
+
+on:
+  pull_request:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "vitest.nexus.config.mjs"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "src/nexus-entry.js"
+      - "src/index.js"
+      - "src/belybuz/nexus-supra-agent.js"
+      - "wrangler.jsonc"
+      - ".github/workflows/nexus-supra-runtime-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "vitest.nexus.config.mjs"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "src/nexus-entry.js"
+      - "src/index.js"
+      - "src/belybuz/nexus-supra-agent.js"
+      - "wrangler.jsonc"
+      - ".github/workflows/nexus-supra-runtime-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  nexus-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Assert exact source SHA
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "EXPECTED_SHA=$EXPECTED_SHA"
+          echo "ACTUAL_SHA=$ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Generate npm lockfile without lifecycle scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify clean reproducible dependency installation
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run real Cloudflare Workers NEXUS tests
+        run: npm run test:nexus-runtime
+      - name: Publish generated lockfile for review
+        uses: actions/upload-artifact@v6
+        with:
+          name: nexus-supra-runtime-package-lock-${{ github.run_id }}
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 3
