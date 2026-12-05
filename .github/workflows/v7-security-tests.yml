@@ -6,6 +6,8 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "package.json"
+      - "package-lock.json"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
@@ -20,6 +22,8 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "package.json"
+      - "package-lock.json"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
@@ -34,12 +38,26 @@ permissions:
 jobs:
   v7-security:
     runs-on: ubuntu-latest
+    env:
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Assert exact source SHA
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "EXPECTED_SHA=$EXPECTED_SHA"
+          echo "ACTUAL_SHA=$ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Install reproducible runtime dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify Cloudflare Agents SDK
+        run: npm ls agents
       - name: Lint guarded Preview deployment workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
