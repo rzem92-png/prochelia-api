@@ -68,3 +68,4 @@ jobs:
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
           npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc --outdir "$RUNNER_TEMP/belybuz-nexus-preview-worker-dry-run"
