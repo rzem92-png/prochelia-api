@@ -84,10 +84,9 @@ test("directory listing rejects anonymous callers and requires a verified tenant
   const unauth=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
   assert.equal(unauth.status,401);
   const noTenant=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager-1",role:"gerante"}}));
-  assert.equal(noTenant.status,403);
-  assert.equal((await noTenant.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED");
-  assert.equal(requests.length,1);
-  assert.match(requests[0],/FROM organization_memberships/);
+  assert.equal(noTenant.status,400);
+  assert.equal((await noTenant.json()).error,"ORGANIZATION_CONTEXT_REQUIRED");
+  assert.equal(requests.length,0);
 });
 
 test("directory reads are bound to active organization membership and explicit resource links", async () => {
