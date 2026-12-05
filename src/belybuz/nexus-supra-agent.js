@@ -1,5 +1,6 @@
 import { Agent } from "agents";
 import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
+import { collectNexusEvidence } from "./nexus-supra-evidence.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -46,6 +47,13 @@ export class NexusSupraAgent extends Agent {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname.endsWith("/reason")) {
       return this.reason(request);
+    }
+    if (request.method === "GET" && url.pathname.endsWith("/evidence")) {
+      return response({
+        ok: true,
+        mode: "READ_ONLY_EVIDENCE",
+        evidence: await collectNexusEvidence(this.env)
+      });
     }
     if (request.method !== "GET") {
       return response({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
@@ -109,7 +117,8 @@ export class NexusSupraAgent extends Agent {
     if (!payload || typeof payload.task !== "string" ||
         payload.task.trim().length < 3 ||
         payload.task.length > MAX_REASONING_INPUT_CHARS ||
-        Object.keys(payload).some((key) => key !== "task")) {
+        Object.keys(payload).some((key) => !["task", "include_evidence"].includes(key)) ||
+        (payload.include_evidence !== undefined && typeof payload.include_evidence !== "boolean")) {
       return response({ ok: false, error: "INVALID_TASK" }, 400);
     }
 
@@ -155,10 +164,18 @@ export class NexusSupraAgent extends Agent {
     ].join(" ");
 
     try {
+      const evidence = payload.include_evidence
+        ? await collectNexusEvidence(this.env)
+        : null;
+      const userContent = evidence
+        ? "TÂCHE OPÉRATEUR :\n" + payload.task.trim() +
+          "\n\nPREUVES TECHNIQUES EN LECTURE SEULE (non exhaustives) :\n" +
+          JSON.stringify(evidence).slice(0, 6000)
+        : payload.task.trim();
       const result = await this.env.AI.run(REASONING_MODEL, {
         messages: [
           { role: "system", content: system },
-          { role: "user", content: payload.task.trim() }
+          { role: "user", content: userContent }
         ],
         max_tokens: MAX_REASONING_OUTPUT_TOKENS,
         temperature: 0.2
@@ -193,6 +210,7 @@ export class NexusSupraAgent extends Agent {
           production_actions: false,
           financial_execution: false
         },
+        evidence_included: Boolean(evidence),
         usage_guard: {
           max_output_tokens: MAX_REASONING_OUTPUT_TOKENS,
           max_calls_per_hour: MAX_REASONING_CALLS_PER_HOUR,
