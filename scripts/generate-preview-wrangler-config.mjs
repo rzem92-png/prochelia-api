@@ -14,7 +14,12 @@ if (!production.d1_databases?.some((db) => db.binding === "DB" && db.database_id
 const preview = {
   name: "prochelia-api-preview",
   main: "src/index.js",
-  compatibility_date: "2026-09-25",
+  compatibility_date: "2026-12-04",
+  compatibility_flags: ["nodejs_compat"],
+  durable_objects: {
+    bindings: [{ name: "NexusSupra", class_name: "NexusSupraAgent" }]
+  },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["NexusSupraAgent"] }],
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
