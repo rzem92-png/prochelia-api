@@ -1152,8 +1152,11 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const tenantResult = await resolveTenantContext(request, env.DB, auth.user, "directory:read");
   if (!tenantResult.ok) return json({ok:false,error:tenantResult.error,version:VERSION},tenantResult.status);
   const url = new URL(request.url);
-  const offset = parseDirectoryOffset(url);
-  if (offset === null) return json({ok:false,error:"INVALID_OFFSET",version:VERSION},400);
+  const rawOffset = url.searchParams.get("offset");
+  const offset = rawOffset === null ? 0 : Number(rawOffset);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000000) {
+    return json({ok:false,error:"INVALID_OFFSET",version:VERSION},400);
+  }
   const pageSize = 100;
   const limit = pageSize + 1;
   const tenantId = tenantResult.tenant.organization_id;
