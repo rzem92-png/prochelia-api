@@ -56,22 +56,22 @@ assert required <= tables, f"Canonical migration chain missing tables: {sorted(r
 
 
 # Tenant foundation is additive and rejects invalid roles/statuses and duplicate memberships.
-DB.execute("INSERT INTO users (id,role,email,first_name,last_name,password_hash) VALUES ('tenant-owner','GERANTE','owner@example.test','Owner','One','hash')")
-DB.execute("INSERT INTO organizations (id,display_name,created_by_user_id) VALUES ('org-a','Organization A','tenant-owner')")
-DB.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-a','org-a','tenant-owner','OWNER','active')")
+db.execute("INSERT INTO users (id,role,email,first_name,last_name,password_hash) VALUES ('tenant-owner','GERANTE','owner@example.test','Owner','One','hash')")
+db.execute("INSERT INTO organizations (id,display_name,created_by_user_id) VALUES ('org-a','Organization A','tenant-owner')")
+db.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-a','org-a','tenant-owner','OWNER','active')")
 try:
-    DB.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-a2','org-a','tenant-owner','ADMIN','active')")
+    db.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-a2','org-a','tenant-owner','ADMIN','active')")
     raise AssertionError("duplicate organization membership unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
 try:
-    DB.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-bad','org-a','tenant-owner','PLATFORM_ADMIN','active')")
+    db.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-bad','org-a','tenant-owner','PLATFORM_ADMIN','active')")
     raise AssertionError("unsupported organization role unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
-DB.execute("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,linked_by_user_id) VALUES ('link-a','org-a','client','client-1','tenant-owner')")
+db.execute("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,linked_by_user_id) VALUES ('link-a','org-a','client','client-1','tenant-owner')")
 try:
-    DB.execute("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,linked_by_user_id) VALUES ('link-a2','org-a','client','client-1','tenant-owner')")
+    db.execute("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,linked_by_user_id) VALUES ('link-a2','org-a','client','client-1','tenant-owner')")
     raise AssertionError("duplicate organization resource link unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
