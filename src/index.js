@@ -1,5 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
-import { routeAgentRequest } from "agents";
+import { getAgentByName, routeAgentRequest } from "agents";
 export { NexusSupraAgent } from "./belybuz/nexus-supra-agent.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
@@ -3221,6 +3221,13 @@ export default {
     return handle(request,env);
   },
   async scheduled(event,env,ctx){
+    if(event?.cron === '0 * * * *' && env?.NexusSupra){
+      ctx.waitUntil((async()=>{
+        const agent = await getAgentByName(env.NexusSupra,'executive');
+        const result = await agent.fetch(new Request('https://nexus-supra/agents/nexus-supra/executive/heartbeat'));
+        if(!result.ok) throw new Error('NEXUS_SUPRA_HEARTBEAT_FAILED');
+      })());
+    }
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }
