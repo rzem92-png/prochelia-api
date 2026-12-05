@@ -1,4 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
+import { routeAgentRequest } from "agents";
+export { NexusSupraAgent } from "./belybuz/nexus-supra-agent.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3180,8 +3182,38 @@ async function handle(request,env){
   }
 }
 
+async function nexusSupraRoute(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const role = String(auth.user.role || "").toUpperCase();
+  if (!["GERANTE", "ADMIN"].includes(role)) {
+    return json({ ok: false, error: "FORBIDDEN" }, 403);
+  }
+
+  const authorize = async (_request, route) => {
+    if (route?.className !== "NexusSupraAgent") {
+      return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" }, 404);
+    }
+    const current = await getSessionUser(_request, env).catch(() => null);
+    if (!current?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+    if (!["GERANTE", "ADMIN"].includes(String(current.user.role || "").toUpperCase())) {
+      return json({ ok: false, error: "FORBIDDEN" }, 403);
+    }
+  };
+
+  return routeAgentRequest(request, env, {
+    onBeforeRequest: authorize,
+    onBeforeConnect: authorize
+  });
+}
+
 export default {
-  fetch(request,env){ return handle(request,env); },
+  async fetch(request,env){
+    if (new URL(request.url).pathname.startsWith("/agents/nexus-supra/")) {
+      return (await nexusSupraRoute(request, env)) || json({ ok: false, error: "AGENT_NOT_FOUND" }, 404);
+    }
+    return handle(request,env);
+  },
   async scheduled(event,env,ctx){
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
