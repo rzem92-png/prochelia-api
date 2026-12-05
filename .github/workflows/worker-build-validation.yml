@@ -52,6 +52,8 @@ jobs:
           path: package-lock.json
           if-no-files-found: error
           retention-days: 3
+      - name: Verify clean reproducible install from generated lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify pinned Cloudflare Agents SDK
         run: npm ls agents
       - name: Run NEXUS runtime guard tests
