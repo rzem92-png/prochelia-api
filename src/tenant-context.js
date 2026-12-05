@@ -81,4 +81,41 @@ export async function resolveTenantContext(request, db, authenticatedUser, permi
   };
 }
 
+
+const RESOURCE_TYPES = new Set(["business_profile", "client", "intervenant", "mission"]);
+
+/**
+ * Verify that a resource has an active, explicit link to the resolved tenant.
+ * This check is mandatory in addition to resolveTenantContext before reading
+ * or mutating a tenant-owned resource.
+ */
+export async function resolveTenantResource(db, tenant, resourceType, resourceId) {
+  if (!tenant?.organization_id || !tenant?.membership_id) {
+    return failure(403, "TENANT_CONTEXT_REQUIRED");
+  }
+  if (!RESOURCE_TYPES.has(resourceType) ||
+      typeof resourceId !== "string" ||
+      resourceId.length === 0 ||
+      resourceId.length > 128) {
+    return failure(400, "INVALID_TENANT_RESOURCE");
+  }
+  if (!db?.prepare) return failure(503, "TENANT_DATABASE_UNAVAILABLE");
+
+  try {
+    const link = await db.prepare(
+      `SELECT id, organization_id, resource_type, resource_id
+         FROM organization_resource_links
+        WHERE organization_id = ?
+          AND resource_type = ?
+          AND resource_id = ?
+          AND status = 'active'
+        LIMIT 1`
+    ).bind(tenant.organization_id, resourceType, resourceId).first();
+    if (!link) return failure(404, "TENANT_RESOURCE_NOT_FOUND");
+    return { ok: true, resource: link };
+  } catch (_) {
+    return failure(503, "TENANT_RESOURCE_UNAVAILABLE");
+  }
+}
+
 export { ORGANIZATION_HEADER, ROLE_PERMISSIONS };
