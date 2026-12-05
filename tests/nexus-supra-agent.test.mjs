@@ -16,12 +16,19 @@ test("NEXUS runtime is durable and schedules a recurring heartbeat", async () =>
   assert.match(agent, /\.bind\(\.\.\.REQUIRED_TABLES\)/);
 });
 
-test("NEXUS heartbeat contains no business or financial write path", async () => {
+test("NEXUS heartbeat and reasoning contain no business or financial write path or external tools", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
   const executable = agent.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   assert.doesNotMatch(executable, /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|REPLACE\s+INTO)\b/i);
   assert.doesNotMatch(executable, /env\.(STRIPE|GITHUB|CLOUDFLARE_API_TOKEN)/i);
-
+  assert.match(agent, /MAX_REASONING_CALLS_PER_HOUR = 3/);
+  assert.match(agent, /MAX_REASONING_CALLS_PER_DAY = 12/);
+  assert.match(agent, /MAX_REASONING_OUTPUT_TOKENS = 512/);
+  assert.match(agent, /AI_BINDING_NOT_CONFIGURED/);
+  assert.match(agent, /REASONING_BUDGET_EXHAUSTED/);
+  assert.match(agent, /reasoningModelStatus: "CONNECTED_PREVIEW"/);
+  assert.match(agent, /business_writes: false/);
+  assert.match(agent, /financial_execution: false/);
 });
 
 test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
@@ -37,6 +44,15 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   assert.doesNotMatch(api, /from ["']agents["']/);
 });
 
+test("Workers AI is bound only in generated Preview config, never in the production config", async () => {
+  const production = JSON.parse(await read("../wrangler.jsonc"));
+  const generator = await read("../scripts/generate-preview-wrangler-config.mjs");
+  assert.equal(production.ai, undefined);
+  assert.match(generator, /ai: \{ binding: "AI" \}/);
+  assert.match(generator, /name: "prochelia-api-preview"/);
+  assert.match(generator, /preview\.ai\?\.binding !== "AI"/);
+});
+
 test("Production and Preview configs declare the same additive SQLite agent class", async () => {
   const production = JSON.parse(await read("../wrangler.jsonc"));
   const previewGenerator = await read("../scripts/generate-preview-wrangler-config.mjs");
@@ -48,25 +64,22 @@ test("Production and Preview configs declare the same additive SQLite agent clas
     migration.tag === "v1" && migration.new_sqlite_classes.includes("NexusSupraAgent")));
   assert.match(previewGenerator, /name: "NexusSupra", class_name: "NexusSupraAgent"/);
   assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
-  assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"\] \}/);
+  assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"] \}/);
   assert.match(previewGenerator, /https:\/\/979f6dc7\.prochelia\.pages\.dev/);
 });
 
-
-test("NEXUS reports migration lineage and keeps tenant and external authorities explicitly blocked", async () => {
+test("NEXUS keeps tenant and external authorities explicitly blocked", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
   assert.match(agent, /business_profiles/);
   assert.match(agent, /SELECT COUNT\(\*\) AS count, MAX\(name\) AS latest FROM d1_migrations/);
   assert.match(agent, /id: "MIGRATION_REGISTRY"/);
   assert.match(agent, /id: "TENANT_ISOLATION", status: "NOT_VERIFIED"/);
-  assert.match(agent, /reasoning_model: "NOT_CONNECTED"/);
   assert.match(agent, /github_read_evidence: "NOT_CONNECTED"/);
   assert.match(agent, /cloudflare_read_evidence: "NOT_CONNECTED"/);
   assert.match(agent, /stripe_sandbox: "NOT_CONNECTED"/);
   assert.match(agent, /business_writes: "DISABLED"/);
   assert.match(agent, /production_actions: "DISABLED"/);
 });
-
 
 test("NEXUS origin policy accepts only this project's hashed Pages previews in Preview", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
