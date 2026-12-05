@@ -22,5 +22,24 @@
       "enabled": true,
       "invocation_logs": true
     }
-  }
+  },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NexusSupra",
+        "class_name": "NexusSupraAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "NexusSupraAgent"
+      ]
+    }
+  ]
 }
