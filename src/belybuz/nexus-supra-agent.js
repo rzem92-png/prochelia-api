@@ -40,8 +40,47 @@ export class NexusSupraAgent extends Agent {
     reasoningCallsDay: 0,
     reasoningWindowStartedAt: null,
     reasoningDay: null,
-    lastReasoningAt: null
+    lastReasoningAt: null,
+    supervisorHeartbeatCount: 0,
+    lastSupervisorTickAt: null,
+    lastEvidenceRefreshAt: null,
+    connectorStatuses: {
+      github: "NOT_CONNECTED",
+      cloudflare: "NOT_CONNECTED",
+      stripe: "NOT_CONNECTED"
+    }
   };
+
+  async onStart() {
+    // Durable Agent schedules persist in SQLite and are idempotent across wakes.
+    await this.scheduleEvery(300, "supervisorHeartbeat", {});
+    await this.scheduleEvery(900, "supervisorEvidenceRefresh", {});
+  }
+
+  async supervisorHeartbeat() {
+    const result = await this.heartbeat();
+    this.setState({
+      ...this.state,
+      supervisorHeartbeatCount: Number(this.state?.supervisorHeartbeatCount || 0) + 1,
+      lastSupervisorTickAt: new Date().toISOString()
+    });
+    return result;
+  }
+
+  async supervisorEvidenceRefresh() {
+    const evidence = await collectNexusEvidence(this.env);
+    const connectorStatuses = {
+      github: evidence.github.status,
+      cloudflare: evidence.cloudflare.status,
+      stripe: evidence.stripe.status
+    };
+    this.setState({
+      ...this.state,
+      connectorStatuses,
+      lastEvidenceRefreshAt: evidence.collected_at
+    });
+    return connectorStatuses;
+  }
 
   async onRequest(request) {
     const url = new URL(request.url);
@@ -70,16 +109,19 @@ export class NexusSupraAgent extends Agent {
       authority: {
         github: "NOT_CONNECTED",
         cloudflare_control_plane: "NOT_CONNECTED",
-        stripe: "NOT_CONNECTED",
+        stripe: "READ_ONLY_TEST_EVIDENCE_ONLY",
         production_writes: false,
         financial_execution: false,
         autonomous_deployments: false
       },
       capability_status: {
         reasoning_model: this.state?.reasoningModelStatus || "NOT_CONNECTED",
-        github_read_evidence: "NOT_CONNECTED",
-        cloudflare_read_evidence: "NOT_CONNECTED",
-        stripe_sandbox: "NOT_CONNECTED",
+        github_read_evidence: this.state?.connectorStatuses?.github || "NOT_CONNECTED",
+        cloudflare_read_evidence: this.state?.connectorStatuses?.cloudflare || "NOT_CONNECTED",
+        stripe_sandbox: this.state?.connectorStatuses?.stripe || "NOT_CONNECTED",
+        supervisor_heartbeat_seconds: 300,
+        evidence_refresh_seconds: 900,
+        last_evidence_refresh_at: this.state?.lastEvidenceRefreshAt || null,
         tenant_isolation: "NOT_VERIFIED",
         business_writes: "DISABLED",
         production_actions: "DISABLED"
