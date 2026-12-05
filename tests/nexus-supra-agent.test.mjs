@@ -117,3 +117,13 @@ test("Dedicated NEXUS Preview worker is isolated from Production and does not de
   assert.ok(dedicated.durable_objects.bindings.some((binding) => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
   assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
 });
+
+test("NEXUS Preview deployment is manual, confirmation-gated, and never targets Production", async () => {
+  const workflow = await read("../.github/workflows/deploy-nexus-preview-manual.yml");
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /DEPLOY_NEXUS_PREVIEW_ONLY/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /wrangler\.nexus-preview\.jsonc/);
+  assert.doesNotMatch(workflow, /wrangler\.jsonc/);
+  assert.doesNotMatch(workflow, /stripe|livemode|payout|refund|transfer/i);
+});
