@@ -12,6 +12,8 @@ test("NEXUS runtime is durable and schedules a recurring heartbeat", async () =>
   assert.match(agent, /this\.setState\(/);
   assert.match(agent, /SELECT 1 AS ok/);
   assert.match(agent, /sqlite_master/);
+  assert.match(agent, /name IN \(\?, \?, \?, \?, \?\) ORDER BY name/);
+  assert.match(agent, /\.bind\(\.\.\.REQUIRED_TABLES\)/);
 });
 
 test("NEXUS heartbeat contains no business or financial write path", async () => {
