@@ -23,14 +23,16 @@ test("NEXUS heartbeat contains no business or financial write path", async () =>
 });
 
 test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
-  const worker = await read("../src/index.js");
+  const worker = await read("../src/nexus-entry.js");
+  const api = await read("../src/index.js");
   assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
-  assert.match(worker, /getSessionUser\(request, env\)/);
-  assert.match(worker, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
-  assert.match(worker, /securityOriginAllowed\(request, env\)/);
-  assert.match(worker, /securityOriginAllowed\(_request, env\)/);
+  assert.match(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
   assert.match(worker, /onBeforeRequest:\s*authorize/);
   assert.match(worker, /onBeforeConnect:\s*authorize/);
+  assert.match(api, /getSessionUser\(request, env\)/);
+  assert.match(api, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
+  assert.match(api, /securityOriginAllowed\(request, env\)/);
+  assert.doesNotMatch(api, /from ["']agents["']/);
 });
 
 test("Production and Preview configs declare the same additive SQLite agent class", async () => {
