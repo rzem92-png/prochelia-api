@@ -34,8 +34,20 @@ permissions:
 jobs:
   v7-security:
     runs-on: ubuntu-latest
+    env:
+      EXPECTED_CHECKOUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert checkout is the exact PR head (or push commit)
+        run: |
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$EXPECTED_CHECKOUT_SHA" || {
+            echo "Expected $EXPECTED_CHECKOUT_SHA, got $actual"
+            exit 1
+          }
       - uses: actions/setup-node@v5
         with:
           node-version: 22
