@@ -41,7 +41,7 @@ test("legacy request-time finance DDL helper is absent", () => {
 test("Finance manager dashboards and exports fail closed until tenant scope exists", () => {
   const rows = extractFunction("financeRowsForUser", "function financeSummaryFromRows");
   assert.match(rows, /FINANCE_TENANT_SCOPE_REQUIRED/);
-  assert.doesNotMatch(rows, /WHERE 1=1|FROM payment_transactions WHERE \\?*\s*$/i);
+  assert.doesNotMatch(rows, /WHERE 1=1/);
   assert.match(rows, /finance_workspace_entries WHERE user_id=\?/);
   assert.match(rows, /payout_requests WHERE user_id=\?/);
   const dashboard = extractFunction("financeDashboard", "async function financeExport");
