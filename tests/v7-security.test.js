@@ -127,11 +127,25 @@ test("operational GET handlers do not create schemas or write snapshots", () => 
   const briefing = extract("copilotBriefing", "systemAudit");
   const audit = extract("systemAudit", "handleV139");
   const dispatcher = extract("handleV139", "ensureFinalHardeningSchema");
+  const consolidatedDispatcher = extract("handleConsolidated", "PROMOTION_TYPES");
+  const consolidatedInfo = extract("consolidatedInfo", "handleConsolidated");
+  const operationsDashboard = extract("getOperationsDashboard", "getJournal");
+  const journal = extract("getJournal", "metiers");
+  const trades = extract("metiers", "suggestMetier");
+  const finance = extract("financeSummary", "complaintCreate");
   assert.doesNotMatch(capacity, /ensure\w*Schema|\.(?:run|batch)\(/);
   assert.doesNotMatch(briefing, /ensure\w*Schema|\.(?:run|batch)\(/);
   assert.doesNotMatch(audit, /ensure\w*Schema|\.(?:run|batch)\(/);
   assert.doesNotMatch(dispatcher, /ensure\w*Schema/);
+  assert.doesNotMatch(consolidatedDispatcher, /ensure\w*Schema/);
+  for (const readHandler of [consolidatedInfo, operationsDashboard, journal, trades, finance]) {
+    assert.doesNotMatch(readHandler, /ensure\w*Schema|\.(?:run|batch)\(/);
+  }
   assert.match(briefing, /requireAuthRole/);
   assert.match(audit, /requireAuthRole/);
   assert.match(capacity, /requireAuthRole/);
+  assert.match(operationsDashboard, /requireAuthRole/);
+  assert.match(journal, /requireAuthRole/);
+  assert.match(trades, /requireAuthRole/);
+  assert.match(finance, /requireAuthRole/);
 });
