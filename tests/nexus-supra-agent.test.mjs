@@ -66,3 +66,27 @@ test("NEXUS reports migration lineage and keeps tenant and external authorities 
   assert.match(agent, /business_writes: "DISABLED"/);
   assert.match(agent, /production_actions: "DISABLED"/);
 });
+
+
+test("NEXUS origin policy accepts only this project's hashed Pages previews in Preview", async () => {
+  const { securityOriginAllowed } = await import("../src/index.js");
+  const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
+    headers: origin ? { origin } : {}
+  });
+  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), true);
+  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
+    APP_ENV: "production",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("https://evil.example"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("http://979f6dc7.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+});
