@@ -2902,16 +2902,11 @@ function financeIso(v) {
 
 async function financeRowsForUser(env, user) {
   const role = String(user.role||'').toUpperCase();
-  const uid = user.id;
-  const params = [];
-  let where = '';
   if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-    where = '1=1';
-  } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
-  } else {
-    where = 'client_id=?'; params.push(uid);
+    throw new Error('FINANCE_TENANT_SCOPE_REQUIRED');
   }
+  const uid = user.id;
+  const where = role === 'INTERVENANT' ? 'intervenant_id=?' : 'client_id=?';
 
   let payments = [];
   try {
@@ -2921,33 +2916,26 @@ async function financeRowsForUser(env, user) {
               provider_payment_id,provider_payout_id,reason,created_at,updated_at
          FROM payment_transactions WHERE ${where}
         ORDER BY created_at DESC LIMIT 5000`
-    ).bind(...params).all();
+    ).bind(uid).all();
     payments = r.results || [];
   } catch (_) {}
 
   let ledger = [];
   try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
-      ledger = r.results || [];
-    } else {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
-      ).bind(uid).all();
-      ledger = r.results || [];
-    }
+    const r = await env.DB.prepare(
+      `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
+    ).bind(uid).all();
+    ledger = r.results || [];
   } catch (_) {}
 
   let payouts=[];
   try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
-      : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
-    const r=await q.all(); payouts=r.results||[];
+    const r=await env.DB.prepare(
+      `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
+         FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`
+    ).bind(uid).all();
+    payouts=r.results||[];
   } catch (_) {}
   return {payments,ledger,payouts};
 }
@@ -3005,16 +2993,23 @@ function financeProblemSolution(issueType) {
 
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
-  return json({ok:true,version:VERSION,workspace:{
-    owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
-    summary,
-    payments:rows.payments,
-    payouts:rows.payouts||[],
-    ledger:rows.ledger,
-    exports:['CSV','JSON','HTML/PDF'],
-    support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
-  }});
+  const {auth}=a;
+  try {
+    const rows=await financeRowsForUser(env,auth.user);
+    const summary=financeSummaryFromRows(rows,auth.user);
+    return json({ok:true,version:VERSION,workspace:{
+      owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
+      summary,
+      payments:rows.payments,
+      payouts:rows.payouts||[],
+      ledger:rows.ledger,
+      exports:['CSV','JSON','HTML/PDF'],
+      support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
+    }});
+  } catch (error) {
+    if (error?.message==='FINANCE_TENANT_SCOPE_REQUIRED') return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION},503);
+    throw error;
+  }
 }
 
 async function financeExport(request,env) {
@@ -3022,7 +3017,13 @@ async function financeExport(request,env) {
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const rows=await financeRowsForUser(env,auth.user);
+  let rows;
+  try {
+    rows=await financeRowsForUser(env,auth.user);
+  } catch (error) {
+    if (error?.message==='FINANCE_TENANT_SCOPE_REQUIRED') return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION},503);
+    throw error;
+  }
   let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
@@ -3078,16 +3079,13 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? LIMIT 1').bind(id).first();
+  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const role=String(auth.user.role||'').toUpperCase();
-  const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
-  if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
+  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`).bind(status,resolution,id,auth.user.id).run();
+  if (Number(update?.meta?.changes ?? 0) !== 1) return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
