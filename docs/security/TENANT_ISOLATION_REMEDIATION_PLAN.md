@@ -171,3 +171,46 @@ Required remediation:
 6. Keep financial execution (charges, refunds, transfers and payouts) disabled until the PSP adapter, idempotency, reconciliation, approval and audit gates are separately proven.
 
 These findings are based on static source inspection. They require isolated tests and a reviewed remediation; no live account or financial operation was attempted.
+
+
+## 10. Verified schema evidence and migration-lineage constraints
+
+This section records concrete evidence from the current `main` snapshot `f61cec35604c26e06d8f036ec275cb246a1d494c` and the canonical Preview migration files. It is not a migration authorization.
+
+### Identity and business ownership evidence
+
+- `0000_auth_foundation.sql`: `users` and `sessions` provide global authentication identities; there is no organization membership table.
+- `0001_core_business_schema.sql`: `clients.user_id` is UNIQUE and references `users(id)`; `intervenants.user_id` is also UNIQUE and references `users(id)`. This represents one client profile and one provider profile per user, not membership of one person in multiple business organizations.
+- `missions` references `clients(id)` and `intervenants(id)`; the base definition has no `organization_id` or `company_id`.
+- Canonical `0018_consolidated_business_schema.sql` defines `business_profiles(id, kind, display_name, owner_user_id, status, ...)`, but `owner_user_id` is nullable, has no declared foreign key, and the migration does not define an organization-membership relationship. A search of the current Worker source finds the table definition but no authoritative create/use flow that proves its semantics. It must not be assumed to be a complete organization model.
+- The payment processor schema defines `payment_accounts.user_id`, `wallets.user_id`, `payout_requests.user_id`, and `payment_wallet_ledger.user_id`; `payment_transactions` carries optional `mission_id`, `client_id`, and `intervenant_id`, but no organization scope. Financial ownership cannot be inferred safely from a role or from a profile display name.
+- Canonical `0009_finance_workspace_schema.sql` defines Finance entries and resolution cases with `user_id` only. It has no organization or ledger-account scope.
+- Several later tables have nullable `company_id` fields (including `operational_cases`, `commercial_tasks`, `complaints`, `support_cases`, loyalty and strategic records), but the inspected definitions do not provide a uniform FK to `business_profiles`, nor a consistent mandatory scope. Their presence does not establish tenant isolation.
+- `accounting_ledger`, `copilot_briefings`, `activity_journal`, `compliance_events`, notification outboxes and other platform-level records have separate semantics; they need explicit classification as platform-global, tenant-owned, or derived/partitioned before adding scope columns.
+
+### Consequence for the target model
+
+Do not add `organization_id` to `clients` or `intervenants` as a blind one-to-one mapping: their current uniqueness constraints make the profile model person-centric, while BELYBUZ must support people and providers participating in multiple organizations. Prefer an explicit relationship model, provisionally:
+
+- `organizations(id, legal_name, display_name, country_code, status, created_at, updated_at)`;
+- `organization_memberships(id, organization_id, user_id, role, status, created_at, activated_at, revoked_at)`, with uniqueness and lookup indexes designed for active memberships;
+- `organization_client_profiles(organization_id, client_id, status, ...)` and/or `organization_provider_profiles(organization_id, intervenant_id, status, ...)` only if product rules confirm profiles can be shared across organizations; otherwise use explicit organization-owned profile records and preserve a separate global identity;
+- a mission contract scope and participant relationships, with a clear distinction between B2C direct customer contracts and B2B company contracts;
+- immutable organization/account scope on financial transactions and ledger movements, derived and validated from the server-side mission/contract/payment account—not accepted from request JSON.
+
+This is a candidate model, not an approved final schema. It requires product/legal decision on who contracts with whom in B2C and B2B, whether client/provider profiles are portable across organizations, and whether a company can manage external providers without owning their personal identity.
+
+### Migration lineage warning
+
+- The Preview migration workflow uses the canonical directory `migrations-preview-canonical/`, whose current chain is numbered 0000–0022.
+- The legacy `migrations/` directory is not interchangeable with that chain. It contains two different files with the same `0005` prefix (`0005_payment_processor_schema.sql` and `0005_payment_runtime_schema.sql`), while canonical `0005` is the security rate-limit migration.
+- Never combine or lexically apply both directories. Any future tenant migration must be added to the explicitly selected canonical chain, use a unique next sequence number, and pass the existing migration validation workflow against a disposable isolated D1 copy.
+- Production currently has no `d1_migrations` registry and materially diverges from Preview; no migration is authorized or safe for Production at this stage.
+
+### Required next design decisions
+
+1. Confirm B2C contract owner (platform vs service provider) and B2B contracting company semantics.
+2. Confirm whether client/provider profiles are global identities with organization links or organization-owned profiles.
+3. Define organization-scoped role and permission matrix, including platform operator break-glass.
+4. Inventory every route and background job that reads or writes each table and classify the scope.
+5. Produce Preview-only ownership counts (mapped / ambiguous / orphaned / conflicting) using only authoritative relationships; no automatic assignment of ambiguous historical rows.
