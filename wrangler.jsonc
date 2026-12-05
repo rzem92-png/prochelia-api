@@ -41,5 +41,10 @@
         "NexusSupraAgent"
       ]
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "0 * * * *"
+    ]
+  }
 }
