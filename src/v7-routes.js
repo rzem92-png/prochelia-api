@@ -677,22 +677,26 @@ export async function handleV7Route(
 
   } catch (error) {
 
-    return Response.json(
+    // Malformed JSON is a client error; never disclose parser details.
+    if (error instanceof SyntaxError) {
+      return Response.json(
+        {
+          ok: false,
+          version: procheliaV7.version,
+          error: "INVALID_JSON"
+        },
+        { status: 400 }
+      );
+    }
 
+    // Do not expose database, parser, or internal exception details.
+    return Response.json(
       {
         ok: false,
-
-        version:
-          procheliaV7.version,
-
-        error:
-          error?.message ||
-          "Erreur V7"
+        version: procheliaV7.version,
+        error: "INTERNAL_ERROR"
       },
-
-      {
-        status: 500
-      }
+      { status: 500 }
     );
   }
 }

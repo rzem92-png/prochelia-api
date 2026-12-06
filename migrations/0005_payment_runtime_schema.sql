@@ -143,3 +143,87 @@ CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_user_date ON payment_wallet_ledger(user_id,created_at);
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_tx ON payment_wallet_ledger(transaction_id,entry_type);
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_require_wallet
+BEFORE INSERT ON payment_wallet_ledger
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM wallets WHERE user_id=NEW.user_id AND currency=NEW.currency
+    ) THEN RAISE(ABORT,'PAYMENT_WALLET_NOT_FOUND_OR_CURRENCY_MISMATCH')
+  END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances
+BEFORE INSERT ON payment_wallet_ledger
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (SELECT 1 FROM wallets WHERE user_id=NEW.user_id)
+      THEN RAISE(ABORT,'PAYMENT_WALLET_NOT_FOUND')
+    WHEN typeof((SELECT available_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.available_delta_cents) <> 'integer'
+      OR typeof((SELECT pending_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.pending_delta_cents) <> 'integer'
+      OR typeof((SELECT reserved_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.reserved_delta_cents) <> 'integer'
+      OR typeof((SELECT paid_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.paid_delta_cents) <> 'integer'
+      THEN RAISE(ABORT,'PAYMENT_WALLET_INTEGER_OVERFLOW')
+    WHEN (SELECT pending_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.pending_delta_cents < 0
+      OR (SELECT reserved_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.reserved_delta_cents < 0
+      OR (SELECT paid_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.paid_delta_cents < 0
+      THEN RAISE(ABORT,'PAYMENT_WALLET_NEGATIVE_PROTECTED_BALANCE')
+    WHEN NEW.entry_type='PAYOUT_RESERVED'
+      AND (SELECT available_cents FROM wallets WHERE user_id=NEW.user_id)+NEW.available_delta_cents < 0
+      THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
+  END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_payout_reserve_guard
+BEFORE INSERT ON payment_wallet_ledger
+WHEN NEW.entry_type='PAYOUT_RESERVED'
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM wallets
+      WHERE user_id=NEW.user_id AND currency=NEW.currency
+        AND available_cents+NEW.available_delta_cents>=0
+    ) THEN RAISE(ABORT,'PAYMENT_WALLET_INSUFFICIENT_AVAILABLE_BALANCE')
+  END;
+END;
+
+-- Every ledger entry must preserve a non-negative available balance.
+-- Keep this invariant in SQLite so callers cannot bypass it with a different entry_type.
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_available_balance_guard
+BEFORE INSERT ON payment_wallet_ledger
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM wallets
+      WHERE user_id=NEW.user_id
+        AND currency=NEW.currency
+        AND available_cents+NEW.available_delta_cents>=0
+    ) THEN RAISE(ABORT,'PAYMENT_WALLET_NEGATIVE_AVAILABLE_BALANCE')
+  END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply
+AFTER INSERT ON payment_wallet_ledger
+BEGIN
+  UPDATE wallets SET
+    available_cents=available_cents+NEW.available_delta_cents,
+    pending_cents=pending_cents+NEW.pending_delta_cents,
+    reserved_cents=reserved_cents+NEW.reserved_delta_cents,
+    paid_cents=paid_cents+NEW.paid_delta_cents,
+    updated_at=CURRENT_TIMESTAMP
+  WHERE user_id=NEW.user_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_update
+BEFORE UPDATE ON payment_wallet_ledger
+BEGIN
+  SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
+BEFORE DELETE ON payment_wallet_ledger
+BEGIN
+  SELECT RAISE(ABORT,'PAYMENT_WALLET_LEDGER_IMMUTABLE');
+END;
+

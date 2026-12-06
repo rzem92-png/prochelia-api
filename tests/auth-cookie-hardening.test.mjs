@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const start = source.indexOf("function getCookie(request, name) {");
+const end = source.indexOf("\n}\n", start);
+assert.notEqual(start, -1, "getCookie must exist");
+assert.notEqual(end, -1, "getCookie must be a complete function");
+const implementation = source.slice(start, end + 3);
+const getCookie = runInNewContext(`(${implementation})`);
+
+function request(cookie) {
+  return { headers: { get(name) { return name.toLowerCase() === "cookie" ? cookie : null; } } };
+}
+
+test("malformed percent-encoding in the session cookie fails closed", () => {
+  assert.equal(getCookie(request("prochelia_session=%E0%A4%A"), "prochelia_session"), null);
+});
+
+test("valid encoded session cookie is decoded without changing the token", () => {
+  assert.equal(getCookie(request("other=x; prochelia_session=abc%2D123"), "prochelia_session"), "abc-123");
+});
+
+test("missing session cookie remains unauthenticated", () => {
+  assert.equal(getCookie(request("other=x"), "prochelia_session"), null);
+});
+
+test("session cookie is host-scoped, HttpOnly, Secure and SameSite=Lax", () => {
+  const start = source.indexOf("function sessionCookie(token, maxAge = SESSION_TTL_SECONDS) {");
+  const end = source.indexOf("\n}\n", start);
+  assert.notEqual(start, -1, "sessionCookie must exist");
+  assert.notEqual(end, -1, "sessionCookie must be complete");
+  const body = source.slice(start, end + 3);
+  assert.match(body, /Path=\//);
+  assert.match(body, /HttpOnly/);
+  assert.match(body, /Secure/);
+  assert.match(body, /SameSite=Lax/);
+  assert.match(body, /Max-Age=\$\{maxAge\}/);
+});
+
+test("session resolver rejects expired sessions and inactive accounts", () => {
+  const start = source.indexOf("async function getSessionUser(request, env) {");
+  const end = source.indexOf("\n}\n", start);
+  assert.notEqual(start, -1, "getSessionUser must exist");
+  assert.notEqual(end, -1, "getSessionUser must be complete");
+  const body = source.slice(start, end + 3);
+  assert.match(body, /s\.expires_at > CURRENT_TIMESTAMP/);
+  assert.match(body, /if \(row\.status !== 'active'\) return null/);
+  assert.match(body, /s\.token_hash = \?/);
+});
