@@ -3286,6 +3286,7 @@ async function handle(request,env){
     if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   } catch(error) {
+    console.error('API_HANDLER_FAILURE', error?.name || 'Error', error?.message || 'unknown');
     return json({ok:false,error:'INTERNAL_ERROR',version:VERSION},500);
   }
 }
