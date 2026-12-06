@@ -3644,6 +3644,19 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
+    // Payment routes are globally unavailable until PSP sandbox E2E,
+    // tenant ownership, webhook verification and financial controls pass.
+    // Apply this at the outermost Worker boundary so no earlier middleware,
+    // rate limiter, dispatcher or missing-DB branch can mask/bypass the freeze.
+    if (preflightPath === '/api/payments' || preflightPath.startsWith('/api/payments/')) {
+      return json({
+        ok:false,
+        error:'PAYMENT_ROUTES_DISABLED',
+        reason:'PSP_E2E_NOT_VERIFIED',
+        version:VERSION,
+        write_enabled:false
+      },503,{'cache-control':'no-store'});
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
