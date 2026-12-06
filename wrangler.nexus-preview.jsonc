@@ -39,7 +39,8 @@
   "workers_dev": true,
   "vars": {
     "APP_ENV": "preview",
-    "CORS_ORIGIN": "https://979f6dc7.prochelia.pages.dev"
+    "CORS_ORIGIN": "https://979f6dc7.prochelia.pages.dev",
+    "NEXUS_CLOUDFLARE_ACCOUNT_ID": "f2a79e9fa41566a8ec80fb24c02c60eb"
   },
   "observability": {
     "logs": {
