@@ -2856,57 +2856,18 @@ async function growthDashboard(request,env){
 
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
-async function ensureFinanceWorkspaceSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql = [
-    `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      entry_type TEXT NOT NULL,
-      direction TEXT NOT NULL DEFAULT 'IN',
-      amount_cents INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      label TEXT,
-      reference_type TEXT,
-      reference_id TEXT,
-      status TEXT NOT NULL DEFAULT 'posted',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_user ON finance_workspace_entries(user_id, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_ref ON finance_workspace_entries(reference_type, reference_id)`,
-    `CREATE TABLE IF NOT EXISTS finance_export_log (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      format TEXT NOT NULL,
-      period_start TEXT,
-      period_end TEXT,
-      row_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_export_user ON finance_export_log(user_id, created_at DESC)`,
-    `CREATE TABLE IF NOT EXISTS finance_resolution_cases (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      issue_type TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      severity TEXT NOT NULL DEFAULT 'LOW',
-      description TEXT,
-      proposed_solution TEXT,
-      resolution TEXT,
-      amount_cents INTEGER,
-      reference_id TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      resolved_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`
-  ];
-  for (const q of sql) await env.DB.prepare(q).run();
+// Finance schema is migration-managed. Request-time authentication/read paths
+// must never create tables or indexes. Probe sqlite_master only and fail closed.
+async function financeWorkspaceSchemaStatus(env) {
+  if (!env?.DB) return { ready: false, missing: ['DATABASE'] };
+  const required = ['finance_workspace_entries','finance_export_log','finance_resolution_cases'];
+  const placeholders = required.map(() => '?').join(',');
+  const result = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${placeholders})`
+  ).bind(...required).all();
+  const found = new Set((result.results || []).map(row => String(row.name)));
+  const missing = required.filter(name => !found.has(name));
+  return { ready: missing.length === 0, missing };
 }
 
 function financeRoleAllowed(role) {
@@ -2917,7 +2878,15 @@ async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
-  await ensureFinanceWorkspaceSchema(env);
+  let schema;
+  try {
+    schema = await financeWorkspaceSchemaStatus(env);
+  } catch (_) {
+    return { response: json({ok:false,error:'FINANCE_SCHEMA_UNAVAILABLE',version:VERSION},503) };
+  }
+  if (!schema.ready) {
+    return { response: json({ok:false,error:'FINANCE_SCHEMA_NOT_READY',missing:schema.missing,version:VERSION},503) };
+  }
   return { auth };
 }
 
@@ -2932,55 +2901,40 @@ function financeIso(v) {
 }
 
 async function financeRowsForUser(env, user) {
-  const role = String(user.role||'').toUpperCase();
-  const uid = user.id;
-  const params = [];
-  let where = '';
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-    where = '1=1';
-  } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
-  } else {
-    where = 'client_id=?'; params.push(uid);
+  const role = String(user?.role||'').toUpperCase();
+  if (['GERANTE','ADMIN','FINANCE','OWNER','MANAGER'].includes(role)) {
+    throw new Error('FINANCE_TENANT_SCOPE_REQUIRED');
   }
+  if (!['CLIENT','INTERVENANT'].includes(role) || !user?.id) {
+    throw new Error('FINANCE_USER_SCOPE_REQUIRED');
+  }
+  if (!env?.DB?.prepare) throw new Error('FINANCE_DATABASE_UNAVAILABLE');
+  const uid = user.id;
+  const where = role === 'INTERVENANT' ? 'intervenant_id=?' : 'client_id=?';
 
-  let payments = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
-              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
-              provider_payment_id,provider_payout_id,reason,created_at,updated_at
-         FROM payment_transactions WHERE ${where}
-        ORDER BY created_at DESC LIMIT 5000`
-    ).bind(...params).all();
-    payments = r.results || [];
-  } catch (_) {}
-
-  let ledger = [];
-  try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
-      ledger = r.results || [];
-    } else {
-      const r = await env.DB.prepare(
-        `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
-      ).bind(uid).all();
-      ledger = r.results || [];
-    }
-  } catch (_) {}
-
-  let payouts=[];
-  try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
-      : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
-    const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
-  return {payments,ledger,payouts};
+  // Database failures must propagate to the route-level error handler.
+  // Returning empty arrays here would disguise an unavailable finance ledger
+  // as a successful response with no transactions.
+  const paymentResult = await env.DB.prepare(
+    `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
+            provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
+            provider_payment_id,provider_payout_id,reason,created_at,updated_at
+       FROM payment_transactions WHERE ${where}
+      ORDER BY created_at DESC LIMIT 5000`
+  ).bind(uid).all();
+  const ledgerResult = await env.DB.prepare(
+    `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+       FROM finance_workspace_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`
+  ).bind(uid).all();
+  const payoutResult = await env.DB.prepare(
+    `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
+       FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`
+  ).bind(uid).all();
+  return {
+    payments: paymentResult?.results || [],
+    ledger: ledgerResult?.results || [],
+    payouts: payoutResult?.results || []
+  };
 }
 
 function financeSummaryFromRows(rows,user) {
@@ -3036,16 +2990,23 @@ function financeProblemSolution(issueType) {
 
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
-  return json({ok:true,version:VERSION,workspace:{
-    owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
-    summary,
-    payments:rows.payments,
-    payouts:rows.payouts||[],
-    ledger:rows.ledger,
-    exports:['CSV','JSON','HTML/PDF'],
-    support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
-  }});
+  const {auth}=a;
+  try {
+    const rows=await financeRowsForUser(env,auth.user);
+    const summary=financeSummaryFromRows(rows,auth.user);
+    return json({ok:true,version:VERSION,workspace:{
+      owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
+      summary,
+      payments:rows.payments,
+      payouts:rows.payouts||[],
+      ledger:rows.ledger,
+      exports:['CSV','JSON','HTML/PDF'],
+      support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
+    }});
+  } catch (error) {
+    if (error?.message==='FINANCE_TENANT_SCOPE_REQUIRED') return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION},503);
+    throw error;
+  }
 }
 
 async function financeExport(request,env) {
@@ -3053,7 +3014,13 @@ async function financeExport(request,env) {
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const rows=await financeRowsForUser(env,auth.user);
+  let rows;
+  try {
+    rows=await financeRowsForUser(env,auth.user);
+  } catch (error) {
+    if (error?.message==='FINANCE_TENANT_SCOPE_REQUIRED') return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION},503);
+    throw error;
+  }
   let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
@@ -3109,16 +3076,13 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? LIMIT 1').bind(id).first();
+  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const role=String(auth.user.role||'').toUpperCase();
-  const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
-  if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
+  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`).bind(status,resolution,id,auth.user.id).run();
+  if (Number(update?.meta?.changes ?? 0) !== 1) return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
