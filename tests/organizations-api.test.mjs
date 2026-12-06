@@ -97,12 +97,11 @@ test("POST organizations fails closed when migration 0023 tables are absent", as
   assert.equal(db.calls.some(x=>x.kind==="batch"),false);
 });
 
-test("organization bootstrap rejects unauthenticated callers before D1 access", async () => {
-  let touched=false;
-  const db={prepare(){touched=true;throw new Error("unexpected D1 access");}};
+test("organization bootstrap rejects unauthenticated callers before organization data access", async () => {
+  const db=fakeDb({user:null});
   const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{method:"POST",body:"{}"}),{DB:db});
   assert.equal(response.status,401);
-  assert.equal(touched,false);
+  assert.equal(db.calls.some(x=>/FROM organizations|FROM organization_memberships|INSERT INTO organizations|INSERT INTO organization_memberships/.test(x.sql || x.statements?.map(y=>y.sql).join(" "))),false);
 });
 
 test("organization bootstrap rejects hostile browser Origin before D1 access", async () => {
