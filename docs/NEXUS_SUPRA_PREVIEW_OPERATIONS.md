@@ -1,0 +1,51 @@
+# NEXUS SUPRA — Preview operations and connector permissions
+
+## Current operating mode
+
+NEXUS SUPRA is a supervised Preview agent, not an unrestricted autonomous administrator.
+The current release is `READ_ONLY_GOVERNED`: it may inspect approved technical evidence and produce bounded analyses, but it has no mutation tool for GitHub, Cloudflare, Stripe, business records, Finance, or Production.
+
+The dedicated Worker is `belybuz-nexus-supra-preview`. It targets only the EU Preview D1 database
+`e3cf167c-37e1-4d72-9ac6-b3e27c14b97f`. The Production D1 ID is explicitly forbidden by the deployment workflow.
+
+## Periodic supervision
+
+Once deployed, the Durable Agent schedules:
+- supervisor heartbeat every 300 seconds (5 minutes);
+- evidence refresh every 900 seconds (15 minutes).
+
+Reasoning is bounded to 3 model calls per hour and 12 per day. Evidence refresh is bounded to 6 calls per hour and 24 per day. These are scheduled checks, not continuous real-time human monitoring.
+
+The Agent deliberately reports tenant isolation as `NOT_VERIFIED` and overall status as `DEGRADED` until a separate release acceptance proves the deployed runtime. Passing CI alone must never flip this gate.
+
+## Connector secrets — read-only only
+
+Set these as Worker secrets after the Preview Worker has been deployed. Do not commit secret values, put them in PR comments, or paste them into chat.
+
+| Worker secret / variable | Purpose | Minimum authority |
+|---|---|---|
+| `NEXUS_GITHUB_READ_TOKEN` | Read open pull requests and recent Actions runs from `rzem92-png/prochelia-api` and `rzem92-png/-prochelia` | Read-only repository metadata / pull requests and Actions read; no contents write, issues write, workflow write, administration, or deployment |
+| `NEXUS_CLOUDFLARE_READ_TOKEN` | List Workers scripts, D1 databases, and R2 buckets | Read-only Workers Scripts, D1, and R2 permissions for the single BELYBUZ account |
+| `NEXUS_CLOUDFLARE_ACCOUNT_ID` | Account identifier paired with the read-only Cloudflare token | Identifier, not a credential |
+| `NEXUS_STRIPE_TEST_READ_KEY` | Read the Stripe account context | Restricted TEST key only (`rk_test_`) with read access to the required account endpoint; never a secret key, live key, write permission, transfer, payout, refund, or payment capability |
+
+If any connector secret is absent or rejected, its status remains `NOT_CONNECTED` or `DEGRADED`. Do not replace missing permissions with broad account-wide tokens.
+
+## Preview release sequence
+
+1. Review and integrate the clean dependency chain in order: #870 → #871 → #872 → #873 → #874 → #875. Do not merge a dependent branch independently.
+2. Confirm exact-head V7, Worker build, NEXUS Agent unit tests, two-tenant Workers runtime acceptance, and the NEXUS Worker dry-run.
+3. Verify that the Preview backup/restore evidence is current and the D1 Preview still matches the expected ID and EU jurisdiction.
+4. Deploy only through `.github/workflows/deploy-nexus-supra-preview.yml`, from `main`, with the exact confirmation `DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY`. This workflow deploys only the dedicated Preview Worker and does not apply D1 migrations.
+5. Run authenticated Preview smoke tests for OWNER, non-OWNER, missing membership, cross-tenant selector, revoked membership, status, evidence, and reasoning.
+6. Only after the deployed runtime acceptance is recorded may the tenant-isolation release gate be reconsidered. Do not declare the Agent healthy from CI alone.
+
+## Explicitly out of scope
+
+- No Production Worker or Pages deployment.
+- No Production D1/R2 access or migrations.
+- No Stripe Live, Connect onboarding mutation, payment, refund, transfer, payout, or bank-account action.
+- No autonomous GitHub merge, issue mutation, branch protection change, secret management, or Cloudflare deployment.
+- No customer personal data in reasoning prompts or connector snapshots.
+
+Future write-capable tools must be separate, least-privilege capabilities with tenant-scoped authorization, a human approval ledger, immutable audit records, idempotency, rate limits, and a kill switch. They are not part of this Preview tranche.
