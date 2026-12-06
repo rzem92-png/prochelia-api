@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
+import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -116,4 +117,38 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+test("Finance read endpoints fail closed before authentication helpers or D1 access", async () => {
+  let dbTouched = false;
+  const env = {
+    DB: {
+      prepare() {
+        dbTouched = true;
+        throw new Error("Finance guard must run before D1 access");
+      }
+    }
+  };
+  const paths = [
+    "/api/finance/summary",
+    "/api/finance/forecast",
+    "/api/finance/dashboard",
+    "/api/finance/export",
+    "/api/finance/entry",
+    "/api/finance/problem",
+    "/api/finance/problem/resolve"
+  ];
+  const methods = ["GET"];
+  for (const path of paths) {
+    for (const method of methods) {
+      const response = await worker.fetch(new Request("https://api.example.test" + path, { method }), env);
+      assert.equal(response.status, 503, `${method} ${path}`);
+      const body = await response.json();
+      assert.equal(body.error, "FINANCE_TENANT_SCOPE_REQUIRED");
+      assert.equal(body.write_enabled, false);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    }
+  }
+  assert.equal(dbTouched, false);
 });
