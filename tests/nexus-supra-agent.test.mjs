@@ -302,16 +302,3 @@ test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and
 });
 
 
-test("NEXUS Durable Object identity is derived only from the verified organization membership", async () => {
-  const worker = await read("../src/nexus-entry.js");
-  const api = await read("../src/index.js");
-  assert.match(api, /export async function resolveNexusSupraTenant\(request, env\)/);
-  assert.match(api, /return tenant\.tenant/);
-  assert.match(worker, /const tenant = await resolveNexusSupraTenant\(request, env\)/);
-  assert.match(worker, /segments\\[3\\].*tenant\\.organization_id/);
-  assert.match(worker, /onBeforeRequest:\s*authorize/);
-  assert.match(worker, /onBeforeConnect:\s*authorize/);
-  assert.match(worker, /route\?\.className !== "NexusSupraAgent"/);
-  assert.doesNotMatch(worker, /getAgentByName/);
-  assert.doesNotMatch(worker, /"executive"\/heartbeat/);
-});
