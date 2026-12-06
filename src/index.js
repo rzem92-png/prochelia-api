@@ -3294,7 +3294,7 @@ async function organizationsRoute(request, env) {
       return json({ ok:false, error:"ORGANIZATION_MIGRATION_REQUIRED", version:VERSION }, 503);
     }
     const initialManager = await env.DB.prepare(
-      "SELECT id FROM users WHERE lower(role) = 'gerante' ORDER BY created_at ASC, id ASC LIMIT 1"
+      "SELECT id FROM users WHERE lower(role) = 'gerante' AND status = 'active' ORDER BY created_at ASC, id ASC LIMIT 1"
     ).first();
     if (!initialManager?.id || initialManager.id !== auth.user.id) {
       return json({ ok:false, error:"INITIAL_MANAGER_REQUIRED", version:VERSION }, 403);
