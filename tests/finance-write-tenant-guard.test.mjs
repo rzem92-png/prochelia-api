@@ -40,3 +40,10 @@ test("all Finance POST routes remain routed through the guarded handlers", () =>
   assert.match(router, /\/api\/finance\/problem\/resolve.*financeProblemResolve/);
   assert.match(router, /\/api\/finance\/problem.*financeProblemCreate/);
 });
+
+test("legacy Finance forecast POST is blocked before operational schema setup and D1 writes", () => {
+  const router = source.slice(source.indexOf("async function handleV139("), source.indexOf("// ================================================================\\n// PROCHÉLIA V14"));
+  assert.match(router, /url\\.pathname===['"]\\/api\\/finance\\/forecast['"] && request\\.method===['"]POST['"]/);
+  assert.match(router, /financeAuth\\(request,env\\)[\\s\\S]*?financeTenantWriteUnavailable\\(\\)/);
+  assert.doesNotMatch(router.slice(0, router.indexOf("const operationalPaths")), /ensureOperationalSchema|financeForecast\\(/);
+});
