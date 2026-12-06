@@ -2705,7 +2705,7 @@ async function processBackgroundJobs(request,env) {
 }
 
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
-function securityOriginAllowed(request,env){
+export function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
   // Les clients non-navigateur peuvent ne pas envoyer Origin. Les requêtes navigateur
   // avec Origin doivent correspondre à une origine explicitement autorisée.
