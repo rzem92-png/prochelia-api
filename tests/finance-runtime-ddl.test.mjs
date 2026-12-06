@@ -54,13 +54,10 @@ test("Finance manager dashboards and exports fail closed until tenant scope exis
   assert.match(exportRoute, /FINANCE_TENANT_SCOPE_REQUIRED/);
 });
 
-test("Finance case reads and updates are constrained to the authenticated owner", () => {
+test("Finance case resolution handler is independently fail closed", () => {
   const resolve = extractFunction("financeProblemResolve", "async function handleFinanceWorkspace");
-  assert.match(resolve, /WHERE id=\? AND user_id=\? LIMIT 1/);
-  assert.match(resolve, /bind\(id,auth\.user\.id\)/);
-  assert.match(resolve, /WHERE id=\? AND user_id=\?/);
-  assert.match(resolve, /bind\(status,resolution,id,auth\.user\.id\)/);
-  assert.doesNotMatch(resolve, /const manager=|if\(!owner&&!manager\)/);
+  assert.match(resolve, /financeTenantWriteUnavailable\\(\\)/);
+  assert.doesNotMatch(resolve, /readJson|\\.first\\s*\\(|\\.run\\s*\\(|\\.batch\\s*\\(/);
 });
 
 
