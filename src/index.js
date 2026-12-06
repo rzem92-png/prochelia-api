@@ -368,15 +368,24 @@ async function bootstrap(request, env) {
     return json({ ok: false, error: 'UNAUTHORIZED', version: VERSION }, 401);
   }
 
-  const body = await readJson(request);
-  const email = normalizeEmail(body?.email);
-  const firstName = clean(body?.first_name);
-  const lastName = clean(body?.last_name);
-  const phone = clean(body?.phone) || null;
-  const password = body?.password;
+  const parsed = await readJsonBounded(request, 8192);
+  if (!parsed.ok) return json({ ok:false, error:parsed.error, version:VERSION }, parsed.status);
+  const body = parsed.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ ok:false, error:'INVALID_BOOTSTRAP_DATA', version:VERSION }, 400);
+  }
+  const email = normalizeEmail(body.email);
+  const firstName = clean(body.first_name);
+  const lastName = clean(body.last_name);
+  const phone = clean(body.phone) || null;
+  const password = body.password;
 
-  if (!validEmail(email) || !firstName || !lastName || !validPassword(password)) {
-    return json({ ok: false, error: 'INVALID_BOOTSTRAP_DATA', version: VERSION, password_min_length: 10 }, 400);
+  if (!validEmail(email) || email.length > 254 ||
+      typeof firstName !== 'string' || firstName.length < 1 || firstName.length > 80 ||
+      typeof lastName !== 'string' || lastName.length < 1 || lastName.length > 80 ||
+      (phone != null && (typeof phone !== 'string' || phone.length > 32)) ||
+      !validPassword(password)) {
+    return json({ ok:false, error:'INVALID_BOOTSTRAP_DATA', version:VERSION, password_min_length:10 }, 400);
   }
 
   const passwordHash = await hashPassword(password);
