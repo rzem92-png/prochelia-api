@@ -281,8 +281,8 @@ test("NEXUS routes each authorized organization to a distinct Durable Object ide
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
   assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);
-  assert.match(worker, /const tenantAgentName = `org-\$\{tenant\.organization_id\}`/);
-  assert.match(worker, /tenantUrl\.pathname = tenantUrl\.pathname\.replace/);
+  assert.ok(worker.includes("const tenantAgentName = `org-${tenant.organization_id}`"));
+  assert.match(worker, /pathSegments\[3\] = tenantAgentName/);
   assert.match(worker, /onBeforeRequest: authorize/);
   assert.match(worker, /onBeforeConnect: authorize/);
   assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
