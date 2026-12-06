@@ -3175,7 +3175,7 @@ async function organizationsRoute(request, env) {
     try {
       const rows = await env.DB.prepare(
         `SELECT o.id, o.display_name, o.legal_name, o.country_code,
-                o.status, om.role AS membership_role, om.created_at AS membership_created_at
+                o.status, om.role AS role, om.created_at AS membership_created_at
            FROM organization_memberships om
            JOIN organizations o ON o.id = om.organization_id
           WHERE om.user_id = ?
