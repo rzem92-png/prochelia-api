@@ -44,12 +44,13 @@ const sessionUser = {
 const cookie = "prochelia_session=synthetic-session";
 
 test("GET organizations requires an active session and returns only active memberships", async () => {
-  const db = fakeDb({user:sessionUser,organizations:[{id:"org-a",display_name:"BELYBUZ France",status:"active",membership_role:"OWNER"}]});
+  const db = fakeDb({user:sessionUser,organizations:[{id:"org-a",display_name:"BELYBUZ France",status:"active",role:"OWNER"}]});
   const response = await worker.fetch(new Request("https://api.example.test/api/organizations",{headers:{cookie}}),{DB:db});
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.organizations.length,1);
   assert.equal(body.organizations[0].id,"org-a");
+  assert.equal(body.organizations[0].role,"OWNER");
   const query=db.calls.find(x=>x.kind==="all").sql;
   assert.match(query,/om\.user_id = \?/);
   assert.match(query,/om\.status = 'active'/);
