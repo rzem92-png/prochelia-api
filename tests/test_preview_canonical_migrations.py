@@ -27,6 +27,7 @@ EXPECTED = [
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
+    "0023_organization_membership_foundation.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -49,7 +50,27 @@ required = {
     "users", "sessions", "clients", "intervenants", "missions",
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
+    "organizations", "organization_memberships", "organization_resource_links",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
+db.execute("INSERT INTO users (id,role,email,first_name,last_name,password_hash) VALUES ('tenant-owner','GERANTE','owner@example.test','Owner','One','hash')")
+db.execute("INSERT INTO organizations (id,display_name,created_by_user_id) VALUES ('org-a','Organization A','tenant-owner')")
+db.execute("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-a','org-a','tenant-owner','OWNER','active')")
+for sql, message in [
+    ("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-a2','org-a','tenant-owner','ADMIN','active')", "duplicate membership unexpectedly accepted"),
+    ("INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES ('m-bad','org-a','tenant-owner','PLATFORM_ADMIN','active')", "unsupported role unexpectedly accepted"),
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError(message)
+    except sqlite3.IntegrityError:
+        pass
+db.execute("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,linked_by_user_id) VALUES ('link-a','org-a','client','client-1','tenant-owner')")
+try:
+    db.execute("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,linked_by_user_id) VALUES ('link-a2','org-a','client','client-1','tenant-owner')")
+    raise AssertionError("duplicate resource link unexpectedly accepted")
+except sqlite3.IntegrityError:
+    pass
+
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant constraints hold; foreign_key_check=0.")
