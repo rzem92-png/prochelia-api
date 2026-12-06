@@ -1,0 +1,47 @@
+name: BELYBUZ tenant migration exact-head tests
+
+on:
+  pull_request:
+    paths:
+      - "migrations-preview-canonical/**"
+      - "src/tenant-context.js"
+      - "tests/tenant-context.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - ".github/workflows/tenant-foundation-exact-head.yml"
+  push:
+    branches:
+      - belybuz/tenant-context-foundation-20261205
+    paths:
+      - "migrations-preview-canonical/**"
+      - "src/tenant-context.js"
+      - "tests/tenant-context.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - ".github/workflows/tenant-foundation-exact-head.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tenant-exact-head:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Assert tested commit is the PR head
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "EXPECTED_SHA=$EXPECTED_SHA"
+          echo "ACTUAL_SHA=$ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Validate complete canonical Preview migration chain in isolated SQLite
+        run: python3 tests/test_preview_canonical_migrations.py
+      - name: Validate tenant context authorization contract
+        run: node --experimental-default-type=module --test tests/tenant-context.test.mjs
