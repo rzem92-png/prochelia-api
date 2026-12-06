@@ -26,6 +26,7 @@ on:
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
       - "tests/nexus-supra-agent.test.mjs"
+      - "tests/organizations-api.test.mjs"
 
 permissions:
   contents: read
