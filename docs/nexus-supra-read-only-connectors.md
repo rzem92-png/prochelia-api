@@ -24,7 +24,7 @@ Grant read-only permissions needed for pull requests and Actions metadata/workfl
 ## Cloudflare
 
 Provision these as separate Worker secrets/variables:
-- NEXUS_CLOUDFLARE_READ_TOKEN — API token limited to read-only Worker script metadata, D1 database metadata, and R2 bucket listing for the BELYBUZ account.
+- NEXUS_CLOUDFLARE_READ_TOKEN — API token limited to read-only Worker script metadata, D1 database metadata, and R2 bucket listing for the BELYBUZ account. The R2 list request must send `cf-r2-jurisdiction: eu`; the returned bucket list is scoped to EU jurisdiction, while object existence, backup integrity, and restore validity remain separate checks.
 - NEXUS_CLOUDFLARE_ACCOUNT_ID — account identifier variable; this is not a credential.
 
 Do not grant Workers Scripts write, D1 write, R2 object write/delete, account administration, billing, or user/zone management.
