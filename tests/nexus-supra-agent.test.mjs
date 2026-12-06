@@ -43,7 +43,9 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
   assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
-  assert.match(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
+  assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);
+  assert.match(worker, /org-\\$\\{tenant\\.organization_id\\}/);
+  assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
   assert.match(worker, /onBeforeRequest:\s*authorize/);
   assert.match(worker, /onBeforeConnect:\s*authorize/);
   assert.match(api, /getSessionUser\(request, env\)/);
@@ -273,4 +275,17 @@ test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and
   assert.match(agent, /evidenceCallsHour: hourCalls \+ 1/);
   assert.match(agent, /evidenceCallsDay: dayCalls \+ 1/);
   assert.match(agent, /Reserve before network I\/O/);
+});
+
+test("NEXUS routes each authorized organization to a distinct Durable Object identity", async () => {
+  const worker = await read("../src/nexus-entry.js");
+  const api = await read("../src/index.js");
+  assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);
+  assert.match(worker, /const tenantAgentName = `org-\$\{tenant\.organization_id\}`/);
+  assert.match(worker, /tenantUrl\.pathname = tenantUrl\.pathname\.replace/);
+  assert.match(worker, /onBeforeRequest: authorize/);
+  assert.match(worker, /onBeforeConnect: authorize/);
+  assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
+  assert.match(api, /export async function resolveNexusSupraTenant/);
+  assert.match(api, /resolveTenantContext\([\s\S]*"nexus:execute"/);
 });
