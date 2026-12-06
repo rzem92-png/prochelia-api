@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { resolveTenantContext } from "./tenant-context.js";
+import { readRequestTextLimited } from "./belybuz/nexus-supra-body.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -190,9 +191,9 @@ async function getPrestations(env) {
 }
 
 async function health(env) {
-  if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
+  if (!env.DB) return json({ ok: false, database: false, service: 'BELYBUZ API', version: VERSION }, 503);
   const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  return json({ ok: true, database: result?.ok === 1, service: 'BELYBUZ API', version: VERSION });
 }
 
 async function coreAccountsSchema(env) {
@@ -1318,21 +1319,35 @@ async function handleBase(request, env) {
   if (url.pathname === '/api/info') {
     return json({
       ok: true,
-      service: 'PROCHÉLIA API',
+      service: 'BELYBUZ API',
       version: VERSION,
       database: !!env.DB,
       routes: [
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
         '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
+        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/readiness','/api/info'
       ],
-      writes: { missions: false, bootstrap: true },
-      status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
+      planned_routes: [
+        '/api/payments/onboard','/api/payments/status','/api/payments/mission/create',
+        '/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook',
+        '/api/payments/dispute','/api/payments/dispute/resolve'
+      ],
+      capabilities: {
+        payments: 'NOT_IMPLEMENTED',
+        psp_adapter: 'NOT_CONFIGURED',
+        stripe_mode: 'TEST_ONLY',
+        financial_execution: false,
+        tenant_finance_workspace: 'BLOCKED_PENDING_TENANT_SCOPE',
+        tenant_finance_reporting: 'BLOCKED_PENDING_TENANT_SCOPE',
+        tenant_finance_forecasting: 'BLOCKED_PENDING_TENANT_SCOPE'
+      },
+      writes: { missions: false, bootstrap: true, payments: false, finance_forecast: false },
+      status: 'BELYBUZ_API_PREVIEW_GOVERNED'
     });
   }
 
-  return json({ ok: false, error: 'NOT_FOUND', service: 'PROCHÉLIA API', version: VERSION }, 404);
+  return json({ ok: false, error: 'NOT_FOUND', service: 'BELYBUZ API', version: VERSION }, 404);
 }
 
 
@@ -1810,6 +1825,11 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
+  // This legacy summary aggregates every tenant's financial records. Keep it
+  // closed until the ledger and query are organization-scoped.
+  if (url.pathname === '/api/finance/summary') {
+    return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,read_enabled:false},503);
+  }
   const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
@@ -2493,6 +2513,11 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  // Forecast currently aggregates the global payment ledger and writes a
+  // shared forecast. Disable it until both reads and writes are tenant-scoped.
+  if (url.pathname === '/api/finance/forecast') {
+    return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,write_enabled:false},503);
+  }
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
     '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
@@ -2684,7 +2709,7 @@ export function securityOriginAllowed(request,env){
       !parsed.port &&
       !parsed.username &&
       !parsed.password &&
-      /^[a-f0-9]{8}\.prochelia\.pages\.dev$/i.test(parsed.hostname);
+      /^(?:[a-f0-9]{8}|belybuz-nexus-preview-consol)\.prochelia\.pages\.dev$/i.test(parsed.hostname);
   } catch {
     return false;
   }
@@ -3188,9 +3213,24 @@ async function organizationsRoute(request, env) {
     return json({ ok:false, error:'ATOMIC_DATABASE_BATCH_REQUIRED', version:VERSION }, 503);
   }
 
-  const size = Number(request.headers.get('content-length') || 0);
-  if (size > 8192) return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
-  const body = await readJson(request);
+  const contentType = String(request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    return json({ ok:false, error:'JSON_CONTENT_TYPE_REQUIRED', version:VERSION }, 415);
+  }
+  const contentLength = request.headers.get('content-length');
+  if (contentLength != null && (!/^\d+$/.test(contentLength) || Number(contentLength) > 8192)) {
+    return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
+  }
+  let body;
+  try {
+    const raw = await readRequestTextLimited(request, 8192);
+    body = JSON.parse(raw);
+  } catch (error) {
+    if (error instanceof RangeError && error.message === 'REQUEST_BODY_TOO_LARGE') {
+      return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
+    }
+    return json({ ok:false, error:'INVALID_JSON_BODY', version:VERSION }, 400);
+  }
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return json({ ok:false, error:'INVALID_JSON_BODY', version:VERSION }, 400);
   }
@@ -3286,7 +3326,7 @@ async function handle(request,env){
   }
 }
 
-export async function authorizeNexusSupra(request, env) {
+export async function resolveNexusSupraTenant(request, env) {
   if (!securityOriginAllowed(request, env)) {
     return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
   }
@@ -3307,7 +3347,12 @@ export async function authorizeNexusSupra(request, env) {
   if (!tenant.ok) {
     return json({ ok: false, error: tenant.error }, tenant.status);
   }
-  return null;
+  return tenant.tenant;
+}
+
+export async function authorizeNexusSupra(request, env) {
+  const tenant = await resolveNexusSupraTenant(request, env);
+  return tenant instanceof Response ? tenant : null;
 }
 
 export default {
@@ -3800,6 +3845,11 @@ handle = async function(request,env){
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
+    }
+    // Financial workspace tables and aggregate queries are not yet bound to
+    // an organization. Block every finance route before rate limiting or D1.
+    if (preflightPath.startsWith('/api/finance/')) {
+      return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,read_enabled:false,write_enabled:false},503);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
       return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});

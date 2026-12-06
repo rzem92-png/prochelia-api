@@ -51,15 +51,32 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
 test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
-  assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
-  assert.match(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
-  assert.match(worker, /onBeforeRequest:\s*authorize/);
-  assert.match(worker, /onBeforeConnect:\s*authorize/);
-  assert.match(api, /getSessionUser\(request, env\)/);
-  assert.match(api, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
-  assert.match(api, /resolveTenantContext\([\s\S]*"nexus:execute"/);
-  assert.match(api, /securityOriginAllowed\(request, env\)/);
+  assert.ok(worker.includes('pathname.startsWith("/agents/nexus-supra/")'));
+  assert.ok(worker.includes("resolveNexusSupraTenant(request, env)"));
+  assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
+  assert.ok(!worker.includes("getAgentByName"));
+  assert.ok(worker.includes("routeAgentRequest(tenantRequest, env"));
+  assert.ok(worker.includes("onBeforeRequest: authorize"));
+  assert.ok(worker.includes("onBeforeConnect: authorize"));
+  assert.ok(api.includes("getSessionUser(request, env)"));
+  assert.ok(api.includes('["GERANTE", "ADMIN"].includes(role)'));
+  assert.ok(api.includes('"nexus:execute"'));
+  assert.ok(api.includes("securityOriginAllowed(request, env)"));
   assert.doesNotMatch(api, /from ["']agents["']/);
+});
+
+test("NEXUS Durable Object identity is derived only from the verified organization membership", async () => {
+  const worker = await read("../src/nexus-entry.js");
+  const api = await read("../src/index.js");
+  assert.ok(api.includes("export async function resolveNexusSupraTenant(request, env)"));
+  assert.ok(api.includes("return tenant.tenant"));
+  assert.ok(worker.includes("const tenant = await resolveNexusSupraTenant(request, env)"));
+  assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
+  assert.ok(worker.includes("onBeforeRequest: authorize"));
+  assert.ok(worker.includes("onBeforeConnect: authorize"));
+  assert.ok(worker.includes('["NexusSupra", "NexusSupraAgent"].includes(route?.className)'));
+  assert.ok(!worker.includes("getAgentByName"));
+  assert.ok(!worker.includes('"executive"/heartbeat'));
 });
 
 test("Workers AI is bound only in generated Preview config, never in the production config", async () => {
@@ -102,7 +119,7 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /production_actions: "DISABLED"/);
 });
 
-test("NEXUS origin policy accepts only this project's hashed Pages previews in Preview", async () => {
+test("NEXUS origin policy accepts hashed previews and the exact named branch host only in Preview", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
   const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
     headers: origin ? { origin } : {}
@@ -122,6 +139,18 @@ test("NEXUS origin policy accepts only this project's hashed Pages previews in P
   assert.equal(securityOriginAllowed(request("http://979f6dc7.prochelia.pages.dev"), {
     APP_ENV: "preview",
     CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
+  }), true);
+  assert.equal(securityOriginAllowed(request("https://evil-belybuz-nexus-preview-consol.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
+    APP_ENV: "production",
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
   }), false);
 });
 
@@ -200,7 +229,7 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/d1/database")) {
       payload = { result: [{ name: "preview-db", jurisdiction: "eu", version: "production" }] };
     } else if (String(url).includes("/r2/buckets")) {
-      payload = { result: [{ name: "preview-backups", location: "WEUR" }] };
+      payload = { result: { buckets: [{ name: "preview-backups", creation_date: "2026-12-05T00:00:00Z" }] } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
     }
@@ -214,6 +243,8 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   }, fetchImpl);
   assert.equal(evidence.github.status, "CONNECTED_READ_ONLY");
   assert.equal(evidence.cloudflare.status, "CONNECTED_READ_ONLY");
+  assert.equal(evidence.cloudflare.r2_buckets[0].name, "preview-backups");
+  assert.equal(evidence.cloudflare.r2_buckets[0].created_at, "2026-12-05T00:00:00Z");
   assert.equal(evidence.stripe.status, "CONNECTED_TEST_READ_ONLY");
   assert.equal(evidence.stripe.livemode, false);
   assert.equal(calls.length, 8);
@@ -283,3 +314,5 @@ test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and
   assert.match(agent, /evidenceCallsDay: dayCalls \+ 1/);
   assert.match(agent, /Reserve before network I\/O/);
 });
+
+

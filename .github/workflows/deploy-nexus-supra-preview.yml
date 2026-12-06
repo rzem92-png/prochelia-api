@@ -1,0 +1,129 @@
+name: BELYBUZ — NEXUS SUPRA Preview validation and guarded deployment
+
+on:
+  pull_request:
+    paths:
+      - "src/nexus-entry.js"
+      - "src/index.js"
+      - "src/tenant-context.js"
+      - "src/belybuz/nexus-supra-*.js"
+      - "tests/nexus-supra-agent.test.mjs"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "wrangler.nexus-preview.jsonc"
+      - "wrangler.jsonc"
+      - "vitest.nexus.config.mjs"
+      - ".github/workflows/deploy-nexus-supra-preview.yml"
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY to deploy the isolated NEXUS Preview Worker"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-nexus-supra-preview
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Validate isolated NEXUS Preview configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const preview = JSON.parse(fs.readFileSync("wrangler.nexus-preview.jsonc", "utf8"));
+          const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          const expectedD1 = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
+          if (preview.name !== "belybuz-nexus-supra-preview") throw Error("Unexpected NEXUS Worker name");
+          if (preview.vars?.APP_ENV !== "preview") throw Error("NEXUS must remain in Preview mode");
+          if (preview.workers_dev !== true) throw Error("NEXUS Preview workers.dev endpoint must be enabled");
+          if (preview.ai?.binding !== "AI") throw Error("Workers AI binding is missing");
+          if (preview.d1_databases?.length !== 1 ||
+              preview.d1_databases[0].binding !== "DB" ||
+              preview.d1_databases[0].database_name !== "prochelia-preview-eu-2026-11-17" ||
+              preview.d1_databases[0].database_id !== expectedD1) throw Error("Unexpected NEXUS Preview D1 target");
+          if (production.d1_databases?.some(db => db.database_id === expectedD1)) throw Error("Preview D1 is referenced by production config");
+          if (production.name === preview.name) throw Error("Preview and production Worker names collide");
+          const bindings = preview.durable_objects?.bindings || [];
+          if (!bindings.some(binding => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent")) {
+            throw Error("NEXUS Durable Object binding is missing");
+          }
+          if (!preview.migrations?.some(migration => migration.tag === "v1" && migration.new_sqlite_classes?.includes("NexusSupraAgent"))) {
+            throw Error("Initial NEXUS Durable Object migration is missing");
+          }
+          console.log("PASS: isolated Preview Worker, EU D1, Workers AI and tenant Agent binding verified.");
+          NODE
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install pinned Workers runtime test tools without changing lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+      - name: Run NEXUS security and behavior tests
+        run: node --test tests/nexus-supra-agent.test.mjs
+      - name: Run two-tenant Workers runtime acceptance
+        run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
+      - name: Build NEXUS Preview Worker without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc
+
+  deploy-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nexus-supra-preview
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Reconfirm exact Preview target before Cloudflare authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_REPOSITORY" = "rzem92-png/prochelia-api"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const c = JSON.parse(fs.readFileSync("wrangler.nexus-preview.jsonc", "utf8"));
+          if (c.name !== "belybuz-nexus-supra-preview" || c.vars?.APP_ENV !== "preview") throw Error("Preview deployment target mismatch");
+          if (c.d1_databases?.[0]?.database_id !== "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f") throw Error("Preview D1 target mismatch");
+          if (c.d1_databases?.some(db => db.database_id === "04f52830-ef5a-4f17-a640-42bbc2381bba")) throw Error("Production D1 is forbidden");
+          NODE
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install pinned Workers runtime test tools without changing lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+      - name: Repeat NEXUS acceptance tests before deployment
+        run: |
+          node --test tests/nexus-supra-agent.test.mjs
+          ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
+      - name: Deploy ONLY the isolated NEXUS Preview Worker (no D1 migrations)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.nexus-preview.jsonc
+      - name: Record deployment scope
+        run: |
+          {
+            echo "NEXUS SUPRA Preview Worker deployment requested from main."
+            echo "Target: belybuz-nexus-supra-preview."
+            echo "D1: Preview EU only; no D1 SQL migrations were executed."
+            echo "Production Worker, Production D1 and Stripe Live were not touched."
+            echo "The first deployment provisions the declared Durable Object class migration v1."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -127,3 +127,43 @@ test("organization bootstrap rejects hostile browser Origin before D1 access", a
   assert.equal(response.status,403);
   assert.equal(touched,false);
 });
+
+test("POST organizations requires JSON content type before reading the body", async () => {
+  const db=fakeDb({user:sessionUser,count:0});
+  const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
+    method:"POST",headers:{cookie,"content-type":"text/plain"},body:"not-json"
+  }),{DB:db});
+  assert.equal(response.status,415);
+  assert.equal((await response.json()).error,"JSON_CONTENT_TYPE_REQUIRED");
+  assert.equal(db.calls.some(x=>x.kind==="batch"),false);
+});
+
+test("POST organizations enforces the 8 KiB limit on streamed bodies without Content-Length", async () => {
+  const db=fakeDb({user:sessionUser,count:0});
+  const payload=JSON.stringify({display_name:"BELYBUZ",padding:"x".repeat(9000)});
+  const stream=new ReadableStream({
+    start(controller){
+      controller.enqueue(new TextEncoder().encode(payload));
+      controller.close();
+    }
+  });
+  const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
+    method:"POST",headers:{cookie,"content-type":"application/json"},body:stream,duplex:"half"
+  }),{DB:db});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"PAYLOAD_TOO_LARGE");
+  assert.equal(db.calls.some(x=>x.kind==="batch"),false);
+  assert.equal(db.calls.some(x=>x.sql?.includes("FROM organizations")),false);
+});
+
+test("POST organizations accepts a valid numeric Content-Length", async () => {
+  const db=fakeDb({user:sessionUser,count:0});
+  const payload=JSON.stringify({display_name:"BELYBUZ France"});
+  const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
+    method:"POST",
+    headers:{cookie,"content-type":"application/json","content-length":String(new TextEncoder().encode(payload).byteLength)},
+    body:payload
+  }),{DB:db});
+  assert.equal(response.status,201);
+  assert.equal((await response.json()).organization.display_name,"BELYBUZ France");
+});
