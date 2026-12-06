@@ -23,10 +23,12 @@ export default {
       // supplied DO name. This prevents cross-organization state and quota sharing.
       const tenantAgentName = `org-${tenant.organization_id}`;
       const tenantUrl = new URL(request.url);
-      tenantUrl.pathname = tenantUrl.pathname.replace(
-        /^\\/agents\\/nexus-supra\\/[^/]+(?=\\/|$)/,
-        `/agents/nexus-supra/${tenantAgentName}`
-      );
+      const pathSegments = tenantUrl.pathname.split("/");
+      if (pathSegments[1] !== "agents" || pathSegments[2] !== "nexus-supra" || !pathSegments[3]) {
+        return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" }, 403);
+      }
+      pathSegments[3] = tenantAgentName;
+      tenantUrl.pathname = pathSegments.join("/");
       const tenantRequest = new Request(tenantUrl, request);
 
       const authorize = async (currentRequest, route) => {
