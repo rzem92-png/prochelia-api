@@ -119,7 +119,7 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /production_actions: "DISABLED"/);
 });
 
-test("NEXUS origin policy accepts only this project's hashed Pages previews in Preview", async () => {
+test("NEXUS origin policy accepts hashed previews and the exact named branch host only in Preview", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
   const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
     headers: origin ? { origin } : {}
@@ -139,6 +139,18 @@ test("NEXUS origin policy accepts only this project's hashed Pages previews in P
   assert.equal(securityOriginAllowed(request("http://979f6dc7.prochelia.pages.dev"), {
     APP_ENV: "preview",
     CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
+  }), true);
+  assert.equal(securityOriginAllowed(request("https://evil-belybuz-nexus-preview-consol.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
+    APP_ENV: "production",
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
   }), false);
 });
 
