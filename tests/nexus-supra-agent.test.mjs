@@ -128,7 +128,7 @@ test("Dedicated NEXUS Preview worker is isolated from Production and does not de
   assert.notEqual(dedicated.d1_databases[0].database_id, production.d1_databases[0].database_id);
   assert.equal(dedicated.r2_buckets, undefined);
   assert.ok(dedicated.durable_objects.bindings.some((binding) => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
-  assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
+  assert.equal(dedicated.triggers, undefined);
 });
 
 test("NEXUS Preview deployment is manual, confirmation-gated, and never targets Production", async () => {
