@@ -20,6 +20,7 @@ test("Both source and isolated restore D1 identities and EU jurisdictions are ch
   assert.match(workflow, /source-d1\.json/);
   assert.match(workflow, /restore-d1\.json/);
   assert.match(workflow, /result\.jurisdiction == "eu"/);
+  assert.match(workflow, /RESTORE_DB_NAME: prochelia-r2-restore-validation-2026-11-18/);
   assert.match(workflow, /RESTORE_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
