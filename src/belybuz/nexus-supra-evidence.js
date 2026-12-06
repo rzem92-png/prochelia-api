@@ -119,22 +119,32 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
         getJson(fetchImpl, root + "/r2/buckets", headers)
       ]);
       if ([workers, databases, buckets].every((item) => item.ok)) {
-        output.cloudflare = {
-          status: "CONNECTED_READ_ONLY",
-          workers: (workers.data?.result || []).slice(0, 50).map((item) => ({
-            id: String(item.id || "").slice(0, 120),
-            modified_on: item.modified_on || null
-          })),
-          d1_databases: (databases.data?.result || []).slice(0, 50).map((item) => ({
-            name: String(item.name || "").slice(0, 120),
-            jurisdiction: item.jurisdiction || null,
-            version: item.version || null
-          })),
-          r2_buckets: (buckets.data?.result || []).slice(0, 50).map((item) => ({
-            name: String(item.name || "").slice(0, 120),
-            location: item.location || null
-          }))
-        };
+        const workerItems = workers.data?.result;
+        const databaseItems = databases.data?.result;
+        // Cloudflare's R2 List Buckets endpoint wraps the collection in result.buckets.
+        const bucketItems = buckets.data?.result?.buckets;
+        if (!Array.isArray(workerItems) ||
+            !Array.isArray(databaseItems) ||
+            !Array.isArray(bucketItems)) {
+          output.cloudflare = unavailable("CLOUDFLARE_RESPONSE_SHAPE_UNEXPECTED");
+        } else {
+          output.cloudflare = {
+            status: "CONNECTED_READ_ONLY",
+            workers: workerItems.slice(0, 50).map((item) => ({
+              id: String(item.id || "").slice(0, 120),
+              modified_on: item.modified_on || null
+            })),
+            d1_databases: databaseItems.slice(0, 50).map((item) => ({
+              name: String(item.name || "").slice(0, 120),
+              jurisdiction: item.jurisdiction || null,
+              version: item.version || null
+            })),
+            r2_buckets: bucketItems.slice(0, 50).map((item) => ({
+              name: String(item.name || "").slice(0, 120),
+              created_at: item.creation_date || null
+            }))
+          };
+        }
       } else {
         output.cloudflare = unavailable("CLOUDFLARE_READ_FAILED");
       }
