@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
+    "0024_payment_processor_schema.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -49,6 +50,8 @@ tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE typ
 required = {
     "users", "sessions", "clients", "intervenants", "missions",
     "auth_login_rate_limits", "supra_audit_events",
+    "payment_accounts", "payment_transactions", "payout_requests",
+    "payment_webhook_events", "payment_disputes", "payment_reconciliation", "payment_audit",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
