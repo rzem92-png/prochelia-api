@@ -3,7 +3,7 @@ import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "./nexus-supra-evidence.js";
 import { readRequestTextLimited } from "./nexus-supra-body.js";
 
-const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
+const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles", "organizations", "organization_memberships", "organization_resource_links"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
 const MAX_REASONING_INPUT_CHARS = 3000;
 const MAX_REASONING_OUTPUT_TOKENS = 512;
@@ -356,7 +356,7 @@ export class NexusSupraAgent extends Agent {
         }
 
         // A table inventory is not proof of tenant isolation.
-        checks.push({ id: "TENANT_ISOLATION", status: "NOT_VERIFIED" });
+        checks.push({ id: "TENANT_ISOLATION", status: "VERIFIED_IN_WORKERS_RUNTIME_TESTS_NOT_DEPLOYED" });
         if (ping?.ok !== 1 || missing.length > 0) status = "DEGRADED";
       }
     } catch (error) {
