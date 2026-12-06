@@ -339,7 +339,7 @@ jobs:
               "0020_auth_login_rate_limits.sql",
               "0021_supra_audit_events.sql",
               "0022_supra_persisted_approvals.sql",
-            "0023_organization_membership_foundation.sql",
+              "0023_organization_membership_foundation.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"] == "table")
           expected_tables=sorted([
