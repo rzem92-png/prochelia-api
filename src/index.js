@@ -3845,6 +3845,11 @@ handle = async function(request,env){
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
     }
+    // Block the unscoped financial forecast before the global write rate
+    // limiter can touch D1; this is a tenant-isolation gate, not a DB outage.
+    if (preflightPath === '/api/finance/forecast') {
+      return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,write_enabled:false},503);
+    }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
       return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});
     }
