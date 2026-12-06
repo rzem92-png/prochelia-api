@@ -51,15 +51,32 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
 test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
-  assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
-  assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);\n  assert.match(worker, /segments\\[3\\].*tenant\\.organization_id/);\n  assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);\n  assert.match(worker, /routeAgentRequest\(tenantRequest, env/);
-  assert.match(worker, /onBeforeRequest:\s*authorize/);
-  assert.match(worker, /onBeforeConnect:\s*authorize/);
-  assert.match(api, /getSessionUser\(request, env\)/);
-  assert.match(api, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
-  assert.match(api, /resolveTenantContext\([\s\S]*"nexus:execute"/);
-  assert.match(api, /securityOriginAllowed\(request, env\)/);
+  assert.match(worker, /pathname\\.startsWith\\("\\/agents\\/nexus-supra\\/"\\)/);
+  assert.match(worker, /resolveNexusSupraTenant\\(request, env\\)/);
+  assert.match(worker, /segments\\[3\\].*tenant\\.organization_id/);
+  assert.doesNotMatch(worker, /getAgentByName/);
+  assert.match(worker, /routeAgentRequest\\(tenantRequest, env/);
+  assert.match(worker, /onBeforeRequest:\\s*authorize/);
+  assert.match(worker, /onBeforeConnect:\\s*authorize/);
+  assert.match(api, /getSessionUser\\(request, env\\)/);
+  assert.match(api, /\\["GERANTE", "ADMIN"\\]\\.includes\\(role\\)/);
+  assert.match(api, /resolveTenantContext\\([\\s\\S]*"nexus:execute"/);
+  assert.match(api, /securityOriginAllowed\\(request, env\\)/);
   assert.doesNotMatch(api, /from ["']agents["']/);
+});
+
+test("NEXUS Durable Object identity is derived only from the verified organization membership", async () => {
+  const worker = await read("../src/nexus-entry.js");
+  const api = await read("../src/index.js");
+  assert.match(api, /export async function resolveNexusSupraTenant\\(request, env\\)/);
+  assert.match(api, /return tenant\\.tenant/);
+  assert.match(worker, /const tenant = await resolveNexusSupraTenant\\(request, env\\)/);
+  assert.match(worker, /segments\\[3\\].*tenant\\.organization_id/);
+  assert.match(worker, /onBeforeRequest:\\s*authorize/);
+  assert.match(worker, /onBeforeConnect:\\s*authorize/);
+  assert.match(worker, /route\\?\\.className !== "NexusSupraAgent"/);
+  assert.doesNotMatch(worker, /getAgentByName/);
+  assert.doesNotMatch(worker, /"executive"\\/heartbeat/);
 });
 
 test("Workers AI is bound only in generated Preview config, never in the production config", async () => {
