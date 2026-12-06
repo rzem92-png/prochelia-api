@@ -333,7 +333,6 @@ jobs:
               "0021_supra_audit_events.sql",
               "0022_supra_persisted_approvals.sql",
               "0023_organization_membership_foundation.sql",
-              "0023_organization_membership_foundation.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"] == "table")
           expected_tables=sorted([
@@ -347,7 +346,6 @@ jobs:
               "supra_approval_requests",
               "supra_approval_votes",
               "supra_approval_events",
-              "organizations", "organization_memberships", "organization_resource_links",
               "organizations", "organization_memberships", "organization_resource_links",
           ])
           actual_indexes=sorted(row["name"] for row in objects if row["type"] == "index")
@@ -373,8 +371,6 @@ jobs:
               "idx_supra_approval_requests_tenant_resource",
               "idx_supra_approval_votes_request",
               "idx_supra_approval_events_request",
-              "idx_organizations_status", "idx_org_memberships_user_status",
-              "idx_org_memberships_org_status_role", "idx_org_resource_links_resource", "idx_org_resource_links_org",
               "idx_organizations_status", "idx_org_memberships_user_status",
               "idx_org_memberships_org_status_role", "idx_org_resource_links_resource", "idx_org_resource_links_org",
           ])
