@@ -74,7 +74,7 @@ test("NEXUS Durable Object identity is derived only from the verified organizati
   assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
   assert.ok(worker.includes("onBeforeRequest: authorize"));
   assert.ok(worker.includes("onBeforeConnect: authorize"));
-  assert.ok(worker.includes('route?.className !== "NexusSupra"'));
+  assert.ok(worker.includes('["NexusSupra", "NexusSupraAgent"].includes(route?.className)'));
   assert.ok(!worker.includes("getAgentByName"));
   assert.ok(!worker.includes('"executive"/heartbeat'));
 });
