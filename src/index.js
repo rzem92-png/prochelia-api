@@ -1337,9 +1337,11 @@ async function handleBase(request, env) {
         payments: 'NOT_IMPLEMENTED',
         psp_adapter: 'NOT_CONFIGURED',
         stripe_mode: 'TEST_ONLY',
-        financial_execution: false
+        financial_execution: false,
+        tenant_finance_reporting: 'BLOCKED_PENDING_TENANT_SCOPE',
+        tenant_finance_forecasting: 'BLOCKED_PENDING_TENANT_SCOPE'
       },
-      writes: { missions: false, bootstrap: true, payments: false },
+      writes: { missions: false, bootstrap: true, payments: false, finance_forecast: false },
       status: 'BELYBUZ_API_PREVIEW_GOVERNED'
     });
   }
@@ -1822,6 +1824,11 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
+  // This legacy summary aggregates every tenant's financial records. Keep it
+  // closed until the ledger and query are organization-scoped.
+  if (url.pathname === '/api/finance/summary') {
+    return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,read_enabled:false},503);
+  }
   const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
@@ -2505,6 +2512,11 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  // Forecast currently aggregates the global payment ledger and writes a
+  // shared forecast. Disable it until both reads and writes are tenant-scoped.
+  if (url.pathname === '/api/finance/forecast') {
+    return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,write_enabled:false},503);
+  }
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
     '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
