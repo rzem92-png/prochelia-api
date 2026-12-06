@@ -179,7 +179,7 @@ test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub cre
 test("NEXUS evidence adapters make only fixed GET requests and return sanitized read-only summaries", async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
-    calls.push({ url: String(url), method: options.method, authorization: options.headers.authorization });
+    calls.push({ url: String(url), method: options.method, authorization: options.headers.authorization, r2Jurisdiction: options.headers["cf-r2-jurisdiction"] });
     let payload = {};
     if (String(url).includes("api.github.com") && String(url).includes("/pulls?")) {
       payload = [{ number: 12, title: "Preview security review", state: "open", draft: true, base: { ref: "main" }, head: { sha: "a".repeat(40) }, user: { login: "not-exposed" } }];
@@ -190,7 +190,7 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/d1/database")) {
       payload = { result: [{ name: "preview-db", jurisdiction: "eu", version: "production" }] };
     } else if (String(url).includes("/r2/buckets")) {
-      payload = { result: [{ name: "preview-backups", location: "WEUR" }] };
+      payload = { result: { buckets: [{ name: "preview-backups", location: "WEUR" }] } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
     }
@@ -208,6 +208,10 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   assert.equal(evidence.stripe.livemode, false);
   assert.equal(calls.length, 8);
   assert.ok(calls.every((call) => call.method === "GET"));
+  const r2Call = calls.find((call) => call.url.includes("/r2/buckets"));
+  assert.equal(r2Call?.r2Jurisdiction, "eu");
+  assert.equal(evidence.cloudflare.r2_listing_jurisdiction, "eu");
+  assert.deepEqual(evidence.cloudflare.r2_buckets, [{ name: "preview-backups", location: "WEUR" }]);
   assert.ok(calls.every((call) => ["api.github.com", "api.cloudflare.com", "api.stripe.com"].some((host) => call.url.startsWith("https://" + host + "/"))));
   assert.ok(calls.every((call) => call.url.startsWith("https://")));
   const serialized = JSON.stringify(evidence);
