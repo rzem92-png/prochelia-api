@@ -1,0 +1,123 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { env, exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+
+const worker = exports.default;
+const ORIGIN = "https://979f6dc7.prochelia.pages.dev";
+const tokenFor = (id) => `nexus-runtime-${id}-session-token`;
+
+function base64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+async function hashToken(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return base64url(new Uint8Array(digest));
+}
+
+async function seedMember({ userId, organizationId }) {
+  const token = tokenFor(userId);
+  await env.DB.prepare(
+    "INSERT INTO users (id, role, email, first_name, last_name, status) VALUES (?, 'ADMIN', ?, 'NEXUS', 'RUNTIME', 'active')"
+  ).bind(userId, `${userId}@example.invalid`).run();
+  await env.DB.prepare(
+    "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
+  ).bind(`session-${userId}`, userId, await hashToken(token)).run();
+  await env.DB.prepare(
+    "INSERT INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
+  ).bind(organizationId, organizationId, userId).run();
+  await env.DB.prepare(
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')"
+  ).bind(`membership-${organizationId}`, organizationId, userId).run();
+  return token;
+}
+
+async function requestAgent({ token, organizationId }) {
+  return worker.fetch(new Request(
+    "https://belybuz.test/agents/nexus-supra/executive/status",
+    {
+      method: "GET",
+      headers: {
+        cookie: `prochelia_session=${token}`,
+        origin: ORIGIN,
+        "x-belybuz-organization-id": organizationId
+      }
+    }
+  ), env, { waitUntil() {} });
+}
+
+async function heartbeatCount(organizationId) {
+  const id = env.NexusSupra.idFromName(`org-${organizationId}`);
+  const stub = env.NexusSupra.get(id);
+  return runInDurableObject(stub, (instance) => instance.state.heartbeatCount);
+}
+
+describe("NEXUS tenant isolation in the real Workers runtime", () => {
+  let tokenA;
+  let tokenB;
+
+  beforeAll(async () => {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+      first_name TEXT, last_name TEXT, phone TEXT, status TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY, display_name TEXT NOT NULL, created_by_user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_memberships (
+      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
+    )`).run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY, applied_at TEXT)").run();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES ('runtime-fixture.sql', CURRENT_TIMESTAMP)"
+    ).run();
+
+    tokenA = await seedMember({ userId: "runtime-user-a", organizationId: "runtime-org-a" });
+    tokenB = await seedMember({ userId: "runtime-user-b", organizationId: "runtime-org-b" });
+  });
+
+  it("keeps two organizations in separate Durable Objects and separate persisted state", async () => {
+    const responseA1 = await requestAgent({ token: tokenA, organizationId: "runtime-org-a" });
+    expect(responseA1.status).toBe(200);
+    expect((await responseA1.json()).agent.heartbeatCount).toBe(1);
+
+    const responseB1 = await requestAgent({ token: tokenB, organizationId: "runtime-org-b" });
+    expect(responseB1.status).toBe(200);
+    expect((await responseB1.json()).agent.heartbeatCount).toBe(1);
+
+    const responseA2 = await requestAgent({ token: tokenA, organizationId: "runtime-org-a" });
+    expect(responseA2.status).toBe(200);
+    expect((await responseA2.json()).agent.heartbeatCount).toBe(2);
+
+    expect(await heartbeatCount("runtime-org-a")).toBe(2);
+    expect(await heartbeatCount("runtime-org-b")).toBe(1);
+  });
+
+  it("denies cross-tenant selectors and immediately blocks a revoked membership", async () => {
+    const crossTenant = await requestAgent({ token: tokenA, organizationId: "runtime-org-b" });
+    expect(crossTenant.status).toBe(403);
+
+    await env.DB.prepare(
+      "UPDATE organization_memberships SET status = 'revoked' WHERE organization_id = ? AND user_id = ?"
+    ).bind("runtime-org-a", "runtime-user-a").run();
+
+    const revoked = await requestAgent({ token: tokenA, organizationId: "runtime-org-a" });
+    expect(revoked.status).toBe(403);
+
+    const unaffected = await requestAgent({ token: tokenB, organizationId: "runtime-org-b" });
+    expect(unaffected.status).toBe(200);
+    expect((await unaffected.json()).agent.heartbeatCount).toBe(2);
+  });
+});
