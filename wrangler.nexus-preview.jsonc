@@ -31,11 +31,6 @@
       ]
     }
   ],
-  "triggers": {
-    "crons": [
-      "0 * * * *"
-    ]
-  },
   "workers_dev": true,
   "vars": {
     "APP_ENV": "preview",

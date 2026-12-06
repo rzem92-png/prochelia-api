@@ -1,5 +1,5 @@
-import { getAgentByName, routeAgentRequest } from "agents";
-import api, { authorizeNexusSupra } from "./index.js";
+import { routeAgentRequest } from "agents";
+import api, { authorizeNexusSupra, resolveNexusSupraTenant } from "./index.js";
 export { NexusSupraAgent } from "./belybuz/nexus-supra-agent.js";
 
 function json(body, status = 404) {
@@ -15,17 +15,30 @@ function json(body, status = 404) {
 export default {
   async fetch(request, env, ctx) {
     if (new URL(request.url).pathname.startsWith("/agents/nexus-supra/")) {
-      const denied = await authorizeNexusSupra(request, env);
-      if (denied) return denied;
+      const tenant = await resolveNexusSupraTenant(request, env);
+      if (tenant instanceof Response) return tenant;
+
+      // Durable Object identity is scoped to the tenant authorized from the
+      // authenticated session and active D1 membership, never to a client-
+      // supplied DO name. This prevents cross-organization state and quota sharing.
+      const tenantAgentName = `org-${tenant.organization_id}`;
+      const tenantUrl = new URL(request.url);
+      const pathSegments = tenantUrl.pathname.split("/");
+      if (pathSegments[1] !== "agents" || pathSegments[2] !== "nexus-supra" || !pathSegments[3]) {
+        return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" }, 403);
+      }
+      pathSegments[3] = tenantAgentName;
+      tenantUrl.pathname = pathSegments.join("/");
+      const tenantRequest = new Request(tenantUrl, request);
 
       const authorize = async (currentRequest, route) => {
-        if (route?.className !== "NexusSupraAgent") {
+        if (route?.className !== "NexusSupra") {
           return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" });
         }
         return authorizeNexusSupra(currentRequest, env);
       };
 
-      return (await routeAgentRequest(request, env, {
+      return (await routeAgentRequest(tenantRequest, env, {
         onBeforeRequest: authorize,
         onBeforeConnect: authorize
       })) || json({ ok: false, error: "AGENT_NOT_FOUND" });
@@ -34,15 +47,8 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    if (event?.cron === "0 * * * *" && env?.NexusSupra) {
-      ctx.waitUntil((async () => {
-        const agent = await getAgentByName(env.NexusSupra, "executive");
-        const result = await agent.fetch(
-          new Request("https://nexus-supra/agents/nexus-supra/executive/heartbeat")
-        );
-        if (!result.ok) throw new Error("NEXUS_SUPRA_HEARTBEAT_FAILED");
-      })());
-    }
+    // Each tenant Durable Object schedules its own supervision in onStart.
+    // Never wake a shared global "executive" object from the Worker Cron.
     if (typeof api.scheduled === "function") {
       await api.scheduled(event, env, ctx);
     }

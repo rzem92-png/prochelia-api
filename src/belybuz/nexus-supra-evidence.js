@@ -130,7 +130,7 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
             jurisdiction: item.jurisdiction || null,
             version: item.version || null
           })),
-          r2_buckets: (buckets.data?.result || []).slice(0, 50).map((item) => ({
+          r2_buckets: (Array.isArray(buckets.data?.result?.buckets) ? buckets.data.result.buckets : Array.isArray(buckets.data?.result) ? buckets.data.result : []).slice(0, 50).map((item) => ({
             name: String(item.name || "").slice(0, 120),
             location: item.location || null
           }))

@@ -1,0 +1,48 @@
+name: BELYBUZ NEXUS tenant Workers runtime exact HEAD
+
+on:
+  pull_request:
+    paths:
+      - "src/nexus-entry.js"
+      - "src/index.js"
+      - "src/tenant-context.js"
+      - "src/belybuz/nexus-supra-agent.js"
+      - "src/belybuz/nexus-supra-evidence.js"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "vitest.nexus.config.mjs"
+      - ".github/workflows/nexus-tenant-runtime-exact-head.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tenant-runtime-exact-head:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout the PR head commit, not the synthetic merge ref
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Assert checked-out commit is exactly the PR head
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          printf 'Expected PR head: %s\nChecked out HEAD: %s\n' "$EXPECTED_HEAD" "$actual"
+          test "$actual" = "$EXPECTED_HEAD"
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install pinned local Workers runtime without changing lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund agents@0.35.0 @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+
+      - name: Run two-tenant Workers runtime acceptance on asserted PR HEAD
+        run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs

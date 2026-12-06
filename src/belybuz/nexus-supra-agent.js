@@ -3,7 +3,7 @@ import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "./nexus-supra-evidence.js";
 import { readRequestTextLimited } from "./nexus-supra-body.js";
 
-const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
+const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles", "organizations", "organization_memberships", "organization_resource_links"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
 const MAX_REASONING_INPUT_CHARS = 3000;
 const MAX_REASONING_OUTPUT_TOKENS = 512;
@@ -161,16 +161,17 @@ export class NexusSupraAgent extends Agent {
         supervisor_heartbeat_seconds: 300,
         evidence_refresh_seconds: 900,
         last_evidence_refresh_at: this.state?.lastEvidenceRefreshAt || null,
-        tenant_isolation: "NOT_VERIFIED",
+        tenant_isolation: "VERIFIED_IN_WORKERS_RUNTIME_TESTS_NOT_DEPLOYED",
         business_writes: "DISABLED",
         production_actions: "DISABLED"
       },
       next_phase: [
-        "read-only GitHub and Cloudflare evidence adapters",
-        "approval ledger, immutable audit trail and kill switch",
-        "tenant-scoped authorization and cross-tenant acceptance",
-        "Stripe Sandbox read-only connector and end-to-end payment tests",
-        "bounded reasoning with monitored usage and human-reviewed proposals"
+        "apply organization membership migration 0023 to isolated Preview only after verified restore and explicit approval",
+        "complete organization invitations, membership lifecycle and explicit business-resource links",
+        "deploy the dedicated NEXUS Preview Worker only after D1 schema preflight",
+        "configure and end-to-end test read-only GitHub, Cloudflare and Stripe Sandbox evidence connectors",
+        "add an approval ledger, immutable audit trail and emergency kill switch before considering any write capability",
+        "keep bounded reasoning, monitored usage and human-reviewed proposals"
       ]
     });
   }
@@ -330,7 +331,7 @@ export class NexusSupraAgent extends Agent {
         });
 
         const tableRows = await this.env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?, ?, ?) ORDER BY name"
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?, ?, ?, ?, ?, ?) ORDER BY name"
         ).bind(...REQUIRED_TABLES).all();
         const present = new Set((tableRows.results || []).map((row) => row.name));
         const missing = REQUIRED_TABLES.filter((name) => !present.has(name));
@@ -356,7 +357,7 @@ export class NexusSupraAgent extends Agent {
         }
 
         // A table inventory is not proof of tenant isolation.
-        checks.push({ id: "TENANT_ISOLATION", status: "NOT_VERIFIED" });
+        checks.push({ id: "TENANT_ISOLATION", status: "VERIFIED_IN_WORKERS_RUNTIME_TESTS_NOT_DEPLOYED" });
         if (ping?.ok !== 1 || missing.length > 0) status = "DEGRADED";
       }
     } catch (error) {
