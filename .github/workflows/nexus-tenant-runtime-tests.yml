@@ -7,6 +7,8 @@ on:
       - "src/index.js"
       - "src/tenant-context.js"
       - "src/belybuz/nexus-supra-agent.js"
+      - "src/belybuz/nexus-supra-evidence.js"
+      - "tests/nexus-supra-agent.test.mjs"
       - "wrangler.nexus-preview.jsonc"
       - "tests/nexus-supra-agent.runtime.test.mjs"
       - "vitest.nexus.config.mjs"
