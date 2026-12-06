@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { resolveTenantContext } from "./tenant-context.js";
+import { readRequestTextLimited } from "./belybuz/nexus-supra-body.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3188,9 +3189,24 @@ async function organizationsRoute(request, env) {
     return json({ ok:false, error:'ATOMIC_DATABASE_BATCH_REQUIRED', version:VERSION }, 503);
   }
 
-  const size = Number(request.headers.get('content-length') || 0);
-  if (size > 8192) return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
-  const body = await readJson(request);
+  const contentType = String(request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    return json({ ok:false, error:'JSON_CONTENT_TYPE_REQUIRED', version:VERSION }, 415);
+  }
+  const contentLength = request.headers.get('content-length');
+  if (contentLength != null && (!/^\\d+$/.test(contentLength) || Number(contentLength) > 8192)) {
+    return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
+  }
+  let body;
+  try {
+    const raw = await readRequestTextLimited(request, 8192);
+    body = JSON.parse(raw);
+  } catch (error) {
+    if (error instanceof RangeError && error.message === 'REQUEST_BODY_TOO_LARGE') {
+      return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
+    }
+    return json({ ok:false, error:'INVALID_JSON_BODY', version:VERSION }, 400);
+  }
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return json({ ok:false, error:'INVALID_JSON_BODY', version:VERSION }, 400);
   }
