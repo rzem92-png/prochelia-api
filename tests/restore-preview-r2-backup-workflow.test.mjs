@@ -4,6 +4,11 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
+test("Restore dispatch names the locked EU Preview bucket, not the retired v2 bucket", () => {
+  assert.match(workflow, /bucket Preview EU verrouillé/);
+  assert.doesNotMatch(workflow, /bucket Preview EU v2/);
+});
+
 test("Preview R2 restore is manually gated to the reviewed main branch", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY/);
@@ -13,6 +18,7 @@ test("Restore source is pinned to the new EU Preview D1 and matching R2 object p
   assert.match(workflow, /SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /preview-d1\/prochelia-preview-eu-2026-11-17/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
   assert.doesNotMatch(workflow, /prochelia-preview-db|6adb95e5-e542-4bec-9008-fbea01042305/);
 });
 
@@ -20,7 +26,8 @@ test("Both source and isolated restore D1 identities and EU jurisdictions are ch
   assert.match(workflow, /source-d1\.json/);
   assert.match(workflow, /restore-d1\.json/);
   assert.match(workflow, /result\.jurisdiction == "eu"/);
-  assert.match(workflow, /RESTORE_DB_ID: 3caebbc6-982a-4562-96a7-e509185e9e9a/);
+  assert.match(workflow, /RESTORE_DB_NAME: prochelia-r2-restore-validation-2026-11-18/);
+  assert.match(workflow, /RESTORE_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
 });
