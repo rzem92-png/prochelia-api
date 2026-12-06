@@ -38,3 +38,39 @@ jobs:
           python3 tests/test_migrations_sqlite.py
           python3 tests/test_preview_canonical_migrations.py
           python3 tests/test_prepare_d1_restore.py
+
+
+  exact-pr-head:
+    name: Validate exact PR head SHA
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact proposed commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Assert exact SHA
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          printf 'Expected PR head: %s\\nActual checkout: %s\\n' "$EXPECTED_HEAD_SHA" "$actual"
+          test "$actual" = "$EXPECTED_HEAD_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Replay isolated migration and restore preparation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/test_migrations_sqlite.py
+          python3 tests/test_preview_canonical_migrations.py
+          python3 tests/test_prepare_d1_restore.py
