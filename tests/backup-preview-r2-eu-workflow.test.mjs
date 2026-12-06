@@ -13,6 +13,7 @@ test("Preview R2 backup is manually gated to main and pinned to the reviewed EU 
   assert.ok(workflow.includes("PASS: Wrangler authenticated to the expected Cloudflare account."));
   assert.match(workflow, /wrangler\.preview-migrations\.jsonc/);
   assert.match(workflow, /prochelia-preview-eu-2026-11-17/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
   assert.match(workflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
