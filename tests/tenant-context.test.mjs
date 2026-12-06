@@ -104,3 +104,32 @@ test("unknown organization roles receive no permissions", async () => {
   }), { id: "user-a" }, "finance:read");
   assert.equal(result.error, "ORGANIZATION_PERMISSION_DENIED");
 });
+
+test("only an active OWNER membership grants the dedicated NEXUS execution permission", async () => {
+  const request = new Request("https://example.test/api/private", {
+    headers: { [ORGANIZATION_HEADER]: "org-a" }
+  });
+  const owner = await resolveTenantContext(request, fakeDb({
+    membership_id: "membership-owner",
+    organization_id: "org-a",
+    organization_role: "OWNER"
+  }), { id: "owner-user", role: "ADMIN" }, "nexus:execute");
+  assert.equal(owner.ok, true);
+  assert.ok(owner.tenant.permissions.includes("nexus:execute"));
+
+  const manager = await resolveTenantContext(request, fakeDb({
+    membership_id: "membership-manager",
+    organization_id: "org-a",
+    organization_role: "MANAGER"
+  }), { id: "manager-user", role: "ADMIN" }, "nexus:execute");
+  assert.equal(manager.status, 403);
+  assert.equal(manager.error, "ORGANIZATION_PERMISSION_DENIED");
+
+  const finance = await resolveTenantContext(request, fakeDb({
+    membership_id: "membership-finance",
+    organization_id: "org-a",
+    organization_role: "FINANCE"
+  }), { id: "finance-user", role: "GERANTE" }, "nexus:execute");
+  assert.equal(finance.status, 403);
+  assert.equal(finance.error, "ORGANIZATION_PERMISSION_DENIED");
+});
