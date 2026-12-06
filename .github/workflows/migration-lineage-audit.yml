@@ -1,0 +1,46 @@
+name: BELYBUZ migration lineage audit
+
+on:
+  pull_request:
+    paths:
+      - "migrations/**"
+      - "migrations-preview-canonical/**"
+      - "scripts/audit-migration-lineage.py"
+      - "tests/test_migration_lineage_audit.py"
+      - ".github/workflows/migration-lineage-audit.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/**"
+      - "migrations-preview-canonical/**"
+      - "scripts/audit-migration-lineage.py"
+      - "tests/test_migration_lineage_audit.py"
+      - ".github/workflows/migration-lineage-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  read-only-lineage-audit:
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED_CHECKOUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert checkout is the exact PR head (or push commit)
+        run: |
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$EXPECTED_CHECKOUT_SHA" || {
+            echo "Expected $EXPECTED_CHECKOUT_SHA, got $actual"
+            exit 1
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test migration lineage inventory
+        run: python -m unittest tests/test_migration_lineage_audit.py
+      - name: Enforce migration release gate (known collision must fail)
+        run: python scripts/audit-migration-lineage.py --strict
