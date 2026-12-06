@@ -56,8 +56,8 @@ test("Finance manager dashboards and exports fail closed until tenant scope exis
 
 test("Finance case resolution handler is independently fail closed", () => {
   const resolve = extractFunction("financeProblemResolve", "async function handleFinanceWorkspace");
-  assert.match(resolve, /financeTenantWriteUnavailable\\(\\)/);
-  assert.doesNotMatch(resolve, /readJson|\\.first\\s*\\(|\\.run\\s*\\(|\\.batch\\s*\\(/);
+  assert.match(resolve, /financeTenantWriteUnavailable\(\)/);
+  assert.doesNotMatch(resolve, /readJson|\.first\s*\(|\.run\s*\(|\.batch\s*\(/);
 });
 
 
