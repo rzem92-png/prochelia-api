@@ -2503,9 +2503,16 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  // Finance forecast currently persists projections using a global role gate.
+  // Until tenant/account scope is enforced, refuse before schema helpers or writes.
+  if(url.pathname==='/api/finance/forecast' && request.method==='POST'){
+    const auth=await financeAuth(request,env);
+    if(auth.response)return auth.response;
+    return financeTenantWriteUnavailable();
+  }
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
-    '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
+    '/api/quality','/api/capacity/dashboard','/api/system/audit'
   ];
   if(operationalPaths.includes(url.pathname)){
     try{await ensureOperationalSchema(env);}catch(e){return json({ok:false,error:'OPERATIONAL_SCHEMA_ERROR',version:VERSION,message:e.message},500);}
