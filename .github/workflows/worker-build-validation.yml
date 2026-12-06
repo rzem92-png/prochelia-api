@@ -14,7 +14,8 @@ on:
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
-      - "tests/nexus-supra-agent.test.mjs"\n      - "tests/organizations-api.test.mjs"
+      - "tests/nexus-supra-agent.test.mjs"
+      - "tests/organizations-api.test.mjs"
       - "docs/nexus-supra-read-only-connectors.md"
   push:
     branches: [main]
