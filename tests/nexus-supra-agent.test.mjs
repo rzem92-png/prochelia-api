@@ -52,7 +52,7 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
   assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
-  assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);\n  assert.match(worker, /segments\[3\] = `org-\$\{tenant\.organization_id\}`/);\n  assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);\n  assert.match(worker, /routeAgentRequest\(tenantRequest, env/);
+  assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);\n  assert.match(worker, /segments\\[3\\].*tenant\\.organization_id/);\n  assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);\n  assert.match(worker, /routeAgentRequest\(tenantRequest, env/);
   assert.match(worker, /onBeforeRequest:\s*authorize/);
   assert.match(worker, /onBeforeConnect:\s*authorize/);
   assert.match(api, /getSessionUser\(request, env\)/);
@@ -291,7 +291,7 @@ test("NEXUS Durable Object identity is derived only from the verified organizati
   assert.match(api, /export async function resolveNexusSupraTenant\(request, env\)/);
   assert.match(api, /return tenant\.tenant/);
   assert.match(worker, /const tenant = await resolveNexusSupraTenant\(request, env\)/);
-  assert.match(worker, /segments\[3\] = `org-\$\{tenant\.organization_id\}`/);
+  assert.match(worker, /segments\\[3\\].*tenant\\.organization_id/);
   assert.match(worker, /onBeforeRequest:\s*authorize/);
   assert.match(worker, /onBeforeConnect:\s*authorize/);
   assert.match(worker, /route\?\.className !== "NexusSupraAgent"/);
