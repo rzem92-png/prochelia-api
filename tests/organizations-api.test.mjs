@@ -76,6 +76,18 @@ test("POST organizations atomically creates the first organization and OWNER mem
   assert.ok(batch.statements.every(x=>!x.values.includes("attacker")));
 });
 
+test("POST organizations rejects a later platform manager", async () => {
+  const laterManager={...sessionUser,id:"user-later"};
+  const db=fakeDb({user:laterManager,initialManagerId:"user-owner",count:0});
+  const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
+    method:"POST",headers:{cookie,"content-type":"application/json"},
+    body:JSON.stringify({display_name:"BELYBUZ"})
+  }),{DB:db});
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"INITIAL_MANAGER_REQUIRED");
+  assert.equal(db.calls.some(x=>x.kind==="batch"),false);
+});
+
 test("POST organizations rejects a second bootstrap", async () => {
   const db=fakeDb({user:sessionUser,count:1});
   const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
