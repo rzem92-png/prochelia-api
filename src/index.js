@@ -1338,6 +1338,7 @@ async function handleBase(request, env) {
         psp_adapter: 'NOT_CONFIGURED',
         stripe_mode: 'TEST_ONLY',
         financial_execution: false,
+        tenant_finance_workspace: 'BLOCKED_PENDING_TENANT_SCOPE',
         tenant_finance_reporting: 'BLOCKED_PENDING_TENANT_SCOPE',
         tenant_finance_forecasting: 'BLOCKED_PENDING_TENANT_SCOPE'
       },
@@ -3845,10 +3846,10 @@ handle = async function(request,env){
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
     }
-    // Block the unscoped financial forecast before the global write rate
-    // limiter can touch D1; this is a tenant-isolation gate, not a DB outage.
-    if (preflightPath === '/api/finance/forecast') {
-      return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,write_enabled:false},503);
+    // Financial workspace tables and aggregate queries are not yet bound to
+    // an organization. Block every finance route before rate limiting or D1.
+    if (preflightPath.startsWith('/api/finance/')) {
+      return json({ok:false,error:'TENANT_FINANCE_ISOLATION_REQUIRED',version:VERSION,read_enabled:false,write_enabled:false},503);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
       return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});
