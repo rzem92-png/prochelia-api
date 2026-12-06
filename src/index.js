@@ -1408,10 +1408,10 @@ async function handleBase(request, env) {
       routes: [
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
+        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me','/api/organizations','/api/organizations/bootstrap',
         '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
       ],
-      writes: { missions: false, bootstrap: true },
+      writes: { missions: false, bootstrap: true, organization_bootstrap: true },
       status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
     });
   }
