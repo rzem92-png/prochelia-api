@@ -94,11 +94,11 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     expect((await responseA1.json()).agent.heartbeatCount).toBe(1);
 
     const responseB1 = await requestAgent({ token: tokenB, organizationId: "runtime-org-b" });
-    expect(responseB1.status).toBe(200);
+    expect(responseB1.status, `org B response: ${await responseB1.clone().text()}`).toBe(200);
     expect((await responseB1.json()).agent.heartbeatCount).toBe(1);
 
     const responseA2 = await requestAgent({ token: tokenA, organizationId: "runtime-org-a" });
-    expect(responseA2.status).toBe(200);
+    expect(responseA2.status, `org A second response: ${await responseA2.clone().text()}`).toBe(200);
     expect((await responseA2.json()).agent.heartbeatCount).toBe(2);
 
     expect(await heartbeatCount("runtime-org-a")).toBe(2);
@@ -117,7 +117,7 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     expect(revoked.status).toBe(403);
 
     const unaffected = await requestAgent({ token: tokenB, organizationId: "runtime-org-b" });
-    expect(unaffected.status).toBe(200);
+    expect(unaffected.status, `org B after revoke response: ${await unaffected.clone().text()}`).toBe(200);
     expect((await unaffected.json()).agent.heartbeatCount).toBe(2);
   });
 });
