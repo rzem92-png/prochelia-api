@@ -13,6 +13,7 @@ test("Restore source is pinned to the new EU Preview D1 and matching R2 object p
   assert.match(workflow, /SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /preview-d1\/prochelia-preview-eu-2026-11-17/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
   assert.doesNotMatch(workflow, /prochelia-preview-db|6adb95e5-e542-4bec-9008-fbea01042305/);
 });
 
