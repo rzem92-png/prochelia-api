@@ -289,3 +289,97 @@ test("NEXUS routes each authorized organization to a distinct Durable Object ide
   assert.match(api, /export async function resolveNexusSupraTenant/);
   assert.match(api, /resolveTenantContext\([\s\S]*"nexus:execute"/);
 });
+
+
+import { resolveTenantContext, resolveTenantResource } from "../src/tenant-context.js";
+
+function tenantDb(firstResult) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...args) {
+          calls.push({ sql, args });
+          return { first: async () => firstResult };
+        }
+      };
+    }
+  };
+}
+
+test("tenant resolver requires an explicit organization selector and active membership", async () => {
+  const db = tenantDb({
+    membership_id: "membership-a",
+    organization_id: "org-a",
+    user_id: "user-a",
+    organization_role: "OWNER",
+    organization_status: "active",
+    membership_status: "active"
+  });
+  const missing = await resolveTenantContext(
+    new Request("https://belybuz.test/agents/nexus-supra/status"),
+    db,
+    { id: "user-a" },
+    "nexus:execute"
+  );
+  assert.deepEqual(missing, {
+    ok: false,
+    status: 400,
+    error: "ORGANIZATION_CONTEXT_REQUIRED"
+  });
+
+  const request = new Request("https://belybuz.test/agents/nexus-supra/status", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  });
+  const resolved = await resolveTenantContext(request, db, { id: "user-a" }, "nexus:execute");
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.tenant.organization_id, "org-a");
+  assert.equal(resolved.tenant.role, "OWNER");
+  assert.deepEqual(db.calls[0].args, ["user-a", "org-a"]);
+  assert.match(db.calls[0].sql, /om\.status = 'active'/);
+  assert.match(db.calls[0].sql, /o\.status = 'active'/);
+});
+
+test("tenant resolver denies revoked membership and roles without nexus:execute", async () => {
+  const request = new Request("https://belybuz.test/agents/nexus-supra/status", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  });
+  const revokedDb = tenantDb(null);
+  const revoked = await resolveTenantContext(request, revokedDb, { id: "user-a" }, "nexus:execute");
+  assert.equal(revoked.ok, false);
+  assert.equal(revoked.status, 403);
+  assert.equal(revoked.error, "ORGANIZATION_MEMBERSHIP_REQUIRED");
+
+  const managerDb = tenantDb({
+    membership_id: "membership-a",
+    organization_id: "org-a",
+    user_id: "user-a",
+    organization_role: "MANAGER",
+    organization_status: "active",
+    membership_status: "active"
+  });
+  const manager = await resolveTenantContext(request, managerDb, { id: "user-a" }, "nexus:execute");
+  assert.equal(manager.ok, false);
+  assert.equal(manager.status, 403);
+  assert.equal(manager.error, "ORGANIZATION_PERMISSION_DENIED");
+});
+
+test("tenant resource lookup is organization-scoped and requires an active link", async () => {
+  const db = tenantDb({
+    id: "link-a",
+    organization_id: "org-a",
+    resource_type: "mission",
+    resource_id: "mission-a"
+  });
+  const tenant = { organization_id: "org-a", membership_id: "membership-a" };
+  const linked = await resolveTenantResource(db, tenant, "mission", "mission-a");
+  assert.equal(linked.ok, true);
+  assert.deepEqual(db.calls[0].args, ["org-a", "mission", "mission-a"]);
+  assert.match(db.calls[0].sql, /status = 'active'/);
+
+  const unlinked = await resolveTenantResource(tenantDb(null), tenant, "mission", "mission-b");
+  assert.equal(unlinked.ok, false);
+  assert.equal(unlinked.status, 404);
+  assert.equal(unlinked.error, "TENANT_RESOURCE_NOT_FOUND");
+});
