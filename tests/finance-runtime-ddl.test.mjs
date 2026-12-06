@@ -54,11 +54,27 @@ test("Finance manager dashboards and exports fail closed until tenant scope exis
   assert.match(exportRoute, /FINANCE_TENANT_SCOPE_REQUIRED/);
 });
 
-test("Finance case reads and updates are constrained to the authenticated owner", () => {
+test("Finance case resolution handler is independently fail closed", () => {
   const resolve = extractFunction("financeProblemResolve", "async function handleFinanceWorkspace");
-  assert.match(resolve, /WHERE id=\? AND user_id=\? LIMIT 1/);
-  assert.match(resolve, /bind\(id,auth\.user\.id\)/);
-  assert.match(resolve, /WHERE id=\? AND user_id=\?/);
-  assert.match(resolve, /bind\(status,resolution,id,auth\.user\.id\)/);
-  assert.doesNotMatch(resolve, /const manager=|if\(!owner&&!manager\)/);
+  assert.match(resolve, /financeTenantWriteUnavailable\(\)/);
+  assert.doesNotMatch(resolve, /readJson|\.first\s*\(|\.run\s*\(|\.batch\s*\(/);
+});
+
+
+test("all Finance POST mutation routes fail closed before any ledger or case write", () => {
+  const dispatcher = extractFunction("handleFinanceWorkspace", "async function handleCommercialRecruitment");
+  const guard = dispatcher.indexOf("tenantGatedMutations");
+  assert.notEqual(guard, -1, "missing centralized Finance mutation gate");
+  for (const path of [
+    "/api/finance/entry",
+    "/api/finance/problem",
+    "/api/finance/problem/resolve"
+  ]) assert.ok(dispatcher.includes(path), `missing gated route ${path}`);
+  assert.ok(guard < dispatcher.indexOf("financeEntryCreate"), "guard must precede entry handler");
+  assert.ok(guard < dispatcher.indexOf("financeProblemCreate"), "guard must precede case-create handler");
+  assert.ok(guard < dispatcher.indexOf("financeProblemResolve"), "guard must precede case-resolve handler");
+  assert.match(dispatcher, /FINANCE_TENANT_SCOPE_REQUIRED/);
+  assert.match(dispatcher, /write_enabled:\s*false/);
+  assert.match(dispatcher, /},\s*503\)/);
+  assert.match(dispatcher, /const auth = await financeAuth\(request, env\)/);
 });

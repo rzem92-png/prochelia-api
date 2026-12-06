@@ -2503,9 +2503,16 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  // Finance forecast currently persists projections using a global role gate.
+  // Until tenant/account scope is enforced, refuse before schema helpers or writes.
+  if(url.pathname==='/api/finance/forecast' && request.method==='POST'){
+    const auth=await financeAuth(request,env);
+    if(auth.response)return auth.response;
+    return financeTenantWriteUnavailable();
+  }
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
-    '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
+    '/api/quality','/api/capacity/dashboard','/api/system/audit'
   ];
   if(operationalPaths.includes(url.pathname)){
     try{await ensureOperationalSchema(env);}catch(e){return json({ok:false,error:'OPERATIONAL_SCHEMA_ERROR',version:VERSION,message:e.message},500);}
@@ -3047,55 +3054,61 @@ async function financeExport(request,env) {
   return new Response('\ufeff'+csv,{status:200,headers:{'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="prochelia-finance-${id}.csv"`,'cache-control':'no-store'}});
 }
 
+function financeTenantWriteUnavailable() {
+  return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',write_enabled:false,version:VERSION},503);
+}
+
 async function financeEntryCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, b=await readJson(request)||{};
-  const amount=Math.round(Number(b.amount_eur)*100);
-  if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
-  return json({ok:true,version:VERSION,id});
+  // Until immutable tenant/resource ownership and finance:write are enforced,
+  // no caller may create a ledger entry through this legacy route.
+  return financeTenantWriteUnavailable();
 }
 
 async function financeProblemCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a,b=await readJson(request)||{}, [issueType,solution]=financeProblemSolution(b.issue_type);
-  const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(String(b.severity||'').toUpperCase())?String(b.severity).toUpperCase():'LOW';
-  const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'].includes(issueType);
-  const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
-  const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
-  return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
+  // A caller-supplied reference_id is not proof of tenant or mission ownership.
+  return financeTenantWriteUnavailable();
 }
 
 async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
-  if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
-  if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const approved=Boolean(b.approve);
-  const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
-  const status=approved?'RESOLVED':'ESCALATED';
-  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`).bind(status,resolution,id,auth.user.id).run();
-  if (Number(update?.meta?.changes ?? 0) !== 1) return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
-  return json({ok:true,version:VERSION,case_id:id,status,resolution});
+  // Case ownership and an explicit tenant-scoped approval permission are not
+  // yet proven together; block even self-service resolution/approval for now.
+  return financeTenantWriteUnavailable();
 }
 
 async function handleFinanceWorkspace(request,env) {
-  const u=new URL(request.url);
-  if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return financeDashboard(request,env);
-  if(u.pathname==='/api/finance/export'&&request.method==='GET')return financeExport(request,env);
-  if(u.pathname==='/api/finance/entry'&&request.method==='POST')return financeEntryCreate(request,env);
-  if(u.pathname==='/api/finance/problem'&&request.method==='POST')return financeProblemCreate(request,env);
-  if(u.pathname==='/api/finance/problem/resolve'&&request.method==='POST')return financeProblemResolve(request,env);
+  const u = new URL(request.url);
+
+  // Temporary containment: financial mutations remain disabled until every
+  // record has an explicit, server-verified organization/account scope and
+  // atomic audit semantics. Do not let broad platform roles write ledger rows
+  // or resolve cases while tenant ownership is not yet implemented.
+  const tenantGatedMutations = new Set([
+    '/api/finance/entry',
+    '/api/finance/problem',
+    '/api/finance/problem/resolve'
+  ]);
+  if (request.method === 'POST' && tenantGatedMutations.has(u.pathname)) {
+    const auth = await financeAuth(request, env);
+    if (auth.response) return auth.response;
+    return json({
+      ok: false,
+      error: 'FINANCE_TENANT_SCOPE_REQUIRED',
+      write_enabled: false,
+      version: VERSION
+    }, 503);
+  }
+
+  if (u.pathname === '/api/finance/dashboard' && request.method === 'GET') return financeDashboard(request, env);
+  if (u.pathname === '/api/finance/export' && request.method === 'GET') return financeExport(request, env);
+  if (u.pathname === '/api/finance/entry' && request.method === 'POST') return financeEntryCreate(request, env);
+  if (u.pathname === '/api/finance/problem' && request.method === 'POST') return financeProblemCreate(request, env);
+  if (u.pathname === '/api/finance/problem/resolve' && request.method === 'POST') return financeProblemResolve(request, env);
   return null;
 }
+
 /* ==================== FIN — COMPTABILITÉ MULTI-ESPACE ==================== */
 
 async function handleCommercialRecruitment(request,env){
