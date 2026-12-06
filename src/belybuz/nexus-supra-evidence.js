@@ -113,12 +113,17 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
     try {
       const headers = { authorization: "Bearer " + env.NEXUS_CLOUDFLARE_READ_TOKEN };
       const root = "https://api.cloudflare.com/client/v4/accounts/" + accountId;
+      const r2Headers = { ...headers, "cf-r2-jurisdiction": "eu" };
       const [workers, databases, buckets] = await Promise.all([
         getJson(fetchImpl, root + "/workers/scripts", headers),
         getJson(fetchImpl, root + "/d1/database", headers),
-        getJson(fetchImpl, root + "/r2/buckets", headers)
+        getJson(fetchImpl, root + "/r2/buckets", r2Headers)
       ]);
       if ([workers, databases, buckets].every((item) => item.ok)) {
+        const r2BucketItems = buckets.data?.result?.buckets;
+        if (!Array.isArray(r2BucketItems)) {
+          throw new Error("INVALID_R2_BUCKET_LIST_RESPONSE");
+        }
         output.cloudflare = {
           status: "CONNECTED_READ_ONLY",
           workers: (workers.data?.result || []).slice(0, 50).map((item) => ({
@@ -130,7 +135,8 @@ export async function collectNexusEvidence(env, fetchImpl = fetch) {
             jurisdiction: item.jurisdiction || null,
             version: item.version || null
           })),
-          r2_buckets: (buckets.data?.result || []).slice(0, 50).map((item) => ({
+          r2_listing_jurisdiction: "eu",
+          r2_buckets: r2BucketItems.slice(0, 50).map((item) => ({
             name: String(item.name || "").slice(0, 120),
             location: item.location || null
           }))
