@@ -4,6 +4,11 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
+test("Restore dispatch names the locked EU Preview bucket, not the retired v2 bucket", () => {
+  assert.match(workflow, /bucket Preview EU verrouillé/);
+  assert.doesNotMatch(workflow, /bucket Preview EU v2/);
+});
+
 test("Preview R2 restore is manually gated to the reviewed main branch", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY/);
