@@ -3088,14 +3088,36 @@ async function financeProblemResolve(request,env) {
 }
 
 async function handleFinanceWorkspace(request,env) {
-  const u=new URL(request.url);
-  if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return financeDashboard(request,env);
-  if(u.pathname==='/api/finance/export'&&request.method==='GET')return financeExport(request,env);
-  if(u.pathname==='/api/finance/entry'&&request.method==='POST')return financeEntryCreate(request,env);
-  if(u.pathname==='/api/finance/problem'&&request.method==='POST')return financeProblemCreate(request,env);
-  if(u.pathname==='/api/finance/problem/resolve'&&request.method==='POST')return financeProblemResolve(request,env);
+  const u = new URL(request.url);
+
+  // Temporary containment: financial mutations remain disabled until every
+  // record has an explicit, server-verified organization/account scope and
+  // atomic audit semantics. Do not let broad platform roles write ledger rows
+  // or resolve cases while tenant ownership is not yet implemented.
+  const tenantGatedMutations = new Set([
+    '/api/finance/entry',
+    '/api/finance/problem',
+    '/api/finance/problem/resolve'
+  ]);
+  if (request.method === 'POST' && tenantGatedMutations.has(u.pathname)) {
+    const auth = await financeAuth(request, env);
+    if (auth.response) return auth.response;
+    return json({
+      ok: false,
+      error: 'FINANCE_TENANT_SCOPE_REQUIRED',
+      write_enabled: false,
+      version: VERSION
+    }, 503);
+  }
+
+  if (u.pathname === '/api/finance/dashboard' && request.method === 'GET') return financeDashboard(request, env);
+  if (u.pathname === '/api/finance/export' && request.method === 'GET') return financeExport(request, env);
+  if (u.pathname === '/api/finance/entry' && request.method === 'POST') return financeEntryCreate(request, env);
+  if (u.pathname === '/api/finance/problem' && request.method === 'POST') return financeProblemCreate(request, env);
+  if (u.pathname === '/api/finance/problem/resolve' && request.method === 'POST') return financeProblemResolve(request, env);
   return null;
 }
+
 /* ==================== FIN — COMPTABILITÉ MULTI-ESPACE ==================== */
 
 async function handleCommercialRecruitment(request,env){
