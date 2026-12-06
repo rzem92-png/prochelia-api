@@ -356,7 +356,9 @@ export class NexusSupraAgent extends Agent {
         }
 
         // A table inventory is not proof of tenant isolation.
+        // Never report the executive runtime as HEALTHY while this P0 gate is open.
         checks.push({ id: "TENANT_ISOLATION", status: "NOT_VERIFIED" });
+        status = "DEGRADED";
         if (ping?.ok !== 1 || missing.length > 0) status = "DEGRADED";
       }
     } catch (error) {

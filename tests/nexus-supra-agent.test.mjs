@@ -19,6 +19,15 @@ test("NEXUS runtime is durable and schedules a recurring heartbeat", async () =>
   assert.match(agent, /\.bind\(\.\.\.REQUIRED_TABLES\)/);
 });
 
+test("NEXUS overall health remains DEGRADED while tenant isolation is unverified", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const marker = 'checks.push({ id: "TENANT_ISOLATION", status: "NOT_VERIFIED" });';
+  const position = agent.indexOf(marker);
+  assert.notEqual(position, -1, "tenant isolation gate must be present");
+  const following = agent.slice(position, position + 180);
+  assert.match(following, /status = "DEGRADED"/);
+});
+
 test("NEXUS heartbeat and reasoning contain no business or financial write path or external tools", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
   const executable = agent.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
@@ -48,6 +57,7 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   assert.match(worker, /onBeforeConnect:\s*authorize/);
   assert.match(api, /getSessionUser\(request, env\)/);
   assert.match(api, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
+  assert.match(api, /resolveTenantContext\([\s\S]*"nexus:execute"/);
   assert.match(api, /securityOriginAllowed\(request, env\)/);
   assert.doesNotMatch(api, /from ["']agents["']/);
 });

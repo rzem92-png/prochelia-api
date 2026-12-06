@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { resolveTenantContext } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1449,16 +1450,20 @@ async function createOperationalCase(request, env) {
   const impact=String(body.impact_level||'LOW').toUpperCase();
   const priority=CASE_PRIORITIES[impact]||10;
   const rec=await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  // Fail closed until tenant/resource authorization is enforced on every case action.
+  // NEXUS may analyze and propose, but it must not execute business effects yet.
+  rec.action='ANALYZE_AND_PROPOSE';
+  rec.mode='TENANT_GOVERNANCE_HOLD';
+  rec.solution={steps:['qualify','verify_tenant_membership','verify_resource_link','request_manager_approval','audit'],automatic:false};
   const id=crypto.randomUUID();
-  const requiresManager=rec.mode==='MANAGER_APPROVAL' ? 1 : 0;
-  const status=rec.action==='AUTO_RESOLVE' ? 'AUTO_PENDING' : 'OPEN';
+  const requiresManager=1;
+  const status='OPEN';
   await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id,caseType,'API',phase,priority,status,rec.mode,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode).run();
   await journal(env,'copilot',null,'CASE_CREATED','operational_case',id,'OK',{caseType,impact});
-  if(rec.action==='AUTO_RESOLVE') await executeOperationalCase(env,id,null,true);
-  return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:rec.action==='AUTO_RESOLVE'?'AUTO_EXECUTED':'WAITING_MANAGER'},201);
+  return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:'WAITING_GOVERNANCE'},201);
 }
 
 
@@ -1574,9 +1579,9 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
 
 async function approveOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
-  return json({...result,version:VERSION},result.ok?200:409);
+  // Approval stays disabled until organization membership and resource ownership
+  // are checked atomically with the case mutation.
+  return json({ok:false,error:'TENANT_GOVERNANCE_NOT_READY',version:VERSION,write_enabled:false},503);
 }
 
 async function getOperationsDashboard(request, env) {
@@ -2371,24 +2376,9 @@ async function executeQueuedAction(env, action) {
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
-  const b=await readJson(request)||{};
-  if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(b.case_id).first();
-  if(!c)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const solution=JSON.parse(c.proposed_solution_json||'{}');
-  const actions=Array.isArray(b.actions)?b.actions:(Array.isArray(solution.actions)?solution.actions:[]);
-  if(!actions.length)return json({ok:false,error:'NO_ACTIONS_DEFINED',version:VERSION},400);
-  const results=[];
-  for(const a of actions){
-    const q=await queueAction(env,a.action_type||a.type,c.mission_id?'MISSION':'CASE',a.entity_id||c.mission_id,{...a},a.idempotency_key);
-    results.push(await executeQueuedAction(env,q));
-  }
-  const allDone=results.every(x=>x.ok && ['DONE'].includes(x.status));
-  await env.DB.prepare(`UPDATE operational_cases SET status=?,resolution_json=?,updated_at=CURRENT_TIMESTAMP,resolved_at=? WHERE id=?`)
-    .bind(allDone?'RESOLVED':'IN_PROGRESS',JSON.stringify({approved_by:gate.auth.user.id,results}),allDone?new Date().toISOString():null,c.id).run();
-  await journal(env,'gerante',gate.auth.user.id,'CASE_EXECUTED','operational_case',c.id,allDone?'OK':'PARTIAL',{results});
-  return json({ok:true,version:VERSION,case_id:c.id,status:allDone?'RESOLVED':'IN_PROGRESS',results});
+  // Direct action execution is blocked until tenant/resource authorization,
+  // idempotency and audit checks are enforced at the mutation boundary.
+  return json({ok:false,error:'TENANT_GOVERNANCE_NOT_READY',version:VERSION,write_enabled:false},503);
 }
 
 async function scoreClients(request, env) {
@@ -3160,10 +3150,110 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+
+/* BELYBUZ — first-organization bootstrap and membership-scoped listing.
+ * This is deliberately separate from /api/auth/bootstrap, which creates the
+ * first platform manager. D1 batch keeps organization + OWNER membership atomic.
+ */
+async function organizationsRoute(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok:false, error:'UNAUTHENTICATED', version:VERSION }, 401);
+
+  if (request.method === 'GET') {
+    if (!env.DB) return json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION }, 503);
+    try {
+      const rows = await env.DB.prepare(
+        `SELECT o.id, o.display_name, o.legal_name, o.country_code,
+                o.status, om.role AS role, om.created_at AS membership_created_at
+           FROM organization_memberships om
+           JOIN organizations o ON o.id = om.organization_id
+          WHERE om.user_id = ?
+            AND om.status = 'active'
+            AND o.status = 'active'
+          ORDER BY o.display_name COLLATE NOCASE, o.id`
+      ).bind(auth.user.id).all();
+      return json({ ok:true, version:VERSION, organizations:rows.results || [] });
+    } catch (_) {
+      return json({ ok:false, error:'ORGANIZATION_SCHEMA_UNAVAILABLE', version:VERSION }, 503);
+    }
+  }
+
+  if (request.method !== 'POST') {
+    return json({ ok:false, error:'METHOD_NOT_ALLOWED', version:VERSION }, 405, { allow:'GET, POST' });
+  }
+  if (String(auth.user.role || '').toLowerCase() !== 'gerante') {
+    return json({ ok:false, error:'FORBIDDEN', version:VERSION }, 403);
+  }
+  if (!env.DB || typeof env.DB.batch !== 'function') {
+    return json({ ok:false, error:'ATOMIC_DATABASE_BATCH_REQUIRED', version:VERSION }, 503);
+  }
+
+  const size = Number(request.headers.get('content-length') || 0);
+  if (size > 8192) return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
+  const body = await readJson(request);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ ok:false, error:'INVALID_JSON_BODY', version:VERSION }, 400);
+  }
+  const displayName = clean(body.display_name);
+  const legalName = clean(body.legal_name);
+  const countryCode = String(clean(body.country_code) || 'FR').toUpperCase();
+  if (typeof displayName !== 'string' || displayName.length < 2 || displayName.length > 120 ||
+      (legalName != null && (typeof legalName !== 'string' || legalName.length > 160)) ||
+      !/^[A-Z]{2}$/.test(countryCode)) {
+    return json({ ok:false, error:'INVALID_ORGANIZATION_DATA', version:VERSION }, 400);
+  }
+
+  try {
+    const organizationsTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='organizations' LIMIT 1"
+    ).first();
+    const membershipsTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='organization_memberships' LIMIT 1"
+    ).first();
+    if (!organizationsTable || !membershipsTable) {
+      return json({ ok:false, error:'ORGANIZATION_MIGRATION_REQUIRED', version:VERSION }, 503);
+    }
+    const initialManager = await env.DB.prepare(
+      "SELECT id FROM users WHERE lower(role) = 'gerante' ORDER BY created_at ASC, id ASC LIMIT 1"
+    ).first();
+    if (!initialManager?.id || initialManager.id !== auth.user.id) {
+      return json({ ok:false, error:'INITIAL_MANAGER_REQUIRED', version:VERSION }, 403);
+    }
+    const existing = await env.DB.prepare('SELECT COUNT(*) AS total FROM organizations').first();
+    if (Number(existing?.total || 0) > 0) {
+      return json({ ok:false, error:'INITIAL_ORGANIZATION_ALREADY_EXISTS', version:VERSION }, 409);
+    }
+
+    // A fixed first-organization key makes concurrent bootstrap attempts collide
+    // on the primary key; D1 batch commits both rows or neither row.
+    const organizationId = 'belybuz-initial-organization';
+    const membershipId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO organizations
+          (id, legal_name, display_name, country_code, status, created_by_user_id)
+         VALUES (?, ?, ?, ?, 'active', ?)`
+      ).bind(organizationId, legalName || null, displayName, countryCode, auth.user.id),
+      env.DB.prepare(
+        `INSERT INTO organization_memberships
+          (id, organization_id, user_id, role, status, invited_by_user_id, activated_at)
+         VALUES (?, ?, ?, 'OWNER', 'active', ?, CURRENT_TIMESTAMP)`
+      ).bind(membershipId, organizationId, auth.user.id, auth.user.id)
+    ]);
+    return json({
+      ok:true, version:VERSION, created:true,
+      organization:{ id:organizationId, display_name:displayName, legal_name:legalName || null, country_code:countryCode, status:'active', membership_role:'OWNER' }
+    }, 201);
+  } catch (_) {
+    return json({ ok:false, error:'ORGANIZATION_BOOTSTRAP_CONFLICT', version:VERSION }, 409);
+  }
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    if (url.pathname === '/api/organizations') return organizationsRoute(request, env);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
@@ -3191,6 +3281,7 @@ async function handle(request,env){
     if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   } catch(error) {
+    console.error('API_HANDLER_FAILURE', error?.name || 'Error', error?.message || 'unknown');
     return json({ok:false,error:'INTERNAL_ERROR',version:VERSION},500);
   }
 }
@@ -3204,6 +3295,17 @@ export async function authorizeNexusSupra(request, env) {
   const role = String(auth.user.role || "").toUpperCase();
   if (!["GERANTE", "ADMIN"].includes(role)) {
     return json({ ok: false, error: "FORBIDDEN" }, 403);
+  }
+  // A platform role is never an organization grant. Require an explicit,
+  // active membership and the dedicated organization-level executive permission.
+  const tenant = await resolveTenantContext(
+    request,
+    env.DB,
+    auth.user,
+    "nexus:execute"
+  );
+  if (!tenant.ok) {
+    return json({ ok: false, error: tenant.error }, tenant.status);
   }
   return null;
 }
@@ -3609,7 +3711,7 @@ async function productionSafetySchema(env){
 
 async function productionSubjectHash(request, route){
   const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
+  return sha256Base64url(`${ip}|${route}`);
 }
 
 async function productionRateLimit(request,env){
