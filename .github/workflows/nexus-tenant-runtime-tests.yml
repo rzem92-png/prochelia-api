@@ -1,0 +1,33 @@
+name: BELYBUZ NEXUS tenant Workers runtime isolation
+
+on:
+  pull_request:
+    paths:
+      - "src/nexus-entry.js"
+      - "src/index.js"
+      - "src/tenant-context.js"
+      - "src/belybuz/nexus-supra-agent.js"
+      - "wrangler.nexus-preview.jsonc"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "vitest.nexus.config.mjs"
+      - ".github/workflows/nexus-tenant-runtime-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tenant-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install pinned local Workers test runtime without changing project lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund agents@0.35.0 @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+      - name: Run real two-tenant Workers runtime acceptance
+        run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
