@@ -42,12 +42,13 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0019_backup_verifications.sql",
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
-    "0022_supra_persisted_approvals.sql"
+    "0022_supra_persisted_approvals.sql",
+    "0023_organization_membership_foundation.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
 
-test("Preview migration workflow encrypts and integrity-checks backup before schema writes", () => {
+test("Preview migration workflow encrypts, restores and integrity-checks backup before schema writes", () => {
   const backup = workflow.indexOf("Encrypt and verify fresh backup");
   const publish = workflow.indexOf("Publish encrypted backup before any schema write");
   const apply = workflow.indexOf("Apply migrations to Preview D1 only");
@@ -79,6 +80,11 @@ test("Preview post-migration verification checks identity, mission-security and 
     "idx_supra_audit_events_created_at",
     "idx_supra_audit_events_actor",
     "0022_supra_persisted_approvals.sql",
+    "0023_organization_membership_foundation.sql",
+    "organizations", "organization_memberships", "organization_resource_links",
+    "idx_organizations_status", "idx_org_memberships_user_status",
+    "idx_org_memberships_org_status_role", "idx_org_resource_links_resource",
+    "idx_org_resource_links_org",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "idx_supra_approval_requests_status_expiry", "idx_supra_approval_requests_tenant_resource",
     "idx_supra_approval_votes_request", "idx_supra_approval_events_request",
@@ -89,11 +95,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 23-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the exact 24-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 23/);
+  assert.match(workflow, /len\(local\) != 24/);
   assert.match(workflow, /remote == local/);
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
@@ -119,6 +125,7 @@ test("Preview D1 migration requires an encrypted R2 EU backup round-trip before 
   const apply = workflow.indexOf("Apply migrations to Preview D1 only");
   assert.ok(upload >= 0 && verify > upload && artifact > verify && apply > artifact);
   assert.match(workflow, /PRAGMA integrity_check/);
+  assert.match(workflow, /PRAGMA foreign_key_check/);
   assert.match(workflow, /R2 round-trip checksum mismatch/);
 });
 
@@ -133,11 +140,13 @@ test("Preview migration refuses to export D1 unless R2 bucket jurisdiction is ve
 });
 
 
-test("Preview migration workflow pins the exact reviewed migration source commit", () => {
-  assert.match(workflow, /ref: 1fc258c9c8d25e5e7b89241504218bf102afbf27/);
+test("Preview migration workflow checks out the exact dispatched main commit", () => {
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(workflow, /ref: integration\/nexus-supra-core-preview-2026-11-16/);
   assert.match(workflow, /0021_supra_audit_events\.sql/);
   assert.match(workflow, /0022_supra_persisted_approvals\.sql/);
+  assert.match(workflow, /0023_organization_membership_foundation\.sql/);
 });
 
 test("Preview migration workflow verifies every persisted approval table, index and trigger", () => {
