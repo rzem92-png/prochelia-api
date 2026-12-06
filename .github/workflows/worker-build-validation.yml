@@ -55,10 +55,11 @@ jobs:
       - name: Verify pinned Cloudflare Agents SDK
         run: npm ls agents
       - name: Run NEXUS runtime guard tests
-        run: node --test tests/nexus-supra-agent.test.mjs tests/tenant-context.test.mjs
+        run: node --test tests/nexus-supra-agent.test.mjs tests/tenant-context.test.mjs tests/organization-bootstrap.test.mjs
       - name: Syntax check Worker ES modules
         run: |
           node --experimental-default-type=module --check src/index.js
+          node --experimental-default-type=module --check src/organization-bootstrap.js
           node --experimental-default-type=module --check src/nexus-entry.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
