@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { resolveTenantContext } from "./tenant-context.js";
+import { createFirstOrganizationForOwner } from "./organization-bootstrap.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1193,6 +1194,79 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   });
 }
 
+async function bootstrapFirstOrganization(request, env) {
+  if (!env.DB) return json({ ok: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+
+  const auth = await getSessionUser(request, env);
+  if (!auth) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (auth.user.role !== "gerante") {
+    return json({ ok: false, error: "INITIAL_MANAGER_REQUIRED", version: VERSION }, 403);
+  }
+
+  const body = await readJson(request);
+  const displayName = clean(body?.display_name);
+  const legalName = clean(body?.legal_name) || null;
+  const countryCode = String(body?.country_code || "FR").trim().toUpperCase();
+
+  if (typeof displayName !== "string" || displayName.length < 2 || displayName.length > 120 ||
+      (legalName !== null && (typeof legalName !== "string" || legalName.length > 160)) ||
+      !/^[A-Z]{2}$/.test(countryCode) ||
+      Object.keys(body || {}).some((key) => !["display_name", "legal_name", "country_code"].includes(key))) {
+    return json({ ok: false, error: "INVALID_ORGANIZATION_DATA", version: VERSION }, 400);
+  }
+
+  try {
+    const result = await createFirstOrganizationForOwner(env.DB, {
+      userId: auth.user.id,
+      displayName,
+      legalName,
+      countryCode
+    });
+    if (!result.created) {
+      return json({ ok: false, error: result.reason, version: VERSION }, 409);
+    }
+    return json({
+      ok: true,
+      created: true,
+      organization: {
+        id: result.organizationId,
+        display_name: displayName,
+        legal_name: legalName,
+        country_code: countryCode,
+        role: "OWNER",
+        status: "active"
+      },
+      version: VERSION
+    }, 201);
+  } catch (error) {
+    console.error("ORGANIZATION_BOOTSTRAP_FAILED", error?.name || "D1_ERROR");
+    return json({ ok: false, error: "ORGANIZATION_SCHEMA_NOT_READY", version: VERSION }, 503);
+  }
+}
+
+async function listMyOrganizations(request, env) {
+  const auth = await getSessionUser(request, env);
+  if (!auth) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (!env.DB) return json({ ok: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+
+  try {
+    const result = await env.DB.prepare(
+      `SELECT o.id, o.display_name, o.legal_name, o.country_code,
+              m.role, m.status AS membership_status
+         FROM organization_memberships m
+         JOIN organizations o ON o.id = m.organization_id
+        WHERE m.user_id = ?
+          AND m.status = 'active'
+          AND o.status = 'active'
+        ORDER BY o.display_name COLLATE NOCASE, o.id`
+    ).bind(auth.user.id).all();
+    return json({ ok: true, organizations: result.results || [], version: VERSION });
+  } catch (error) {
+    console.error("ORGANIZATION_LIST_FAILED", error?.name || "D1_ERROR");
+    return json({ ok: false, error: "ORGANIZATION_SCHEMA_NOT_READY", version: VERSION }, 503);
+  }
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
@@ -1271,6 +1345,16 @@ async function handleBase(request, env) {
   if (url.pathname === '/api/missions') {
     if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return postMissions(request, env);
+  }
+
+  if (url.pathname === '/api/organizations') {
+    if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405, { allow: 'GET' });
+    return listMyOrganizations(request, env);
+  }
+
+  if (url.pathname === '/api/organizations/bootstrap') {
+    if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405, { allow: 'POST' });
+    return bootstrapFirstOrganization(request, env);
   }
 
   if (url.pathname === '/api/auth/status') {
