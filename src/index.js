@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { resolveTenantContext } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3204,6 +3205,17 @@ export async function authorizeNexusSupra(request, env) {
   const role = String(auth.user.role || "").toUpperCase();
   if (!["GERANTE", "ADMIN"].includes(role)) {
     return json({ ok: false, error: "FORBIDDEN" }, 403);
+  }
+  // A platform role is never an organization grant. Require an explicit,
+  // active membership and the dedicated organization-level executive permission.
+  const tenant = await resolveTenantContext(
+    request,
+    env.DB,
+    auth.user,
+    "nexus:execute"
+  );
+  if (!tenant.ok) {
+    return json({ ok: false, error: tenant.error }, tenant.status);
   }
   return null;
 }
