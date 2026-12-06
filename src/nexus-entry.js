@@ -32,7 +32,7 @@ export default {
       const tenantRequest = new Request(url, request);
 
       const authorize = async (currentRequest, route) => {
-        if (route?.className !== "NexusSupra") {
+        if (!["NexusSupra", "NexusSupraAgent"].includes(route?.className)) {
           return json({ ok: false, error: "AGENT_ROUTE_NOT_ALLOWED" }, 403);
         }
         return authorizeNexusSupra(currentRequest, env);
