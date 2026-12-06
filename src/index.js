@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { resolveTenantContext } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1149,34 +1150,68 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
+export async function directoryList(
+  request,
+  env,
+  kind,
+  resolveSession = getSessionUser,
+  resolveTenant = resolveTenantContext
+) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  if (!auth?.user?.id) {
+    return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  }
+  if (!env.DB?.prepare) {
+    return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  }
+  if (!['clients','intervenants'].includes(kind)) {
+    return json({ok:false,error:'INVALID_DIRECTORY_KIND',version:VERSION},400);
+  }
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
   if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
 
+  // The organization selector is not authority: the resolver confirms an
+  // active membership and derives directory:read from the organization role.
+  const tenantResult = await resolveTenant(request, env.DB, auth.user, 'directory:read');
+  if (!tenantResult?.ok || !tenantResult.tenant?.organization_id) {
+    return json({
+      ok:false,
+      error:tenantResult?.error || 'ORGANIZATION_CONTEXT_REQUIRED',
+      version:VERSION
+    }, tenantResult?.status || 403);
+  }
+
   const pageSize = 100;
   const limit = pageSize + 1;
+  const organizationId = tenantResult.tenant.organization_id;
   let rows;
   if (kind === 'clients') {
     rows = await env.DB.prepare(
       `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
               u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
          FROM clients c JOIN users u ON u.id=c.user_id
+         JOIN organization_resource_links org_link
+           ON org_link.organization_id = ?
+          AND org_link.resource_type = 'client'
+          AND org_link.resource_id = c.id
+          AND org_link.status = 'active'
         ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+    ).bind(organizationId, limit, offset).all();
   } else {
     rows = await env.DB.prepare(
       `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
               i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
               u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
          FROM intervenants i JOIN users u ON u.id=i.user_id
+         JOIN organization_resource_links org_link
+           ON org_link.organization_id = ?
+          AND org_link.resource_type = 'intervenant'
+          AND org_link.resource_id = i.id
+          AND org_link.status = 'active'
         ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+    ).bind(organizationId, limit, offset).all();
   }
 
   const fetched = rows.results || [];
