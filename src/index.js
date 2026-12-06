@@ -1450,16 +1450,20 @@ async function createOperationalCase(request, env) {
   const impact=String(body.impact_level||'LOW').toUpperCase();
   const priority=CASE_PRIORITIES[impact]||10;
   const rec=await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  // Fail closed until tenant/resource authorization is enforced on every case action.
+  // NEXUS may analyze and propose, but it must not execute business effects yet.
+  rec.action='ANALYZE_AND_PROPOSE';
+  rec.mode='TENANT_GOVERNANCE_HOLD';
+  rec.solution={steps:['qualify','verify_tenant_membership','verify_resource_link','request_manager_approval','audit'],automatic:false};
   const id=crypto.randomUUID();
-  const requiresManager=rec.mode==='MANAGER_APPROVAL' ? 1 : 0;
-  const status=rec.action==='AUTO_RESOLVE' ? 'AUTO_PENDING' : 'OPEN';
+  const requiresManager=1;
+  const status='OPEN';
   await env.DB.prepare(`INSERT INTO operational_cases(id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id,caseType,'API',phase,priority,status,rec.mode,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(rec),requiresManager).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,case_id,action_type,recommendation,confidence,mode) VALUES(?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),id,rec.action,JSON.stringify(rec.solution),rec.confidence,rec.mode).run();
   await journal(env,'copilot',null,'CASE_CREATED','operational_case',id,'OK',{caseType,impact});
-  if(rec.action==='AUTO_RESOLVE') await executeOperationalCase(env,id,null,true);
-  return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:rec.action==='AUTO_RESOLVE'?'AUTO_EXECUTED':'WAITING_MANAGER'},201);
+  return json({ok:true,version:VERSION,case_id:id,recommendation:rec,status:'WAITING_GOVERNANCE'},201);
 }
 
 
@@ -1575,9 +1579,9 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
 
 async function approveOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
-  return json({...result,version:VERSION},result.ok?200:409);
+  // Approval stays disabled until organization membership and resource ownership
+  // are checked atomically with the case mutation.
+  return json({ok:false,error:'TENANT_GOVERNANCE_NOT_READY',version:VERSION,write_enabled:false},503);
 }
 
 async function getOperationsDashboard(request, env) {
@@ -2372,6 +2376,9 @@ async function executeQueuedAction(env, action) {
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
+  // Direct action execution is blocked until tenant/resource authorization,
+  // idempotency and audit checks are enforced at the mutation boundary.
+  return json({ok:false,error:'TENANT_GOVERNANCE_NOT_READY',version:VERSION,write_enabled:false},503);
   await ensureConsolidatedSchema(env); await ensureOperationalSchema(env);
   const b=await readJson(request)||{};
   if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
