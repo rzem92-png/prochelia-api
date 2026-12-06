@@ -79,6 +79,7 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS organization_resource_links (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active')").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY, applied_at TEXT)").run();
     await env.DB.prepare(
       "INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES ('runtime-fixture.sql', CURRENT_TIMESTAMP)"
