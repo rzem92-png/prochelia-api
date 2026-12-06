@@ -13,8 +13,14 @@ if (!production.d1_databases?.some((db) => db.binding === "DB" && db.database_id
 
 const preview = {
   name: "prochelia-api-preview",
-  main: "src/index.js",
-  compatibility_date: "2026-09-25",
+  main: "src/nexus-entry.js",
+  compatibility_date: "2026-12-04",
+  compatibility_flags: ["nodejs_compat"],
+  durable_objects: {
+    bindings: [{ name: "NexusSupra", class_name: "NexusSupraAgent" }]
+  },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["NexusSupraAgent"] }],
+  triggers: { crons: ["0 * * * *"] },
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
@@ -24,7 +30,8 @@ const preview = {
       "https://staging-prochelia-v14-restor.prochelia.pages.dev",
       "https://feat-supra-control-center-v1.prochelia.pages.dev",
       "https://db884f74.prochelia.pages.dev",
-      "https://repair-prochelia-frontend-xs.prochelia.pages.dev"
+      "https://repair-prochelia-frontend-xs.prochelia.pages.dev",
+      "https://979f6dc7.prochelia.pages.dev"
     ].join(",")
   },
   d1_databases: [{

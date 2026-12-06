@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+test("NEXUS runtime is durable and schedules a recurring heartbeat", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /export class NexusSupraAgent extends Agent/);
+  assert.match(agent, /async heartbeat\(\)/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/heartbeat"\)/);
+  assert.match(agent, /this\.setState\(/);
+  assert.match(agent, /SELECT 1 AS ok/);
+  assert.match(agent, /sqlite_master/);
+  assert.match(agent, /name IN \(\?, \?, \?, \?, \?\) ORDER BY name/);
+  assert.match(agent, /\.bind\(\.\.\.REQUIRED_TABLES\)/);
+});
+
+test("NEXUS heartbeat contains no business or financial write path", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const executable = agent.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  assert.doesNotMatch(executable, /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|REPLACE\s+INTO)\b/i);
+  assert.doesNotMatch(executable, /env\.(STRIPE|GITHUB|CLOUDFLARE_API_TOKEN)/i);
+
+});
+
+test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
+  const worker = await read("../src/nexus-entry.js");
+  const api = await read("../src/index.js");
+  assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
+  assert.match(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
+  assert.match(worker, /onBeforeRequest:\s*authorize/);
+  assert.match(worker, /onBeforeConnect:\s*authorize/);
+  assert.match(api, /getSessionUser\(request, env\)/);
+  assert.match(api, /\["GERANTE", "ADMIN"\]\.includes\(role\)/);
+  assert.match(api, /securityOriginAllowed\(request, env\)/);
+  assert.doesNotMatch(api, /from ["']agents["']/);
+});
+
+test("Production and Preview configs declare the same additive SQLite agent class", async () => {
+  const production = JSON.parse(await read("../wrangler.jsonc"));
+  const previewGenerator = await read("../scripts/generate-preview-wrangler-config.mjs");
+  assert.ok(production.compatibility_flags.includes("nodejs_compat"));
+  assert.ok(production.durable_objects.bindings.some((binding) =>
+    binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
+  assert.ok(production.triggers.crons.includes("0 * * * *"));
+  assert.ok(production.migrations.some((migration) =>
+    migration.tag === "v1" && migration.new_sqlite_classes.includes("NexusSupraAgent")));
+  assert.match(previewGenerator, /name: "NexusSupra", class_name: "NexusSupraAgent"/);
+  assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
+  assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"\] \}/);
+  assert.match(previewGenerator, /https:\/\/979f6dc7\.prochelia\.pages\.dev/);
+});
+
+
+test("NEXUS reports migration lineage and keeps tenant and external authorities explicitly blocked", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /business_profiles/);
+  assert.match(agent, /SELECT COUNT\(\*\) AS count, MAX\(name\) AS latest FROM d1_migrations/);
+  assert.match(agent, /id: "MIGRATION_REGISTRY"/);
+  assert.match(agent, /id: "TENANT_ISOLATION", status: "NOT_VERIFIED"/);
+  assert.match(agent, /reasoning_model: "NOT_CONNECTED"/);
+  assert.match(agent, /github_read_evidence: "NOT_CONNECTED"/);
+  assert.match(agent, /cloudflare_read_evidence: "NOT_CONNECTED"/);
+  assert.match(agent, /stripe_sandbox: "NOT_CONNECTED"/);
+  assert.match(agent, /business_writes: "DISABLED"/);
+  assert.match(agent, /production_actions: "DISABLED"/);
+});
+
+
+test("NEXUS origin policy accepts only this project's hashed Pages previews in Preview", async () => {
+  const { securityOriginAllowed } = await import("../src/index.js");
+  const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
+    headers: origin ? { origin } : {}
+  });
+  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), true);
+  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
+    APP_ENV: "production",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("https://evil.example"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+  assert.equal(securityOriginAllowed(request("http://979f6dc7.prochelia.pages.dev"), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+  }), false);
+});
