@@ -86,6 +86,7 @@ test("Workers AI is bound only in the dedicated NEXUS Preview config, never in P
   assert.equal(dedicated.name, "belybuz-nexus-supra-preview");
   assert.deepEqual(dedicated.ai, { binding: "AI" });
   assert.equal(dedicated.vars.APP_ENV, "preview");
+  assert.equal(dedicated.vars.NEXUS_CLOUDFLARE_ACCOUNT_ID, "f2a79e9fa41566a8ec80fb24c02c60eb");
   assert.equal(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
 });
 
