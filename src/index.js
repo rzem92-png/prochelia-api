@@ -3224,6 +3224,12 @@ async function organizationsRoute(request, env) {
     if (!organizationsTable || !membershipsTable) {
       return json({ ok:false, error:'ORGANIZATION_MIGRATION_REQUIRED', version:VERSION }, 503);
     }
+    const initialManager = await env.DB.prepare(
+      "SELECT id FROM users WHERE lower(role) = 'gerante' ORDER BY created_at ASC, id ASC LIMIT 1"
+    ).first();
+    if (!initialManager?.id || initialManager.id !== auth.user.id) {
+      return json({ ok:false, error:'INITIAL_MANAGER_REQUIRED', version:VERSION }, 403);
+    }
     const existing = await env.DB.prepare('SELECT COUNT(*) AS total FROM organizations').first();
     if (Number(existing?.total || 0) > 0) {
       return json({ ok:false, error:'INITIAL_ORGANIZATION_ALREADY_EXISTS', version:VERSION }, 409);
