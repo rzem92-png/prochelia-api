@@ -191,9 +191,9 @@ async function getPrestations(env) {
 }
 
 async function health(env) {
-  if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
+  if (!env.DB) return json({ ok: false, database: false, service: 'BELYBUZ API', version: VERSION }, 503);
   const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  return json({ ok: true, database: result?.ok === 1, service: 'BELYBUZ API', version: VERSION });
 }
 
 async function coreAccountsSchema(env) {
@@ -1344,7 +1344,7 @@ async function handleBase(request, env) {
     });
   }
 
-  return json({ ok: false, error: 'NOT_FOUND', service: 'PROCHÉLIA API', version: VERSION }, 404);
+  return json({ ok: false, error: 'NOT_FOUND', service: 'BELYBUZ API', version: VERSION }, 404);
 }
 
 
