@@ -229,7 +229,7 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/d1/database")) {
       payload = { result: [{ name: "preview-db", jurisdiction: "eu", version: "production" }] };
     } else if (String(url).includes("/r2/buckets")) {
-      payload = { result: [{ name: "preview-backups", location: "WEUR" }] };
+      payload = { result: { buckets: [{ name: "preview-backups", creation_date: "2026-12-05T00:00:00Z" }] } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
     }
@@ -243,6 +243,8 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   }, fetchImpl);
   assert.equal(evidence.github.status, "CONNECTED_READ_ONLY");
   assert.equal(evidence.cloudflare.status, "CONNECTED_READ_ONLY");
+  assert.equal(evidence.cloudflare.r2_buckets[0].name, "preview-backups");
+  assert.equal(evidence.cloudflare.r2_buckets[0].created_at, "2026-12-05T00:00:00Z");
   assert.equal(evidence.stripe.status, "CONNECTED_TEST_READ_ONLY");
   assert.equal(evidence.stripe.livemode, false);
   assert.equal(calls.length, 8);
