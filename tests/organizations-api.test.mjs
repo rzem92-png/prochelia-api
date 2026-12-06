@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-function fakeDb({ user = null, organizations = [], tables = true, count = 0 } = {}) {
+function fakeDb({ user = null, organizations = [], tables = true, count = 0, initialManagerId = user?.id || null } = {}) {
   const calls = [];
   const db = {
     calls,
@@ -14,6 +14,7 @@ function fakeDb({ user = null, organizations = [], tables = true, count = 0 } = 
         async first() {
           calls.push({ kind:"first", sql, values:this.values });
           if (sql.includes("FROM sessions s")) return user;
+          if (sql.includes("FROM users WHERE lower(role) = 'gerante'")) return initialManagerId ? { id:initialManagerId } : null;
           if (sql.includes("sqlite_master")) return tables ? { name:"present" } : null;
           if (sql.includes("COUNT(*) AS total FROM organizations")) return { total:count };
           return null;
