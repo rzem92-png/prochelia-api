@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
 
@@ -116,4 +117,43 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+test("operational GET handlers do not create schemas or write snapshots", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  const extract = (name, next) => source.slice(source.indexOf("async function " + name + "("), source.indexOf("async function " + next + "("));
+  const capacity = extract("capacityDashboard", "financeForecast");
+  const briefing = extract("copilotBriefing", "systemAudit");
+  const audit = extract("systemAudit", "handleV139");
+  const dispatcher = extract("handleV139", "ensureFinalHardeningSchema");
+  const consolidatedDispatcher = extract("handleConsolidated", "ensureStrategicSchema");
+  const consolidatedInfo = extract("consolidatedInfo", "handleConsolidated");
+  const operationsDashboard = extract("getOperationsDashboard", "getJournal");
+  const journal = extract("getJournal", "metiers");
+  const trades = extract("metiers", "suggestMetier");
+  const finance = extract("financeSummary", "complaintCreate");
+  assert.doesNotMatch(capacity, /ensure\w*Schema|\.(?:run|batch)\(/);
+  assert.doesNotMatch(briefing, /ensure\w*Schema|\.(?:run|batch)\(/);
+  assert.doesNotMatch(audit, /ensure\w*Schema|\.(?:run|batch)\(/);
+  assert.doesNotMatch(dispatcher, /ensure\w*Schema/);
+  assert.doesNotMatch(consolidatedDispatcher, /ensure\w*Schema/);
+  for (const readHandler of [consolidatedInfo, operationsDashboard, journal, trades, finance]) {
+    assert.doesNotMatch(readHandler, /ensure\w*Schema|\.(?:run|batch)\(/);
+  }
+  assert.match(briefing, /requireAuthRole/);
+  assert.match(audit, /requireAuthRole/);
+  assert.match(capacity, /requireAuthRole/);
+  assert.match(operationsDashboard, /requireAuthRole/);
+  assert.match(journal, /requireAuthRole/);
+  assert.match(trades, /requireAuthRole/);
+  assert.match(finance, /requireAuthRole/);
+  assert.match(operationsDashboard, /OPERATIONS_DATA_UNAVAILABLE/);
+  assert.match(operationsDashboard, /missing_tables/);
+  assert.match(finance, /FINANCE_DATA_UNAVAILABLE/);
+  assert.match(finance, /requiredTables/);
+  assert.doesNotMatch(finance, /\\.catch\\(\\(\\)=>null\\)/);
+  assert.match(capacity, /CAPACITY_DATA_UNAVAILABLE/);
+  assert.match(journal, /JOURNAL_DATA_UNAVAILABLE/);
+  assert.match(trades, /METIERS_DATA_UNAVAILABLE/);
 });

@@ -1443,6 +1443,7 @@ async function copilotRecommend(env, input) {
 
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env);
   const body=await readJson(request)||{};
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
@@ -1574,6 +1575,7 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
 
 async function approveOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env);
   const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
   return json({...result,version:VERSION},result.ok?200:409);
@@ -1590,8 +1592,22 @@ async function getOperationsDashboard(request, env) {
     notifications:"SELECT COUNT(*) AS n FROM notification_outbox WHERE status='PENDING'",
     ledger:"SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger"
   };
-  const out={}; for(const [k,q] of Object.entries(queries)){const r=await env.DB.prepare(q).first();out[k]=Number(r?.n||0);}
-  return json({ok:true,version:VERSION,phase:await getSetting(env,'project_phase','TEST'),automation:'simple_low_impact_auto_sensitive_manager',dashboard:out},200);
+  const metricTables=[...new Set(['operational_cases','complaints','commercial_tasks','recruitment_tasks','notification_outbox','accounting_ledger'])];
+  try {
+    const missing=[];
+    for(const table of metricTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'OPERATIONS_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    const entries=await Promise.all(Object.entries(queries).map(async ([key,sql])=>{
+      const result=await env.DB.prepare(sql).first();
+      if(!result || result.n===undefined || result.n===null) throw new Error('METRIC_RESULT_UNAVAILABLE');
+      return [key,Number(result.n)];
+    }));
+    const out=Object.fromEntries(entries);
+    const phase=await tableExists(env,'platform_settings')?await getSetting(env,'project_phase','TEST'):'TEST';
+    return json({ok:true,version:VERSION,phase,automation:'simple_low_impact_auto_sensitive_manager',dashboard:out},200);
+  } catch (_) {
+    return json({ok:false,error:'OPERATIONS_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function getJournal(request, env) {
@@ -1599,19 +1615,40 @@ async function getJournal(request, env) {
   const type=new URL(request.url).searchParams.get('type');
   const tables={copilot_log:'SELECT * FROM copilot_log ORDER BY created_at DESC LIMIT 200',activity_journal:'SELECT * FROM activity_journal ORDER BY created_at DESC LIMIT 200',commercial_tasks:'SELECT * FROM commercial_tasks ORDER BY created_at DESC LIMIT 200',recruitment_tasks:'SELECT * FROM recruitment_tasks ORDER BY created_at DESC LIMIT 200',operational_cases:'SELECT * FROM operational_cases ORDER BY created_at DESC LIMIT 200'};
   if(type && !tables[type])return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
-  if(type){const r=await env.DB.prepare(tables[type]).all();return json({ok:true,version:VERSION,type,rows:r.results||[]});}
-  const all={};for(const [k,q] of Object.entries(tables)){const r=await env.DB.prepare(q).all();all[k]=r.results||[];}
-  return json({ok:true,version:VERSION,journals:all});
+  try {
+    const requiredTables=type?[type]:Object.keys(tables);
+    const missing=[];
+    for(const table of requiredTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'JOURNAL_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    if(type){
+      const r=await env.DB.prepare(tables[type]).all();
+      return json({ok:true,version:VERSION,type,rows:r.results||[]});
+    }
+    const all={};
+    for(const [k,q] of Object.entries(tables)){
+      const r=await env.DB.prepare(q).all();
+      all[k]=r.results||[];
+    }
+    return json({ok:true,version:VERSION,journals:all});
+  } catch (_) {
+    return json({ok:false,error:'JOURNAL_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function metiers(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','entreprise','client','intervenant']); if(gate.error)return gate.error;
-  const r=await env.DB.prepare('SELECT * FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
-  return json({ok:true,version:VERSION,metiers:r.results||[]});
+  try {
+    if(!await tableExists(env,'métier_catalog')) return json({ok:false,error:'METIERS_DATA_UNAVAILABLE',version:VERSION},503);
+    const r=await env.DB.prepare('SELECT * FROM métier_catalog WHERE active=1 ORDER BY category,label').all();
+    return json({ok:true,version:VERSION,metiers:r.results||[]});
+  } catch (_) {
+    return json({ok:false,error:'METIERS_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function suggestMetier(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env);
   const body=await readJson(request)||{};const label=clean(body.label);if(!label)return json({ok:false,error:'LABEL_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO metier_suggestions(id,label,reason,source) VALUES(?,?,?,?)').bind(id,label,clean(body.reason)||'Opportunité détectée par le Copilote',clean(body.source)||'copilot').run();
   await journal(env,'gerante',gate.auth.user.id,'METIER_SUGGESTED','metier_suggestion',id,'OK');
@@ -1717,6 +1754,7 @@ function financeStrategicQuote({basePriceCents=0,phaseFactor=1,urgency='normal',
 
 async function pricingQuote(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise','intervenant']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env);
   const b=await readJson(request)||{};
   const phase=String(b.phase||await getSetting(env,'project_phase','TEST')).toUpperCase();
   const cfg=PROJECT_PHASES[phase]||PROJECT_PHASES.TEST;
@@ -1769,18 +1807,30 @@ async function pricingQuote(request, env) {
 
 async function financeSummary(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions`).first();
-  const ledger=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first();
-  const expenses=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first();
-  const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing','held')`).first();
-  const paid=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first();
-  const payouts=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first();
-  const disputed=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first().catch(()=>null);
-  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  const requiredTables=['payment_transactions','accounting_ledger','business_expenses','payout_requests','payment_disputes'];
+  try {
+    const missing=[];
+    for(const table of requiredTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'FINANCE_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    const [tx,ledger,expenses,pending,paid,payouts,disputed]=await Promise.all([
+      env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing','held')`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first()
+    ]);
+    if(!tx||!ledger||!expenses||!pending||!paid||!payouts||!disputed) throw new Error('FINANCE_QUERY_RESULT_UNAVAILABLE');
+    return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx.gross||0),commission_cents:Number(tx.commission||0),provider_fee_cents:Number(tx.provider_fee||0),refund_cents:Number(tx.refunds||0),intervenant_cents:Number(tx.intervenant||0),ledger_balance_cents:Number(ledger.balance||0),expenses_cents:Number(expenses.total||0),net_estimate_cents:Number(ledger.balance||0)-Number(expenses.total||0),pending_cents:Number(pending.total||0),pending_transactions:Number(pending.n||0),paid_cents:Number(paid.total||0),paid_transactions:Number(paid.n||0),payouts_pending_cents:Number(payouts.total||0),payouts_pending:Number(payouts.n||0),disputed_cents:Number(disputed.total||0),disputes_pending:Number(disputed.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  } catch (_) {
+    return json({ok:false,error:'FINANCE_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env);
   const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`).bind(id,String(b.client_type||'B2C'),b.client_id||null,b.company_id||null,b.mission_id||null,b.category,String(b.severity||'LOW'),b.description||null).run();
   const caseType=SIMPLE_CASES.has(b.category)?b.category:'reclamation_client';
@@ -1792,6 +1842,7 @@ async function complaintCreate(request, env) {
 
 async function setPhase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  await ensureConsolidatedSchema(env);
   const b=await readJson(request)||{};const phase=String(b.phase||'').toUpperCase();if(!PROJECT_PHASES[phase])return json({ok:false,error:'INVALID_PHASE',allowed:Object.keys(PROJECT_PHASES),version:VERSION},400);
   await env.DB.prepare(`INSERT INTO platform_settings(key,value_json,updated_at) VALUES('project_phase',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP`).bind(JSON.stringify(phase)).run();
   await journal(env,'gerante',gate.auth.user.id,'PHASE_CHANGED','platform','project', 'OK',{phase});
@@ -1799,16 +1850,13 @@ async function setPhase(request, env) {
 }
 
 async function consolidatedInfo(env) {
-  const phase=await getSetting(env,'project_phase','TEST');
+  const phase=await tableExists(env,'platform_settings')?await getSetting(env,'project_phase','TEST'):'TEST';
   return json({ok:true,version:VERSION,architecture:'UNIQUE_TRANSVERSAL_ENGINE',phase,automation:'simple_low_impact_auto_sensitive_manager',mobile_pc:'responsive_web_required',domains:['B2C','B2B','missions','matching','metiers','incidents','remplacement','paiements','finance','comptabilite','reclamations','commercial','recrutement','RGPD','securite','audit','copilote'],b2b_rule:'societe paie intervenant; PROCHÉLIA facture commissions/service',b2c_rule:'client paie la prestation; orchestration du reversement intervenant',note:'Aucune opération financière réelle n’est simulée : les fonds passent par un PSP configuré et vérifié.'});
 }
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
-  if (consolidatedPath) {
-    try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
+  // No schema creation in the router: GET/HEAD/OPTIONS and invalid methods remain side-effect free.
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
@@ -2441,19 +2489,29 @@ async function qualityCreate(request, env) {
 
 async function capacityDashboard(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env);
-  let missions=0, available=0;
-  if(await tableExists(env,'missions')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM missions WHERE date(created_at)>=date('now','-7 day')`).first(); missions=Number(r?.n||0); }
-  if(await tableExists(env,'users')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE role IN ('intervenant','aide_soignant','infirmier') AND status IN ('ACTIVE','active')`).first(); available=Number(r?.n||0); }
-  const utilization=available?Math.min(100,Math.round(missions/Math.max(1,available*7)*100)):0;
-  const recommendation=utilization<50?'ACTIVER_PROMOTIONS_CAPACITE':utilization>90?'RENFORCER_RECRUTEMENT':'MAINTENIR';
-  await env.DB.prepare(`INSERT INTO capacity_snapshots(id,snapshot_date,demand_count,supply_count,fill_rate,unused_capacity,recommendation) VALUES(?,?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),new Date().toISOString().slice(0,10),missions,available,utilization,Math.max(0,100-utilization),recommendation).run();
-  return json({ok:true,version:VERSION,missions_last_7_days:missions,active_intervenants:available,utilization_percent:utilization,recommendation});
+  try {
+    const requiredTables=['missions','users'];
+    const missing=[];
+    for(const table of requiredTables) if(!await tableExists(env,table)) missing.push(table);
+    if(missing.length) return json({ok:false,error:'CAPACITY_DATA_UNAVAILABLE',version:VERSION,missing_tables:missing},503);
+    const [missionResult,userResult]=await Promise.all([
+      env.DB.prepare(`SELECT COUNT(*) n FROM missions WHERE date(created_at)>=date('now','-7 day')`).first(),
+      env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE role IN ('intervenant','aide_soignant','infirmier') AND status IN ('ACTIVE','active')`).first()
+    ]);
+    if(!missionResult||missionResult.n==null||!userResult||userResult.n==null) throw new Error('CAPACITY_RESULT_UNAVAILABLE');
+    const missions=Number(missionResult.n),available=Number(userResult.n);
+    const utilization=available?Math.min(100,Math.round(missions/Math.max(1,available*7)*100)):0;
+    const recommendation=utilization<50?'ACTIVER_PROMOTIONS_CAPACITE':utilization>90?'RENFORCER_RECRUTEMENT':'MAINTENIR';
+    // GET dashboard is intentionally read-only; snapshot persistence belongs to a dedicated POST job.
+    return json({ok:true,version:VERSION,missions_last_7_days:missions,active_intervenants:available,utilization_percent:utilization,recommendation});
+  } catch (_) {
+    return json({ok:false,error:'CAPACITY_DATA_UNAVAILABLE',version:VERSION},503);
+  }
 }
 
 async function financeForecast(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  await ensureOperationalSchema(env);
   const months=Math.max(1,Math.min(12,Number((await readJson(request)||{}).months||3)));
   const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions WHERE created_at>=datetime('now','-90 day')`).first();
   const base=Number(tx?.gross||0)/3;
@@ -2475,41 +2533,41 @@ async function financeForecast(request, env) {
 
 async function copilotBriefing(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureConsolidatedSchema(env); await ensureStrategicSchema(env); await ensureOperationalSchema(env);
-  const phase=await getSetting(env,'project_phase','TEST'); const items=[];
-  const open=await env.DB.prepare(`SELECT * FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 20`).all();
-  for(const c of (open.results||[])) items.push({priority:Number(c.priority||10),category:'OPERATIONS',title:c.description||c.case_type,recommendation:c.proposed_solution_json||'Analyser et proposer une résolution',entity_type:'CASE',entity_id:c.id});
-  const promos=await env.DB.prepare(`SELECT * FROM promotion_recommendations WHERE status='PROPOSED' ORDER BY created_at DESC LIMIT 10`).all();
-  for(const p of (promos.results||[])) items.push({priority:30,category:'COMMERCIAL',title:`Promotion ${p.recommendation_type}`,recommendation:p.rationale,entity_type:'PROMOTION_RECOMMENDATION',entity_id:p.id});
-  const alerts=await env.DB.prepare(`SELECT * FROM strategic_alerts WHERE status='OPEN' ORDER BY CASE severity WHEN 'CRITICAL' THEN 100 WHEN 'HIGH' THEN 60 ELSE 30 END DESC,created_at ASC LIMIT 10`).all();
-  for(const a of (alerts.results||[])) items.push({priority:a.severity==='CRITICAL'?100:a.severity==='HIGH'?60:30,category:'RISK',title:a.alert_type,recommendation:a.recommendation,entity_type:a.entity_type,entity_id:a.entity_id});
+  // A GET briefing must never create schemas or persist rows.
+  const phase=await tableExists(env,'platform_settings')?await getSetting(env,'project_phase','TEST'):'TEST';
+  const items=[];
+  if(await tableExists(env,'operational_cases')){
+    const open=await env.DB.prepare(`SELECT * FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 20`).all();
+    for(const c of (open.results||[])) items.push({priority:Number(c.priority||10),category:'OPERATIONS',title:c.description||c.case_type,recommendation:c.proposed_solution_json||'Analyser et proposer une résolution',entity_type:'CASE',entity_id:c.id});
+  }
+  if(await tableExists(env,'promotion_recommendations')){
+    const promos=await env.DB.prepare(`SELECT * FROM promotion_recommendations WHERE status='PROPOSED' ORDER BY created_at DESC LIMIT 10`).all();
+    for(const p of (promos.results||[])) items.push({priority:30,category:'COMMERCIAL',title:`Promotion ${p.recommendation_type}`,recommendation:p.rationale,entity_type:'PROMOTION_RECOMMENDATION',entity_id:p.id});
+  }
+  if(await tableExists(env,'strategic_alerts')){
+    const alerts=await env.DB.prepare(`SELECT * FROM strategic_alerts WHERE status='OPEN' ORDER BY CASE severity WHEN 'CRITICAL' THEN 100 WHEN 'HIGH' THEN 60 ELSE 30 END DESC,created_at ASC LIMIT 10`).all();
+    for(const a of (alerts.results||[])) items.push({priority:a.severity==='CRITICAL'?100:a.severity==='HIGH'?60:30,category:'RISK',title:a.alert_type,recommendation:a.recommendation,entity_type:a.entity_type,entity_id:a.entity_id});
+  }
   items.sort((a,b)=>b.priority-a.priority);
-  for(const x of items.slice(0,25)) await env.DB.prepare(`INSERT INTO copilot_briefings(id,phase,priority,category,title,recommendation,action_type,entity_type,entity_id,impact_json) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),phase,x.priority,x.category,x.title,String(x.recommendation).slice(0,4000),x.action_type||null,x.entity_type||null,x.entity_id||null,JSON.stringify(x)).run();
   return json({ok:true,version:VERSION,phase,top_actions:items.slice(0,25)});
 }
 
 async function systemAudit(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureOperationalSchema(env);
+  // Read-only readiness inspection: schema creation and audit persistence are separate commands.
   const checks=[];
   const required=['users','sessions','payment_transactions','operational_cases','promotions','promotion_recommendations','accounting_ledger','notification_outbox','action_outbox'];
   for(const t of required){ const exists=await tableExists(env,t); checks.push({table:t,status:exists?'OK':'MISSING'}); }
   const paymentCols=await tableColumns(env,'payment_transactions');
   checks.push({check:'payment_schema',status:['gross_cents','commission_cents','provider_fee_cents','refund_cents','net_intervenant_cents'].every(x=>paymentCols.includes(x))?'OK':'INCOMPLETE',columns:paymentCols});
   const overall=checks.every(x=>x.status==='OK');
-  await env.DB.prepare(`INSERT INTO system_checks(id,check_type,status,details_json) VALUES(?,?,?,?)`).bind(crypto.randomUUID(),'PRODUCTION_READINESS',overall?'OK':'ATTENTION',JSON.stringify(checks)).run();
   return json({ok:true,version:VERSION,production_readiness:overall?'OK':'ATTENTION',checks});
 }
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
-  const operationalPaths=[
-    '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
-    '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
-  ];
-  if(operationalPaths.includes(url.pathname)){
-    try{await ensureOperationalSchema(env);}catch(e){return json({ok:false,error:'OPERATIONAL_SCHEMA_ERROR',version:VERSION,message:e.message},500);}
-  }
+  // Schema preparation belongs inside authenticated mutation handlers, never in the dispatcher.
+  // This prevents unknown methods, anonymous requests, HEAD and OPTIONS from triggering DDL.
   if(url.pathname==='/api/ops/case/execute'&&request.method==='POST')return operationalExecute(request,env);
   if(url.pathname==='/api/ops/outbox/process'&&request.method==='POST')return processActionOutbox(request,env);
   if(url.pathname==='/api/copilot/briefing'&&request.method==='GET')return copilotBriefing(request,env);
