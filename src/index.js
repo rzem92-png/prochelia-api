@@ -3194,7 +3194,7 @@ async function organizationsRoute(request, env) {
     return json({ ok:false, error:'JSON_CONTENT_TYPE_REQUIRED', version:VERSION }, 415);
   }
   const contentLength = request.headers.get('content-length');
-  if (contentLength != null && (!/^\\d+$/.test(contentLength) || Number(contentLength) > 8192)) {
+  if (contentLength != null && (!/^\d+$/.test(contentLength) || Number(contentLength) > 8192)) {
     return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
   }
   let body;
