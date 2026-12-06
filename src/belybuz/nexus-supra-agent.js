@@ -161,7 +161,7 @@ export class NexusSupraAgent extends Agent {
         supervisor_heartbeat_seconds: 300,
         evidence_refresh_seconds: 900,
         last_evidence_refresh_at: this.state?.lastEvidenceRefreshAt || null,
-        tenant_isolation: "NOT_VERIFIED",
+        tenant_isolation: "VERIFIED_IN_WORKERS_RUNTIME_TESTS_NOT_DEPLOYED",
         business_writes: "DISABLED",
         production_actions: "DISABLED"
       },
