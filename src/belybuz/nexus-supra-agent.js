@@ -330,7 +330,7 @@ export class NexusSupraAgent extends Agent {
         });
 
         const tableRows = await this.env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?, ?, ?) ORDER BY name"
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?, ?, ?, ?, ?, ?) ORDER BY name"
         ).bind(...REQUIRED_TABLES).all();
         const present = new Set((tableRows.results || []).map((row) => row.name));
         const missing = REQUIRED_TABLES.filter((name) => !present.has(name));
