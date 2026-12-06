@@ -3286,7 +3286,7 @@ async function handle(request,env){
   }
 }
 
-export async function authorizeNexusSupra(request, env) {
+export async function resolveNexusSupraTenant(request, env) {
   if (!securityOriginAllowed(request, env)) {
     return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
   }
@@ -3307,7 +3307,12 @@ export async function authorizeNexusSupra(request, env) {
   if (!tenant.ok) {
     return json({ ok: false, error: tenant.error }, tenant.status);
   }
-  return null;
+  return tenant.tenant;
+}
+
+export async function authorizeNexusSupra(request, env) {
+  const tenant = await resolveNexusSupraTenant(request, env);
+  return tenant instanceof Response ? tenant : null;
 }
 
 export default {
