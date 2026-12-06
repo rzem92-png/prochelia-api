@@ -16,7 +16,13 @@ on:
     branches: [main]
     paths:
       - "migrations/**"
+      - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
+      - "tests/test_preview_canonical_migrations.py"
+      - "scripts/prepare-d1-restore.py"
+      - "tests/test_prepare_d1_restore.py"
+      - ".github/workflows/preview-directory-e2e-acceptance.yml"
+      - ".github/workflows/restore-production-backup-isolated-test.yml"
       - ".github/workflows/migration-sql-tests.yml"
 
 permissions:
