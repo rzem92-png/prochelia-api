@@ -18,6 +18,14 @@ Reasoning is bounded to 3 model calls per hour and 12 per day. Evidence refresh 
 
 The Agent deliberately reports tenant isolation as `NOT_VERIFIED` and overall status as `DEGRADED` until a separate release acceptance proves the deployed runtime. Passing CI alone must never flip this gate.
 
+## First Preview account bootstrap
+
+The current Preview D1 contains zero user rows and zero organizations. A first organization cannot be created until the initial platform Gérante account exists.
+
+Before the first account is created, provision a one-time `BOOTSTRAP_TOKEN` Worker secret on `belybuz-nexus-supra-preview`. Then use the existing `POST /api/auth/bootstrap` route once with an authenticated operator-controlled request and the token in the Authorization header. The route creates the first active Gérante user only while the users table is empty; it cannot be reused afterwards. Do not send the token or the initial password through chat or a PR. Sign in with that account, then use `POST /api/organizations` to atomically create the first organization and OWNER membership.
+
+The bootstrap token is separate from the NEXUS read-only connector tokens. If it is not configured, the API returns `BOOTSTRAP_NOT_CONFIGURED` and no account is created.
+
 ## Connector secrets — read-only only
 
 Set these as Worker secrets after the Preview Worker has been deployed. Do not commit secret values, put them in PR comments, or paste them into chat.
