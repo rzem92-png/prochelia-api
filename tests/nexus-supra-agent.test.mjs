@@ -193,7 +193,7 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/d1/database")) {
       payload = { result: [{ name: "preview-db", jurisdiction: "eu", version: "production" }] };
     } else if (String(url).includes("/r2/buckets")) {
-      payload = { result: [{ name: "preview-backups", location: "WEUR" }] };
+      payload = { result: { buckets: [{ name: "preview-backups", location: "WEUR" }] } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
     }
