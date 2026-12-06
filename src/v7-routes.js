@@ -676,23 +676,16 @@ export async function handleV7Route(
     return null;
 
   } catch (error) {
-
+    // Internal exceptions may contain SQL, identifiers, or runtime details.
+    // Keep the client response stable and log only the exception class.
+    console.error("V7_ROUTE_FAILURE", error?.name || "Error");
     return Response.json(
-
       {
         ok: false,
-
-        version:
-          procheliaV7.version,
-
-        error:
-          error?.message ||
-          "Erreur V7"
+        version: procheliaV7.version,
+        error: "INTERNAL_ERROR"
       },
-
-      {
-        status: 500
-      }
+      { status: 500 }
     );
   }
 }
