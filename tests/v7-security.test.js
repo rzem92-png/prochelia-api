@@ -123,9 +123,11 @@ test("intervenant directory returns the deterministic final-page contract", asyn
 test("all Finance API routes fail closed before authentication helpers or D1 access", async () => {
   let dbTouched = false;
   const env = {
-    get DB() {
-      dbTouched = true;
-      throw new Error("Finance guard must run before D1 access");
+    DB: {
+      prepare() {
+        dbTouched = true;
+        throw new Error("Finance guard must run before D1 access");
+      }
     }
   };
   const paths = [
@@ -140,7 +142,9 @@ test("all Finance API routes fail closed before authentication helpers or D1 acc
   const methods = ["GET", "POST", "OPTIONS", "DELETE", "PATCH"];
   for (const path of paths) {
     for (const method of methods) {
-      const response = await worker.fetch(new Request("https://api.example.test" + path, { method }), env);
+      const init = { method, headers: { origin: "https://api.example.test", "content-type": "application/json" } };
+      if (["POST", "PATCH"].includes(method)) init.body = "{}";
+      const response = await worker.fetch(new Request("https://api.example.test" + path, init), env);
       assert.equal(response.status, 503, `${method} ${path}`);
       const body = await response.json();
       assert.equal(body.error, "FINANCE_TENANT_SCOPE_REQUIRED");
