@@ -62,3 +62,22 @@ test("Finance case reads and updates are constrained to the authenticated owner"
   assert.match(resolve, /bind\(status,resolution,id,auth\.user\.id\)/);
   assert.doesNotMatch(resolve, /const manager=|if\(!owner&&!manager\)/);
 });
+
+
+test("all Finance POST mutation routes fail closed before any ledger or case write", () => {
+  const dispatcher = extractFunction("handleFinanceWorkspace", "async function handleCommercialRecruitment");
+  const guard = dispatcher.indexOf("tenantGatedMutations");
+  assert.notEqual(guard, -1, "missing centralized Finance mutation gate");
+  for (const path of [
+    "/api/finance/entry",
+    "/api/finance/problem",
+    "/api/finance/problem/resolve"
+  ]) assert.ok(dispatcher.includes(path), `missing gated route ${path}`);
+  assert.ok(guard < dispatcher.indexOf("financeEntryCreate"), "guard must precede entry handler");
+  assert.ok(guard < dispatcher.indexOf("financeProblemCreate"), "guard must precede case-create handler");
+  assert.ok(guard < dispatcher.indexOf("financeProblemResolve"), "guard must precede case-resolve handler");
+  assert.match(dispatcher, /FINANCE_TENANT_SCOPE_REQUIRED/);
+  assert.match(dispatcher, /write_enabled:\s*false/);
+  assert.match(dispatcher, /},\s*503\)/);
+  assert.match(dispatcher, /const auth = await financeAuth\(request, env\)/);
+});
