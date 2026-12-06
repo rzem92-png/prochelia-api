@@ -24,6 +24,7 @@ test("API info does not advertise unimplemented payment handlers as live routes"
   assert.equal(body.capabilities.payments, "NOT_IMPLEMENTED");
   assert.equal(body.capabilities.psp_adapter, "NOT_CONFIGURED");
   assert.equal(body.capabilities.financial_execution, false);
+  assert.equal(body.capabilities.tenant_finance_workspace, "BLOCKED_PENDING_TENANT_SCOPE");
   assert.equal(body.capabilities.tenant_finance_reporting, "BLOCKED_PENDING_TENANT_SCOPE");
   assert.equal(body.capabilities.tenant_finance_forecasting, "BLOCKED_PENDING_TENANT_SCOPE");
   assert.equal(body.writes.payments, false);
