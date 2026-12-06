@@ -44,7 +44,7 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   const api = await read("../src/index.js");
   assert.match(worker, /pathname\.startsWith\("\/agents\/nexus-supra\/"\)/);
   assert.match(worker, /resolveNexusSupraTenant\(request, env\)/);
-  assert.match(worker, /org-\\$\\{tenant\\.organization_id\\}/);
+  assert.ok(worker.includes("const tenantAgentName = `org-${tenant.organization_id}`"));
   assert.doesNotMatch(worker, /getAgentByName\(env\.NexusSupra, "executive"\)/);
   assert.match(worker, /onBeforeRequest:\s*authorize/);
   assert.match(worker, /onBeforeConnect:\s*authorize/);
