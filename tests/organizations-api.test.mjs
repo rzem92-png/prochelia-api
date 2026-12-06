@@ -155,3 +155,15 @@ test("POST organizations enforces the 8 KiB limit on streamed bodies without Con
   assert.equal(db.calls.some(x=>x.kind==="batch"),false);
   assert.equal(db.calls.some(x=>x.sql?.includes("FROM organizations")),false);
 });
+
+test("POST organizations accepts a valid numeric Content-Length", async () => {
+  const db=fakeDb({user:sessionUser,count:0});
+  const payload=JSON.stringify({display_name:"BELYBUZ France"});
+  const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
+    method:"POST",
+    headers:{cookie,"content-type":"application/json","content-length":String(new TextEncoder().encode(payload).byteLength)},
+    body:payload
+  }),{DB:db});
+  assert.equal(response.status,201);
+  assert.equal((await response.json()).organization.display_name,"BELYBUZ France");
+});
