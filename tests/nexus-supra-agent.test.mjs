@@ -79,28 +79,29 @@ test("NEXUS Durable Object identity is derived only from the verified organizati
   assert.ok(!worker.includes('"executive"/heartbeat'));
 });
 
-test("Workers AI is bound only in generated Preview config, never in the production config", async () => {
+test("Workers AI is bound only in the dedicated NEXUS Preview config, never in Production", async () => {
   const production = JSON.parse(await read("../wrangler.jsonc"));
-  const generator = await read("../scripts/generate-preview-wrangler-config.mjs");
+  const dedicated = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
   assert.equal(production.ai, undefined);
-  assert.match(generator, /ai: \{ binding: "AI" \}/);
-  assert.match(generator, /name: "prochelia-api-preview"/);
-  assert.match(generator, /preview\.ai\?\.binding !== "AI"/);
+  assert.equal(dedicated.name, "belybuz-nexus-supra-preview");
+  assert.deepEqual(dedicated.ai, { binding: "AI" });
+  assert.equal(dedicated.vars.APP_ENV, "preview");
+  assert.equal(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
 });
 
-test("Production and Preview configs declare the same additive SQLite agent class", async () => {
+test("Only the dedicated NEXUS Preview config declares the SQLite agent class", async () => {
   const production = JSON.parse(await read("../wrangler.jsonc"));
-  const previewGenerator = await read("../scripts/generate-preview-wrangler-config.mjs");
-  assert.ok(production.compatibility_flags.includes("nodejs_compat"));
-  assert.ok(production.durable_objects.bindings.some((binding) =>
+  const dedicated = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
+  assert.ok(!production.durable_objects?.bindings?.some((binding) =>
     binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
-  assert.ok(production.triggers.crons.includes("0 * * * *"));
-  assert.ok(production.migrations.some((migration) =>
+  assert.ok(!production.migrations?.some((migration) =>
+    migration.new_sqlite_classes?.includes("NexusSupraAgent")));
+  assert.ok(dedicated.compatibility_flags.includes("nodejs_compat"));
+  assert.ok(dedicated.durable_objects.bindings.some((binding) =>
+    binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
+  assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
+  assert.ok(dedicated.migrations.some((migration) =>
     migration.tag === "v1" && migration.new_sqlite_classes.includes("NexusSupraAgent")));
-  assert.match(previewGenerator, /name: "NexusSupra", class_name: "NexusSupraAgent"/);
-  assert.match(previewGenerator, /new_sqlite_classes: \["NexusSupraAgent"\]/);
-  assert.match(previewGenerator, /triggers: \{ crons: \["0 \* \* \* \*"] \}/);
-  assert.match(previewGenerator, /https:\/\/979f6dc7\.prochelia\.pages\.dev/);
 });
 
 test("NEXUS keeps tenant and external authorities explicitly blocked", async () => {
@@ -119,37 +120,29 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /production_actions: "DISABLED"/);
 });
 
-test("NEXUS origin policy accepts hashed previews and the exact named branch host only in Preview", async () => {
+test("NEXUS origin policy requires an exact configured origin and rejects lookalikes", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
   const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
     headers: origin ? { origin } : {}
   });
   assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
     APP_ENV: "preview",
-    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
   }), true);
   assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
     APP_ENV: "production",
-    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+    CORS_ORIGIN: "https://app.belybuz.example"
   }), false);
   assert.equal(securityOriginAllowed(request("https://evil.example"), {
     APP_ENV: "preview",
-    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
+    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
   }), false);
   assert.equal(securityOriginAllowed(request("http://979f6dc7.prochelia.pages.dev"), {
     APP_ENV: "preview",
-    CORS_ORIGIN: "https://known-preview.prochelia.pages.dev"
-  }), false);
-  assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
-    APP_ENV: "preview",
-    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
-  }), true);
-  assert.equal(securityOriginAllowed(request("https://evil-belybuz-nexus-preview-consol.prochelia.pages.dev"), {
-    APP_ENV: "preview",
     CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
   }), false);
   assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
-    APP_ENV: "production",
+    APP_ENV: "preview",
     CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
   }), false);
 });
@@ -167,13 +160,14 @@ test("Dedicated NEXUS Preview worker is isolated from Production and does not de
   assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
 });
 
-test("NEXUS Preview deployment is manual, confirmation-gated, and never targets Production", async () => {
-  const workflow = await read("../.github/workflows/deploy-nexus-preview-manual.yml");
+test("NEXUS Preview deployment is manual, confirmation-gated, and targets only its dedicated config", async () => {
+  const workflow = await read("../.github/workflows/deploy-nexus-supra-preview.yml");
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /DEPLOY_NEXUS_PREVIEW_ONLY/);
+  assert.match(workflow, /DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /wrangler\.nexus-preview\.jsonc/);
-  assert.doesNotMatch(workflow, /wrangler\.jsonc/);
+  assert.match(workflow, /--config wrangler\.nexus-preview\.jsonc/);
+  assert.doesNotMatch(workflow, /--config wrangler\.jsonc/);
   assert.doesNotMatch(workflow, /stripe_api_write|livemode:\s*true/);
 });
 
