@@ -48,8 +48,10 @@ jobs:
           const preview = JSON.parse(fs.readFileSync("wrangler.nexus-preview.jsonc", "utf8"));
           const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
           const expectedD1 = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
+          const expectedAccount = "f2a79e9fa41566a8ec80fb24c02c60eb";
           if (preview.name !== "belybuz-nexus-supra-preview") throw Error("Unexpected NEXUS Worker name");
           if (preview.vars?.APP_ENV !== "preview") throw Error("NEXUS must remain in Preview mode");
+          if (preview.vars?.NEXUS_CLOUDFLARE_ACCOUNT_ID !== expectedAccount) throw Error("Unexpected read-only Cloudflare evidence account");
           if (preview.workers_dev !== true) throw Error("NEXUS Preview workers.dev endpoint must be enabled");
           if (preview.ai?.binding !== "AI") throw Error("Workers AI binding is missing");
           if (preview.d1_databases?.length !== 1 ||
@@ -103,6 +105,7 @@ jobs:
           const c = JSON.parse(fs.readFileSync("wrangler.nexus-preview.jsonc", "utf8"));
           if (c.name !== "belybuz-nexus-supra-preview" || c.vars?.APP_ENV !== "preview") throw Error("Preview deployment target mismatch");
           if (c.d1_databases?.[0]?.database_id !== "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f") throw Error("Preview D1 target mismatch");
+          if (c.vars?.NEXUS_CLOUDFLARE_ACCOUNT_ID !== "f2a79e9fa41566a8ec80fb24c02c60eb") throw Error("Cloudflare read-only evidence account mismatch");
           if (c.d1_databases?.some(db => db.database_id === "04f52830-ef5a-4f17-a640-42bbc2381bba")) throw Error("Production D1 is forbidden");
           NODE
       - name: Install locked dependencies
