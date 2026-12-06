@@ -3161,10 +3161,103 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+
+/* BELYBUZ — first-organization bootstrap and membership-scoped listing.
+ * This is deliberately separate from /api/auth/bootstrap, which creates the
+ * first platform manager. D1 batch keeps organization + OWNER membership atomic.
+ */
+async function organizationsRoute(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok:false, error:'UNAUTHENTICATED', version:VERSION }, 401);
+
+  if (request.method === 'GET') {
+    if (!env.DB) return json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION }, 503);
+    try {
+      const rows = await env.DB.prepare(
+        `SELECT o.id, o.display_name, o.legal_name, o.country_code,
+                o.status, om.role AS membership_role, om.created_at AS membership_created_at
+           FROM organization_memberships om
+           JOIN organizations o ON o.id = om.organization_id
+          WHERE om.user_id = ?
+            AND om.status = 'active'
+            AND o.status = 'active'
+          ORDER BY o.display_name COLLATE NOCASE, o.id`
+      ).bind(auth.user.id).all();
+      return json({ ok:true, version:VERSION, organizations:rows.results || [] });
+    } catch (_) {
+      return json({ ok:false, error:'ORGANIZATION_SCHEMA_UNAVAILABLE', version:VERSION }, 503);
+    }
+  }
+
+  if (request.method !== 'POST') {
+    return json({ ok:false, error:'METHOD_NOT_ALLOWED', version:VERSION }, 405, { allow:'GET, POST' });
+  }
+  if (String(auth.user.role || '').toLowerCase() !== 'gerante') {
+    return json({ ok:false, error:'FORBIDDEN', version:VERSION }, 403);
+  }
+  if (!env.DB || typeof env.DB.batch !== 'function') {
+    return json({ ok:false, error:'ATOMIC_DATABASE_BATCH_REQUIRED', version:VERSION }, 503);
+  }
+
+  const size = Number(request.headers.get('content-length') || 0);
+  if (size > 8192) return json({ ok:false, error:'PAYLOAD_TOO_LARGE', version:VERSION }, 413);
+  const body = await readJson(request);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ ok:false, error:'INVALID_JSON_BODY', version:VERSION }, 400);
+  }
+  const displayName = clean(body.display_name);
+  const legalName = clean(body.legal_name);
+  const countryCode = String(clean(body.country_code) || 'FR').toUpperCase();
+  if (typeof displayName !== 'string' || displayName.length < 2 || displayName.length > 120 ||
+      (legalName != null && (typeof legalName !== 'string' || legalName.length > 160)) ||
+      !/^[A-Z]{2}$/.test(countryCode)) {
+    return json({ ok:false, error:'INVALID_ORGANIZATION_DATA', version:VERSION }, 400);
+  }
+
+  try {
+    const organizationsTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='organizations' LIMIT 1"
+    ).first();
+    const membershipsTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='organization_memberships' LIMIT 1"
+    ).first();
+    if (!organizationsTable || !membershipsTable) {
+      return json({ ok:false, error:'ORGANIZATION_MIGRATION_REQUIRED', version:VERSION }, 503);
+    }
+    const existing = await env.DB.prepare('SELECT COUNT(*) AS total FROM organizations').first();
+    if (Number(existing?.total || 0) > 0) {
+      return json({ ok:false, error:'INITIAL_ORGANIZATION_ALREADY_EXISTS', version:VERSION }, 409);
+    }
+
+    // A fixed first-organization key makes concurrent bootstrap attempts collide
+    // on the primary key; D1 batch commits both rows or neither row.
+    const organizationId = 'belybuz-initial-organization';
+    const membershipId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO organizations
+          (id, legal_name, display_name, country_code, status, created_by_user_id)
+         VALUES (?, ?, ?, ?, 'active', ?)`
+      ).bind(organizationId, legalName || null, displayName, countryCode, auth.user.id),
+      env.DB.prepare(
+        `INSERT INTO organization_memberships
+          (id, organization_id, user_id, role, status, invited_by_user_id, activated_at)
+         VALUES (?, ?, ?, 'OWNER', 'active', ?, CURRENT_TIMESTAMP)`
+      ).bind(membershipId, organizationId, auth.user.id, auth.user.id)
+    ]);
+    return json({
+      ok:true, version:VERSION, created:true,
+      organization:{ id:organizationId, display_name:displayName, legal_name:legalName || null, country_code:countryCode, status:'active', membership_role:'OWNER' }
+    }, 201);
+  } catch (_) {
+    return json({ ok:false, error:'ORGANIZATION_BOOTSTRAP_CONFLICT', version:VERSION }, 409);
+  }
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
-    const url=new URL(request.url);
+    const url=new URL(request.url);\n    if (url.pathname === '/api/organizations') return organizationsRoute(request, env);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
