@@ -84,7 +84,7 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /business_profiles/);
   assert.match(agent, /SELECT COUNT\(\*\) AS count, MAX\(name\) AS latest FROM d1_migrations/);
   assert.match(agent, /id: "MIGRATION_REGISTRY"/);
-  assert.match(agent, /id: "TENANT_ISOLATION", status: "NOT_VERIFIED"/);
+  assert.match(agent, /id: "TENANT_ISOLATION", status: "VERIFIED_IN_WORKERS_RUNTIME_TESTS_NOT_DEPLOYED"/);
   assert.match(agent, /github_read_evidence: this\.state\?\.connectorStatuses\?\.github/);
   assert.match(agent, /cloudflare_read_evidence: this\.state\?\.connectorStatuses\?\.cloudflare/);
   assert.match(agent, /stripe_sandbox: this\.state\?\.connectorStatuses\?\.stripe/);
