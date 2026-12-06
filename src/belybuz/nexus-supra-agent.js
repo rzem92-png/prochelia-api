@@ -166,11 +166,12 @@ export class NexusSupraAgent extends Agent {
         production_actions: "DISABLED"
       },
       next_phase: [
-        "read-only GitHub and Cloudflare evidence adapters",
-        "approval ledger, immutable audit trail and kill switch",
-        "tenant-scoped authorization and cross-tenant acceptance",
-        "Stripe Sandbox read-only connector and end-to-end payment tests",
-        "bounded reasoning with monitored usage and human-reviewed proposals"
+        "apply organization membership migration 0023 to isolated Preview only after verified restore and explicit approval",
+        "complete organization invitations, membership lifecycle and explicit business-resource links",
+        "deploy the dedicated NEXUS Preview Worker only after D1 schema preflight",
+        "configure and end-to-end test read-only GitHub, Cloudflare and Stripe Sandbox evidence connectors",
+        "add an approval ledger, immutable audit trail and emergency kill switch before considering any write capability",
+        "keep bounded reasoning, monitored usage and human-reviewed proposals"
       ]
     });
   }
