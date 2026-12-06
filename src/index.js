@@ -3221,6 +3221,35 @@ async function handle(request,env){
   }
 }
 
+export async function resolveNexusSupraTenant(request, env) {
+  if (!securityOriginAllowed(request, env)) {
+    return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+  }
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const role = String(auth.user.role || "").toUpperCase();
+  if (!["GERANTE", "ADMIN"].includes(role)) {
+    return json({ ok: false, error: "FORBIDDEN" }, 403);
+  }
+  // A platform role is never an organization grant. Require an explicit,
+  // active membership and the dedicated organization-level executive permission.
+  const tenant = await resolveTenantContext(
+    request,
+    env.DB,
+    auth.user,
+    "nexus:execute"
+  );
+  if (!tenant.ok) {
+    return json({ ok: false, error: tenant.error }, tenant.status);
+  }
+  return tenant.tenant;
+}
+
+export async function authorizeNexusSupra(request, env) {
+  const tenant = await resolveNexusSupraTenant(request, env);
+  return tenant instanceof Response ? tenant : null;
+}
+
 export default {
   fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
