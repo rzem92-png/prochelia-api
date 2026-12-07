@@ -24,6 +24,9 @@ jobs:
       # Identifiant de compte confirmé depuis le tableau de bord Cloudflare fourni.
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
     steps:
+      - name: Récupérer le dépôt et les configurations Wrangler
+        uses: actions/checkout@v4
+
       - name: Vérifier les secrets requis et la cible Cloudflare
         shell: bash
         env:
