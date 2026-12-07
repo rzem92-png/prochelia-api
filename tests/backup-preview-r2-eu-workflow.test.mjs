@@ -59,14 +59,14 @@ test("Preview backup token assignments close the command substitution and quoted
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
 });
 
-test("Dedicated Preview R2 EU bucket creation is manual, exact-name, EU-header gated and verifies jurisdiction", async () => {
-  const createWorkflow = await readFile(new URL("../.github/workflows/create-preview-r2-eu-bucket.yml", import.meta.url), "utf8");
-  assert.match(createWorkflow, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(createWorkflow, /inputs\.confirmation == 'CREATE_PREVIEW_R2_EU_BUCKET'/);
-  assert.match(createWorkflow, /cf-r2-jurisdiction: eu/);
-  assert.match(createWorkflow, /locationHint.*weur/);
-  assert.match(createWorkflow, /prochelia-preview-backups-eu-v2/);
-  assert.match(createWorkflow, /\.result\.jurisdiction == "eu"/);
-  assert.match(createWorkflow, /refusing to create or alter anything/);
-  assert.doesNotMatch(createWorkflow, /wrangler.*deploy|d1 migrations apply|stripe/i);
+test("Dedicated Preview R2 EU bucket provisioning is manual, exact-name, EU-header gated and verifies jurisdiction", async () => {
+  const provisionWorkflow = await readFile(new URL("../.github/workflows/provision-preview-r2-eu.yml", import.meta.url), "utf8");
+  assert.match(provisionWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(provisionWorkflow, /inputs\.confirmation == 'CREATE_PREVIEW_R2_EU_ONLY'/);
+  assert.match(provisionWorkflow, /cf-r2-jurisdiction: eu/);
+  assert.match(provisionWorkflow, /locationHint.*weur/);
+  assert.match(provisionWorkflow, /prochelia-preview-backups-eu-v2/);
+  assert.match(provisionWorkflow, /\.result\.jurisdiction == "eu"/);
+  assert.match(provisionWorkflow, /refusing to create or alter anything/);
+  assert.doesNotMatch(provisionWorkflow, /wrangler.*deploy|d1 migrations apply|stripe/i);
 });
