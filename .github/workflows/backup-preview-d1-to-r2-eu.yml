@@ -3,7 +3,7 @@ name: PROCHÉLIA — sauvegarde D1 preview chiffrée vers R2 EU
 on:
   schedule:
     # Sauvegarde quotidienne de la D1 Preview uniquement, en UTC.
-    - cron: "17 3 * * *"
+    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       confirm_preview_backup:
