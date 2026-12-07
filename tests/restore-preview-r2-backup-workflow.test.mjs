@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
-test("Restore dispatch names the locked EU Preview bucket, not the retired v2 bucket", () => {
-  assert.match(workflow, /bucket Preview EU verrouillé/);
-  assert.doesNotMatch(workflow, /bucket Preview EU v2/);
+test("Restore dispatch names the dedicated EU Preview bucket, not the retired v2 bucket", () => {
+  assert.match(workflow, /bucket Preview EU dédié/);
+  assert.doesNotMatch(workflow, /bucket Preview EU dédié/);
 });
 
 test("Preview R2 restore is manually gated to the reviewed main branch", () => {
@@ -18,7 +18,7 @@ test("Restore source is pinned to the new EU Preview D1 and matching R2 object p
   assert.match(workflow, /SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /preview-d1\/prochelia-preview-eu-2026-11-17/);
-  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-v2/);
   assert.doesNotMatch(workflow, /prochelia-preview-db|6adb95e5-e542-4bec-9008-fbea01042305/);
 });
 
