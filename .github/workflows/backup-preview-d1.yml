@@ -92,6 +92,9 @@ jobs:
           node-version: "22"
           package-manager-cache: false
 
+      - name: Checkout du dépôt pour accéder à la configuration D1 Preview
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - name: Exporter uniquement la D1 de préproduction
         shell: bash
         run: |
