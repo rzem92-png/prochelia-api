@@ -13,7 +13,7 @@ test("Preview R2 backup is manually gated to main and pinned to the reviewed EU 
   assert.ok(workflow.includes("PASS: Wrangler authenticated to the expected Cloudflare account."));
   assert.match(workflow, /wrangler\.preview-migrations\.jsonc/);
   assert.match(workflow, /prochelia-preview-eu-2026-11-17/);
-  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-v2/);
   assert.match(workflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
@@ -37,7 +37,7 @@ test("Preview R2 backup verifies both exact resources are EU before export", () 
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
   assert.match(workflow, /\.result\.uuid == \$id and \.result\.name == \$name and \.result\.jurisdiction == "eu"/);
-  assert.match(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /prochelia-preview-backups-eu-v2/);
   assert.match(workflow, /f2a79e9fa41566a8ec80fb24c02c60eb\.eu\.r2\.cloudflarestorage\.com/);
 });
 
@@ -57,4 +57,16 @@ test("Preview backup token assignments close the command substitution and quoted
   const lines = workflow.split("\n").filter(line => line.includes("token=" + String.fromCharCode(34) + "$(printf"));
   assert.equal(lines.length, 2);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
+});
+
+test("Dedicated Preview R2 EU bucket creation is manual, exact-name, EU-header gated and verifies jurisdiction", async () => {
+  const createWorkflow = await readFile(new URL("../.github/workflows/create-preview-r2-eu-bucket.yml", import.meta.url), "utf8");
+  assert.match(createWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(createWorkflow, /inputs\.confirmation == 'CREATE_PREVIEW_R2_EU_BUCKET'/);
+  assert.match(createWorkflow, /cf-r2-jurisdiction: eu/);
+  assert.match(createWorkflow, /locationHint.*weur/);
+  assert.match(createWorkflow, /prochelia-preview-backups-eu-v2/);
+  assert.match(createWorkflow, /\.result\.jurisdiction == "eu"/);
+  assert.match(createWorkflow, /refusing to create or alter anything/);
+  assert.doesNotMatch(createWorkflow, /wrangler.*deploy|d1 migrations apply|stripe/i);
 });
