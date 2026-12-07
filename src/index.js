@@ -3348,6 +3348,8 @@ async function organizationsRoute(request, env) {
 async function handle(request,env){
   try {
     const url=new URL(request.url);
+    // Enforce browser Origin before every mutating route, including the early organization bootstrap.
+    if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     if (url.pathname === '/api/organizations') return organizationsRoute(request, env);
     // Finance remains unavailable until every read/write/export path is tenant-scoped
     // and backed by a verified organization membership. Fail closed before auth helpers,
@@ -3355,7 +3357,6 @@ async function handle(request,env){
     if (url.pathname === '/api/finance' || url.pathname.startsWith('/api/finance/')) {
       return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
     }
-    if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
