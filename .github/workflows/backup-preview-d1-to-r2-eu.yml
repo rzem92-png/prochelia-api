@@ -1,6 +1,11 @@
 name: PROCHÉLIA — sauvegarde D1 preview chiffrée vers R2 EU
 
 on:
+  push:
+    branches:
+      - belybuz/fix-preview-backup-checkout-20261207
+    paths:
+      - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
   pull_request:
     paths:
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
@@ -20,7 +25,7 @@ concurrency:
 
 jobs:
   validate-workflow:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
