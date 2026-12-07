@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
-test("Restore dispatch names the dedicated EU Preview bucket, not the retired v2 bucket", () => {
+test("Restore dispatch names the dedicated EU Preview bucket", () => {
   assert.match(workflow, /bucket Preview EU dédié/);
-  assert.doesNotMatch(workflow, /bucket Preview EU dédié/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-v2/);
 });
 
 test("Preview R2 restore is manually gated to the reviewed main branch", () => {
