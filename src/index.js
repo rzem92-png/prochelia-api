@@ -139,13 +139,19 @@ async function verifyPassword(password, stored) {
   }
 }
 
-function getCookie(request, name) {
+export function getCookie(request, name) {
   const raw = request.headers.get('cookie') || '';
   for (const part of raw.split(';')) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
-    if (key === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (key !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      // A malformed cookie is an invalid credential, not an application error.
+      return null;
+    }
   }
   return null;
 }
