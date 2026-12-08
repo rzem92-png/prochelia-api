@@ -140,10 +140,10 @@ jobs:
           response="$(curl --silent --show-error --fail-with-body \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             -H "cf-r2-jurisdiction: eu" \
-            "https://api.cloudflare.com/client/v4/accounts/f2a79e9fa41566a8ec80fb24c02c60eb/r2/buckets/prochelia-preview-backups-eu-v2")"
+            "https://api.cloudflare.com/client/v4/accounts/f2a79e9fa41566a8ec80fb24c02c60eb/r2/buckets/prochelia-preview-backups-eu-locked")"
           printf '%s' "$response" | jq --exit-status '
             .success == true and
-            .result.name == "prochelia-preview-backups-eu-v2" and
+            .result.name == "prochelia-preview-backups-eu-locked" and
             .result.jurisdiction == "eu"
           ' >/dev/null || { echo "Exact BELYBUZ backup bucket is not verified in EU jurisdiction; refusing deployment."; exit 1; }
           echo "PASS: exact BELYBUZ Preview backup bucket is verified in EU jurisdiction."
