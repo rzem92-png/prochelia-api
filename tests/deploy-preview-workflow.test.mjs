@@ -92,5 +92,5 @@ test("NEXUS deployment refuses missing scoped credentials and never runs D1 SQL 
   assert.match(nexusWorkflow, /wrangler@4 deploy --config wrangler\.nexus-preview\.jsonc/);
   assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
   assert.match(nexusWorkflow, /APP_ENV.*preview/);
-  assert.match(nexusWorkflow, /prochelia-preview-backups-eu-locked/);
+  assert.match(nexusWorkflow, /belybuz-preview-backups-eu/);
 });
