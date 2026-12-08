@@ -15,8 +15,8 @@ test("Scheduled Preview backup checks out the repository before reading its migr
 test("Scheduled backup is pinned to the exact EU Preview D1 and rejects Production", () => {
   assert.match(workflow, /DB_NAME: prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /EXPECTED_DB|DB_ID/);
-  assert.match(workflow, /\.jurisdiction \\//);
+  assert.match(workflow, /DB_ID.*!=.*FORBIDDEN|DB_ID.*EXPECTED/);
+  assert.match(workflow, /\.jurisdiction\\s*\\/\\//);
   assert.match(workflow, /!= "eu"/);
   assert.doesNotMatch(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
