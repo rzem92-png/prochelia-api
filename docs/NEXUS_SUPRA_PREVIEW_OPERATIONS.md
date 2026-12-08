@@ -20,6 +20,14 @@ The Agent deliberately reports tenant isolation as `NOT_VERIFIED` and overall st
 
 Cloudflare read-only evidence queries the R2 List Buckets endpoint twice with explicit `cf-r2-jurisdiction: default` and `cf-r2-jurisdiction: eu` request headers. Each returned bucket is tagged with the exact request scope; `r2_eu_jurisdiction_ready` is true only when the EU-scoped request returns at least one bucket. A bucket name containing `eu` is never proof of EU jurisdiction. If either scoped response is malformed or unavailable, the Cloudflare evidence is degraded/unavailable rather than guessing.
 
+## First Preview account bootstrap
+
+The current Preview D1 contains zero user rows and zero organizations. A first organization cannot be created until the initial platform Gérante account exists.
+
+Before the first account is created, provision a one-time `BOOTSTRAP_TOKEN` secret on the API Preview Worker `prochelia-api-preview`. The Pages BFF routes `/api/auth/bootstrap` and `/api/organizations` to that API Preview Worker; only `/api/nexus-supra/*` is routed to the dedicated `belybuz-nexus-supra-preview` Worker. Then use the existing `POST /api/auth/bootstrap` route once with an operator-controlled request and the token in the Authorization header. The route creates the first active Gérante user only while the users table is empty; it cannot be reused afterwards. Do not send the token or the initial password through chat or a PR. Sign in with that account, then use `POST /api/organizations` to atomically create the first organization and OWNER membership.
+
+The bootstrap token is separate from the NEXUS read-only connector tokens. If it is not configured on `prochelia-api-preview`, the API returns `BOOTSTRAP_NOT_CONFIGURED` and no account is created. Keep the token out of the NEXUS Worker and out of the frontend bundle.
+
 ## Connector secrets — read-only only
 
 Set `NEXUS_CLOUDFLARE_READ_TOKEN` as a GitHub Actions Environment secret in the protected `nexus-supra-preview` environment before any authorized deployment; the same narrowly scoped token may also be installed as a Worker secret after deployment for read-only evidence collection. Set the other connector credentials as Worker secrets only after the Preview Worker exists. Do not commit secret values, put them in PR comments, or paste them into chat.
