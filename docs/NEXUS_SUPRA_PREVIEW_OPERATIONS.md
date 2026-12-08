@@ -28,6 +28,16 @@ Before the first account is created, provision a one-time `BOOTSTRAP_TOKEN` secr
 
 The bootstrap token is separate from the NEXUS read-only connector tokens. If it is not configured on `prochelia-api-preview`, the API returns `BOOTSTRAP_NOT_CONFIGURED` and no account is created. Keep the token out of the NEXUS Worker and out of the frontend bundle.
 
+## Pages BFF to dedicated NEXUS Worker binding
+
+The frontend Pages BFF exposes the browser path `/api/nexus-supra/*` and forwards it only through the dedicated `NEXUS_SUPRA` Service Binding, rewriting it to the Worker route `/agents/nexus-supra/*`. The BFF preserves the session cookie, organization selector, and browser Origin for the NEXUS Worker to revalidate. Missing or malformed binding returns 503; redirects are blocked; there is no global-fetch fallback.
+
+Pages Preview must have two distinct Service Bindings:
+- `PROCHELIA_API` → `prochelia-api-preview` (existing API Preview binding, fail_open=false).
+- `NEXUS_SUPRA` → `belybuz-nexus-supra-preview` (dedicated NEXUS Preview Worker, fail_open=false).
+
+The `NEXUS_SUPRA` binding cannot be completed until the dedicated Worker has been deployed through the guarded manual workflow. The last verified Cloudflare inventory did not contain that Worker, and the binding was not yet present. Do not point the binding at Production or at the general API Worker. Configure this binding in the Preview Pages environment only after the Worker exists, then run authenticated BFF-to-Worker smoke tests. Production Pages remains locked.
+
 ## Connector secrets — read-only only
 
 Set `NEXUS_CLOUDFLARE_READ_TOKEN` as a GitHub Actions Environment secret in the protected `nexus-supra-preview` environment for the read-only R2 jurisdiction preflight; it may also be installed as a Worker secret after deployment for evidence collection. Set `NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN` as a separate GitHub Actions Environment secret for the one-time Wrangler deployment. This deploy token must be restricted to the single BELYBUZ Cloudflare account and the minimum Workers Scripts deployment permissions required by Wrangler; it must not include Production D1/R2 data access, account administration, billing, DNS, or unrelated zones. Never reuse the read-only token as a deploy token. Set the other connector credentials as Worker secrets only after the Preview Worker exists. Do not commit secret values, put them in PR comments, or paste them into chat.
