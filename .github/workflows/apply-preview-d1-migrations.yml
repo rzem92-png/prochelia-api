@@ -346,6 +346,8 @@ jobs:
               "supra_approval_requests",
               "supra_approval_votes",
               "supra_approval_events",
+              "cyber_ip_blocks",
+              "cyber_security_events",
           ])
           actual_indexes=sorted(row["name"] for row in objects if row["type"] == "index")
           expected_triggers=sorted([
@@ -370,6 +372,8 @@ jobs:
               "idx_supra_approval_requests_tenant_resource",
               "idx_supra_approval_votes_request",
               "idx_supra_approval_events_request",
+              "idx_cyber_ip_blocks_active",
+              "idx_cyber_security_events_date",
           ])
           if (actual_migrations != expected_migrations or
               actual_tables != expected_tables or
