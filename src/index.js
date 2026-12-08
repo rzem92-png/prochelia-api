@@ -3182,6 +3182,7 @@ async function handleCommercialRecruitment(request,env){
 
 async function handle(request,env){
   try {
+    const url=new URL(request.url);
     // Finance remains unavailable until every read/write/export path is tenant-scoped
     // and backed by a verified organization membership. Fail closed before auth helpers,
     // D1 schema checks, aggregation, or mutation handlers can touch financial data.
@@ -3189,7 +3190,6 @@ async function handle(request,env){
       return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
     }
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
-    const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
