@@ -11,8 +11,11 @@ function validIp(value){
   const p=ip.split('.');
   return p.length===4 && p.every(x=>/^\d{1,3}$/.test(x) && Number(x)>=0 && Number(x)<=255);
 }
-async function digestIp(ip){
-  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip));
+async function digestIp(ip,env){
+  const secret=clean(env?.CYBER_SHIELD_HASH_KEY);
+  if(!secret) throw new Error('CYBER_SHIELD_HASH_KEY_NOT_CONFIGURED');
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const bytes=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(ip));
   return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 function clientIp(request){
@@ -28,6 +31,7 @@ async function writeEvent(env,type,ipHash,route,reason,actor,details={}){
 export async function handleCyberShieldRoute(request,env,auth){
   const url=new URL(request.url);
   if(url.pathname!=='/api/security/cyber-shield/blocks') return null;
+  if(env?.CYBER_SHIELD_ENABLED!=='true') return json({ok:false,error:'CYBER_SHIELD_DISABLED'},503);
   if(!auth?.user) return json({ok:false,error:'UNAUTHENTICATED'},401);
   if(auth.user.role!=='gerante') return json({ok:false,error:'FORBIDDEN'},403);
   if(!env?.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE'},503);
@@ -44,7 +48,7 @@ export async function handleCyberShieldRoute(request,env,auth){
     const reason=clean(body?.reason_code);
     if(!validIp(ip) || !Number.isInteger(minutes) || minutes<5 || minutes>1440 || !REASONS.has(reason))
       return json({ok:false,error:'INVALID_BLOCK_PARAMETERS',allowed_duration_minutes:'5..1440',allowed_reason_codes:[...REASONS]},400);
-    const ipHash=await digestIp(ip);
+    const ipHash=await digestIp(ip,env);
     const expiresAt=new Date(Date.now()+minutes*60000).toISOString();
     await env.DB.prepare(`INSERT INTO cyber_ip_blocks(ip_hash,reason_code,status,created_by,expires_at)
       VALUES(?,?,'ACTIVE',?,?)
@@ -58,7 +62,7 @@ export async function handleCyberShieldRoute(request,env,auth){
     const body=await request.json().catch(()=>null);
     const ip=clean(body?.ip);
     if(!validIp(ip)) return json({ok:false,error:'INVALID_IP'},400);
-    const ipHash=await digestIp(ip);
+    const ipHash=await digestIp(ip,env);
     await env.DB.prepare(`UPDATE cyber_ip_blocks SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP
       WHERE ip_hash=? AND status='ACTIVE'`).bind(ipHash).run();
     await writeEvent(env,'IP_BLOCK_REVOKED',ipHash,url.pathname,'ADMIN_UNBLOCK',auth.user.id);
@@ -67,7 +71,9 @@ export async function handleCyberShieldRoute(request,env,auth){
   return json({ok:false,error:'METHOD_NOT_ALLOWED'},405,{'allow':'GET, POST, DELETE'});
 }
 export async function enforceCyberShield(request,env){
-  if(!env?.DB) return {ok:true};
+  if(env?.CYBER_SHIELD_ENABLED!=='true') return {ok:true};
+  if(!env?.DB) return {ok:false,response:json({ok:false,error:'DATABASE_UNAVAILABLE'},503)};
+  if(!clean(env?.CYBER_SHIELD_HASH_KEY)) return {ok:false,response:json({ok:false,error:'CYBER_SHIELD_HASH_KEY_NOT_CONFIGURED'},503)};
   const ip=clientIp(request);
   // Without a trusted Cloudflare edge address, skip IP decisions rather than trust spoofable headers.
   if(!validIp(ip)) return {ok:true};
