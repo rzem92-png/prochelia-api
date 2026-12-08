@@ -295,7 +295,9 @@ test("NEXUS supervisor uses durable five-minute health and fifteen-minute eviden
 test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and daily request budgets", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
   assert.match(agent, /MAX_EVIDENCE_CALLS_PER_HOUR = 6/);
-  assert.match(agent, /MAX_EVIDENCE_CALLS_PER_DAY = 24/);
+  assert.match(agent, /MAX_EVIDENCE_CALLS_PER_DAY = 120/);
+  // 15-minute durable refreshes require 96 scheduled calls/day; 24 remain for operator-triggered reads.
+  assert.equal(4 * 24 + 24, 120);
   assert.match(agent, /async refreshEvidence\(\)/);
   assert.match(agent, /EVIDENCE_BUDGET_EXHAUSTED/);
   assert.match(agent, /await this\.refreshEvidence\(\)/);
