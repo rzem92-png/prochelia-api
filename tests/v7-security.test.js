@@ -78,42 +78,80 @@ test("audit actor is taken from authenticated session, not request body", async 
 });
 
 
-test("directory listing rejects anonymous and non-manager callers before database reads", async () => {
-  const requests=[];
-  const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async all(){return {results:[]};}};}}};
-  const unauth=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
+test("directory listing rejects anonymous callers and memberships without directory permission before directory queries", async () => {
+  const queries=[];
+  const env={DB:{prepare(sql){queries.push(sql);return {bind(){return this;},async all(){return {results:[]};},async first(){return null;}};}}};
+  const unauth=await directoryList(
+    new Request("https://example.test/api/clients"),env,"clients",async()=>null
+  );
   assert.equal(unauth.status,401);
-  const denied=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"client-1",role:"client"}}));
+  const denied=await directoryList(
+    new Request("https://example.test/api/clients"),env,"clients",
+    async()=>({user:{id:"client-1",role:"client"}}),
+    async()=>({ok:false,status:403,error:"ORGANIZATION_PERMISSION_DENIED"})
+  );
   assert.equal(denied.status,403);
-  assert.equal(requests.length,0);
+  assert.equal(queries.length,0);
 });
 
-test("directory listing validates offsets and returns a bounded pagination contract", async () => {
+test("directory listing validates offsets before tenant-scoped reads and returns bounded pagination", async () => {
   const rows=Array.from({length:101},(_,i)=>({id:"client-"+i}));
-  let boundValues;
-  const env={DB:{prepare(){return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
-  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  let boundValues, query;
+  const env={DB:{prepare(sql){query=sql;return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
+  const session=async()=>({user:{id:"owner-1",role:"client"}});
+  const tenant=async()=>({ok:true,tenant:{organization_id:"org-a"}});
+  const invalid=await directoryList(
+    new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",session,tenant
+  );
   assert.equal(invalid.status,400);
-  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const response=await directoryList(
+    new Request("https://example.test/api/clients"),env,"clients",session,tenant
+  );
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items.length,100);
   assert.equal(body.has_more,true);
   assert.equal(body.next_offset,100);
-  assert.deepEqual(boundValues,[101,0]);
-  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.deepEqual(boundValues,["org-a",101,0]);
+  assert.match(query,/JOIN organization_resource_links org_link/);
+  assert.match(query,/org_link\.resource_type = 'client'/);
+  const large=await directoryList(
+    new Request("https://example.test/api/clients?offset=50001"),env,"clients",session,tenant
+  );
   assert.equal(large.status,200);
-  assert.deepEqual(boundValues,[101,50001]);
+  assert.deepEqual(boundValues,["org-a",101,50001]);
 });
 
-test("intervenant directory returns the deterministic final-page contract", async () => {
-  let query;
-  const env={DB:{prepare(sql){query=sql;return {bind(){return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
+test("intervenant directory returns deterministic pagination and enforces active organization links", async () => {
+  let query, boundValues;
+  const env={DB:{prepare(sql){query=sql;return {bind(...values){boundValues=values;return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
+  const response=await directoryList(
+    new Request("https://example.test/api/intervenants"),
+    env,
+    "intervenants",
+    async()=>({user:{id:"owner-1",role:"client"}}),
+    async()=>({ok:true,tenant:{organization_id:"org-b"}})
+  );
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items[0].id,"provider-1");
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+  assert.match(query,/JOIN organization_resource_links org_link/);
+  assert.match(query,/org_link\.resource_type = 'intervenant'/);
+  assert.deepEqual(boundValues,["org-b",101,0]);
+});
+
+test("directory listing rejects unknown resource collections", async () => {
+  const env={DB:{prepare(){throw new Error("DB must not be queried");}}};
+  const response=await directoryList(
+    new Request("https://example.test/api/unknown"),
+    env,
+    "unknown",
+    async()=>({user:{id:"owner-1",role:"client"}}),
+    async()=>({ok:true,tenant:{organization_id:"org-a"}})
+  );
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"INVALID_DIRECTORY_KIND");
 });
