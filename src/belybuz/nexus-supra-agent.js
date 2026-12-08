@@ -10,7 +10,8 @@ const MAX_REASONING_OUTPUT_TOKENS = 512;
 const MAX_REASONING_CALLS_PER_HOUR = 3;
 const MAX_REASONING_CALLS_PER_DAY = 12;
 const MAX_EVIDENCE_CALLS_PER_HOUR = 6;
-const MAX_EVIDENCE_CALLS_PER_DAY = 24;
+// Four scheduled refreshes per hour × 24 hours = 96; reserve 24 calls for bounded operator reads.
+const MAX_EVIDENCE_CALLS_PER_DAY = 120;
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
