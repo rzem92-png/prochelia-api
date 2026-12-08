@@ -3,8 +3,8 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 
 const worker = exports.default;
-// Exercise the currently published stable branch Preview origin, not a stale deployment URL.
 const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
+const IMMUTABLE_ORIGIN = "https://201fac7e.prochelia.pages.dev";
 const tokenFor = (id) => `nexus-runtime-${id}-session-token`;
 
 function base64url(bytes) {
@@ -35,14 +35,14 @@ async function seedMember({ userId, organizationId }) {
   return token;
 }
 
-async function requestAgent({ token, organizationId }) {
+async function requestAgent({ token, organizationId, origin = ORIGIN }) {
   return worker.fetch(new Request(
     "https://belybuz.test/agents/nexus-supra/executive/status",
     {
       method: "GET",
       headers: {
         cookie: `prochelia_session=${token}`,
-        origin: ORIGIN,
+        origin,
         "x-belybuz-organization-id": organizationId
       }
     }
@@ -105,6 +105,25 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
 
     expect(await heartbeatCount("runtime-org-a")).toBe(2);
     expect(await heartbeatCount("runtime-org-b")).toBe(1);
+  });
+
+  it("accepts both configured Preview origins and rejects an unlisted origin", async () => {
+    const tokenC = await seedMember({ userId: "runtime-user-c", organizationId: "runtime-org-c" });
+
+    const immutableOrigin = await requestAgent({
+      token: tokenC,
+      organizationId: "runtime-org-c",
+      origin: IMMUTABLE_ORIGIN
+    });
+    expect(immutableOrigin.status, `immutable Preview origin response: ${await immutableOrigin.clone().text()}`).toBe(200);
+
+    const unlistedOrigin = await requestAgent({
+      token: tokenC,
+      organizationId: "runtime-org-c",
+      origin: "https://untrusted-origin.example"
+    });
+    expect(unlistedOrigin.status).toBe(403);
+    expect(await heartbeatCount("runtime-org-c")).toBe(1);
   });
 
   it("denies cross-tenant selectors and immediately blocks a revoked membership", async () => {
