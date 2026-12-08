@@ -204,10 +204,12 @@ test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub cre
 });
 
 
-test("NEXUS requires the exact Preview backup bucket to be in the EU jurisdiction", () => {
-  const name = "prochelia-preview-backups-eu-locked";
-  assert.deepEqual(assessPreviewBackupBucket([{ name }], []), { status: "WRONG_JURISDICTION", jurisdiction: "default" });
-  assert.deepEqual(assessPreviewBackupBucket([], [{ name }]), { status: "READY", jurisdiction: "eu" });
+test("NEXUS requires the new BELYBUZ Preview backup bucket to be in the EU jurisdiction", () => {
+  const oldMisleadingName = "prochelia-preview-backups-eu-locked";
+  const requiredName = "belybuz-preview-backups-eu";
+  assert.deepEqual(assessPreviewBackupBucket([{ name: oldMisleadingName }], []), { status: "MISSING", jurisdiction: null });
+  assert.deepEqual(assessPreviewBackupBucket([{ name: requiredName }], []), { status: "WRONG_JURISDICTION", jurisdiction: "default" });
+  assert.deepEqual(assessPreviewBackupBucket([], [{ name: requiredName }]), { status: "READY", jurisdiction: "eu" });
   assert.deepEqual(assessPreviewBackupBucket([{ name: "other" }], []), { status: "MISSING", jurisdiction: null });
 });
 
@@ -227,8 +229,11 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/r2/buckets")) {
       const jurisdiction = options.headers["cf-r2-jurisdiction"];
       payload = { result: { buckets: jurisdiction === "eu"
-        ? [{ name: "prochelia-preview-backups-eu-locked", creation_date: "2026-12-05T00:00:00Z" }]
-        : [{ name: "prochelia-preview-backups", creation_date: "2026-12-05T00:00:00Z" }]
+        ? [{ name: "belybuz-preview-backups-eu", creation_date: "2026-12-08T16:27:14Z" }]
+        : [
+            { name: "prochelia-preview-backups", creation_date: "2026-12-05T00:00:00Z" },
+            { name: "prochelia-preview-backups-eu-locked", creation_date: "2026-11-16T17:49:47Z" }
+          ]
       } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
@@ -246,10 +251,12 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   assert.equal(evidence.cloudflare.r2_buckets[0].name, "prochelia-preview-backups");
   assert.equal(evidence.cloudflare.r2_buckets[0].jurisdiction, "default");
   assert.equal(evidence.cloudflare.r2_buckets[1].name, "prochelia-preview-backups-eu-locked");
-  assert.equal(evidence.cloudflare.r2_buckets[1].jurisdiction, "eu");
+  assert.equal(evidence.cloudflare.r2_buckets[1].jurisdiction, "default");
+  assert.equal(evidence.cloudflare.r2_buckets[2].name, "belybuz-preview-backups-eu");
+  assert.equal(evidence.cloudflare.r2_buckets[2].jurisdiction, "eu");
   assert.equal(evidence.cloudflare.r2_eu_jurisdiction_ready, true);
   assert.deepEqual(evidence.cloudflare.r2_preview_backup_bucket, { status: "READY", jurisdiction: "eu" });
-  assert.deepEqual(evidence.cloudflare.r2_jurisdiction_inventory, { default_bucket_count: 1, eu_bucket_count: 1 });
+  assert.deepEqual(evidence.cloudflare.r2_jurisdiction_inventory, { default_bucket_count: 2, eu_bucket_count: 1 });
   assert.equal(evidence.cloudflare.r2_buckets[0].created_at, "2026-12-05T00:00:00Z");
   assert.deepEqual(calls.filter((call) => call.url.includes("/r2/buckets")).map((call) => call.r2Jurisdiction).sort(), ["default", "eu"]);
   assert.equal(evidence.stripe.status, "CONNECTED_TEST_READ_ONLY");
