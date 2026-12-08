@@ -11,6 +11,7 @@ on:
       - "tests/nexus-supra-agent.test.mjs"
       - "tests/market-readiness.test.mjs"
       - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "tests/deploy-preview-workflow.test.mjs"
       - "wrangler.nexus-preview.jsonc"
       - "wrangler.jsonc"
       - "vitest.nexus.config.mjs"
