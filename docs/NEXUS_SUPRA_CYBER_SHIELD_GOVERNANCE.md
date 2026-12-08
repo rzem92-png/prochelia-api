@@ -5,14 +5,14 @@ Défense technique de la plateforme contre brute force, credential stuffing, aut
 
 ## Ce qui est ajouté dans cette première tranche
 - Liste de blocage IP à durée limitée (5 minutes à 24 heures), réservée au rôle administrateur.
-- IP transformée en empreinte SHA-256 avant stockage ; aucune IP brute n'est conservée dans les tables du module.
+- IP transformée en empreinte HMAC-SHA-256 avec le secret CYBER_SHIELD_HASH_KEY ; aucune IP brute n'est conservée dans les tables du module.
 - Événements d'administration journalisés.
 - Contrôle d'accès basé uniquement sur CF-Connecting-IP, jamais sur X-Forwarded-For non fiable.
 - Pas de bannissement définitif ni de blocage automatique fondé sur la seule IP.
 - Migration D1 explicite : aucun schéma créé automatiquement par le middleware.
 
 ## Conditions d'exploitation
-1. Le Worker doit être servi derrière Cloudflare et le chemin d'entrée doit garantir l'authenticité de CF-Connecting-IP.
+1. Le Worker doit être servi derrière Cloudflare et le chemin d'entrée doit garantir l'authenticité de CF-Connecting-IP. Définir CYBER_SHIELD_ENABLED=true uniquement après migration et recette, et configurer CYBER_SHIELD_HASH_KEY comme secret fort.
 2. Appliquer la migration uniquement sur une base Preview/staging après sauvegarde et vérification.
 3. Tester IPv4/IPv6, absence d'en-tête fiable, IP partagée, expiration, révocation, contrôle RBAC, concurrence et comportement si D1 est indisponible.
 4. Ajouter ensuite les signaux comportementaux multi-facteurs, alertes, interface d'investigation, procédure de contestation et purge automatique.
@@ -29,7 +29,7 @@ Défense technique de la plateforme contre brute force, credential stuffing, aut
 - Blocage IP manuel : 5 minutes à 24 heures, avec motif et expiration.
 - Aucun blocage permanent IP.
 - Sanction de compte durable : revue humaine, preuve documentée, notification et voie de contestation.
-- Empreintes et événements : durée de conservation à fixer dans la politique de conservation avant production ; purge automatique obligatoire avant mise en service.
+- Empreintes et événements : durée de conservation à fixer dans la politique de conservation avant production ; purge automatique obligatoire avant mise en service. La rotation de CYBER_SHIELD_HASH_KEY doit être planifiée, car elle invalide les empreintes existantes.
 
 ## Statut
 Préproduction uniquement. Le code n'est pas une validation juridique, une certification, ni une preuve de conformité. Aucun déploiement, merge ou activation en production n'est autorisé par ce changement.
