@@ -133,3 +133,56 @@ test("only an active OWNER membership grants the dedicated NEXUS execution permi
   assert.equal(finance.status, 403);
   assert.equal(finance.error, "ORGANIZATION_PERMISSION_DENIED");
 });
+
+
+test("a valid membership in organization A never authorizes organization B", async () => {
+  const memberships = new Map([
+    ["user-a:org-a", {
+      membership_id: "membership-a",
+      organization_id: "org-a",
+      organization_role: "OWNER"
+    }]
+  ]);
+  const queries = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(userId, organizationId) {
+          queries.push({ sql, userId, organizationId });
+          return {
+            async first() {
+              return memberships.get(`${userId}:${organizationId}`) || null;
+            }
+          };
+        }
+      };
+    }
+  };
+
+  const orgARequest = new Request("https://example.test/api/private", {
+    headers: { [ORGANIZATION_HEADER]: "org-a" }
+  });
+  const orgBRequest = new Request("https://example.test/api/private", {
+    headers: { [ORGANIZATION_HEADER]: "org-b" }
+  });
+
+  const orgA = await resolveTenantContext(
+    orgARequest, db, { id: "user-a", role: "ADMIN" }, "nexus:execute"
+  );
+  const orgB = await resolveTenantContext(
+    orgBRequest, db, { id: "user-a", role: "ADMIN" }, "nexus:execute"
+  );
+
+  assert.equal(orgA.ok, true);
+  assert.equal(orgA.tenant.organization_id, "org-a");
+  assert.equal(orgB.ok, false);
+  assert.equal(orgB.status, 403);
+  assert.equal(orgB.error, "ORGANIZATION_MEMBERSHIP_REQUIRED");
+  assert.deepEqual(
+    queries.map(({ userId, organizationId }) => [userId, organizationId]),
+    [["user-a", "org-a"], ["user-a", "org-b"]]
+  );
+  assert.ok(queries.every(({ sql }) =>
+    sql.includes("om.user_id = ?") && sql.includes("om.organization_id = ?")
+  ));
+});

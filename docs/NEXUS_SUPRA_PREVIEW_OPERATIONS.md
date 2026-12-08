@@ -14,7 +14,7 @@ Once deployed, the Durable Agent schedules:
 - supervisor heartbeat every 300 seconds (5 minutes);
 - evidence refresh every 900 seconds (15 minutes).
 
-Reasoning is bounded to 3 model calls per hour and 12 per day. Evidence refresh is bounded to 6 calls per hour and 24 per day. These are scheduled checks, not continuous real-time human monitoring.
+Reasoning is bounded to 3 model calls per hour and 12 per day. Evidence refresh is bounded to 6 calls per hour and 120 per day (96 scheduled refreshes plus 24 reserved operator reads). These are scheduled checks, not continuous real-time human monitoring.
 
 The Agent deliberately reports tenant isolation as `NOT_VERIFIED` and overall status as `DEGRADED` until a separate release acceptance proves the deployed runtime. Passing CI alone must never flip this gate.
 
@@ -28,14 +28,25 @@ Before the first account is created, provision a one-time `BOOTSTRAP_TOKEN` secr
 
 The bootstrap token is separate from the NEXUS read-only connector tokens. If it is not configured on `prochelia-api-preview`, the API returns `BOOTSTRAP_NOT_CONFIGURED` and no account is created. Keep the token out of the NEXUS Worker and out of the frontend bundle.
 
+## Pages BFF to dedicated NEXUS Worker binding
+
+The frontend Pages BFF exposes the browser path `/api/nexus-supra/*` and forwards it only through the dedicated `NEXUS_SUPRA` Service Binding, rewriting it to the Worker route `/agents/nexus-supra/*`. The BFF preserves the session cookie, organization selector, and browser Origin for the NEXUS Worker to revalidate. Missing or malformed binding returns 503; redirects are blocked; there is no global-fetch fallback.
+
+Pages Preview must have two distinct Service Bindings:
+- `PROCHELIA_API` → `prochelia-api-preview` (existing API Preview binding, fail_open=false).
+- `NEXUS_SUPRA` → `belybuz-nexus-supra-preview` (dedicated NEXUS Preview Worker, fail_open=false).
+
+The `NEXUS_SUPRA` binding cannot be completed until the dedicated Worker has been deployed through the guarded manual workflow. The last verified Cloudflare inventory did not contain that Worker, and the binding was not yet present. Do not point the binding at Production or at the general API Worker. Configure this binding in the Preview Pages environment only after the Worker exists, then run authenticated BFF-to-Worker smoke tests. Production Pages remains locked.
+
 ## Connector secrets — read-only only
 
-Set `NEXUS_CLOUDFLARE_READ_TOKEN` as a GitHub Actions Environment secret in the protected `nexus-supra-preview` environment before any authorized deployment; the same narrowly scoped token may also be installed as a Worker secret after deployment for read-only evidence collection. Set the other connector credentials as Worker secrets only after the Preview Worker exists. Do not commit secret values, put them in PR comments, or paste them into chat.
+Set `NEXUS_CLOUDFLARE_READ_TOKEN` as a GitHub Actions Environment secret in the protected `nexus-supra-preview` environment for the read-only R2 jurisdiction preflight; it may also be installed as a Worker secret after deployment for evidence collection. Set `NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN` as a separate GitHub Actions Environment secret for the one-time Wrangler deployment. This deploy token must be restricted to the single BELYBUZ Cloudflare account and the minimum Workers Scripts deployment permissions required by Wrangler; it must not include Production D1/R2 data access, account administration, billing, DNS, or unrelated zones. Never reuse the read-only token as a deploy token. Set the other connector credentials as Worker secrets only after the Preview Worker exists. Do not commit secret values, put them in PR comments, or paste them into chat.
 
 | Worker secret / variable | Purpose | Minimum authority |
 |---|---|---|
 | `NEXUS_GITHUB_READ_TOKEN` | Read open pull requests and recent Actions runs from `rzem92-png/prochelia-api` and `rzem92-png/-prochelia` | Read-only repository metadata / pull requests and Actions read; no contents write, issues write, workflow write, administration, or deployment |
-| `NEXUS_CLOUDFLARE_READ_TOKEN` | List Workers scripts, D1 databases, and R2 buckets; the NEXUS Preview deployment workflow also uses it for a read-only exact-bucket jurisdiction preflight | Read-only Workers Scripts, D1, and R2 permissions for the single BELYBUZ account |
+| `NEXUS_CLOUDFLARE_READ_TOKEN` | Read-only evidence collection and exact R2 EU jurisdiction preflight | Read-only Workers Scripts, D1, and R2 permissions for the single BELYBUZ account |
+| `NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN` | Deploy only `belybuz-nexus-supra-preview` from the protected manual workflow | Separate deployment token scoped to the single BELYBUZ account and minimum Workers Scripts deployment permissions; no billing, DNS, unrelated zones, Production data access, or account administration |
 | `NEXUS_CLOUDFLARE_ACCOUNT_ID` | Account identifier paired with the read-only Cloudflare token | Identifier, not a credential |
 | `NEXUS_STRIPE_TEST_READ_KEY` | Read the Stripe account context | Restricted TEST key only (`rk_test_`) with read access to the required account endpoint; never a secret key, live key, write permission, transfer, payout, refund, or payment capability |
 
@@ -43,7 +54,7 @@ If any connector secret is absent or rejected, its status remains `NOT_CONNECTED
 
 ## Preview release sequence
 
-1. Review and integrate the clean dependency chain in order: #870 → #871 → #872 → #873 → #874 → #875. Do not merge a dependent branch independently.
+1. Review and integrate the clean dependency chain in order: #870 → #871 → #872 → #873 → #874 → #875 → #876 → #877 → #879 → #880 → #884 → #885 → #886 → #887. Do not merge a dependent branch independently. #878 is closed as a duplicate; its Origin guard is included in #876.
 2. Confirm exact-head V7, Worker build, NEXUS Agent unit tests, two-tenant Workers runtime acceptance, and the NEXUS Worker dry-run.
 3. Verify that the Preview backup/restore evidence is current and the D1 Preview still matches the expected ID and EU jurisdiction.
 4. Before deployment, the workflow requires `NEXUS_CLOUDFLARE_READ_TOKEN` and performs a read-only GET of the exact bucket `prochelia-preview-backups-eu-locked` with `cf-r2-jurisdiction: eu`; it refuses deployment unless Cloudflare returns that exact bucket with `jurisdiction=eu`. This check does not itself prove a backup/restore test. Record and review the separate encrypted Preview backup-and-restore evidence before authorizing deployment.
