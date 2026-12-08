@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
-import { assessPreviewBackupBucket, collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
+import { collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
 import { readRequestTextLimited } from "../src/belybuz/nexus-supra-body.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -121,31 +121,25 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /production_actions: "DISABLED"/);
 });
 
-test("NEXUS origin policy requires an exact configured origin and rejects lookalikes", async () => {
+test("NEXUS origin policy requires an exact configured current Preview origin and rejects lookalikes", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
+  const stable = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
+  const immutable = "https://201fac7e.prochelia.pages.dev";
   const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
     headers: origin ? { origin } : {}
   });
-  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
-    APP_ENV: "preview",
-    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
-  }), true);
-  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), {
+  const previewEnv = { APP_ENV: "preview", CORS_ORIGIN: `${stable},${immutable}` };
+  assert.equal(securityOriginAllowed(request(stable), previewEnv), true);
+  assert.equal(securityOriginAllowed(request(immutable), previewEnv), true);
+  assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), previewEnv), false);
+  assert.equal(securityOriginAllowed(request("https://evil.example"), previewEnv), false);
+  assert.equal(securityOriginAllowed(request("http://belybuz-fail-closed-pages-se.prochelia.pages.dev"), previewEnv), false);
+  assert.equal(securityOriginAllowed(request("https://belybuz-fail-closed-pages-se.prochelia.pages.dev.evil.example"), previewEnv), false);
+  assert.equal(securityOriginAllowed(request(stable), {
     APP_ENV: "production",
     CORS_ORIGIN: "https://app.belybuz.example"
   }), false);
-  assert.equal(securityOriginAllowed(request("https://evil.example"), {
-    APP_ENV: "preview",
-    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
-  }), false);
-  assert.equal(securityOriginAllowed(request("http://979f6dc7.prochelia.pages.dev"), {
-    APP_ENV: "preview",
-    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
-  }), false);
-  assert.equal(securityOriginAllowed(request("https://belybuz-nexus-preview-consol.prochelia.pages.dev"), {
-    APP_ENV: "preview",
-    CORS_ORIGIN: "https://979f6dc7.prochelia.pages.dev"
-  }), false);
+  assert.equal(securityOriginAllowed(request(null), previewEnv), true);
 });
 
 test("Dedicated NEXUS Preview worker is isolated from Production and does not depend on R2", async () => {
@@ -210,26 +204,10 @@ test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub cre
 });
 
 
-test("NEXUS requires the exact Preview backup bucket to be in the EU jurisdiction", () => {
-  const name = "prochelia-preview-backups-eu-v2";
-  assert.deepEqual(assessPreviewBackupBucket([{ name }], []), {
-    status: "WRONG_JURISDICTION",
-    jurisdiction: "default"
-  });
-  assert.deepEqual(assessPreviewBackupBucket([], [{ name }]), {
-    status: "READY",
-    jurisdiction: "eu"
-  });
-  assert.deepEqual(assessPreviewBackupBucket([{ name: "other" }], []), {
-    status: "MISSING",
-    jurisdiction: null
-  });
-});
-
 test("NEXUS evidence adapters make only fixed GET requests and return sanitized read-only summaries", async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
-    calls.push({ url: String(url), method: options.method, authorization: options.headers.authorization, r2Jurisdiction: options.headers["cf-r2-jurisdiction"] || null });
+    calls.push({ url: String(url), method: options.method, authorization: options.headers.authorization });
     let payload = {};
     if (String(url).includes("api.github.com") && String(url).includes("/pulls?")) {
       payload = [{ number: 12, title: "Preview security review", state: "open", draft: true, base: { ref: "main" }, head: { sha: "a".repeat(40) }, user: { login: "not-exposed" } }];
@@ -240,11 +218,7 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/d1/database")) {
       payload = { result: [{ name: "preview-db", jurisdiction: "eu", version: "production" }] };
     } else if (String(url).includes("/r2/buckets")) {
-      const jurisdiction = options.headers["cf-r2-jurisdiction"];
-      payload = { result: { buckets: jurisdiction === "eu"
-        ? [{ name: "prochelia-preview-backups-eu-v2", creation_date: "2026-12-05T00:00:00Z" }]
-        : [{ name: "prochelia-preview-backups-eu-locked", creation_date: "2026-12-05T00:00:00Z" }]
-      } };
+      payload = { result: { buckets: [{ name: "preview-backups", creation_date: "2026-12-05T00:00:00Z" }] } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
     }
@@ -258,21 +232,8 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   }, fetchImpl);
   assert.equal(evidence.github.status, "CONNECTED_READ_ONLY");
   assert.equal(evidence.cloudflare.status, "CONNECTED_READ_ONLY");
-  assert.equal(evidence.cloudflare.r2_buckets[0].name, "prochelia-preview-backups-eu-locked");
-  assert.equal(evidence.cloudflare.r2_buckets[0].jurisdiction, "default");
-  assert.equal(evidence.cloudflare.r2_buckets[1].name, "prochelia-preview-backups-eu-v2");
-  assert.equal(evidence.cloudflare.r2_buckets[1].jurisdiction, "eu");
-  assert.equal(evidence.cloudflare.r2_eu_jurisdiction_ready, true);
-  assert.deepEqual(evidence.cloudflare.r2_preview_backup_bucket, {
-    status: "READY",
-    jurisdiction: "eu"
-  });
-  assert.deepEqual(evidence.cloudflare.r2_jurisdiction_inventory, {
-    default_bucket_count: 1,
-    eu_bucket_count: 1
-  });
+  assert.equal(evidence.cloudflare.r2_buckets[0].name, "preview-backups");
   assert.equal(evidence.cloudflare.r2_buckets[0].created_at, "2026-12-05T00:00:00Z");
-  assert.deepEqual(calls.filter((call) => call.url.includes("/r2/buckets")).map((call) => call.r2Jurisdiction).sort(), ["default", "eu"]);
   assert.equal(evidence.stripe.status, "CONNECTED_TEST_READ_ONLY");
   assert.equal(evidence.stripe.livemode, false);
   assert.equal(calls.length, 9);

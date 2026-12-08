@@ -3,7 +3,8 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 
 const worker = exports.default;
-const ORIGIN = "https://979f6dc7.prochelia.pages.dev";
+// Exercise the currently published stable branch Preview origin, not a stale deployment URL.
+const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
 const tokenFor = (id) => `nexus-runtime-${id}-session-token`;
 
 function base64url(bytes) {
