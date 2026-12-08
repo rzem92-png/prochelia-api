@@ -38,9 +38,10 @@ export async function handleCyberShieldRoute(request,env,auth){
   if(!auth?.user) return json({ok:false,error:'UNAUTHENTICATED'},401);
   if(auth.user.role!=='gerante') return json({ok:false,error:'FORBIDDEN'},403);
   if(!env?.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE'},503);
+  if(!clean(env?.CYBER_SHIELD_HASH_KEY)) return json({ok:false,error:'CYBER_SHIELD_HASH_KEY_NOT_CONFIGURED'},503);
   if(request.method==='GET'){
     const rows=await env.DB.prepare(`SELECT ip_hash,reason_code,status,created_at,expires_at,revoked_at
-      FROM cyber_ip_blocks WHERE status='ACTIVE' AND expires_at>CURRENT_TIMESTAMP
+      FROM cyber_ip_blocks WHERE status='ACTIVE' AND datetime(expires_at)>CURRENT_TIMESTAMP
       ORDER BY created_at DESC LIMIT 200`).all();
     return json({ok:true,blocks:rows.results||[],ip_values:'NEVER_STORED',version:'CYBER-SHIELD-0.1'});
   }
@@ -51,8 +52,9 @@ export async function handleCyberShieldRoute(request,env,auth){
     const reason=clean(body?.reason_code);
     if(!validIp(ip) || !Number.isInteger(minutes) || minutes<5 || minutes>1440 || !REASONS.has(reason))
       return json({ok:false,error:'INVALID_BLOCK_PARAMETERS',allowed_duration_minutes:'5..1440',allowed_reason_codes:[...REASONS]},400);
-    if(ip===clientIp(request)) return json({ok:false,error:'SELF_BLOCK_FORBIDDEN'},409);
     const ipHash=await digestIp(ip,env);
+    const currentIp=clientIp(request);
+    if(validIp(currentIp) && ipHash===await digestIp(currentIp,env)) return json({ok:false,error:'SELF_BLOCK_FORBIDDEN'},409);
     const expiresAt=new Date(Date.now()+minutes*60000).toISOString();
     await env.DB.prepare(`INSERT INTO cyber_ip_blocks(ip_hash,reason_code,status,created_by,expires_at)
       VALUES(?,?,'ACTIVE',?,?)
@@ -84,7 +86,7 @@ export async function enforceCyberShield(request,env){
   if(!validIp(ip)) return {ok:true};
   const ipHash=await digestIp(ip,env);
   const block=await env.DB.prepare(`SELECT reason_code,expires_at FROM cyber_ip_blocks
-    WHERE ip_hash=? AND status='ACTIVE' AND expires_at>CURRENT_TIMESTAMP LIMIT 1`).bind(ipHash).first();
+    WHERE ip_hash=? AND status='ACTIVE' AND datetime(expires_at)>CURRENT_TIMESTAMP LIMIT 1`).bind(ipHash).first();
   if(!block) return {ok:true};
   const retry=Math.max(1,Math.ceil((Date.parse(block.expires_at)-Date.now())/1000));
   return {ok:false,response:json({ok:false,error:'IP_TEMPORARILY_BLOCKED',reason_code:block.reason_code,retry_after_seconds:retry},403,{'retry-after':String(retry)})};
