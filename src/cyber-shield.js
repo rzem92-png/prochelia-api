@@ -7,7 +7,10 @@ function clean(v){ return typeof v==='string' ? v.trim() : ''; }
 function validIp(value){
   const ip=clean(value);
   if(ip.length>45 || !ip) return false;
-  if(ip.includes(':')) return /^[0-9a-fA-F:]+$/.test(ip) && (ip.match(/:/g)||[]).length>=2;
+  if(ip.includes(':')){
+    try { new URL('http://['+ip+']/'); return /^[0-9a-fA-F:]+$/.test(ip); }
+    catch { return false; }
+  }
   const p=ip.split('.');
   return p.length===4 && p.every(x=>/^\d{1,3}$/.test(x) && Number(x)>=0 && Number(x)<=255);
 }
@@ -48,6 +51,7 @@ export async function handleCyberShieldRoute(request,env,auth){
     const reason=clean(body?.reason_code);
     if(!validIp(ip) || !Number.isInteger(minutes) || minutes<5 || minutes>1440 || !REASONS.has(reason))
       return json({ok:false,error:'INVALID_BLOCK_PARAMETERS',allowed_duration_minutes:'5..1440',allowed_reason_codes:[...REASONS]},400);
+    if(ip===clientIp(request)) return json({ok:false,error:'SELF_BLOCK_FORBIDDEN'},409);
     const ipHash=await digestIp(ip,env);
     const expiresAt=new Date(Date.now()+minutes*60000).toISOString();
     await env.DB.prepare(`INSERT INTO cyber_ip_blocks(ip_hash,reason_code,status,created_by,expires_at)
@@ -71,13 +75,14 @@ export async function handleCyberShieldRoute(request,env,auth){
   return json({ok:false,error:'METHOD_NOT_ALLOWED'},405,{'allow':'GET, POST, DELETE'});
 }
 export async function enforceCyberShield(request,env){
+  if(new URL(request.url).pathname==='/api/security/cyber-shield/blocks') return {ok:true};
   if(env?.CYBER_SHIELD_ENABLED!=='true') return {ok:true};
   if(!env?.DB) return {ok:false,response:json({ok:false,error:'DATABASE_UNAVAILABLE'},503)};
   if(!clean(env?.CYBER_SHIELD_HASH_KEY)) return {ok:false,response:json({ok:false,error:'CYBER_SHIELD_HASH_KEY_NOT_CONFIGURED'},503)};
   const ip=clientIp(request);
   // Without a trusted Cloudflare edge address, skip IP decisions rather than trust spoofable headers.
   if(!validIp(ip)) return {ok:true};
-  const ipHash=await digestIp(ip);
+  const ipHash=await digestIp(ip,env);
   const block=await env.DB.prepare(`SELECT reason_code,expires_at FROM cyber_ip_blocks
     WHERE ip_hash=? AND status='ACTIVE' AND expires_at>CURRENT_TIMESTAMP LIMIT 1`).bind(ipHash).first();
   if(!block) return {ok:true};
