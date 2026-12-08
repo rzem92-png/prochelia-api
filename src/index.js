@@ -1497,8 +1497,25 @@ async function copilotRecommend(env, input) {
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
 }
 
+export function canCreateOperationalCase(role) {
+  // Until operational cases carry a verified organization scope and each
+  // referenced resource is checked against that organization, only the
+  // platform-level manager may create a global operational case.
+  return String(role || '').toLowerCase() === 'gerante';
+}
+
 async function createOperationalCase(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
+  const auth = await getSessionUser(request, env);
+  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!canCreateOperationalCase(auth.user.role)) {
+    return json({
+      ok:false,
+      error:'TENANT_SCOPE_REQUIRED',
+      version:VERSION,
+      write_enabled:false,
+      message:'La création de dossiers opérationnels pour les organisations reste suspendue jusqu’à la vérification du périmètre organisationnel et des ressources associées.'
+    },503,{'cache-control':'no-store'});
+  }
   const body=await readJson(request)||{};
   const caseType=clean(body.case_type); if(!caseType)return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   const phase=String(await getSetting(env,'project_phase','TEST')).toUpperCase();
