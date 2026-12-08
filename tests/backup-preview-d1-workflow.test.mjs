@@ -16,7 +16,7 @@ test("Scheduled backup is pinned to the exact EU Preview D1 and rejects Producti
   assert.match(workflow, /DB_NAME: prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /match_count.*!=.*"1"/);
-  assert.match(workflow, /\.jurisdiction\\s*\\/\\//);
+  assert.ok(workflow.includes('.jurisdiction // ""'));
   assert.match(workflow, /!= "eu"/);
   assert.doesNotMatch(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
