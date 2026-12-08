@@ -42,7 +42,8 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0019_backup_verifications.sql",
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
-    "0022_supra_persisted_approvals.sql"
+    "0022_supra_persisted_approvals.sql",
+    "0023_nexus_cyber_shield.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -79,6 +80,9 @@ test("Preview post-migration verification checks identity, mission-security and 
     "idx_supra_audit_events_created_at",
     "idx_supra_audit_events_actor",
     "0022_supra_persisted_approvals.sql",
+    "0023_nexus_cyber_shield.sql",
+    "cyber_ip_blocks", "cyber_security_events",
+    "idx_cyber_ip_blocks_active", "idx_cyber_security_events_date",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "idx_supra_approval_requests_status_expiry", "idx_supra_approval_requests_tenant_resource",
     "idx_supra_approval_votes_request", "idx_supra_approval_events_request",
@@ -89,11 +93,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 23-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the exact 24-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 23/);
+  assert.match(workflow, /len\(local\) != 24/);
   assert.match(workflow, /remote == local/);
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
@@ -134,7 +138,7 @@ test("Preview migration refuses to export D1 unless R2 bucket jurisdiction is ve
 
 
 test("Preview migration workflow pins the exact reviewed migration source commit", () => {
-  assert.match(workflow, /ref: 1fc258c9c8d25e5e7b89241504218bf102afbf27/);
+  assert.match(workflow, /ref: 043c368576cfe2cbca49a2cf7ded4a922b65a4ed/);
   assert.doesNotMatch(workflow, /ref: integration\/nexus-supra-core-preview-2026-11-16/);
   assert.match(workflow, /0021_supra_audit_events\.sql/);
   assert.match(workflow, /0022_supra_persisted_approvals\.sql/);

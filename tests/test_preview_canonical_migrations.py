@@ -27,6 +27,7 @@ EXPECTED = [
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
+    "0023_nexus_cyber_shield.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
