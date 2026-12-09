@@ -211,7 +211,7 @@ test("NEXUS sensitive-input guard rejects email, French phone, Stripe/GitHub cre
 
 
 test("NEXUS requires the exact Preview backup bucket to be in the EU jurisdiction", () => {
-  const name = "prochelia-preview-backups-eu-v2";
+  const name = "belybuz-preview-backups-eu";
   assert.deepEqual(assessPreviewBackupBucket([{ name }], []), {
     status: "WRONG_JURISDICTION",
     jurisdiction: "default"
@@ -242,8 +242,8 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
     } else if (String(url).includes("/r2/buckets")) {
       const jurisdiction = options.headers["cf-r2-jurisdiction"];
       payload = { result: { buckets: jurisdiction === "eu"
-        ? [{ name: "prochelia-preview-backups-eu-v2", creation_date: "2026-12-05T00:00:00Z" }]
-        : [{ name: "prochelia-preview-backups-eu-locked", creation_date: "2026-12-05T00:00:00Z" }]
+        ? [{ name: "belybuz-preview-backups-eu", creation_date: "2026-12-05T00:00:00Z" }]
+        : [{ name: "belybuz-preview-backups-eu", creation_date: "2026-12-05T00:00:00Z" }]
       } };
     } else if (String(url).includes("api.stripe.com")) {
       payload = { livemode: false, country: "FR", default_currency: "eur", id: "acct_must_not_leak" };
@@ -258,9 +258,9 @@ test("NEXUS evidence adapters make only fixed GET requests and return sanitized 
   }, fetchImpl);
   assert.equal(evidence.github.status, "CONNECTED_READ_ONLY");
   assert.equal(evidence.cloudflare.status, "CONNECTED_READ_ONLY");
-  assert.equal(evidence.cloudflare.r2_buckets[0].name, "prochelia-preview-backups-eu-locked");
+  assert.equal(evidence.cloudflare.r2_buckets[0].name, "belybuz-preview-backups-eu");
   assert.equal(evidence.cloudflare.r2_buckets[0].jurisdiction, "default");
-  assert.equal(evidence.cloudflare.r2_buckets[1].name, "prochelia-preview-backups-eu-v2");
+  assert.equal(evidence.cloudflare.r2_buckets[1].name, "belybuz-preview-backups-eu");
   assert.equal(evidence.cloudflare.r2_buckets[1].jurisdiction, "eu");
   assert.equal(evidence.cloudflare.r2_eu_jurisdiction_ready, true);
   assert.deepEqual(evidence.cloudflare.r2_preview_backup_bucket, {
