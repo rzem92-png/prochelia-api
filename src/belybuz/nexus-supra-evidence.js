@@ -9,7 +9,7 @@ function unavailable(reason) {
 }
 
 const MAX_EVIDENCE_RESPONSE_BYTES = 256 * 1024;
-const REQUIRED_PREVIEW_BACKUP_BUCKET = "prochelia-preview-backups-eu-v2";
+const REQUIRED_PREVIEW_BACKUP_BUCKET = "belybuz-preview-backups-eu";
 
 export function assessPreviewBackupBucket(defaultBuckets, euBuckets) {
   const inDefault = Array.isArray(defaultBuckets)
