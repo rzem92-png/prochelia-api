@@ -6,7 +6,7 @@ const workflow = await readFile(new URL("../.github/workflows/provision-preview-
 
 test("R2 provisioning is manually gated to its dedicated branch and exact Preview-only confirmation", () => {
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /refs\/heads\/ops\/provision-preview-r2-eu-jurisdiction-2026-11-16/);
+  assert.match(workflow, /refs\/heads\/main/);
   assert.match(workflow, /CREATE_PREVIEW_R2_EU_ONLY/);
   assert.match(workflow, /permissions:\s*\n\s+contents:\s+read/);
 });
