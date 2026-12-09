@@ -1,0 +1,51 @@
+{
+  "name": "belybuz-nexus-supra-preview",
+  "main": "src/nexus-entry.js",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "prochelia-preview-eu-2026-11-17",
+      "database_id": "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NexusSupra",
+        "class_name": "NexusSupraAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "NexusSupraAgent"
+      ]
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "0 * * * *"
+    ]
+  },
+  "workers_dev": true,
+  "vars": {
+    "APP_ENV": "preview",
+    "CORS_ORIGIN": "https://979f6dc7.prochelia.pages.dev",
+    "NEXUS_CLOUDFLARE_ACCOUNT_ID": "f2a79e9fa41566a8ec80fb24c02c60eb"
+  },
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  }
+}
