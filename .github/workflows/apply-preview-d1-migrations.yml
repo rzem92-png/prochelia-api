@@ -300,10 +300,27 @@ jobs:
               "idx_org_resource_links_org",
           }
           object_names = {row["name"] for row in objects}
+          # Exact snapshot of the reviewed 0000-0023 Preview schema, excluding
+          # Cloudflare's internal _cf_KV table. This is a drift fingerprint,
+          # not a cryptographic security control.
+          schema_inventory = sorted(
+              f'{row["type"]}:{row["name"]}'
+              for row in objects
+              if row["name"] != "_cf_KV" and not row["name"].startswith("sqlite_")
+          )
+          fingerprint = 2166136261
+          for char in "\\n".join(schema_inventory):
+              fingerprint ^= ord(char)
+              fingerprint = (fingerprint * 16777619) & 0xffffffff
+          reviewed_prefix_schema_matches = (
+              len(schema_inventory) == 170 and fingerprint == 0xb1732105
+          )
           if not remote and not non_internal:
               print("PASS: new EU Preview D1 is empty; all 25 canonical migrations are pending.")
-          elif registry_present and remote == reviewed_prefix and required_prefix_objects <= object_names:
-              print("PASS: exact reviewed 24-entry canonical prefix 0000-0023 and tenant schema verified; only 0024 is pending.")
+          elif (registry_present and remote == reviewed_prefix
+                and required_prefix_objects <= object_names
+                and reviewed_prefix_schema_matches):
+              print("PASS: exact reviewed 24-entry canonical prefix 0000-0023 and exact 170-object schema inventory verified; only 0024 is pending.")
           elif registry_present and remote == local:
               print("PASS: exact 25-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
