@@ -48,6 +48,11 @@ test("Preview deploy runs the complete security suite and dry-run before the onl
   assert.match(workflow, /tests\/cyber-shield\.test\.mjs/);
   assert.match(workflow, /--dry-run/);
   assert.match(workflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
+  assert.match(workflow, /Verify deployed Preview Worker bindings from Cloudflare API/);
+  assert.match(workflow, /workers\/scripts\/prochelia-api-preview\/settings/);
+  assert.match(workflow, /BACKUP_BUCKET.*belybuz-preview-backups-eu/s);
+  assert.match(workflow, /database_id == "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"/);
+  assert.match(workflow, /jurisdiction == "eu"/);
   assert.match(workflow, /node scripts\/generate-preview-wrangler-config\.mjs/);
   assert.doesNotMatch(workflow, /d1 migrations apply/);
 });
