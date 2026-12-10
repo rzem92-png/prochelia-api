@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {finalHardeningSchemaReady} from '../src/final-hardening-schema-readiness.js';
+const required=["table:system_config_checks","index:idx_system_config_checks_code","table:idempotency_records","table:background_jobs","index:idx_background_jobs_ready","table:security_rate_limits","table:integration_registry"];
+function mock({missing=[],throws=false}={}){return {prepare(){return {async all(){if(throws)throw Error('D1');return {results:required.filter(x=>!missing.includes(x)).map(x=>{const [type,name]=x.split(':');return {type,name}})}}}}}}
+test('final hardening readiness checks every migration 0011 object',async()=>{assert.equal(await finalHardeningSchemaReady(mock()),true);assert.equal(await finalHardeningSchemaReady(null),false);assert.equal(await finalHardeningSchemaReady(mock({missing:['table:background_jobs']})),false);assert.equal(await finalHardeningSchemaReady(mock({throws:true})),false)});
+test('runtime helper is read-only and migration owns all DDL',async()=>{const s=await readFile(new URL('../src/index.js',import.meta.url),'utf8');const a=s.indexOf('async function ensureFinalHardeningSchema'),b=s.indexOf('\nfunction finalSecretConfigured',a);assert.ok(a>=0&&b>a);const h=s.slice(a,b);assert.doesNotMatch(h,/CREATE TABLE|CREATE INDEX|ALTER TABLE/i);assert.match(h,/finalHardeningSchemaReady/);const m=await readFile(new URL('../migrations-preview-canonical/0011_final_hardening_schema.sql',import.meta.url),'utf8');for(const x of ['system_config_checks','idempotency_records','background_jobs','security_rate_limits','integration_registry'])assert.ok(m.includes(x));});

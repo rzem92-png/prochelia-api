@@ -5,6 +5,7 @@ import { operationalSchemaReady } from "./operational-schema-readiness.js";
 import { strategicSchemaReady } from "./strategic-schema-readiness.js";
 import { nationalContinuitySchemaReady } from "./national-continuity-schema-readiness.js";
 import { masterComplementSchemaReady } from "./master-complement-schema-readiness.js";
+import { finalHardeningSchemaReady } from "./final-hardening-schema-readiness.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -2380,39 +2381,9 @@ async function handleV139(request, env) {
 // ================================================================
 
 async function ensureFinalHardeningSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS system_config_checks (
-      id TEXT PRIMARY KEY, check_code TEXT NOT NULL, status TEXT NOT NULL,
-      details_json TEXT NOT NULL DEFAULT '{}', checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_system_config_checks_code ON system_config_checks(check_code,checked_at)`,
-    `CREATE TABLE IF NOT EXISTS idempotency_records (
-      id TEXT PRIMARY KEY, scope TEXT NOT NULL, idem_key TEXT NOT NULL,
-      request_hash TEXT, response_json TEXT, status_code INTEGER,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope,idem_key)
-    )`,
-    `CREATE TABLE IF NOT EXISTS background_jobs (
-      id TEXT PRIMARY KEY, job_type TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0,
-      max_attempts INTEGER NOT NULL DEFAULT 5, run_after TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      locked_at TEXT, last_error TEXT, result_json TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      completed_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_background_jobs_ready ON background_jobs(status,run_after,created_at)`,
-    `CREATE TABLE IF NOT EXISTS security_rate_limits (
-      id TEXT PRIMARY KEY, bucket TEXT NOT NULL, subject_hash TEXT NOT NULL,
-      window_start TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0,
-      UNIQUE(bucket,subject_hash,window_start)
-    )`,
-    `CREATE TABLE IF NOT EXISTS integration_registry (
-      id TEXT PRIMARY KEY, integration_code TEXT NOT NULL UNIQUE, category TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'NOT_CONFIGURED', required_secrets_json TEXT NOT NULL DEFAULT '[]',
-      capabilities_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, details_json TEXT NOT NULL DEFAULT '{}'
-    )`
-  ];
-  for (const sql of statements) await env.DB.prepare(sql).run();
+  // Readiness only. Migration 0011 is the sole owner of these objects.
+  if (!await finalHardeningSchemaReady(env?.DB)) throw new Error('FINAL_HARDENING_SCHEMA_MIGRATION_REQUIRED');
+  return true;
 }
 
 function finalSecretConfigured(env, key) {
