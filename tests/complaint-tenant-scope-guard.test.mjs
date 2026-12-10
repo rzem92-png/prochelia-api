@@ -45,7 +45,7 @@ test("quality events fail closed before writes until mission and participant ten
 function getFunction(name) {
   const start = source.indexOf(`async function ${name}(`);
   if (start < 0) return "";
-  const end = source.indexOf("\\nasync function ", start + 10);
+  const end = source.indexOf("\nasync function ", start + 10);
   return source.slice(start, end < 0 ? source.length : end);
 }
 
@@ -87,7 +87,7 @@ test("webhook events are not persisted until a reviewed PSP adapter exists", () 
 
 test("real money movement remains globally disabled until the PSP adapter is implemented", () => {
   const start = source.indexOf("export function paymentsConfigured(env)");
-  const end = source.indexOf("\\nasync function paymentOnboard(", start);
+  const end = source.indexOf("\nasync function paymentOnboard(", start);
   const contract = source.slice(start, end);
   assert.match(contract, /return false;/);
 });
