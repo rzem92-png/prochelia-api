@@ -450,67 +450,23 @@ export async function handleV7Route(
     // CONTRÔLE QR
     // =================================================
 
-    if (
-      path === "/api/v7/check/qr" &&
-      method === "POST"
-    ) {
-
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.checkQr(
-
-          body.mission,
-
-          body.qr
-
-        );
-
+    if (path === "/api/v7/check/qr" && method === "POST") {
       return Response.json(
-
-        result,
-
-        {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+        { ok: false, version: procheliaV7.version, error: "QR_SIGNATURE_VERIFICATION_REQUIRED" },
+        { status: 503 }
       );
     }
-
 
     // =================================================
     // CONTRÔLE PAIEMENT
     // =================================================
 
-    if (
-      path === "/api/v7/check/payment" &&
-      method === "POST"
-    ) {
-
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.checkPayment(
-          body.payment
-        );
-
+    if (path === "/api/v7/check/payment" && method === "POST") {
       return Response.json(
-
-        result,
-
-        {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+        { ok: false, version: procheliaV7.version, error: "PAYMENT_PROVIDER_VERIFICATION_REQUIRED" },
+        { status: 503 }
       );
     }
-
 
     // =================================================
     // CALCUL FINANCIER
@@ -539,32 +495,20 @@ export async function handleV7Route(
     // CONTRÔLE GLOBAL AVANT MISSION
     // =================================================
 
-    if (
-      path === "/api/v7/check/pre-mission" &&
-      method === "POST"
-    ) {
-
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.preMissionCheck(
-          body
+    if (path === "/api/v7/check/pre-mission" && method === "POST") {
+      if (!auth?.user) {
+        return Response.json(
+          { ok: false, version: procheliaV7.version, error: "UNAUTHENTICATED" },
+          { status: 401 }
         );
-
+      }
+      const body = await request.json();
+      const result = procheliaV7.preMissionCheck(body);
       return Response.json(
-
-        result,
-
-        {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+        { ...result, missionAuthorized: false, advisoryOnly: true },
+        { status: result.ok ? 200 : 400 }
       );
     }
-
 
     // =================================================
     // IDEMPOTENCE
@@ -603,11 +547,7 @@ export async function handleV7Route(
     // AUDIT
     // =================================================
 
-    if (
-      path === "/api/v7/security/audit" &&
-      method === "POST"
-    ) {
-
+    if (path === "/api/v7/security/audit" && method === "POST") {
       if (!auth?.user) {
         return Response.json(
           { ok: false, version: procheliaV7.version, error: "UNAUTHENTICATED" },
@@ -620,24 +560,89 @@ export async function handleV7Route(
           { status: 403 }
         );
       }
+      if (!env?.DB) {
+        return Response.json(
+          { ok: false, version: procheliaV7.version, error: "AUDIT_STORAGE_UNAVAILABLE" },
+          { status: 503 }
+        );
+      }
 
-      const body = await request.json();
-      if (!body || typeof body.action !== "string" || !body.action.trim()) {
+      const organizationId = String(
+        request.headers.get("x-belybuz-organization-id") || ""
+      ).trim();
+      if (!organizationId || organizationId.length > 128) {
+        return Response.json(
+          { ok: false, version: procheliaV7.version, error: "ORGANIZATION_SCOPE_REQUIRED" },
+          { status: 400 }
+        );
+      }
+
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json(
+          { ok: false, version: procheliaV7.version, error: "INVALID_AUDIT_EVENT" },
+          { status: 400 }
+        );
+      }
+      const action = String(body?.action || "").trim().toUpperCase();
+      const entityType = body?.entityType == null ? null : String(body.entityType).trim().toUpperCase();
+      const entityId = body?.entityId == null ? null : String(body.entityId).trim();
+      const result = String(body?.result || "OK").trim().toUpperCase();
+      if (
+        !/^[A-Z0-9_.:-]{1,80}$/.test(action) ||
+        (entityType !== null && !/^[A-Z0-9_.:-]{1,80}$/.test(entityType)) ||
+        (entityId !== null && (!entityId || entityId.length > 128)) ||
+        !["OK", "DENIED", "ERROR"].includes(result)
+      ) {
         return Response.json(
           { ok: false, version: procheliaV7.version, error: "INVALID_AUDIT_EVENT" },
           { status: 400 }
         );
       }
 
-      const result = procheliaV7.auditEvent({
-        ...body,
-        actorId: auth.user.id,
-        actorRole: auth.user.role
-      });
+      try {
+        const membership = await env.DB.prepare(
+          "SELECT id FROM organization_memberships WHERE organization_id=? AND user_id=? AND status='active' AND lower(role) IN ('gerante','owner','admin') LIMIT 1"
+        ).bind(organizationId, auth.user.id).first();
+        if (!membership) {
+          return Response.json(
+            { ok: false, version: procheliaV7.version, error: "ACTIVE_ORGANIZATION_MEMBERSHIP_REQUIRED" },
+            { status: 403 }
+          );
+        }
 
-      return Response.json({ ok: true, version: procheliaV7.version, audit: result });
+        const auditId = crypto.randomUUID();
+        const metadata = JSON.stringify({
+          organization_id: organizationId,
+          entity_type: entityType,
+          entity_id: entityId
+        });
+        await env.DB.prepare(
+          "INSERT INTO security_audit (id,event_type,mission_id,user_id,actor_role,result,metadata_json) VALUES (?,?,NULL,?,?,?,?)"
+        ).bind(auditId, action, auth.user.id, auth.user.role, result, metadata).run();
+
+        return Response.json({
+          ok: true,
+          version: procheliaV7.version,
+          persisted: true,
+          audit: {
+            id: auditId,
+            action,
+            actorId: auth.user.id,
+            actorRole: auth.user.role,
+            organizationId,
+            result
+          }
+        }, { status: 201 });
+      } catch {
+        return Response.json(
+          { ok: false, version: procheliaV7.version, error: "AUDIT_PERSISTENCE_FAILED" },
+          { status: 503 }
+        );
+      }
     }
-
 
     // =================================================
     // INDICATEURS STRATÉGIQUES
