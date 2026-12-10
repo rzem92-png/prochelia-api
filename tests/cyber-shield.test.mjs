@@ -121,15 +121,26 @@ test("block management requires a platform administrator", async () => {
   }, null);
   assert.equal(response.status, 401);
 
-  const forbidden = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
+  // Bootstrap creates the first platform administrator with role "gerante".
+  const bootstrapAdmin = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
     CYBER_SHIELD_ENABLED: "true", CYBER_SHIELD_HASH_KEY: SECRET, DB: db
-  }, { user: { id: "manager-1", role: "GERANTE" } });
-  assert.equal(forbidden.status, 403);
+  }, { user: { id: "manager-1", role: "gerante" } });
+  assert.equal(bootstrapAdmin.status, 200);
+
+  const normalizedAdmin = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
+    CYBER_SHIELD_ENABLED: "true", CYBER_SHIELD_HASH_KEY: SECRET, DB: db
+  }, { user: { id: "admin-2", role: "Administrateur" } });
+  assert.equal(normalizedAdmin.status, 200);
 
   const providerForbidden = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
     CYBER_SHIELD_ENABLED: "true", CYBER_SHIELD_HASH_KEY: SECRET, DB: db
   }, { user: { id: "provider-1", role: "PROVIDER" } });
   assert.equal(providerForbidden.status, 403);
+
+  const tenantOwnerForbidden = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
+    CYBER_SHIELD_ENABLED: "true", CYBER_SHIELD_HASH_KEY: SECRET, DB: db
+  }, { user: { id: "owner-1", role: "OWNER" } });
+  assert.equal(tenantOwnerForbidden.status, 403);
 });
 
 test("management endpoint fails closed when the feature flag is disabled", async () => {
