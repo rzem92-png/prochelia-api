@@ -8,7 +8,6 @@ on:
       - "src/index.js"
       - "src/platform-roles.js"
       - "src/cyber-shield.js"
-      - "src/platform-roles.js"
       - "migrations-preview-canonical/**"
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
