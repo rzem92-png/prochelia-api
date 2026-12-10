@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
-test("Restore dispatch names the locked EU Preview bucket, not the retired v2 bucket", () => {
-  assert.match(workflow, /bucket Preview EU verrouillé/);
+test("Restore dispatch names the canonical BELYBUZ EU Preview bucket", () => {
+  assert.match(workflow, /bucket BELYBUZ Preview EU dédié/);
   assert.doesNotMatch(workflow, /bucket Preview EU v2/);
 });
 
@@ -18,7 +18,8 @@ test("Restore source is pinned to the new EU Preview D1 and matching R2 object p
   assert.match(workflow, /SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17/);
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /preview-d1\/prochelia-preview-eu-2026-11-17/);
-  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /R2_BUCKET: belybuz-preview-backups-eu/);
+  assert.match(workflow, /result\.name == \"belybuz-preview-backups-eu\" and \.result\.jurisdiction == \"eu\"/);
   assert.doesNotMatch(workflow, /prochelia-preview-db|6adb95e5-e542-4bec-9008-fbea01042305/);
 });
 
