@@ -3506,8 +3506,10 @@ async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
-  const category=clean(b.category)||'GENERAL';
+  const category=String(clean(b.category)||'GENERAL').slice(0,80).toUpperCase();
   const severity=String(b.severity||'LOW').toUpperCase();
+  if(!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity)) return json({ok:false,error:'INVALID_SEVERITY',version:VERSION},400);
+  const description=String(clean(b.description)||'').slice(0,2000);
   const scenario=supportScenarioFor(category,severity);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
@@ -3515,7 +3517,10 @@ async function supportCreate(request,env){
   const id=crypto.randomUUID();
   const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
   await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+    // Caller-supplied tenant/resource IDs are not trusted. Until each resource
+    // has a verified organization-membership ownership check, keep associations
+    // null rather than attach a support case to another tenant's mission/company.
+    .bind(id,a.role,a.auth.user.id,null,null,null,category,severity,auto?'PROCESSING':'OPEN',description||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
   let autoResult=null;
