@@ -298,11 +298,11 @@ jobs:
               "0020_auth_login_rate_limits.sql", "0021_supra_audit_events.sql",
               "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
           }
-          pending={"0025_master_complement_initial_seed.sql",
+          pending={"0024_nexus_cyber_shield.sql", "0025_master_complement_initial_seed.sql",
                    "0026_payment_runtime_schema.sql",
                    "0027_payment_ledger_trigger_hardening.sql"}
-          if len(local) != 27 or local != base | pending:
-              print(f"::error::Expected the exact 27-file reviewed chain (24 baseline + 3 pending); found {len(local)}.")
+          if len(local) != 28 or local != base | pending:
+              print(f"::error::Expected the exact 28-file reviewed chain (24 baseline + 4 pending); found {len(local)}.")
               raise SystemExit(1)
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           # Pin the complete reviewed 0000-0023 baseline, not just a handful of table names.
@@ -320,11 +320,11 @@ jobs:
               and schema_fingerprint=="56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948"
           )
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 is empty; all 27 reviewed migrations are pending.")
+              print("PASS: new EU Preview D1 is empty; all 28 reviewed migrations are pending.")
           elif registry_present and remote == base and reviewed_prefix_schema_matches:
-              print("PASS: exact reviewed 24-entry Preview baseline and exact 170-object SQL-definition SHA-256 verified; only migrations 0025-0027 are pending.")
+              print("PASS: exact reviewed 24-entry Preview baseline and exact 170-object SQL-definition SHA-256 verified; only migrations 0024-0027 are pending.")
           elif registry_present and remote == local:
-              print("PASS: exact 27-entry canonical migration registry is already applied; rerun is idempotent.")
+              print("PASS: exact 28-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
               print("::error::Preview migration registry or pre-migration schema differs from all reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
@@ -334,7 +334,7 @@ jobs:
           elif registry_present and remote == local:
               print("PASS: exact 27-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
-              print("::error::Preview migration registry differs from the empty, 24-entry baseline and exact 27-entry reviewed states; no migration will run.")
+              print("::error::Preview migration registry differs from the empty, 24-entry baseline and exact 28-entry reviewed states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
               print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
               raise SystemExit(1)
@@ -384,6 +384,7 @@ jobs:
               "0021_supra_audit_events.sql",
               "0022_supra_persisted_approvals.sql",
               "0023_organization_membership_foundation.sql",
+              "0024_nexus_cyber_shield.sql",
               "0025_master_complement_initial_seed.sql",
               "0026_payment_runtime_schema.sql",
               "0027_payment_ledger_trigger_hardening.sql",
@@ -406,6 +407,7 @@ jobs:
               "payment_accounts", "wallets", "payment_transactions", "payout_requests",
               "payment_webhook_events", "payment_disputes", "payment_reconciliation",
               "payment_audit", "payment_wallet_ledger",
+              "cyber_ip_blocks", "cyber_security_events",
           ])
           actual_indexes=sorted(row["name"] for row in objects if row["type"] == "index")
           expected_triggers=sorted([
@@ -442,6 +444,7 @@ jobs:
               "idx_org_resource_links_org",
               "idx_payment_tx_mission", "idx_payment_tx_intervenant", "idx_payout_user",
               "idx_wallet_ledger_user_date", "idx_wallet_ledger_tx",
+              "idx_cyber_ip_blocks_active", "idx_cyber_security_events_date",
           ])
           if (actual_migrations != expected_migrations or
               actual_tables != expected_tables or
@@ -453,10 +456,10 @@ jobs:
               print("Indexes:", actual_indexes)
               print("Triggers:", actual_triggers)
               raise SystemExit(1)
-          print("PASS: eight security, tenant and payment migrations; all 22 selected tables, 21 indexes and 12 security/payment triggers are present on Preview D1.")
+          print("PASS: nine security, tenant and payment migrations; all 24 selected tables, 23 indexes and 12 security/payment triggers are present on Preview D1.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
-          echo "PASS: identity, rate-limit, Nexus approvals, tenant foundation and payment runtime migrations 0016/0020/0021/0022/0023/0025/0026/0027 schemas, indexes and triggers are present on Preview D1."
+          echo "PASS: identity, rate-limit, Nexus approvals, tenant foundation and payment runtime migrations 0016/0020/0021/0022/0023/0024/0025/0026/0027 schemas, indexes and triggers are present on Preview D1."
 
       - name: Verify exact reviewed Preview migration registry after apply
         shell: bash
