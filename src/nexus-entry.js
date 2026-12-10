@@ -15,6 +15,11 @@ function json(body, status = 404) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // The BFF can legitimately forward the collection root without a trailing slash.
+    // Reject it here rather than letting it fall through to the general API router.
+    if (url.pathname === "/agents/nexus-supra") {
+      return json({ ok: false, error: "AGENT_ROUTE_NOT_FOUND" }, 404);
+    }
     if (url.pathname.startsWith("/agents/nexus-supra/")) {
       const tenant = await resolveNexusSupraTenant(request, env);
       if (tenant instanceof Response) return tenant;
