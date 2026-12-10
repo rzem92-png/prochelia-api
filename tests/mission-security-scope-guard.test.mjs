@@ -1,24 +1,96 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { resolveMissionSecurityAssignment } from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 const start = source.indexOf("async function securityPrepareMission(request, env) {");
 const end = source.indexOf("\nasync function securityPresence(", start);
 const route = source.slice(start, end);
 
-test("mission security preparation fails closed before schema access until assignment ownership is proven", () => {
+test("mission security preparation derives both participants from the canonical mission and active tenant links", () => {
   assert.ok(start >= 0, "securityPrepareMission must exist");
   assert.ok(end > start, "securityPrepareMission boundary must exist");
-  const auth = route.indexOf("requireRole(auth, ['gerante'])");
-  const body = route.indexOf("const body = await readJson(request)");
-  const required = route.indexOf("MISSION_SECURITY_FIELDS_REQUIRED");
-  const guard = route.indexOf("MISSION_ASSIGNMENT_SCOPE_UNVERIFIED");
-  assert.ok(auth >= 0 && body > auth && required > body);
-  assert.ok(guard > required, "scope guard follows authentication and basic input validation");
-  assert.equal(route.includes("ensureSecuritySchema(env)"), false, "no runtime DDL in disabled route");
-  assert.equal(route.includes("requireVerifiedIntervenant(env,intervenantId)"), false, "no unscoped identity lookup");
-  assert.equal(route.includes("INSERT INTO mission_security"), false, "no mission-security write");
-  assert.match(route, /write_enabled:false/);
-  assert.match(route, /cache-control':'no-store/);
+  assert.match(route, /resolveMissionSecurityTenant\(request, env, auth, 'missions:write'\)/);
+  assert.match(route, /resolveMissionSecurityAssignment\(env\.DB, tenantResult\.tenant\.organization_id, missionId\)/);
+  assert.match(route, /clientId !== assignment\.client_user_id/);
+  assert.match(route, /intervenantId !== assignment\.intervenant_user_id/);
+  assert.match(route, /requireVerifiedIntervenant\(env, assignment\.intervenant_user_id\)/);
+  assert.match(route, /assignment\.client_user_id,assignment\.intervenant_user_id/);
+  assert.doesNotMatch(route, /MISSION_ASSIGNMENT_SCOPE_UNVERIFIED/);
+  assert.doesNotMatch(route, /body\?\.client_id[^\n]*INSERT/);
+});
+
+test("mission assignment resolver requires active mission, client, intervenant links and active participant memberships", async () => {
+  let sql = "";
+  let values = [];
+  const assignment = {
+    mission_id: "mission-1",
+    client_profile_id: "client-profile-1",
+    client_user_id: "client-user-1",
+    intervenant_profile_id: "provider-profile-1",
+    intervenant_user_id: "provider-user-1",
+    mission_status: "accepted"
+  };
+  const db = {
+    prepare(query) {
+      sql = query;
+      return { bind(...args) { values = args; return { async first() { return assignment; } }; } };
+    }
+  };
+  const result = await resolveMissionSecurityAssignment(db, "org-1", "mission-1");
+  assert.deepEqual(result, { ok: true, assignment });
+  assert.deepEqual(values, ["org-1", "mission-1"]);
+  assert.match(sql, /JOIN clients c ON c\.id = m\.client_id/);
+  assert.match(sql, /JOIN intervenants i ON i\.id = m\.intervenant_id/);
+  assert.match(sql, /resource_type = 'mission'/);
+  assert.match(sql, /resource_type = 'client'/);
+  assert.match(sql, /resource_type = 'intervenant'/);
+  assert.match(sql, /cm\.role = 'CLIENT'/);
+  assert.match(sql, /pm\.role = 'PROVIDER'/);
+  assert.match(sql, /cm\.status = 'active'/);
+  assert.match(sql, /pm\.status = 'active'/);
+  assert.match(sql, /lower\(m\.status\) NOT IN/);
+});
+
+test("mission assignment resolver denies missing or unassigned mission without guessing", async () => {
+  const db = { prepare() { return { bind() { return { async first() { return null; } }; } }; } };
+  const result = await resolveMissionSecurityAssignment(db, "org-1", "mission-unknown");
+  assert.deepEqual(result, { ok: false, status: 404, error: "MISSION_ASSIGNMENT_SCOPE_UNVERIFIED" });
+});
+
+test("mission assignment resolver fails closed on missing database context and query errors", async () => {
+  assert.deepEqual(await resolveMissionSecurityAssignment(null, "org-1", "mission-1"), {
+    ok: false, status: 400, error: "MISSION_ASSIGNMENT_SCOPE_INVALID"
+  });
+  const broken = { prepare() { throw new Error("schema unavailable"); } };
+  assert.deepEqual(await resolveMissionSecurityAssignment(broken, "org-1", "mission-1"), {
+    ok: false, status: 503, error: "MISSION_ASSIGNMENT_SCOPE_UNAVAILABLE"
+  });
+});
+
+test("presence and code verification recheck tenant assignment before reading mission security", () => {
+  const presenceStart = source.indexOf("async function securityPresence(request, env) {");
+  const presenceEnd = source.indexOf("\nexport async function consumeMissionSecurityCode", presenceStart);
+  const presence = source.slice(presenceStart, presenceEnd);
+  const verifyStart = source.indexOf("async function securityVerifyCode(request, env) {");
+  const verifyEnd = source.indexOf("\nasync function securityResendCodes", verifyStart);
+  const verify = source.slice(verifyStart, verifyEnd);
+  for (const handler of [presence, verify]) {
+    assert.match(handler, /resolveMissionSecurityTenant\(request,env,auth,'missions:read'\)/);
+    assert.match(handler, /resolveMissionSecurityAssignment\(env\.DB,tenantResult\.tenant\.organization_id,missionId\)/);
+    assert.match(handler, /scope\.assignment\.intervenant_user_id!==auth\.user\.id/);
+    assert.match(handler, /mission_security WHERE mission_id=\? AND client_id=\? AND intervenant_id=\?/);
+  }
+});
+
+test("code resend remains disabled but first verifies active tenant and canonical participants", () => {
+  const start = source.indexOf("async function securityResendCodes(request, env) {");
+  const end = source.indexOf("\nasync function securityClientCode", start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /resolveMissionSecurityTenant\(request,env,auth,permission\)/);
+  assert.match(handler, /resolveMissionSecurityAssignment\(env\.DB,tenantResult\.tenant\.organization_id,missionId\)/);
+  assert.match(handler, /scope\.assignment\.client_user_id!==auth\.user\.id/);
+  assert.match(handler, /mission_security WHERE mission_id=\? AND client_id=\? AND intervenant_id=\?/);
+  assert.match(handler, /SECURITY_CODE_RESEND_REQUIRES_REGENERATION_FLOW/);
 });
