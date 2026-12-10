@@ -140,7 +140,9 @@ export async function handleCyberShieldRoute(request, env, auth) {
   }
   if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
   const role = String(auth.user.role || "").toUpperCase();
-  if (!["GERANTE", "ADMIN"].includes(role)) {
+  // Cyber Shield controls global edge enforcement, not an organization workspace.
+  // GERANTE is an organization/business role and must never grant platform-wide IP blocking.
+  if (role !== "ADMIN") {
     return json({ ok: false, error: "FORBIDDEN" }, 403);
   }
   if (!env?.DB?.prepare) return json({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503);
