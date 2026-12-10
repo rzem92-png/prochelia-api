@@ -251,9 +251,7 @@ jobs:
           registry_request="$RUNNER_TEMP/preview-migration-inventory-request.json"
           registry_response="$RUNNER_TEMP/preview-migration-inventory-response.json"
 
-          cat > "$objects_payload" <<'JSON'
-          {"sql":"SELECT type, name FROM sqlite_master WHERE (type = 'table' AND name IN ('identity_verifications','trusted_devices','mission_security','mission_security_attempts','security_audit','auth_login_rate_limits','supra_audit_events','supra_approval_requests','supra_approval_votes','supra_approval_events','organizations','organization_memberships','organization_resource_links','cyber_ip_blocks','cyber_security_events')) OR (type = 'index' AND name IN ('idx_identity_verifications_user','idx_mission_security_intervenant','idx_security_attempts_security','idx_security_audit_mission','idx_auth_login_rate_limits_window','idx_supra_audit_events_created_at','idx_supra_audit_events_actor','idx_supra_approval_requests_status_expiry','idx_supra_approval_requests_tenant_resource','idx_supra_approval_votes_request','idx_supra_approval_events_request','idx_organizations_status','idx_org_memberships_user_status','idx_org_memberships_org_status_role','idx_org_resource_links_resource','idx_org_resource_links_org','idx_cyber_ip_blocks_active','idx_cyber_security_events_date')) OR (type = 'trigger' AND name IN ('trg_supra_approval_requests_immutable','trg_supra_approval_votes_no_update','trg_supra_approval_votes_no_delete','trg_supra_approval_events_no_update','trg_supra_approval_events_no_delete','trg_supra_approval_status_transitions','trg_supra_approval_status_evidence')) ORDER BY type, name","params":[]}
-          JSON
+          jq -n '{sql:"SELECT type, name FROM sqlite_master ORDER BY type, name",params:[]}' > "$objects_request"
           status="$(curl --silent --show-error --output "$objects_response" --write-out '%{http_code}' \
             -X POST \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -264,9 +262,7 @@ jobs:
           jq -e '.success == true' "$objects_response" >/dev/null
 
           if jq -e '.result[0].results[]? | select(.type == "table" and .name == "d1_migrations")' "$objects_response" >/dev/null; then
-          cat > "$migrations_payload" <<'JSON'
-          {"sql":"SELECT name FROM d1_migrations WHERE name IN ('0016_security_identity_schema.sql','0020_auth_login_rate_limits.sql','0021_supra_audit_events.sql','0022_supra_persisted_approvals.sql','0023_organization_membership_foundation.sql','0024_nexus_cyber_shield.sql') ORDER BY name","params":[]}
-          JSON
+            jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY name",params:[]}' > "$registry_request"
             status="$(curl --silent --show-error --output "$registry_response" --write-out '%{http_code}' \
               -X POST \
               -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -319,8 +315,12 @@ jobs:
           objects_payload="$RUNNER_TEMP/verify-objects-request.json"
 
           # Keep each SELECT below Cloudflare D1's compound-SELECT term limit.
-          jq -n '{sql:"SELECT name FROM d1_migrations WHERE name IN ('"'"'0016_security_identity_schema.sql'"'"','"'"'0020_auth_login_rate_limits.sql'"'"','"'"'0021_supra_audit_events.sql'"'"','"'"'0022_supra_persisted_approvals.sql'"'"','"'"'0023_organization_membership_foundation.sql','0024_nexus_cyber_shield.sql'"'"') ORDER BY name",params:[]}' > "$migrations_payload"
-          jq -n '{sql:"SELECT type, name FROM sqlite_master WHERE (type = '"'"'table'"'"' AND name IN ('"'"'identity_verifications'"'"','"'"'trusted_devices'"'"','"'"'mission_security'"'"','"'"'mission_security_attempts'"'"','"'"'security_audit'"'"','"'"'auth_login_rate_limits'"'"','"'"'supra_audit_events'"'"','"'"'supra_approval_requests'"'"','"'"'supra_approval_votes'"'"','"'"'supra_approval_events'"'"','"'"'organizations'"'"','"'"'organization_memberships'"'"','"'"'organization_resource_links','cyber_ip_blocks','cyber_security_events'"'"')) OR (type = '"'"'index'"'"' AND name IN ('"'"'idx_identity_verifications_user'"'"','"'"'idx_mission_security_intervenant'"'"','"'"'idx_security_attempts_security'"'"','"'"'idx_security_audit_mission'"'"','"'"'idx_auth_login_rate_limits_window'"'"','"'"'idx_supra_audit_events_created_at'"'"','"'"'idx_supra_audit_events_actor'"'"','"'"'idx_supra_approval_requests_status_expiry'"'"','"'"'idx_supra_approval_requests_tenant_resource'"'"','"'"'idx_supra_approval_votes_request'"'"','"'"'idx_supra_approval_events_request'"'"','"'"'idx_organizations_status'"'"','"'"'idx_org_memberships_user_status'"'"','"'"'idx_org_memberships_org_status_role'"'"','"'"'idx_org_resource_links_resource'"'"','"'"'idx_org_resource_links_org','idx_cyber_ip_blocks_active','idx_cyber_security_events_date'"'"')) OR (type = '"'"'trigger'"'"' AND name IN ('"'"'trg_supra_approval_requests_immutable'"'"','"'"'trg_supra_approval_votes_no_update'"'"','"'"'trg_supra_approval_votes_no_delete'"'"','"'"'trg_supra_approval_events_no_update'"'"','"'"'trg_supra_approval_events_no_delete'"'"','"'"'trg_supra_approval_status_transitions'"'"','"'"'trg_supra_approval_status_evidence'"'"')) ORDER BY type, name",params:[]}' > "$objects_payload"
+          cat > "$migrations_payload" <<'JSON'
+          {"sql":"SELECT name FROM d1_migrations WHERE name IN ('0016_security_identity_schema.sql','0020_auth_login_rate_limits.sql','0021_supra_audit_events.sql','0022_supra_persisted_approvals.sql','0023_organization_membership_foundation.sql','0024_nexus_cyber_shield.sql') ORDER BY name","params":[]}
+          JSON
+          cat > "$objects_payload" <<'JSON'
+          {"sql":"SELECT type, name FROM sqlite_master WHERE (type = 'table' AND name IN ('identity_verifications','trusted_devices','mission_security','mission_security_attempts','security_audit','auth_login_rate_limits','supra_audit_events','supra_approval_requests','supra_approval_votes','supra_approval_events','organizations','organization_memberships','organization_resource_links','cyber_ip_blocks','cyber_security_events')) OR (type = 'index' AND name IN ('idx_identity_verifications_user','idx_mission_security_intervenant','idx_security_attempts_security','idx_security_audit_mission','idx_auth_login_rate_limits_window','idx_supra_audit_events_created_at','idx_supra_audit_events_actor','idx_supra_approval_requests_status_expiry','idx_supra_approval_requests_tenant_resource','idx_supra_approval_votes_request','idx_supra_approval_events_request','idx_organizations_status','idx_org_memberships_user_status','idx_org_memberships_org_status_role','idx_org_resource_links_resource','idx_org_resource_links_org','idx_cyber_ip_blocks_active','idx_cyber_security_events_date')) OR (type = 'trigger' AND name IN ('trg_supra_approval_requests_immutable','trg_supra_approval_votes_no_update','trg_supra_approval_votes_no_delete','trg_supra_approval_events_no_update','trg_supra_approval_events_no_delete','trg_supra_approval_status_transitions','trg_supra_approval_status_evidence')) ORDER BY type, name","params":[]}
+          JSON
 
           for spec in "migrations:$migrations_payload:$migrations_response" "objects:$objects_payload:$objects_response"; do
             IFS=: read -r label request response <<< "$spec"
