@@ -14,8 +14,8 @@ test("finance schema readiness is read-only and matches migration 0009", () => {
   for (const name of ["finance_workspace_entries","finance_export_log","finance_resolution_cases","idx_finance_workspace_user","idx_finance_workspace_ref","idx_finance_export_user","idx_finance_resolution_user"]) {
     assert.ok(helper.includes(name), `missing migration object ${name}`);
   }
-  assert.equal(/CREATE\\s+(TABLE|INDEX)/i.test(helper), false);
-  assert.match(helper, /catch\\s*\\(_\\)/);
+  assert.equal(/CREATE\s+(TABLE|INDEX)/i.test(helper), false);
+  assert.match(helper, /catch\s*\(_\)/);
   assert.match(source, /FINANCE_SCHEMA_MIGRATION_REQUIRED/);
   assert.equal(source.includes("ensureFinanceWorkspaceSchema"), false);
 });
