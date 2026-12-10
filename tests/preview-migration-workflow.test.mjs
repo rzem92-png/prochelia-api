@@ -244,3 +244,10 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
     assert.ok(workflow.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
   }
 });
+
+test("migration verification SQL is emitted as literal JSON, avoiding shell quote concatenation", () => {
+  assert.match(workflow, /cat > "\\$migrations_payload" <<'JSON'/);
+  assert.match(workflow, /0024_nexus_cyber_shield\\.sql/);
+  assert.match(workflow, /cat > "\\$objects_payload" <<'JSON'/);
+  assert.doesNotMatch(workflow, /jq -n '\\{sql:"SELECT name FROM d1_migrations/);
+});
