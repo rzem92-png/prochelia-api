@@ -116,6 +116,8 @@ test("directory listing validates offsets before tenant-scoped reads and returns
   assert.deepEqual(boundValues,["org-a",101,0]);
   assert.match(query,/JOIN organization_resource_links org_link/);
   assert.match(query,/org_link\.resource_type = 'client'/);
+  assert.match(query,/SELECT c\.id,c\.city,c\.postal_code,u\.first_name,u\.last_name/);
+  assert.doesNotMatch(query,/u\.email|u\.phone|c\.address|user_status/);
   const large=await directoryList(
     new Request("https://example.test/api/clients?offset=50001"),env,"clients",session,tenant
   );
@@ -141,6 +143,8 @@ test("intervenant directory returns deterministic pagination and enforces active
   assert.match(query,/FROM intervenants i JOIN users u/);
   assert.match(query,/JOIN organization_resource_links org_link/);
   assert.match(query,/org_link\.resource_type = 'intervenant'/);
+  assert.match(query,/SELECT i\.id,i\.professional_status,i\.service_area,u\.first_name,u\.last_name/);
+  assert.doesNotMatch(query,/u\.email|u\.phone|i\.description|i\.hourly_rate|validation_status/);
   assert.deepEqual(boundValues,["org-b",101,0]);
 });
 
