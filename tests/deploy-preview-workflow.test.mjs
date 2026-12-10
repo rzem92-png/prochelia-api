@@ -47,7 +47,6 @@ test("Preview deploy runs the complete security suite and dry-run before the onl
   assert.match(workflow, /tests\/directory-api\.test\.js/);
   assert.match(workflow, /tests\/bootstrap-atomic\.test\.js/);
   assert.match(workflow, /tests\/cyber-shield\.test\.mjs/);
-  assert.match(workflow, /tests\/cyber-shield\.test\.mjs/);
   assert.match(workflow, /--dry-run/);
   assert.match(workflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
   assert.match(workflow, /Verify deployed Preview Worker bindings from Cloudflare API/);
