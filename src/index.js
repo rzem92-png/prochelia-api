@@ -2743,7 +2743,7 @@ export function securityOriginAllowed(request,env){
 // autorisées et aux règles RGPD/anti-spam applicables.
 // ================================================================
 
-async function commercialRecruitmentSchemaReady(env) {
+export async function commercialRecruitmentSchemaReady(env) {
   if (!env?.DB) return false;
   const required = [
     ['table','commercial_prospects'],
