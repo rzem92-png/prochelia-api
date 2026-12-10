@@ -28,6 +28,8 @@ on:
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
+      - ".github/workflows/backup-preview-d1.yml"
+      - "tests/backup-preview-d1-workflow.test.mjs"
       - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
 
 permissions:
@@ -73,4 +75,4 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Run full security regression suite on exact PR head
-        run: node --experimental-default-type=module --test tests/v7-security.test.js tests/organizations-api.test.mjs tests/first-manager-bootstrap.test.mjs tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs
+        run: node --experimental-default-type=module --test tests/v7-security.test.js tests/organizations-api.test.mjs tests/first-manager-bootstrap.test.mjs tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs tests/backup-preview-d1-workflow.test.mjs
