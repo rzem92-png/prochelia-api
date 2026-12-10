@@ -49,6 +49,8 @@ jobs:
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund agents@0.35.0 @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
       - name: Run NEXUS Agent security and behavior tests on exact PR HEAD
         run: node --test tests/nexus-supra-agent.test.mjs
+      - name: Run NEXUS Cloudflare jurisdiction evidence tests on exact PR HEAD
+        run: node --test tests/nexus-supra-evidence.test.mjs
       - name: Run real two-tenant Workers runtime acceptance on exact PR HEAD
         run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
       - name: Build isolated NEXUS Preview Worker on exact PR HEAD (no deploy)
