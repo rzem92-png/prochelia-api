@@ -13,7 +13,7 @@ test("Preview R2 backup is manually gated to main and pinned to the reviewed EU 
   assert.ok(workflow.includes("PASS: Wrangler authenticated to the expected Cloudflare account."));
   assert.match(workflow, /wrangler\.preview-migrations\.jsonc/);
   assert.match(workflow, /prochelia-preview-eu-2026-11-17/);
-  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /R2_BUCKET: belybuz-preview-backups-eu/);
   assert.match(workflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
@@ -37,7 +37,7 @@ test("Preview R2 backup verifies both exact resources are EU before export", () 
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
   assert.match(workflow, /\.result\.uuid == \$id and \.result\.name == \$name and \.result\.jurisdiction == "eu"/);
-  assert.match(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /belybuz-preview-backups-eu/);
   assert.match(workflow, /f2a79e9fa41566a8ec80fb24c02c60eb\.eu\.r2\.cloudflarestorage\.com/);
 });
 
