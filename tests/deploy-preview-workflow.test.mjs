@@ -87,7 +87,7 @@ test("NEXUS Preview deploy requires manual confirmation on main and a dedicated 
   assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
   assert.match(nexusWorkflow, /\.status == "completed"/);
   assert.match(nexusWorkflow, /\.conclusion == "success"/);
-  assert.match(nexusWorkflow, /age_seconds.*604800/);
+  assert.match(nexusWorkflow, /test "\$age_seconds" -ge 0 && test "\$age_seconds" -le 604800/);
   const bucketGate = nexusWorkflow.indexOf("Require the exact R2 backup bucket");
   const restoreGate = nexusWorkflow.indexOf("Require recent successful isolated Preview R2 restore evidence");
   const deployStep = nexusWorkflow.indexOf("Deploy ONLY the isolated NEXUS Preview Worker");
