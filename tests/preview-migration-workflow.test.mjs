@@ -43,7 +43,10 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
-    "0023_organization_membership_foundation.sql"
+    "0023_organization_membership_foundation.sql",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
+    "0027_payment_ledger_trigger_hardening.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -60,7 +63,7 @@ test("Preview migration workflow encrypts, restores and integrity-checks backup 
   assert.match(workflow, /test "\$expected" = "\$actual"/);
 });
 
-test("Preview post-migration verification checks identity, mission-security and rate-limit schema", () => {
+test("Preview post-migration verification checks security, tenant and payment runtime schemas", () => {
   for (const name of [
     "0016_security_identity_schema.sql",
     "identity_verifications",
@@ -91,17 +94,38 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_approval_requests_immutable", "trg_supra_approval_votes_no_update",
     "trg_supra_approval_votes_no_delete", "trg_supra_approval_events_no_update",
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
-    "trg_supra_approval_status_evidence"
+    "trg_supra_approval_status_evidence",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
+    "0027_payment_ledger_trigger_hardening.sql",
+    "payment_accounts", "wallets", "payment_transactions", "payout_requests",
+    "payment_webhook_events", "payment_disputes", "payment_reconciliation",
+    "payment_audit", "payment_wallet_ledger",
+    "idx_payment_tx_mission", "idx_payment_tx_intervenant", "idx_payout_user",
+    "idx_wallet_ledger_user_date", "idx_wallet_ledger_tx",
+    "trg_payment_wallet_ledger_require_wallet", "trg_payment_wallet_ledger_guard_balances",
+    "trg_payment_wallet_ledger_apply", "trg_payment_wallet_ledger_no_update",
+    "trg_payment_wallet_ledger_no_delete"
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 24-entry canonical registry", () => {
+test("Preview migration workflow accepts only empty D1, exact 24-entry baseline, or exact 27-entry reviewed registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 24/);
+  assert.match(workflow, /len\(local\) != 27/);
+  assert.match(workflow, /remote == base/);
+  assert.match(workflow, /schema_inventory=sorted/);
+  assert.match(workflow, /len\(schema_inventory\)==170/);
+  assert.match(workflow, /56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948/);
+  assert.match(workflow, /hashlib\.sha256/);
+  assert.match(workflow, /Baseline schema fingerprint/);
+  assert.match(workflow, /0025_master_complement_initial_seed\.sql/);
+  assert.match(workflow, /0026_payment_runtime_schema\.sql/);
+  assert.match(workflow, /0027_payment_ledger_trigger_hardening\.sql/);
+  assert.match(workflow, /exact reviewed 24-entry Preview baseline and exact 170-object SQL-definition SHA-256 verified/);
   assert.match(workflow, /remote == local/);
-  assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
+  assert.match(workflow, /differs from the empty, 24-entry baseline and exact 27-entry reviewed states/);
   assert.doesNotMatch(workflow, /legacy=/);
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
@@ -190,7 +214,11 @@ test("all canonical migrations required by the remote apply gate physically exis
     "0015_production_security_events.sql", "0016_security_identity_schema.sql",
     "0017_document_security_scans.sql", "0018_consolidated_business_schema.sql",
     "0019_backup_verifications.sql", "0020_auth_login_rate_limits.sql",
-    "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql"
+    "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql",
+    "0023_organization_membership_foundation.sql",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
+    "0027_payment_ledger_trigger_hardening.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));

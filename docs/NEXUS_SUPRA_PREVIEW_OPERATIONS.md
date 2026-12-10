@@ -108,3 +108,61 @@ The canonical R2 bucket configuration is now aligned in the reviewed Preview dep
 6. After the dedicated Worker exists, configure the Pages Preview `NEXUS_SUPRA` Service Binding and run authenticated OWNER/non-OWNER, missing/revoked membership and cross-tenant acceptance tests.
 
 **No step above is authorized by CI success alone.** No branch has been merged, no D1 database has been created or modified, no R2 object has been uploaded, no migration has been run remotely, no Worker/Pages deployment has occurred, and Production/Stripe Live remain NO-GO.
+
+## Cloudflare deployment snapshot — 10 December 2026, 18:34 UTC
+
+Read-only verification against the Cloudflare account confirms the following operational state:
+
+- Pages project `prochelia` has production deployments disabled at the project source configuration. Its latest Preview deployment is `99f1ced8`, built successfully from frontend branch `belybuz/preview-inert-shell-20261210`, commit `39c3b87b4e3fee46803f67bef8cfd8754bcf506e`. The deployed artifact is the inert Preview shell; it is not the functional application.
+- The Pages Preview environment exposes only the `PROCHELIA_API` Service Binding, targeting `prochelia-api-preview`. No `NEXUS_SUPRA` Service Binding is configured. The Preview variables `PROCHELIA_TRUSTED_API_ORIGIN` and `SUPRA_API_ORIGIN` are empty. Therefore the NEXUS dashboard's BFF calls cannot reach the dedicated Agent and must continue to fail closed with 503.
+- Cloudflare's Worker inventory returned no deployed Worker named `belybuz-nexus-supra-preview`. The guarded deployment prerequisite remains unmet; do not create a Pages binding to a missing Worker or redirect it to the general API.
+- The deployed `prochelia-api-preview` Worker inventory shows its active deployment was created on 18 November 2026, rather than from the current December PR head. Its deployed resource bindings include Preview D1 and an R2 bucket binding. This is not proof that the current PR source or its migrations are deployed remotely.
+- The Worker secrets inventory endpoint returned an empty list for `prochelia-api-preview`. Do not assume backup encryption or connector credentials are installed from repository configuration alone; verify required secret presence through the protected deployment workflow without disclosing values.
+- No Cloudflare Pages or Worker settings were changed during this audit. No Worker deployment, Pages configuration mutation, D1 write, R2 upload, migration, or production action was performed.
+
+### Immediate release consequence
+
+The frontend Preview shell is deployed and intentionally inert. The API Preview Worker is deployed from an older release. The dedicated NEXUS Preview Worker is absent, and the Pages Preview NEXUS binding is absent. Before functional Preview activation, reconcile the API Worker deployment with a reviewed main-branch commit, complete the encrypted backup and isolated restore gates, deploy the dedicated NEXUS Preview Worker through its guarded workflow, then configure the Pages Preview Service Binding and run the authenticated end-to-end acceptance suite. Production remains NO-GO.
+
+## R2 jurisdiction and object inventory follow-up — 10 December 2026
+
+A further read-only Cloudflare API check returned the following for the legacy bucket `prochelia-preview-backups-eu`: `jurisdiction=default`, `location=WEUR`. Its default-scoped object listing contains encrypted `.sql.gpg` objects and adjacent `.sha256` files, with the newest returned object dated 16 November 2026. This is historical backup evidence only; it is not evidence of a current backup of the latest Preview D1, and the bucket's name does not make it an EU-jurisdiction bucket.
+
+The connector's read-only request surface does not allow an explicit `cf-r2-jurisdiction: eu` request header. Therefore this follow-up cannot independently enumerate or disprove the existence of a separate EU-scoped bucket. The guarded GitHub Actions preflight, which sends the explicit EU header, remains the required authority for EU bucket identity and object operations. Do not substitute the legacy default-jurisdiction bucket or infer EU residency from its name or WEUR location.
+
+The dedicated `belybuz-preview-backups-eu` bucket was not found by the default-scoped bucket lookup. Its EU-scoped existence and contents remain unverified in this audit. The workflow must continue to refuse deployment unless its explicit EU-jurisdiction GET succeeds and a recent encrypted backup plus isolated restore are independently validated.
+
+## Exact-head CI evidence — 10 December 2026, 18:38 UTC
+
+Commit `2a50c8e34a17f927b678ab6b9dd54a2efede08f5` (PR #910 head) completed the following pull-request checks:
+
+- `BELYBUZ NEXUS tenant Workers runtime isolation`, run `48618583534`: SUCCESS. Exact-head checkout passed; NEXUS security/behavior tests passed; the R2 jurisdiction evidence unit tests passed; real two-tenant Workers runtime acceptance passed; isolated NEXUS Preview Worker dry-run build passed. No deployment was performed.
+- `PROCHÉLIA migration SQL tests`, run `48618583028`: SUCCESS.
+- `BELYBUZ tenant migration exact-head tests`, run `48618583066`: SUCCESS.
+
+These results validate the tests and dry-run build at this exact PR commit only. They do not prove that the dedicated NEXUS Worker is deployed, that Cloudflare Pages has its NEXUS service binding, that an EU R2 backup/restore has completed, or that production is ready. PR #910 remains Draft and unmerged.
+
+
+
+## Exact-head CI evidence — PR #910, commit 94e64a85a16ec62c4464ce712f08e43b63d252da
+
+The migration-chain correction and payment-schema verification were validated on this exact PR head. All four relevant pull-request workflows completed successfully:
+
+- `BELYBUZ canonical Preview migration exact-head validation`, run `48620261866`: SUCCESS. The job checked out the exact PR head, applied all 27 canonical migrations to isolated SQLite, ran the Preview migration workflow contract tests, and completed without contacting or writing to remote D1.
+- `BELYBUZ NEXUS tenant Workers runtime isolation`, run `48620261933`: SUCCESS. Agent security/behavior tests, jurisdiction evidence tests, two-tenant Workers runtime acceptance and isolated Worker dry-run build passed. No deployment was performed.
+- `V7 security regression tests`, run `48620261879`: SUCCESS, including both the full V7 suite and exact-head suite.
+- `PROCHÉLIA migration SQL tests`, run `48620261961`: SUCCESS, including isolated SQLite migration and payment-ledger invariant validation.
+
+The corrected workflow now expects the exact reviewed migration registry and verifies the selected payment runtime tables, indexes and immutable-ledger triggers after a remote Preview migration. That remote migration workflow remains manually gated and was **not dispatched**. These CI results validate local/isolated tests and workflow contracts only; they do not prove Preview D1 has been migrated, an R2 backup/restore has succeeded, or any Worker/Pages deployment is current.
+
+PR #910 remains Draft and unmerged. No remote D1 write, R2 upload, migration, Worker/Pages deployment, production payment activation or production release was performed. Production remains NO-GO.
+
+
+## Preview D1 baseline integrity pin — PR #910
+
+The 24-entry migration baseline guard now requires the reviewed SQL-definition inventory, not merely a minimum set of table names. It excludes Cloudflare's internal `_cf_KV` and SQLite internal objects, then requires exactly 170 schema objects and SHA-256 `56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948`. This fingerprint covers the complete `sqlite_master` SQL definitions for the reviewed 0000–0023 baseline, including columns, constraints, indexes and triggers. A mismatched object count or fingerprint fails closed before migration.
+
+The new contract assertions were added to `tests/preview-migration-workflow.test.mjs`. They are awaiting a fresh exact-head CI result on the fingerprint change. The manually gated remote migration workflow has not been dispatched; no Preview D1 read/write or R2 operation was initiated by this code change.
+
+
+The first run of the fingerprint contract assertion exposed only a stale expected success-message string in the test. The assertion has been updated to the new exact-fingerprint message in commit `ff06be9172e2d4cc38ab97c02d0d0d05f61d8820`; a fresh exact-head CI run is required before this gate is considered validated.
