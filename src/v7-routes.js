@@ -450,67 +450,23 @@ export async function handleV7Route(
     // CONTRÔLE QR
     // =================================================
 
-    if (
-      path === "/api/v7/check/qr" &&
-      method === "POST"
-    ) {
-
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.checkQr(
-
-          body.mission,
-
-          body.qr
-
-        );
-
+    if (path === "/api/v7/check/qr" && method === "POST") {
       return Response.json(
-
-        result,
-
-        {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+        { ok: false, version: procheliaV7.version, error: "QR_SIGNATURE_VERIFICATION_REQUIRED" },
+        { status: 503 }
       );
     }
-
 
     // =================================================
     // CONTRÔLE PAIEMENT
     // =================================================
 
-    if (
-      path === "/api/v7/check/payment" &&
-      method === "POST"
-    ) {
-
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.checkPayment(
-          body.payment
-        );
-
+    if (path === "/api/v7/check/payment" && method === "POST") {
       return Response.json(
-
-        result,
-
-        {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+        { ok: false, version: procheliaV7.version, error: "PAYMENT_PROVIDER_VERIFICATION_REQUIRED" },
+        { status: 503 }
       );
     }
-
 
     // =================================================
     // CALCUL FINANCIER
@@ -539,32 +495,20 @@ export async function handleV7Route(
     // CONTRÔLE GLOBAL AVANT MISSION
     // =================================================
 
-    if (
-      path === "/api/v7/check/pre-mission" &&
-      method === "POST"
-    ) {
-
-      const body =
-        await request.json();
-
-      const result =
-        procheliaV7.preMissionCheck(
-          body
+    if (path === "/api/v7/check/pre-mission" && method === "POST") {
+      if (!auth?.user) {
+        return Response.json(
+          { ok: false, version: procheliaV7.version, error: "UNAUTHENTICATED" },
+          { status: 401 }
         );
-
+      }
+      const body = await request.json();
+      const result = procheliaV7.preMissionCheck(body);
       return Response.json(
-
-        result,
-
-        {
-          status:
-            result.ok
-              ? 200
-              : 400
-        }
+        { ...result, missionAuthorized: false, advisoryOnly: true },
+        { status: result.ok ? 200 : 400 }
       );
     }
-
 
     // =================================================
     // IDEMPOTENCE
