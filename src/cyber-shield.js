@@ -1,3 +1,5 @@
+import { isPlatformAdministratorRole } from "./platform-roles.js";
+
 // NEXUS SUPRA CYBER SHIELD — conservative, opt-in IP enforcement.
 // Raw IP addresses are used only transiently to compute a keyed digest.
 const REASONS = new Set([
@@ -139,20 +141,9 @@ export async function handleCyberShieldRoute(request, env, auth) {
     return json({ ok: false, error: "CYBER_SHIELD_DISABLED" }, 503);
   }
   if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  const role = String(auth.user.role || "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-  // The authenticated user role is the platform role. Organization roles are
-  // resolved separately from tenant membership and never authorize this route.
   // Bootstrap creates the initial platform administrator as "gerante".
-  const platformAdministratorRoles = new Set([
-    "gerante",
-    "admin",
-    "administrateur"
-  ]);
-  if (!platformAdministratorRoles.has(role)) {
+  // Tenant membership roles are resolved separately and do not grant global powers.
+  if (!isPlatformAdministratorRole(auth.user.role)) {
     return json({ ok: false, error: "FORBIDDEN" }, 403);
   }
   if (!env?.DB?.prepare) return json({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503);
