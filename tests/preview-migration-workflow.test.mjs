@@ -113,7 +113,7 @@ test("Preview migration workflow accepts only empty D1, exact 24-entry canonical
   assert.match(workflow, /len\(schema_inventory\) == 170/);
   assert.match(workflow, /hashlib\.sha256/);
   assert.match(workflow, /row\.get\("sql"\) or ""/);
-  assert.match(workflow, /schema_fingerprint == "70788c0c9b5411eae497e0982541e728cf3e79ecf6134080c721802abe9aa64d"/);
+  assert.match(workflow, /schema_fingerprint == "56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948"/);
   assert.ok(workflow.includes('hashlib.sha256("\\n".join(schema_inventory).encode("utf-8")).hexdigest()'));
   assert.match(workflow, /organization_memberships/);
   assert.match(workflow, /idx_org_memberships_org_status_role/);
