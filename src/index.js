@@ -2743,46 +2743,26 @@ export function securityOriginAllowed(request,env){
 // autorisées et aux règles RGPD/anti-spam applicables.
 // ================================================================
 
-async function ensureCommercialRecruitmentSchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql=[
-    `CREATE TABLE IF NOT EXISTS commercial_prospects (
-      id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'B2B', company_name TEXT, contact_name TEXT,
-      email TEXT, phone TEXT, website TEXT, sector TEXT, city TEXT, postal_code TEXT,
-      source TEXT, need TEXT, estimated_potential_cents INTEGER, score INTEGER NOT NULL DEFAULT 0,
-      stage TEXT NOT NULL DEFAULT 'QUALIFICATION', status TEXT NOT NULL DEFAULT 'OPEN',
-      next_action TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_commercial_prospects_priority ON commercial_prospects(status,score DESC,updated_at)`,
-    `CREATE TABLE IF NOT EXISTS commercial_playbooks (
-      id TEXT PRIMARY KEY, target_type TEXT NOT NULL, stage TEXT NOT NULL,
-      objective TEXT NOT NULL, script TEXT NOT NULL, objections_json TEXT NOT NULL DEFAULT '[]',
-      followup_json TEXT NOT NULL DEFAULT '[]', metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS recruitment_candidates (
-      id TEXT PRIMARY KEY, full_name TEXT, email TEXT, phone TEXT, metier_code TEXT,
-      city TEXT, radius_km REAL, qualifications_json TEXT NOT NULL DEFAULT '[]',
-      documents_status TEXT NOT NULL DEFAULT 'TO_VERIFY', identity_status TEXT NOT NULL DEFAULT 'TO_VERIFY',
-      score INTEGER NOT NULL DEFAULT 0, stage TEXT NOT NULL DEFAULT 'SOURCING',
-      status TEXT NOT NULL DEFAULT 'OPEN', notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_recruitment_candidates ON recruitment_candidates(status,score DESC,updated_at)`,
-    `CREATE TABLE IF NOT EXISTS copilot_growth_actions (
-      id TEXT PRIMARY KEY, category TEXT NOT NULL, target_type TEXT NOT NULL, title TEXT NOT NULL,
-      recommendation TEXT NOT NULL, expected_impact_json TEXT NOT NULL DEFAULT '{}',
-      priority INTEGER NOT NULL DEFAULT 10, status TEXT NOT NULL DEFAULT 'PROPOSED',
-      approved_by TEXT, executed_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE TABLE IF NOT EXISTS sales_results (
-      id TEXT PRIMARY KEY, prospect_id TEXT, stage TEXT NOT NULL, outcome TEXT NOT NULL,
-      amount_cents INTEGER, margin_cents INTEGER, source TEXT, notes TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
+export async function commercialRecruitmentSchemaReady(env) {
+  if (!env?.DB) return false;
+  const required = [
+    ['table','commercial_prospects'],
+    ['table','commercial_playbooks'],
+    ['table','recruitment_candidates'],
+    ['table','copilot_growth_actions'],
+    ['table','sales_results'],
+    ['index','idx_commercial_prospects_priority'],
+    ['index','idx_recruitment_candidates']
   ];
-  for(const q of sql) await env.DB.prepare(q).run();
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT type, name FROM sqlite_master WHERE (type='table' OR type='index')"
+    ).all();
+    const present = new Set((rows.results || []).map(x => `${x.type}:${x.name}`));
+    return required.every(([type,name]) => present.has(`${type}:${name}`));
+  } catch (_) {
+    return false;
+  }
 }
 
 function commercialStageGuide(stage){
@@ -2844,7 +2824,7 @@ function makeSalesKit(body){
 
 async function commercialProspectCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
+  if (!await commercialRecruitmentSchemaReady(env)) return json({ok:false,error:'COMMERCIAL_RECRUITMENT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); const b=await readJson(request);
   const id=crypto.randomUUID(); const kind=String(b?.kind||'B2B').toUpperCase();
   const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
   await env.DB.prepare(`INSERT INTO commercial_prospects(id,kind,company_name,contact_name,email,phone,website,sector,city,postal_code,source,need,estimated_potential_cents,score,next_action,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,kind,clean(b?.company_name)||null,clean(b?.contact_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.website)||null,clean(b?.sector)||null,clean(b?.city)||null,clean(b?.postal_code)||null,clean(b?.source)||'COPILOTE',clean(b?.need)||null,Number.isFinite(Number(b?.estimated_potential_cents))?Math.max(0,Math.round(Number(b.estimated_potential_cents))):null,score,clean(b?.next_action)||'PREMIER_CONTACT',clean(b?.notes)||null).run();
@@ -2854,7 +2834,7 @@ async function commercialProspectCreate(request,env){
 
 async function commercialProspectSheet(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
+  if (!await commercialRecruitmentSchemaReady(env)) return json({ok:false,error:'COMMERCIAL_RECRUITMENT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); const b=await readJson(request);
   const kit=makeSalesKit(b); const id=clean(b?.prospect_id)||null;
   let prospect=null; if(id) prospect=await env.DB.prepare('SELECT * FROM commercial_prospects WHERE id=? LIMIT 1').bind(id).first();
   const p=prospect||b; const potential=Number(p?.estimated_potential_cents||0);
@@ -2865,14 +2845,14 @@ async function commercialProspectSheet(request,env){
 
 async function commercialPlaybook(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request); const kit=makeSalesKit(b); const id=crypto.randomUUID();
+  if (!await commercialRecruitmentSchemaReady(env)) return json({ok:false,error:'COMMERCIAL_RECRUITMENT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); const b=await readJson(request); const kit=makeSalesKit(b); const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO commercial_playbooks(id,target_type,stage,objective,script,objections_json,followup_json,metadata_json) VALUES(?,?,?,?,?,?,?,?)`).bind(id,kit.target_type,kit.stage,kit.objective,kit.opening,JSON.stringify(kit.objections),JSON.stringify(kit.followups),JSON.stringify({benefits:kit.benefits,questions:kit.questions,closing:kit.closing})).run();
   return json({ok:true,version:VERSION,playbook_id:id,playbook:kit},201);
 }
 
 async function recruitmentCandidateCreate(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request); const id=crypto.randomUUID();
+  if (!await commercialRecruitmentSchemaReady(env)) return json({ok:false,error:'COMMERCIAL_RECRUITMENT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); const b=await readJson(request); const id=crypto.randomUUID();
   const qualifications=Array.isArray(b?.qualifications)?b.qualifications:[];
   const score=Math.max(0,Math.min(100,Number(b?.score||0)||0));
   await env.DB.prepare(`INSERT INTO recruitment_candidates(id,full_name,email,phone,metier_code,city,radius_km,qualifications_json,score,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,clean(b?.full_name)||null,normalizeEmail(b?.email)||null,clean(b?.phone)||null,clean(b?.metier_code)||null,clean(b?.city)||null,Number.isFinite(Number(b?.radius_km))?Number(b.radius_km):null,JSON.stringify(qualifications),score,clean(b?.notes)||null).run();
@@ -2883,7 +2863,7 @@ async function recruitmentCandidateCreate(request,env){
 
 async function recruitmentSheet(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); const b=await readJson(request);
+  if (!await commercialRecruitmentSchemaReady(env)) return json({ok:false,error:'COMMERCIAL_RECRUITMENT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); const b=await readJson(request);
   const target=clean(b?.metier_code)||'METIER_A_DEFINIR'; const zone=clean(b?.city)||'zone à définir';
   const intro=`PROCHÉLIA recherche des intervenants pour renforcer sa capacité dans ${zone}. Le rôle consiste à réaliser les missions correspondant à votre métier, dans un cadre organisé, avec suivi des documents, des missions et des paiements.`;
   const objections=[{objection:'« Je veux comprendre le fonctionnement avant de m’inscrire. »',answer:'« C’est normal. Nous vous expliquons d’abord le parcours, les documents requis, les règles de mission et le fonctionnement des paiements avant toute activation. »'},{objection:'« Est-ce que je suis obligé d’accepter toutes les missions ? »',answer:'« Les règles exactes dépendent du cadre contractuel et du fonctionnement de la plateforme ; elles sont présentées clairement avant l’activation. »'}];
@@ -2892,7 +2872,7 @@ async function recruitmentSheet(request,env){
 
 async function growthDashboard(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  await ensureCommercialRecruitmentSchema(env); await ensureConsolidatedSchema(env);
+  if (!await commercialRecruitmentSchemaReady(env)) return json({ok:false,error:'COMMERCIAL_RECRUITMENT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); await ensureConsolidatedSchema(env);
   const p=await env.DB.prepare(`SELECT COUNT(*) n, COALESCE(AVG(score),0) avg_score FROM commercial_prospects WHERE status='OPEN'`).first();
   const r=await env.DB.prepare(`SELECT COUNT(*) n, COALESCE(AVG(score),0) avg_score FROM recruitment_candidates WHERE status='OPEN'`).first();
   const ct=await env.DB.prepare(`SELECT COUNT(*) n FROM commercial_tasks WHERE status='OPEN'`).first();
