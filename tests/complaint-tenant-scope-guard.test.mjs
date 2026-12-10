@@ -41,3 +41,53 @@ test("quality events fail closed before writes until mission and participant ten
   assert.match(qualityRoute, /error:'TENANT_SCOPE_REQUIRED'/);
   assert.match(qualityRoute, /write_enabled:false/);
 });
+
+function getFunction(name) {
+  const start = source.indexOf(`async function ${name}(`);
+  if (start < 0) return "";
+  const end = source.indexOf("\\nasync function ", start + 10);
+  return source.slice(start, end < 0 ? source.length : end);
+}
+
+test("payment onboarding refuses before schema or writes when the PSP adapter is absent", () => {
+  const route = getFunction("paymentOnboard");
+  const guard = route.indexOf("if (!paymentsConfigured(env))");
+  assert.ok(guard >= 0);
+  assert.ok(route.indexOf("await ensurePaymentSchema(env)") > guard);
+  assert.ok(route.indexOf("INSERT INTO payment_accounts") > guard);
+  assert.match(route, /PAYMENT_ADAPTER_NOT_IMPLEMENTED/);
+});
+
+test("mission charge intent refuses before transaction creation when the PSP adapter is absent", () => {
+  const route = getFunction("createMissionPayment");
+  const guard = route.indexOf("if (!paymentsConfigured(env))");
+  assert.ok(guard >= 0);
+  assert.ok(route.indexOf("await ensurePaymentSchema(env)") > guard);
+  assert.ok(route.indexOf("INSERT INTO payment_transactions") > guard);
+  assert.match(route, /PAYMENT_ADAPTER_NOT_IMPLEMENTED/);
+});
+
+test("payout requests refuse before wallet reservation when the PSP adapter is absent", () => {
+  const route = getFunction("payoutRequest");
+  const guard = route.indexOf("if (!paymentsConfigured(env))");
+  assert.ok(guard >= 0);
+  assert.ok(route.indexOf("await ensurePaymentSchema(env)") > guard);
+  assert.ok(route.indexOf("reservePayoutAtomically") > guard);
+  assert.match(route, /PAYMENT_ADAPTER_NOT_IMPLEMENTED/);
+});
+
+test("webhook events are not persisted until a reviewed PSP adapter exists", () => {
+  const route = getFunction("paymentWebhook");
+  const guard = route.indexOf("if (!paymentsConfigured(env))");
+  assert.ok(guard >= 0);
+  assert.ok(route.indexOf("ensurePaymentSchema(env)") > guard);
+  assert.ok(route.indexOf("INSERT OR IGNORE INTO payment_webhook_events") > guard);
+  assert.match(route, /PAYMENT_ADAPTER_NOT_IMPLEMENTED/);
+});
+
+test("real money movement remains globally disabled until the PSP adapter is implemented", () => {
+  const start = source.indexOf("export function paymentsConfigured(env)");
+  const end = source.indexOf("\\nasync function paymentOnboard(", start);
+  const contract = source.slice(start, end);
+  assert.match(contract, /return false;/);
+});
