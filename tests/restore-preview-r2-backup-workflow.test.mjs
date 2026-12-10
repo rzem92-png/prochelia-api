@@ -71,3 +71,14 @@ test("Restore workflow reports the supplied target and never retains the retired
   assert.match(workflow, /SQL restored only to the explicitly selected isolated EU D1 target: \$RESTORE_DB_NAME/);
   assert.doesNotMatch(workflow, /6b9a2659-53b7-499a-a53c-eeae64166508/);
 });
+
+
+test("Restore re-verifies private R2 access before downloading the backup", () => {
+  const privacy = workflow.indexOf("Verify R2 bucket remains private before downloading backup");
+  const download = workflow.indexOf("Download encrypted backup and checksum from R2 EU");
+  assert.ok(privacy >= 0 && download > privacy);
+  assert.match(workflow, /domains\\/managed/);
+  assert.match(workflow, /domains\\/custom/);
+  assert.match(workflow, /\\.result\\.enabled == false/);
+  assert.match(workflow, /\\(\\.result\\.domains \\/\\/ \\[\\]\\) \\| length == 0/);
+});
