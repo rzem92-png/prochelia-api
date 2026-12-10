@@ -52,6 +52,13 @@ Set `NEXUS_CLOUDFLARE_READ_TOKEN` as a GitHub Actions Environment secret in the 
 
 If any connector secret is absent or rejected, its status remains `NOT_CONNECTED` or `DEGRADED`. Do not replace missing permissions with broad account-wide tokens.
 
+## Cloudflare Pages and API Preview integration audit — 10 December 2026
+The latest Cloudflare Pages Preview deployment for project `prochelia` is `1b055c3d`, built successfully from frontend commit `f19d4f02eba7fa231f81288fba1a7358c9fc8927`; its URL is `https://1b055c3d.prochelia.pages.dev` and it also has alias `https://belybuz-nexus-dashboard-tena.prochelia.pages.dev`. The Pages Preview environment currently has only the `PROCHELIA_API` Service Binding to `prochelia-api-preview`; no `NEXUS_SUPRA` Service Binding exists. Its `PROCHELIA_TRUSTED_API_ORIGIN` and `SUPRA_API_ORIGIN` variables are empty. The dedicated Worker `belybuz-nexus-supra-preview` returns Cloudflare 404 (not deployed).
+
+The existing `prochelia-api-preview` Worker has `APP_ENV=preview`, D1 bound to the expected EU Preview database, but its `BACKUP_BUCKET` binding still points to the historical `prochelia-preview-backups-eu-v2` rather than the canonical BELYBUZ bucket. Its `PROCHELIA_COMMIT_SHA` is stale (`a952796ad23fbc6adbe75392c3a7a10bbe3a71e5`). Its current CORS origin list does not include the latest Pages deployment URL or its alias. These are read-only observations; no Worker or Pages settings were changed.
+
+Release consequence: do not claim the NEXUS dashboard integration is complete. First complete and validate the Preview backup/restore prerequisite, deploy the dedicated NEXUS Preview Worker through the guarded workflow, then configure the Pages Preview `NEXUS_SUPRA` binding and exact required origins/variables. Re-run authenticated BFF-to-Worker tests for OWNER, non-OWNER, missing/revoked membership and cross-tenant access. Keep Production Pages and Production Workers untouched.
+
 ## Preview release sequence
 
 1. Review and integrate the clean dependency chain in order: #870 → #871 → #872 → #873 → #874 → #875 → #876 → #877 → #879 → #880 → #884 → #885 → #886 → #887. Do not merge a dependent branch independently. #878 is closed as a duplicate; its Origin guard is included in #876.
