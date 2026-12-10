@@ -83,3 +83,14 @@ test("presence and code verification recheck tenant assignment before reading mi
     assert.match(handler, /mission_security WHERE mission_id=\? AND client_id=\? AND intervenant_id=\?/);
   }
 });
+
+test("code resend remains disabled but first verifies active tenant and canonical participants", () => {
+  const start = source.indexOf("async function securityResendCodes(request, env) {");
+  const end = source.indexOf("\nasync function securityClientCode", start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /resolveMissionSecurityTenant\(request,env,auth,permission\)/);
+  assert.match(handler, /resolveMissionSecurityAssignment\(env\.DB,tenantResult\.tenant\.organization_id,missionId\)/);
+  assert.match(handler, /scope\.assignment\.client_user_id!==auth\.user\.id/);
+  assert.match(handler, /mission_security WHERE mission_id=\? AND client_id=\? AND intervenant_id=\?/);
+  assert.match(handler, /SECURITY_CODE_RESEND_REQUIRES_REGENERATION_FLOW/);
+});
