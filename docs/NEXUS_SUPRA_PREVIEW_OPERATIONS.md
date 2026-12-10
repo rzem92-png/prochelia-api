@@ -142,3 +142,17 @@ Commit `2a50c8e34a17f927b678ab6b9dd54a2efede08f5` (PR #910 head) completed the f
 
 These results validate the tests and dry-run build at this exact PR commit only. They do not prove that the dedicated NEXUS Worker is deployed, that Cloudflare Pages has its NEXUS service binding, that an EU R2 backup/restore has completed, or that production is ready. PR #910 remains Draft and unmerged.
 
+
+
+## Exact-head CI evidence — PR #910, commit 94e64a85a16ec62c4464ce712f08e43b63d252da
+
+The migration-chain correction and payment-schema verification were validated on this exact PR head. All four relevant pull-request workflows completed successfully:
+
+- `BELYBUZ canonical Preview migration exact-head validation`, run `48620261866`: SUCCESS. The job checked out the exact PR head, applied all 27 canonical migrations to isolated SQLite, ran the Preview migration workflow contract tests, and completed without contacting or writing to remote D1.
+- `BELYBUZ NEXUS tenant Workers runtime isolation`, run `48620261933`: SUCCESS. Agent security/behavior tests, jurisdiction evidence tests, two-tenant Workers runtime acceptance and isolated Worker dry-run build passed. No deployment was performed.
+- `V7 security regression tests`, run `48620261879`: SUCCESS, including both the full V7 suite and exact-head suite.
+- `PROCHÉLIA migration SQL tests`, run `48620261961`: SUCCESS, including isolated SQLite migration and payment-ledger invariant validation.
+
+The corrected workflow now expects the exact reviewed migration registry and verifies the selected payment runtime tables, indexes and immutable-ledger triggers after a remote Preview migration. That remote migration workflow remains manually gated and was **not dispatched**. These CI results validate local/isolated tests and workflow contracts only; they do not prove Preview D1 has been migrated, an R2 backup/restore has succeeded, or any Worker/Pages deployment is current.
+
+PR #910 remains Draft and unmerged. No remote D1 write, R2 upload, migration, Worker/Pages deployment, production payment activation or production release was performed. Production remains NO-GO.
