@@ -127,6 +127,19 @@ jobs:
           fs.writeFileSync(process.env.RUNNER_TEMP + "/wrangler.restore.json", JSON.stringify(cfg));
           NODE
 
+      - name: Verify R2 bucket remains private before downloading backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="${CLOUDFLARE_API_TOKEN#Bearer }"
+          base="https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-managed-domain.json" --write-out '%{http_code}' "$base/domains/managed" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify R2 public-domain state; restore refused."; exit 1; }
+          jq -e '.success == true and .result.enabled == false' "$RUNNER_TEMP/r2-managed-domain.json" >/dev/null || { echo "::error::R2 r2.dev public access must remain disabled; restore refused."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-custom-domains.json" --write-out '%{http_code}' "$base/domains/custom" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify R2 custom-domain state; restore refused."; exit 1; }
+          jq -e '.success == true and ((.result.domains // []) | length == 0)' "$RUNNER_TEMP/r2-custom-domains.json" >/dev/null || { echo "::error::R2 custom public domains must remain absent; restore refused."; exit 1; }
+
       - name: Download encrypted backup and checksum from R2 EU
         shell: bash
         run: |
