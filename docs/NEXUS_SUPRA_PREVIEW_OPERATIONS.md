@@ -108,3 +108,19 @@ The canonical R2 bucket configuration is now aligned in the reviewed Preview dep
 6. After the dedicated Worker exists, configure the Pages Preview `NEXUS_SUPRA` Service Binding and run authenticated OWNER/non-OWNER, missing/revoked membership and cross-tenant acceptance tests.
 
 **No step above is authorized by CI success alone.** No branch has been merged, no D1 database has been created or modified, no R2 object has been uploaded, no migration has been run remotely, no Worker/Pages deployment has occurred, and Production/Stripe Live remain NO-GO.
+
+## Cloudflare deployment snapshot — 10 December 2026, 18:34 UTC
+
+Read-only verification against the Cloudflare account confirms the following operational state:
+
+- Pages project `prochelia` has production deployments disabled at the project source configuration. Its latest Preview deployment is `99f1ced8`, built successfully from frontend branch `belybuz/preview-inert-shell-20261210`, commit `39c3b87b4e3fee46803f67bef8cfd8754bcf506e`. The deployed artifact is the inert Preview shell; it is not the functional application.
+- The Pages Preview environment exposes only the `PROCHELIA_API` Service Binding, targeting `prochelia-api-preview`. No `NEXUS_SUPRA` Service Binding is configured. The Preview variables `PROCHELIA_TRUSTED_API_ORIGIN` and `SUPRA_API_ORIGIN` are empty. Therefore the NEXUS dashboard's BFF calls cannot reach the dedicated Agent and must continue to fail closed with 503.
+- Cloudflare's Worker inventory returned no deployed Worker named `belybuz-nexus-supra-preview`. The guarded deployment prerequisite remains unmet; do not create a Pages binding to a missing Worker or redirect it to the general API.
+- The deployed `prochelia-api-preview` Worker inventory shows its active deployment was created on 18 November 2026, rather than from the current December PR head. Its deployed resource bindings include Preview D1 and an R2 bucket binding. This is not proof that the current PR source or its migrations are deployed remotely.
+- The Worker secrets inventory endpoint returned an empty list for `prochelia-api-preview`. Do not assume backup encryption or connector credentials are installed from repository configuration alone; verify required secret presence through the protected deployment workflow without disclosing values.
+- No Cloudflare Pages or Worker settings were changed during this audit. No Worker deployment, Pages configuration mutation, D1 write, R2 upload, migration, or production action was performed.
+
+### Immediate release consequence
+
+The frontend Preview shell is deployed and intentionally inert. The API Preview Worker is deployed from an older release. The dedicated NEXUS Preview Worker is absent, and the Pages Preview NEXUS binding is absent. Before functional Preview activation, reconcile the API Worker deployment with a reviewed main-branch commit, complete the encrypted backup and isolated restore gates, deploy the dedicated NEXUS Preview Worker through its guarded workflow, then configure the Pages Preview Service Binding and run the authenticated end-to-end acceptance suite. Production remains NO-GO.
+
