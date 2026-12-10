@@ -123,7 +123,7 @@ test("Preview migration workflow accepts only empty D1, exact 24-entry baseline,
   assert.match(workflow, /0025_master_complement_initial_seed\.sql/);
   assert.match(workflow, /0026_payment_runtime_schema\.sql/);
   assert.match(workflow, /0027_payment_ledger_trigger_hardening\.sql/);
-  assert.match(workflow, /exact reviewed 24-entry Preview baseline found/);
+  assert.match(workflow, /exact reviewed 24-entry Preview baseline and exact 170-object SQL-definition SHA-256 verified/);
   assert.match(workflow, /remote == local/);
   assert.match(workflow, /differs from the empty, 24-entry baseline and exact 27-entry reviewed states/);
   assert.doesNotMatch(workflow, /legacy=/);
