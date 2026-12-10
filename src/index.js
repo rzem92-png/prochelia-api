@@ -447,7 +447,7 @@ async function authStatus(request, env) {
    Chaîne : identité vérifiée -> compte -> appareil -> mission ->
    présence -> code client -> journal d'audit.
 =============================================================== */
-async function securitySchemaReady(env) {
+export async function securitySchemaReady(env) {
   if (!env?.DB) return false;
   const required = new Set([
     "table:identity_verifications",
