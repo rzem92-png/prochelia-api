@@ -43,7 +43,8 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
-    "0023_organization_membership_foundation.sql"
+    "0023_organization_membership_foundation.sql",
+    "0024_nexus_cyber_shield.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -82,6 +83,8 @@ test("Preview post-migration verification checks identity, mission-security and 
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
     "organizations", "organization_memberships", "organization_resource_links",
+    "cyber_ip_blocks", "cyber_security_events",
+    "idx_cyber_ip_blocks_active", "idx_cyber_security_events_date",
     "idx_organizations_status", "idx_org_memberships_user_status",
     "idx_org_memberships_org_status_role", "idx_org_resource_links_resource",
     "idx_org_resource_links_org",
@@ -95,11 +98,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 24-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the exact 25-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 24/);
+  assert.match(workflow, /len\(local\) != 25/);
   assert.match(workflow, /remote == local/);
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
@@ -147,6 +150,7 @@ test("Preview migration workflow checks out the exact dispatched main commit", (
   assert.match(workflow, /0021_supra_audit_events\.sql/);
   assert.match(workflow, /0022_supra_persisted_approvals\.sql/);
   assert.match(workflow, /0023_organization_membership_foundation\.sql/);
+  assert.match(workflow, /0024_nexus_cyber_shield\.sql/);
 });
 
 test("Preview migration workflow verifies every persisted approval table, index and trigger", () => {
