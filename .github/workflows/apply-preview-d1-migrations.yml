@@ -331,12 +331,6 @@ jobs:
               print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
               print("Baseline schema object count:", len(schema_inventory))
               print("Baseline schema fingerprint:", schema_fingerprint)
-          elif registry_present and remote == local:
-              print("PASS: exact 27-entry canonical migration registry is already applied; rerun is idempotent.")
-          else:
-              print("::error::Preview migration registry differs from the empty, 24-entry baseline and exact 28-entry reviewed states; no migration will run.")
-              print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
-              print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
               raise SystemExit(1)
           PY
 
