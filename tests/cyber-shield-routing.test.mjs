@@ -8,7 +8,7 @@ test("Cyber Shield route and enforcement are wired into the main API router", ()
   assert.match(source, /import \{ enforceCyberShield, handleCyberShieldRoute \} from "\.\/cyber-shield\.js"/);
   assert.match(source, /await enforceCyberShield\(request, env\)/);
   assert.match(source, /await handleCyberShieldRoute\([\s\S]*?getSessionUser\(request, env\)/);
-  assert.match(source, /if \(cyberEnforcement\) return cyberEnforcement\.response/);
+  assert.match(source, /if \(!cyberEnforcement\.ok\) return cyberEnforcement\.response/);
   assert.match(source, /if \(cyberManagement\) return cyberManagement/);
 });
 
