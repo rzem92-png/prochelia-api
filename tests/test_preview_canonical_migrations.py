@@ -137,6 +137,22 @@ try:
 except sqlite3.IntegrityError:
     pass
 assert db.execute("SELECT available_cents FROM wallets WHERE id='wallet-a'").fetchone()[0] == -50
+# Cyber Shield security events are a genuinely append-only audit trail.
+db.execute("""INSERT INTO cyber_security_events (id,event_type,reason_code)
+              VALUES ('cyber-event-a','IP_BLOCK_CREATED','BRUTE_FORCE')""")
+for sql, message in [
+    ("UPDATE cyber_security_events SET reason_code='OTHER' WHERE id='cyber-event-a'",
+     "Cyber Shield security event update unexpectedly accepted"),
+    ("DELETE FROM cyber_security_events WHERE id='cyber-event-a'",
+     "Cyber Shield security event delete unexpectedly accepted"),
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError(message)
+    except sqlite3.IntegrityError as exc:
+        assert "CYBER_SECURITY_EVENTS_APPEND_ONLY" in str(exc), str(exc)
+assert db.execute("SELECT reason_code FROM cyber_security_events WHERE id='cyber-event-a'").fetchone()[0] == "BRUTE_FORCE"
 
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant, Cyber Shield and payment-ledger constraints hold; foreign_key_check=0.")
+
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant, immutable Cyber Shield audit, and payment-ledger constraints hold; foreign_key_check=0.")
