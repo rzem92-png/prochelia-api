@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 
 const token = "organization-bootstrap-test-session";
@@ -159,4 +161,48 @@ test("organization listing is restricted to the authenticated user's active memb
   assert.match(query.sql, /om\.status = 'active'/);
   assert.match(query.sql, /o\.status = 'active'/);
   assert.deepEqual(query.values, ["manager-1"]);
+});
+
+
+test("SQLite transaction proves organization and OWNER membership roll back together", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        role TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    const migration = await readFile(new URL("../migrations-preview-canonical/0023_organization_membership_foundation.sql", import.meta.url), "utf8");
+    db.exec(migration);
+    db.prepare("INSERT INTO users (id, role, status) VALUES (?, 'gerante', 'active')").run("manager-1");
+
+    const insertOrganization = db.prepare(`
+      INSERT INTO organizations (id, display_name, country_code, created_by_user_id)
+      VALUES (?, ?, ?, ?)
+    `);
+    const insertMembership = db.prepare(`
+      INSERT INTO organization_memberships
+        (id, organization_id, user_id, role, status, invited_by_user_id, activated_at)
+      VALUES (?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP)
+    `);
+
+    db.exec("BEGIN");
+    insertOrganization.run("org-rollback", "Rollback test", "FR", "manager-1");
+    assert.throws(() => insertMembership.run("membership-invalid", "org-rollback", "manager-1", "INVALID_ROLE", "manager-1"));
+    db.exec("ROLLBACK");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM organizations").get().n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM organization_memberships").get().n, 0);
+
+    db.exec("BEGIN");
+    insertOrganization.run("org-success", "Success test", "FR", "manager-1");
+    insertMembership.run("membership-success", "org-success", "manager-1", "OWNER", "manager-1");
+    db.exec("COMMIT");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM organizations").get().n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM organization_memberships WHERE role = 'OWNER' AND status = 'active'").get().n, 1);
+  } finally {
+    db.close();
+  }
 });
