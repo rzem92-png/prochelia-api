@@ -582,7 +582,7 @@ async function deliverSecurityCodes(env, payload) {
   try {
     target = new URL(webhook);
     const hostname = target.hostname.toLowerCase().replace(/\.$/, '');
-    const allowlist = clean(env.SECURITY_CODE_WEBHOOK_HOSTS)
+    const allowlist = (clean(env.SECURITY_CODE_WEBHOOK_HOSTS) || '')
       .split(',')
       .map(value => value.trim().toLowerCase().replace(/\.$/, ''))
       .filter(Boolean);
