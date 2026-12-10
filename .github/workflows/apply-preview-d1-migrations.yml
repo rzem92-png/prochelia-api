@@ -286,14 +286,31 @@ jobs:
               print(f"::error::Expected exactly 25 canonical migrations; found {len(local)}.")
               raise SystemExit(1)
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
+          pending = {"0024_nexus_cyber_shield.sql"}
+          reviewed_prefix = local - pending
+          required_prefix_objects = {
+              "users",
+              "organizations",
+              "organization_memberships",
+              "organization_resource_links",
+              "idx_organizations_status",
+              "idx_org_memberships_user_status",
+              "idx_org_memberships_org_status_role",
+              "idx_org_resource_links_resource",
+              "idx_org_resource_links_org",
+          }
+          object_names = {row["name"] for row in objects}
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 has no application schema or applied migrations; all 25 canonical migrations are pending.")
+              print("PASS: new EU Preview D1 is empty; all 25 canonical migrations are pending.")
+          elif registry_present and remote == reviewed_prefix and required_prefix_objects <= object_names:
+              print("PASS: exact reviewed 24-entry canonical prefix 0000-0023 and tenant schema verified; only 0024 is pending.")
           elif registry_present and remote == local:
               print("PASS: exact 25-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
-              print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
+              print("::error::Preview migration registry or pre-migration schema differs from all reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
               print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
+              print("Missing required prefix schema:", ", ".join(sorted(required_prefix_objects-object_names)) or "(none)")
               raise SystemExit(1)
           PY
 
