@@ -82,3 +82,40 @@ test("Restore re-verifies private R2 access before downloading the backup", () =
   assert.ok(workflow.includes(".result.enabled == false"));
   assert.ok(workflow.includes(".result.domains // []"));
 });
+
+
+const canonicalRestore = await readFile(new URL("../.github/workflows/restore-preview-d1-test.yml", import.meta.url), "utf8");
+
+test("Canonical BELYBUZ restore downloads the backup from private R2, not GitHub artifacts", () => {
+  assert.match(canonicalRestore, /R2_BUCKET: belybuz-preview-backups-eu/);
+  assert.match(canonicalRestore, /aws s3api list-objects-v2/);
+  assert.match(canonicalRestore, /aws s3 cp "s3:\/\/\$R2_BUCKET\/\$key"/);
+  assert.doesNotMatch(canonicalRestore, /gh run download/);
+});
+
+test("Canonical restore pins the exact successful main-branch backup workflow run", () => {
+  assert.match(canonicalRestore, /gh run view "\$BACKUP_RUN_ID"/);
+  assert.match(canonicalRestore, /\.status == "completed" and \.conclusion == "success"/);
+  assert.match(canonicalRestore, /\.event == "workflow_dispatch" and \.headBranch == "main"/);
+  assert.match(canonicalRestore, /EXPECTED_BACKUP_WORKFLOW/);
+});
+
+test("Canonical restore requires a unique encrypted R2 object and its SHA-256 manifest", () => {
+  assert.match(canonicalRestore, /Expected exactly one encrypted backup object/);
+  assert.match(canonicalRestore, /Matching SHA-256 manifest is missing/);
+  assert.match(canonicalRestore, /sha256sum/);
+  assert.match(canonicalRestore, /actual.*expected/);
+});
+
+test("Canonical restore writes only to the dedicated isolated BELYBUZ validation D1", () => {
+  assert.match(canonicalRestore, /RESTORE_DB_NAME: belybuz-restore-validation-20261210/);
+  assert.match(canonicalRestore, /RESTORE_DB_ID: \$\{\{ inputs\.restore_test_db_id \}\}/);
+  assert.match(canonicalRestore, /8b92d492-462d-4b45-be17-e982fc605eca/);
+  assert.match(canonicalRestore, /RESTORE_DB_ID.*!=.*e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+});
+
+test("Canonical restore verifies schema version and SQLite integrity after import", () => {
+  assert.match(canonicalRestore, /PRAGMA integrity_check/);
+  assert.match(canonicalRestore, /PRAGMA foreign_key_check/);
+  assert.match(canonicalRestore, /0023_organization_membership_foundation\.sql/);
+});
