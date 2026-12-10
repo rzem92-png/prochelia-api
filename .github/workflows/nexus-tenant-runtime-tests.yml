@@ -12,6 +12,7 @@ on:
       - "tests/market-readiness.test.mjs"
       - "wrangler.nexus-preview.jsonc"
       - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "tests/nexus-supra-evidence.test.mjs"
       - "vitest.nexus.config.mjs"
       - ".github/workflows/nexus-tenant-runtime-tests.yml"
 
