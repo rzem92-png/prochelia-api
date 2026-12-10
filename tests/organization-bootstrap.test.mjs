@@ -21,6 +21,7 @@ function fakeDb({ role = "gerante", userId = "manager-1", failBatch = false } = 
         async first() {
           calls.push({ kind: "first", sql, values: this.values });
           if (sql.includes("FROM sessions s")) {
+            if (this.values[0] !== tokenHash) return null;
             return {
               id: userId, role, email: "manager@example.test",
               first_name: "Initial", last_name: "Manager", phone: null,
@@ -90,6 +91,14 @@ test("only the gerante role can create the first organization", async () => {
   assert.equal(response.status, 403);
   assert.equal((await response.json()).error, "FORBIDDEN");
   assert.equal(db.calls.some(call => call.sql?.includes("sqlite_master")), false);
+  assert.equal(db.calls.some(call => call.kind === "batch"), false);
+});
+
+test("a later gerante cannot bootstrap the first organization", async () => {
+  const db = fakeDb({ role: "gerante", userId: "manager-2" });
+  const response = await worker.fetch(request(), { DB: db });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "INITIAL_MANAGER_REQUIRED");
   assert.equal(db.calls.some(call => call.kind === "batch"), false);
 });
 
