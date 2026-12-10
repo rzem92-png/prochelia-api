@@ -30,3 +30,13 @@ test("Third-party GitHub actions are pinned to immutable commit SHAs", () => {
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
   assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
 });
+
+
+test("R2 provisioning verifies public r2.dev access is disabled and no custom domains are attached", () => {
+  assert.match(workflow, /domains\/managed/);
+  assert.match(workflow, /\.result\.enabled == false/);
+  assert.match(workflow, /domains\/custom/);
+  assert.match(workflow, /\.result\.domains \/\/ \[\]/);
+  assert.match(workflow, /R2 public r2\.dev domain must remain disabled/);
+  assert.match(workflow, /R2 bucket must not have custom public domains/);
+});
