@@ -166,3 +166,19 @@ The new contract assertions were added to `tests/preview-migration-workflow.test
 
 
 The first run of the fingerprint contract assertion exposed only a stale expected success-message string in the test. The assertion has been updated to the new exact-fingerprint message in commit `ff06be9172e2d4cc38ab97c02d0d0d05f61d8820`; a fresh exact-head CI run is required before this gate is considered validated.
+
+
+## Cyber Shield integration into the canonical Preview chain — staged change
+
+The Cyber Shield feature from the separate 0024 workstream is now being reconciled on top of the validated PR #910 stack without merging or retargeting the existing PRs. The integration branch adds:
+
+- canonical migration `0024_nexus_cyber_shield.sql`, between tenant foundation `0023` and master/payment migrations `0025`–`0027`;
+- keyed HMAC-SHA-256 IP digests only (raw IP values are not persisted), with the trusted `CF-Connecting-IP` source and no `X-Forwarded-For` fallback;
+- bounded temporary blocks, self-block protection, administrator-only management, and append-only security-event recording;
+- an explicit `CYBER_SHIELD_ENABLED=true` opt-in gate. With the flag unset, enforcement is inert. The management endpoint remains unavailable until explicitly enabled and correctly configured;
+- router dispatch in the main API, restricted session lookup to the exact management path, and dedicated behavior/router tests;
+- exact 28-file migration-chain validation and post-migration checks for both Cyber Shield tables and indexes.
+
+The Preview migration workflow continues to require the exact reviewed empty/baseline/full states, the 170-object baseline fingerprint, D1 identity and EU jurisdiction checks, and encrypted R2 EU backup/restore verification before any remote schema write. The workflow is manually gated; this integration branch does not run it or activate the feature flag. No remote D1 migration, R2 operation, Worker deployment, or production change is authorized by this code work.
+
+The integration is pending its own Draft PR and exact-head CI. The earlier #910 green CI validates the underlying 27-file stack only; it does not validate this new 28-file Cyber Shield integration.
