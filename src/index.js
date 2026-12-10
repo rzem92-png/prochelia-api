@@ -553,8 +553,8 @@ async function securityIdentityApprove(request, env) {
 
 export async function signSecurityCodeWebhook(secret, body, timestamp, eventId) {
   if (typeof secret !== 'string' || secret.length < 32 ||
-      typeof body !== 'string' || !Number.isSafeInteger(timestamp) ||
-      typeof eventId !== 'string' || !/^[0-9a-f-]{36}$/i.test(eventId)) {
+      typeof body !== 'string' || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+      typeof eventId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
     throw new Error('INVALID_SECURITY_WEBHOOK_SIGNING_INPUT');
   }
   const key = await crypto.subtle.importKey(
