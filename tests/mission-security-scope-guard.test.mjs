@@ -120,7 +120,7 @@ test("mission security notification signs the exact webhook body with HMAC-SHA-2
   const deliveryEnd = source.indexOf("\nexport async function resolveMissionSecurityAssignment", deliveryStart);
   const delivery = source.slice(deliveryStart, deliveryEnd);
   assert.ok(delivery.includes("securityCodeWebhookSignature(secret, body)"));
-  assert.ok(delivery.includes("x-prochelia-signature':`sha256=${signature}`"));
+  assert.ok(delivery.includes("x-prochelia-signature':signature"));
   assert.ok(!delivery.includes("sha256Base64url(secret + '.' + body)"));
 });
 
