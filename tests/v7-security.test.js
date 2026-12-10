@@ -162,6 +162,18 @@ test("directory listing rejects unknown resource collections", async () => {
 });
 
 
+
+test("Copilot cannot accept caller-supplied execution_verified as proof of downstream action", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const match = source.match(/async function supportAutoResolve\\([\\s\\S]*?\\n}\\n/);
+  assert.ok(match, "supportAutoResolve implementation must remain inspectable");
+  assert.match(match[0], /const verified=false;/);
+  assert.doesNotMatch(match[0], /context\\?\\.execution_verified|context\\.execution_verified/);
+  assert.match(match[0], /NO_VERIFIED_DOWNSTREAM_ACTION/);
+});
+
 test("Finance routes fail closed for all read and write methods before authentication helpers, origin checks, rate limiting, or D1 access", async () => {
   let dbTouched = false;
   const env = {
