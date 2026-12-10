@@ -174,6 +174,7 @@ test("Copilot cannot accept caller-supplied execution_verified as proof of downs
   assert.ok(implementation.includes("const verified=false;"));
   assert.ok(!implementation.includes("context?.execution_verified"));
   assert.ok(implementation.includes("NO_VERIFIED_DOWNSTREAM_ACTION"));
+  assert.ok(implementation.includes("requires_manager=1"));
 });
 
 test("Finance routes fail closed for all read and write methods before authentication helpers, origin checks, rate limiting, or D1 access", async () => {
