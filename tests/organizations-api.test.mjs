@@ -13,7 +13,7 @@ function fakeDb({ user = null, organizations = [], tables = true, count = 0, ini
         bind(...values) { this.values = values; return this; },
         async first() {
           calls.push({ kind:"first", sql, values:this.values });
-          if (sql.includes("security_rate_limits")) return { ready:1 };
+          if (sql.includes("security_rate_limits")) return { ready:1 }; if (sql.includes("RETURNING request_count")) return { request_count:1 };
           if (sql.includes("FROM security_rate_limits")) return null;
           if (sql.includes("FROM sessions s")) return user;
           if (sql.includes("FROM users WHERE lower(role) = 'gerante'")) return initialManagerId ? { id:initialManagerId } : null;
