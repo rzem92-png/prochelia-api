@@ -551,6 +551,21 @@ async function securityIdentityApprove(request, env) {
   return json({ok:true,version:VERSION,verification_id:verificationId,user_id:row.user_id,status,level,verified_at:verifiedAt},200);
 }
 
+export async function securityCodeWebhookSignature(secret, body) {
+  if (typeof secret !== 'string' || !secret || typeof body !== 'string') {
+    throw new TypeError('SECURITY_CODE_WEBHOOK_SIGNATURE_INPUT_INVALID');
+  }
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
+  return base64url(mac);
+}
+
 async function deliverSecurityCodes(env, payload) {
   const webhook = clean(env.SECURITY_CODE_WEBHOOK);
   if (!webhook) return {ok:false,error:'SECURITY_CODE_WEBHOOK_NOT_CONFIGURED'};
@@ -565,10 +580,10 @@ async function deliverSecurityCodes(env, payload) {
     end_code:payload.end_code,
     end_expires_at:payload.end_expires_at
   });
-  const signature = await sha256Base64url(secret + '.' + body);
+  const signature = await securityCodeWebhookSignature(secret, body);
   const response = await fetch(webhook,{
     method:'POST',
-    headers:{'content-type':'application/json','x-prochelia-signature':signature},
+    headers:{'content-type':'application/json','x-prochelia-signature':`sha256=${signature}`},
     body
   });
   if (!response.ok) return {ok:false,error:'NOTIFICATION_PROVIDER_REJECTED'};
