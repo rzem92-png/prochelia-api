@@ -1854,6 +1854,18 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  // Do not create an unscoped complaint before its organization and referenced
+  // client/company/mission ownership can be verified. GERANTE is the only
+  // currently authorized platform-level actor for this legacy global workflow.
+  if (!canCreateOperationalCase(gate.auth.user.role)) {
+    return json({
+      ok:false,
+      error:'TENANT_SCOPE_REQUIRED',
+      version:VERSION,
+      write_enabled:false,
+      message:'La création de réclamations pour les organisations reste suspendue jusqu’à la vérification du périmètre organisationnel et des ressources associées.'
+    },503,{'cache-control':'no-store'});
+  }
   const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`).bind(id,String(b.client_type||'B2C'),b.client_id||null,b.company_id||null,b.mission_id||null,b.category,String(b.severity||'LOW'),b.description||null).run();
   const caseType=SIMPLE_CASES.has(b.category)?b.category:'reclamation_client';
