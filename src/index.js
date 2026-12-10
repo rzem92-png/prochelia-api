@@ -2904,7 +2904,7 @@ async function growthDashboard(request,env){
 
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
-async function financeWorkspaceSchemaReady(env) {
+export async function financeWorkspaceSchemaReady(env) {
   if (!env?.DB) return false;
   const required = [
     ['table','finance_workspace_entries'],
