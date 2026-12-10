@@ -163,6 +163,21 @@ test("directory listing rejects unknown resource collections", async () => {
 
 
 
+test("support cases reject unverified tenant resource links and bound caller input", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const start = source.indexOf("async function supportCreate(request,env){");
+  const end = source.indexOf("\nasync function supportAutoResolve(", start);
+  assert.ok(start >= 0 && end > start, "supportCreate implementation must remain inspectable");
+  const implementation = source.slice(start, end);
+  assert.match(implementation, /!\['LOW','MEDIUM','HIGH','CRITICAL'\]\.includes\(severity\)/);
+  assert.match(implementation, /slice\(0,80\)/);
+  assert.match(implementation, /slice\(0,2000\)/);
+  assert.match(implementation, /\.bind\(id,a\.role,a\.auth\.user\.id,null,null,null,category/);
+  assert.doesNotMatch(implementation, /\.bind\(id,a\.role,a\.auth\.user\.id,b\.company_id/);
+});
+
 test("Copilot cannot accept caller-supplied execution_verified as proof of downstream action", async () => {
   const source = await (await import("node:fs/promises")).readFile(
     new URL("../src/index.js", import.meta.url), "utf8"
