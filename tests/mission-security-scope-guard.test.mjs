@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { resolveMissionSecurityAssignment } from "../src/index.js";
+import { createHmac } from "node:crypto";
+import { resolveMissionSecurityAssignment, securityCodeWebhookSignature } from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 const start = source.indexOf("async function securityPrepareMission(request, env) {");
@@ -104,4 +105,26 @@ test("code resend remains disabled but first verifies active tenant and canonica
   assert.match(handler, /scope\.assignment\.client_user_id!==auth\.user\.id/);
   assert.match(handler, /mission_security WHERE mission_id=\? AND client_id=\? AND intervenant_id=\?/);
   assert.match(handler, /SECURITY_CODE_RESEND_REQUIRES_REGENERATION_FLOW/);
+});
+
+
+test("mission security notification signs the exact webhook body with HMAC-SHA-256", async () => {
+  const secret = "test-webhook-secret";
+  const body = JSON.stringify({ event: "PROCHELIA_SECURITY_CODES", mission_id: "mission-1" });
+  const expected = createHmac("sha256", secret).update(body, "utf8").digest("base64url");
+  const actual = await securityCodeWebhookSignature(secret, body);
+  assert.equal(actual, expected);
+  assert.notEqual(actual, createHmac("sha256", secret).update(body + "tampered", "utf8").digest("base64url"));
+
+  const deliveryStart = source.indexOf("async function deliverSecurityCodes(env, payload) {");
+  const deliveryEnd = source.indexOf("\\nexport async function resolveMissionSecurityAssignment", deliveryStart);
+  const delivery = source.slice(deliveryStart, deliveryEnd);
+  assert.match(delivery, /securityCodeWebhookSignature\\(secret, body\\)/);
+  assert.match(delivery, /x-prochelia-signature':`sha256=\\$\\{signature\\}`/);
+  assert.doesNotMatch(delivery, /sha256Base64url\\(secret \\+ '\\.' \\+ body\\)/);
+});
+
+test("mission security webhook HMAC rejects missing secrets and non-string bodies", async () => {
+  await assert.rejects(() => securityCodeWebhookSignature("", "{}"), /SECURITY_CODE_WEBHOOK_SIGNATURE_INPUT_INVALID/);
+  await assert.rejects(() => securityCodeWebhookSignature("secret", null), /SECURITY_CODE_WEBHOOK_SIGNATURE_INPUT_INVALID/);
 });
