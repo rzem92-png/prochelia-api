@@ -140,6 +140,30 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 deploy --config wrangler.preview.generated.json
+      - name: Verify deployed Preview Worker bindings from Cloudflare API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+          test -n "$token"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "f2a79e9fa41566a8ec80fb24c02c60eb"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/deployed-preview-settings.json" --write-out '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/prochelia-api-preview/settings" \
+            -H "Authorization: Bearer $token")"
+          test "$status" = "200" || { echo "::error::Could not read deployed Preview Worker settings (HTTP $status)."; exit 1; }
+          jq -e '
+            .success == true and
+            any(.result.bindings[]?; .name == "APP_ENV" and .type == "plain_text" and .text == "preview") and
+            any(.result.bindings[]?; .name == "DB" and .type == "d1" and .database_id == "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f") and
+            any(.result.bindings[]?; .name == "BACKUP_BUCKET" and .type == "r2_bucket" and .bucket_name == "belybuz-preview-backups-eu" and .jurisdiction == "eu")
+          ' "$RUNNER_TEMP/deployed-preview-settings.json" >/dev/null || {
+            echo "::error::Deployed Preview Worker bindings do not match the canonical isolated EU configuration."
+            exit 1
+          }
+          echo "PASS: deployed Preview Worker uses the exact Preview D1 and canonical EU R2 bucket."
       - name: Record deployment guardrails
         run: |
           {
