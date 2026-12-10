@@ -3540,7 +3540,7 @@ async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context=
   // Until a server-side PSP/action adapter supplies a verifiable receipt, keep
   // every support case in WAITING_ACTION and require a human-reviewed workflow.
   const verified=false;
-  const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
+  const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal']};
   if(!verified){
     await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',requires_manager=1,resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
     await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
