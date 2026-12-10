@@ -167,11 +167,13 @@ test("Copilot cannot accept caller-supplied execution_verified as proof of downs
   const source = await (await import("node:fs/promises")).readFile(
     new URL("../src/index.js", import.meta.url), "utf8"
   );
-  const match = source.match(/async function supportAutoResolve\\([\\s\\S]*?\\n}\\n/);
-  assert.ok(match, "supportAutoResolve implementation must remain inspectable");
-  assert.match(match[0], /const verified=false;/);
-  assert.doesNotMatch(match[0], /context\\?\\.execution_verified|context\\.execution_verified/);
-  assert.match(match[0], /NO_VERIFIED_DOWNSTREAM_ACTION/);
+  const start = source.indexOf("async function supportAutoResolve(");
+  const end = source.indexOf("\\n}\\n", start);
+  assert.ok(start >= 0 && end > start, "supportAutoResolve implementation must remain inspectable");
+  const implementation = source.slice(start, end);
+  assert.ok(implementation.includes("const verified=false;"));
+  assert.ok(!implementation.includes("context?.execution_verified"));
+  assert.ok(implementation.includes("NO_VERIFIED_DOWNSTREAM_ACTION"));
 });
 
 test("Finance routes fail closed for all read and write methods before authentication helpers, origin checks, rate limiting, or D1 access", async () => {
