@@ -148,6 +148,19 @@ jobs:
           python3 -m pip install --user --break-system-packages awscli
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Verify R2 bucket remains private immediately before upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          base="https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-managed-domain.json" --write-out '%{http_code}' "$base/domains/managed" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify R2 public-domain state; upload refused."; exit 1; }
+          jq -e '.success == true and .result.enabled == false' "$RUNNER_TEMP/r2-managed-domain.json" >/dev/null || { echo "::error::R2 r2.dev public access must remain disabled; upload refused."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-custom-domains.json" --write-out '%{http_code}' "$base/domains/custom" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify R2 custom-domain state; upload refused."; exit 1; }
+          jq -e '.success == true and ((.result.domains // []) | length == 0)' "$RUNNER_TEMP/r2-custom-domains.json" >/dev/null || { echo "::error::R2 custom public domains must remain absent; upload refused."; exit 1; }
+
       - name: Upload encrypted backup to private R2 EU bucket
         shell: bash
         run: |
