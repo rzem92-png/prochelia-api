@@ -12,7 +12,7 @@ function fakeDb() {
         sql,
         values: [],
         bind(...values) { this.values = values; return this; },
-        async first() { calls.push({ kind:"first", sql, values:this.values }); if (sql.includes("security_rate_limits")) return { ready:1 }; return null; },
+        async first() { calls.push({ kind:"first", sql, values:this.values }); if (sql.includes("security_rate_limits")) return { ready:1 }; if (sql.includes("RETURNING request_count")) return { request_count:1 }; return null; },
         async all() { calls.push({ kind:"all", sql, values:this.values }); return { results:[] }; },
         async run() {
           calls.push({ kind:"run", sql, values:this.values });
