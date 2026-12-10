@@ -99,7 +99,7 @@ test("Preview post-migration verification checks identity, mission-security and 
 });
 
 test("Preview migration workflow accepts only an empty EU D1 or the exact 25-entry canonical registry", () => {
-  assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
+  assert.match(workflow, /SELECT type, name FROM sqlite_master WHERE/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
   assert.match(workflow, /len\(local\) != 25/);
@@ -150,7 +150,7 @@ test("Preview migration workflow checks out the exact dispatched main commit", (
   assert.match(workflow, /0021_supra_audit_events\.sql/);
   assert.match(workflow, /0022_supra_persisted_approvals\.sql/);
   assert.match(workflow, /0023_organization_membership_foundation\.sql/);
-  assert.match(workflow, /0024_nexus_cyber_shield\.sql/);
+  assert.ok(workflow.includes("0024_nexus_cyber_shield.sql"));
 });
 
 test("Preview migration workflow verifies every persisted approval table, index and trigger", () => {
@@ -246,8 +246,8 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
 });
 
 test("migration verification SQL is emitted as literal JSON, avoiding shell quote concatenation", () => {
-  assert.match(workflow, /cat > "\\$migrations_payload" <<'JSON'/);
-  assert.match(workflow, /0024_nexus_cyber_shield\\.sql/);
-  assert.match(workflow, /cat > "\\$objects_payload" <<'JSON'/);
+  assert.ok(workflow.includes("cat > \"$migrations_payload\" <<'JSON'"));
+  assert.ok(workflow.includes("0024_nexus_cyber_shield.sql"));
+  assert.ok(workflow.includes("cat > \"$objects_payload\" <<'JSON'"));
   assert.doesNotMatch(workflow, /jq -n '\\{sql:"SELECT name FROM d1_migrations/);
 });
