@@ -3024,10 +3024,12 @@ async function handle(request,env){
     // When enabled, enforce the trusted Cloudflare edge IP digest before route dispatch.
     const cyberEnforcement = await enforceCyberShield(request, env);
     if (!cyberEnforcement.ok) return cyberEnforcement.response;
-    const cyberManagement = await handleCyberShieldRoute(
-      request, env, await getSessionUser(request, env).catch(() => null)
-    );
-    if (cyberManagement) return cyberManagement;
+    if (url.pathname === "/api/security/cyber-shield/blocks") {
+      const cyberManagement = await handleCyberShieldRoute(
+        request, env, await getSessionUser(request, env).catch(() => null)
+      );
+      if (cyberManagement) return cyberManagement;
+    }
     if (url.pathname === '/api/organizations') return organizationsRoute(request, env);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
