@@ -309,7 +309,7 @@ jobs:
               if row["name"] != "_cf_KV" and not row["name"].startswith("sqlite_")
           )
           fingerprint = 2166136261
-          for char in "\\n".join(schema_inventory):
+          for char in "\n".join(schema_inventory):
               fingerprint ^= ord(char)
               fingerprint = (fingerprint * 16777619) & 0xffffffff
           reviewed_prefix_schema_matches = (
