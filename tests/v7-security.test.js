@@ -4,9 +4,9 @@ import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
 import worker from "../src/index.js";
 
-const post = (path, body) => new Request("https://example.test" + path, {
+const post = (path, body, extraHeaders = {}) => new Request("https://example.test" + path, {
   method: "POST",
-  headers: { "content-type": "application/json" },
+  headers: { "content-type": "application/json", ...extraHeaders },
   body: JSON.stringify(body ?? {})
 });
 
@@ -65,17 +65,111 @@ test("audit route rejects non-manager session", async () => {
   assert.equal(response.status, 403);
 });
 
-test("audit actor is taken from authenticated session, not request body", async () => {
+test("audit route requires an explicit organization scope", async () => {
   const response = await handleV7Route(
-    post("/api/v7/security/audit", { action: "TEST_ACTION", actorId: "forged", actorRole: "admin" }),
-    {},
+    post("/api/v7/security/audit", { action: "TEST_ACTION" }),
+    { DB: {} },
     "/api/v7/security/audit",
     { user: { id: "manager-real", role: "gerante" } }
   );
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "ORGANIZATION_SCOPE_REQUIRED");
+});
+
+test("audit event is durably stored only after verifying active manager membership", async () => {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              async first() {
+                calls.push({ type: "membership", sql, values });
+                return { id: "membership-1" };
+              },
+              async run() {
+                calls.push({ type: "insert", sql, values });
+                return { success: true };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleV7Route(
+    post("/api/v7/security/audit", {
+      action: "TEST_ACTION",
+      actorId: "forged",
+      actorRole: "admin",
+      entityType: "MISSION",
+      entityId: "mission-1",
+      result: "OK"
+    }, { "x-belybuz-organization-id": "org-1" }),
+    env,
+    "/api/v7/security/audit",
+    { user: { id: "manager-real", role: "gerante" } }
+  );
+  assert.equal(response.status, 201);
   const body = await response.json();
+  assert.equal(body.persisted, true);
   assert.equal(body.audit.actorId, "manager-real");
   assert.equal(body.audit.actorRole, "gerante");
+  assert.equal(body.audit.organizationId, "org-1");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /organization_memberships/);
+  assert.deepEqual(calls[0].values, ["org-1", "manager-real"]);
+  assert.match(calls[1].sql, /INSERT INTO security_audit/);
+  assert.equal(calls[1].values[1], "TEST_ACTION");
+  assert.equal(calls[1].values[3], "manager-real");
+  const metadata = JSON.parse(calls[1].values[6]);
+  assert.equal(metadata.organization_id, "org-1");
+  assert.equal(metadata.entity_type, "MISSION");
+  assert.equal(metadata.entity_id, "mission-1");
+});
+
+test("audit route refuses membership failures and never reports persistence success", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return { bind() { return { async first() { return null; } }; } };
+      }
+    }
+  };
+  const response = await handleV7Route(
+    post("/api/v7/security/audit", { action: "TEST_ACTION" }, { "x-belybuz-organization-id": "org-1" }),
+    env,
+    "/api/v7/security/audit",
+    { user: { id: "manager-real", role: "gerante" } }
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "ACTIVE_ORGANIZATION_MEMBERSHIP_REQUIRED");
+});
+
+test("audit route returns unavailable when durable insert fails", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async first() { return { id: "membership-1" }; },
+              async run() { throw new Error("write failed"); }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleV7Route(
+    post("/api/v7/security/audit", { action: "TEST_ACTION" }, { "x-belybuz-organization-id": "org-1" }),
+    env,
+    "/api/v7/security/audit",
+    { user: { id: "manager-real", role: "gerante" } }
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "AUDIT_PERSISTENCE_FAILED");
 });
 
 
