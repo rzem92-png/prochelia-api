@@ -11,6 +11,9 @@ function makeDb({ first = null, all = [] } = {}) {
     calls,
     prepare(sql) {
       return {
+        all: async () => { calls.push({ kind: "all", sql, values: [] }); return { results: all }; },
+        first: async () => { calls.push({ kind: "first", sql, values: [] }); return first; },
+        run: async () => { calls.push({ kind: "run", sql, values: [] }); return { meta: { changes: 1 } }; },
         bind(...values) {
           return {
             sql,
