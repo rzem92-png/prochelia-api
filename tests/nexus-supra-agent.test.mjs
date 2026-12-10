@@ -52,6 +52,8 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
   assert.ok(worker.includes('pathname.startsWith("/agents/nexus-supra/")'));
+  assert.ok(worker.includes('url.pathname === "/agents/nexus-supra"'));
+  assert.ok(worker.includes('error: "AGENT_ROUTE_NOT_FOUND"'));
   assert.ok(worker.includes("resolveNexusSupraTenant(request, env)"));
   assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
   assert.ok(!worker.includes("getAgentByName"));
