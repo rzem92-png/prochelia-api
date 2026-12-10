@@ -833,6 +833,9 @@ async function paymentOnboard(request, env) {
 async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  // A read-only status endpoint must never provision a wallet or schema.
+  // Until a reviewed PSP adapter exists, expose no financial account state.
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
@@ -1050,6 +1053,9 @@ async function paymentWebhook(request, env) {
 async function openPaymentDispute(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['client','gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  // Disputes are financial writes and remain closed until the PSP adapter and
+  // its schema/ledger contract have been reviewed and enabled.
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const missionId = clean(body?.mission_id);
