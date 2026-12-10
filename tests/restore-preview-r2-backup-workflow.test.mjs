@@ -65,3 +65,9 @@ test("Restore requires a newly provisioned, named isolated EU D1 target instead 
   assert.match(workflow, /process\.env\.RESTORE_DB_ID/);
   assert.doesNotMatch(workflow, /6b9a2659-53b7-499a-a53c-eeae64166508/);
 });
+
+
+test("Restore workflow reports the supplied target and never retains the retired restore UUID", () => {
+  assert.match(workflow, /SQL restored only to the explicitly selected isolated EU D1 target: \$RESTORE_DB_NAME/);
+  assert.doesNotMatch(workflow, /6b9a2659-53b7-499a-a53c-eeae64166508/);
+});
