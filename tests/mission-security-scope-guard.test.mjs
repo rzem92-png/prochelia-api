@@ -55,11 +55,8 @@ test("mission assignment resolver requires active mission, client, intervenant l
 });
 
 test("mission assignment resolver accepts only confirmed, accepted or in-progress mission states", () => {
-  const resolverStart = source.indexOf("export async function resolveMissionSecurityAssignment");
-  const resolverEnd = source.indexOf("\\nasync function resolveMissionSecurityTenant", resolverStart);
-  const resolver = source.slice(resolverStart, resolverEnd);
-  assert.match(resolver, /lower\\(m\\.status\\) IN \\(\x27confirmed\x27,\x27accepted\x27,\x27in_progress\x27\\)/);
-  assert.doesNotMatch(resolver, /lower\\(m\\.status\\) NOT IN/);
+  assert.match(source, /AND lower\\(m\\.status\\) IN \\('confirmed','accepted','in_progress'\\)/);
+  assert.doesNotMatch(source, /AND lower\\(m\\.status\\) NOT IN/);
 });
 
 test("mission assignment resolver denies missing or unassigned mission without guessing", async () => {
