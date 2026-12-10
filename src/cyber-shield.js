@@ -139,10 +139,20 @@ export async function handleCyberShieldRoute(request, env, auth) {
     return json({ ok: false, error: "CYBER_SHIELD_DISABLED" }, 503);
   }
   if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  const role = String(auth.user.role || "").toUpperCase();
-  // Cyber Shield controls global edge enforcement, not an organization workspace.
-  // GERANTE is an organization/business role and must never grant platform-wide IP blocking.
-  if (role !== "ADMIN") {
+  const role = String(auth.user.role || "")
+    .normalize("NFKD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+  // The authenticated user role is the platform role. Organization roles are
+  // resolved separately from tenant membership and never authorize this route.
+  // Bootstrap creates the initial platform administrator as "gerante".
+  const platformAdministratorRoles = new Set([
+    "gerante",
+    "admin",
+    "administrateur"
+  ]);
+  if (!platformAdministratorRoles.has(role)) {
     return json({ ok: false, error: "FORBIDDEN" }, 403);
   }
   if (!env?.DB?.prepare) return json({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503);
