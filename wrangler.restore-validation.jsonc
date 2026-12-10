@@ -1,0 +1,12 @@
+{
+  // Dedicated restore-validation config. Never use this database for application traffic.
+  // This config targets only the isolated EU restore-validation database.
+  "d1_databases": [
+    {
+      "binding": "RESTORE_VALIDATION_DB",
+      "database_name": "belybuz-restore-validation-20261210",
+      "database_id": "8b92d492-462d-4b45-be17-e982fc605eca",
+      "migrations_dir": "migrations-preview-canonical"
+    }
+  ]
+}
