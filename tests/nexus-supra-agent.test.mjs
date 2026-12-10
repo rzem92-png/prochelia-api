@@ -140,6 +140,14 @@ test("NEXUS origin policy requires an exact configured current Preview origin an
     CORS_ORIGIN: "https://app.belybuz.example"
   }), false);
   assert.equal(securityOriginAllowed(request(null), previewEnv), true);
+
+  const dedicated = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
+  const currentPreviewAlias = "https://belybuz-nexus-dashboard-tena.prochelia.pages.dev";
+  assert.ok(dedicated.vars.CORS_ORIGIN.split(",").includes(currentPreviewAlias));
+  assert.equal(securityOriginAllowed(request(currentPreviewAlias), {
+    APP_ENV: "preview",
+    CORS_ORIGIN: dedicated.vars.CORS_ORIGIN
+  }), true);
 });
 
 test("Dedicated NEXUS Preview worker is isolated from Production and does not depend on R2", async () => {
