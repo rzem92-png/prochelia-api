@@ -66,6 +66,24 @@ jobs:
           test "$status" = "200"
           jq -e '.success == true and .result.name == "belybuz-preview-backups-eu" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null
           echo "Verified: new bucket jurisdiction is exactly eu."
+      - name: Verify bucket is not publicly exposed
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          token="${CLOUDFLARE_API_TOKEN#Bearer }"
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/belybuz-preview-backups-eu"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-managed-domain.json" --write-out '%{http_code}' "$base/domains/managed" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify r2.dev public-domain state."; exit 1; }
+          jq -e '.success == true and .result.enabled == false' "$RUNNER_TEMP/r2-managed-domain.json" >/dev/null || { echo "::error::R2 public r2.dev domain must remain disabled."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-custom-domains.json" --write-out '%{http_code}' "$base/domains/custom" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify custom-domain exposure."; exit 1; }
+          jq -e '.success == true and ((.result.domains // []) | length == 0)' "$RUNNER_TEMP/r2-custom-domains.json" >/dev/null || { echo "::error::R2 bucket must not have custom public domains."; exit 1; }
+          {
+            echo "Verified: r2.dev public access is disabled and no custom domains are attached."
+            echo "No public exposure was enabled or modified."
+          } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "Created/verified Preview-only R2 bucket: $BUCKET."
             echo "Cloudflare API explicitly returned jurisdiction=eu."
