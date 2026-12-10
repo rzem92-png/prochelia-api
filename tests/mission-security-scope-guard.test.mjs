@@ -84,6 +84,17 @@ test("presence and code verification recheck tenant assignment before reading mi
   }
 });
 
+test("platform-wide security audit count is not exposed to ordinary tenant members", () => {
+  const start = source.indexOf("async function securityStatus(request, env) {");
+  const end = source.indexOf("\n\n/* ============================================================", start);
+  const handler = source.slice(start, end);
+  assert.ok(start >= 0, "securityStatus must exist");
+  assert.match(handler, /getSessionUser\(request,env\)/);
+  assert.match(handler, /requireRole\(auth,\['gerante'\]\)/);
+  assert.match(handler, /error:'FORBIDDEN'.*403/);
+  assert.match(handler, /SELECT COUNT\(\*\) AS total FROM security_audit/);
+});
+
 test("code resend remains disabled but first verifies active tenant and canonical participants", () => {
   const start = source.indexOf("async function securityResendCodes(request, env) {");
   const end = source.indexOf("\nasync function securityClientCode", start);
