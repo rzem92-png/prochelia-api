@@ -86,6 +86,9 @@ jobs:
             "0021_supra_audit_events.sql",
             "0022_supra_persisted_approvals.sql",
             "0023_organization_membership_foundation.sql",
+            "0025_master_complement_initial_seed.sql",
+            "0026_payment_runtime_schema.sql",
+            "0027_payment_ledger_trigger_hardening.sql",
           ]
           actual = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
           assert actual == sorted(expected), (
@@ -281,16 +284,41 @@ jobs:
           registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
           remote=set(row["name"] for row in registry)
           local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
-          if len(local) != 24:
-              print(f"::error::Expected exactly 24 canonical migrations; found {len(local)}.")
+          base={
+              "0000_auth_foundation.sql", "0001_core_business_schema.sql",
+              "0002_server_pricing.sql", "0003_route_address_provenance.sql",
+              "0004_atomic_wallet_ledger.sql", "0005_security_rate_limits.sql",
+              "0006_copilot_schema.sql", "0007_trust_passport_schema.sql",
+              "0008_commercial_recruitment_schema.sql", "0009_finance_workspace_schema.sql",
+              "0010_strategic_schema.sql", "0011_final_hardening_schema.sql",
+              "0012_national_continuity_schema.sql", "0013_master_complement_schema.sql",
+              "0014_operational_schema.sql", "0015_production_security_events.sql",
+              "0016_security_identity_schema.sql", "0017_document_security_scans.sql",
+              "0018_consolidated_business_schema.sql", "0019_backup_verifications.sql",
+              "0020_auth_login_rate_limits.sql", "0021_supra_audit_events.sql",
+              "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
+          }
+          pending={"0025_master_complement_initial_seed.sql",
+                   "0026_payment_runtime_schema.sql",
+                   "0027_payment_ledger_trigger_hardening.sql"}
+          if len(local) != 27 or local != base | pending:
+              print(f"::error::Expected the exact 27-file reviewed chain (24 baseline + 3 pending); found {len(local)}.")
               raise SystemExit(1)
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 has no application schema or applied migrations; all 24 canonical migrations are pending.")
+              print("PASS: new EU Preview D1 is empty; all 27 reviewed migrations are pending.")
+          elif registry_present and remote == base:
+              required_base={"users","sessions","organizations","organization_memberships","organization_resource_links","supra_audit_events","supra_approval_requests","supra_approval_votes","supra_approval_events"}
+              present={row["name"] for row in objects if row["type"]=="table"}
+              if not required_base <= present:
+                  print("::error::The 24-entry baseline registry does not match the reviewed tenant schema; refusing migration.")
+                  print("Missing baseline tables:", ", ".join(sorted(required_base-present)))
+                  raise SystemExit(1)
+              print("PASS: exact reviewed 24-entry Preview baseline found; only migrations 0025-0027 are pending.")
           elif registry_present and remote == local:
-              print("PASS: exact 24-entry canonical migration registry is already applied; rerun is idempotent.")
+              print("PASS: exact 27-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
-              print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
+              print("::error::Preview migration registry differs from the empty, 24-entry baseline and exact 27-entry reviewed states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
               print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
               raise SystemExit(1)
