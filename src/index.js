@@ -825,13 +825,22 @@ async function securityVerifyCode(request, env) {
 async function securityResendCodes(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante','client'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  await ensureSecuritySchema(env);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
+  const permission=auth.user.role==='gerante'?'missions:write':'missions:read';
+  const tenantResult=await resolveMissionSecurityTenant(request,env,auth,permission);
+  if(!tenantResult.ok) return tenantResult.response;
+  const scope=await resolveMissionSecurityAssignment(env.DB,tenantResult.tenant.organization_id,missionId);
+  if(!scope.ok) return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  if(auth.user.role==='client' && scope.assignment.client_user_id!==auth.user.id) {
+    return json({ok:false,error:'MISSION_SECURITY_NOT_FOUND',version:VERSION},404);
+  }
+  await ensureSecuritySchema(env);
+  const sec=await env.DB.prepare(
+    'SELECT * FROM mission_security WHERE mission_id=? AND client_id=? AND intervenant_id=? LIMIT 1'
+  ).bind(missionId,scope.assignment.client_user_id,scope.assignment.intervenant_user_id).first();
   if(!sec) return json({ok:false,error:'MISSION_SECURITY_NOT_FOUND',version:VERSION},404);
-  if(auth.user.role==='client' && sec.client_id!==auth.user.id) return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   if(sec.status==='completed') return json({ok:false,error:'MISSION_ALREADY_COMPLETED',version:VERSION},409);
   return json({ok:false,error:'SECURITY_CODE_RESEND_REQUIRES_REGENERATION_FLOW',version:VERSION,message:'Pour éviter la réutilisation d’un ancien secret, la réémission doit générer de nouveaux codes et invalider les précédents.'},409);
 }
