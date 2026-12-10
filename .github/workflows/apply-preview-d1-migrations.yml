@@ -251,7 +251,7 @@ jobs:
           registry_request="$RUNNER_TEMP/preview-migration-inventory-request.json"
           registry_response="$RUNNER_TEMP/preview-migration-inventory-response.json"
 
-          jq -n '{sql:"SELECT type, name FROM sqlite_master ORDER BY type, name",params:[]}' > "$objects_request"
+          jq -n '{sql:"SELECT type, name, sql FROM sqlite_master ORDER BY type, name",params:[]}' > "$objects_request"
           status="$(curl --silent --show-error --output "$objects_response" --write-out '%{http_code}' \
             -X POST \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -304,23 +304,24 @@ jobs:
           # Cloudflare's internal _cf_KV table. This is a drift fingerprint,
           # not a cryptographic security control.
           schema_inventory = sorted(
-              f'{row["type"]}:{row["name"]}'
+              f'{row["type"]}:{row["name"]}:{row.get("sql") or ""}'
               for row in objects
               if row["name"] != "_cf_KV" and not row["name"].startswith("sqlite_")
           )
-          fingerprint = 2166136261
-          for char in "\n".join(schema_inventory):
-              fingerprint ^= ord(char)
-              fingerprint = (fingerprint * 16777619) & 0xffffffff
+          # SHA-256 covers complete sqlite_master SQL definitions, not only
+          # object names: columns, constraints, index expressions and triggers.
+          import hashlib
+          schema_fingerprint = hashlib.sha256("\\n".join(schema_inventory).encode("utf-8")).hexdigest()
           reviewed_prefix_schema_matches = (
-              len(schema_inventory) == 170 and fingerprint == 0xb1732105
+              len(schema_inventory) == 170
+              and schema_fingerprint == "70788c0c9b5411eae497e0982541e728cf3e79ecf6134080c721802abe9aa64d"
           )
           if not remote and not non_internal:
               print("PASS: new EU Preview D1 is empty; all 25 canonical migrations are pending.")
           elif (registry_present and remote == reviewed_prefix
                 and required_prefix_objects <= object_names
                 and reviewed_prefix_schema_matches):
-              print("PASS: exact reviewed 24-entry canonical prefix 0000-0023 and exact 170-object schema inventory verified; only 0024 is pending.")
+              print("PASS: exact reviewed 24-entry canonical prefix 0000-0023 and exact 170-object SQL-definition inventory and SHA-256 verified; only 0024 is pending.")
           elif registry_present and remote == local:
               print("PASS: exact 25-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
