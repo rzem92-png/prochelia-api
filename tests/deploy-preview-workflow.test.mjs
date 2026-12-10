@@ -81,6 +81,17 @@ test("NEXUS Preview deploy requires manual confirmation on main and a dedicated 
   assert.match(nexusWorkflow, /secrets\.NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN/);
   assert.match(nexusWorkflow, /CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb/);
   assert.match(nexusWorkflow, /secrets\.NEXUS_CLOUDFLARE_READ_TOKEN/);
+  assert.match(nexusWorkflow, /restore_run_id:/);
+  assert.match(nexusWorkflow, /actions: read/);
+  assert.match(nexusWorkflow, /RESTORE_RUN_ID/);
+  assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
+  assert.match(nexusWorkflow, /\.status == "completed"/);
+  assert.match(nexusWorkflow, /\.conclusion == "success"/);
+  assert.match(nexusWorkflow, /age_seconds.*604800/);
+  const bucketGate = nexusWorkflow.indexOf("Require the exact R2 backup bucket");
+  const restoreGate = nexusWorkflow.indexOf("Require recent successful isolated Preview R2 restore evidence");
+  const deployStep = nexusWorkflow.indexOf("Deploy ONLY the isolated NEXUS Preview Worker");
+  assert.ok(bucketGate >= 0 && restoreGate > bucketGate && deployStep > restoreGate);
   assert.doesNotMatch(nexusWorkflow, /secrets\.CLOUDFLARE_API_TOKEN/);
   assert.doesNotMatch(nexusWorkflow, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 });
