@@ -30,6 +30,8 @@ EXPECTED = [
     "0023_organization_membership_foundation.sql",
     "0025_master_complement_initial_seed.sql",
     "0026_payment_runtime_schema.sql",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
