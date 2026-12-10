@@ -551,11 +551,52 @@ async function securityIdentityApprove(request, env) {
   return json({ok:true,version:VERSION,verification_id:verificationId,user_id:row.user_id,status,level,verified_at:verifiedAt},200);
 }
 
+export async function signSecurityCodeWebhook(secret, body, timestamp, eventId) {
+  if (typeof secret !== 'string' || secret.length < 32 ||
+      typeof body !== 'string' || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+      typeof eventId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+    throw new Error('INVALID_SECURITY_WEBHOOK_SIGNING_INPUT');
+  }
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const canonical = `${timestamp}.${eventId}.${body}`;
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(canonical)
+  ));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function deliverSecurityCodes(env, payload) {
   const webhook = clean(env.SECURITY_CODE_WEBHOOK);
   if (!webhook) return {ok:false,error:'SECURITY_CODE_WEBHOOK_NOT_CONFIGURED'};
   const secret = clean(env.SECURITY_CODE_WEBHOOK_SECRET);
-  if (!secret) return {ok:false,error:'SECURITY_CODE_WEBHOOK_SECRET_NOT_CONFIGURED'};
+  if (!secret || secret.length < 32) return {ok:false,error:'SECURITY_CODE_WEBHOOK_SECRET_INVALID'};
+  let target;
+  try {
+    target = new URL(webhook);
+    const hostname = target.hostname.toLowerCase().replace(/\.$/, '');
+    const allowlist = (clean(env.SECURITY_CODE_WEBHOOK_HOSTS) || '')
+      .split(',')
+      .map(value => value.trim().toLowerCase().replace(/\.$/, ''))
+      .filter(Boolean);
+    const validDnsName = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname);
+    const ipLiteral = hostname.startsWith('[') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
+    const forbiddenLocal = hostname === 'localhost' || hostname.endsWith('.localhost') ||
+      hostname.endsWith('.local') || hostname.endsWith('.internal');
+    if (target.protocol !== 'https:' || target.username || target.password || target.hash ||
+        !validDnsName || ipLiteral || forbiddenLocal || !allowlist.includes(hostname)) {
+      return {ok:false,error:'SECURITY_CODE_WEBHOOK_URL_INVALID'};
+    }
+  } catch {
+    return {ok:false,error:'SECURITY_CODE_WEBHOOK_URL_INVALID'};
+  }
   const body = JSON.stringify({
     event:'PROCHELIA_SECURITY_CODES',
     mission_id:payload.mission_id,
@@ -565,14 +606,91 @@ async function deliverSecurityCodes(env, payload) {
     end_code:payload.end_code,
     end_expires_at:payload.end_expires_at
   });
-  const signature = await sha256Base64url(secret + '.' + body);
-  const response = await fetch(webhook,{
-    method:'POST',
-    headers:{'content-type':'application/json','x-prochelia-signature':signature},
-    body
-  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const eventId = crypto.randomUUID();
+  const signature = await signSecurityCodeWebhook(secret, body, timestamp, eventId);
+  let response;
+  try {
+    response = await fetch(target.toString(),{
+      method:'POST',
+      redirect:'error',
+      cache:'no-store',
+      headers:{
+        'content-type':'application/json',
+        'x-prochelia-timestamp':String(timestamp),
+        'x-prochelia-event-id':eventId,
+        'x-prochelia-signature':`v1=${signature}`,
+        'idempotency-key':eventId
+      },
+      body
+    });
+  } catch {
+    return {ok:false,error:'NOTIFICATION_PROVIDER_UNREACHABLE'};
+  }
   if (!response.ok) return {ok:false,error:'NOTIFICATION_PROVIDER_REJECTED'};
-  return {ok:true,channel:'authenticated_notification_webhook'};
+  return {ok:true,channel:'authenticated_hmac_webhook',event_id:eventId};
+}
+
+export async function resolveMissionSecurityAssignment(db, organizationId, missionId) {
+  if (!db?.prepare || !organizationId || !missionId) {
+    return { ok:false, status:400, error:'MISSION_ASSIGNMENT_SCOPE_INVALID' };
+  }
+  try {
+    const assignment = await db.prepare(
+      `SELECT m.id AS mission_id,
+              m.client_id AS client_profile_id,
+              c.user_id AS client_user_id,
+              m.intervenant_id AS intervenant_profile_id,
+              i.user_id AS intervenant_user_id,
+              m.status AS mission_status
+         FROM missions m
+         JOIN clients c ON c.id = m.client_id
+         JOIN intervenants i ON i.id = m.intervenant_id
+         JOIN organization_resource_links ml
+           ON ml.organization_id = ?
+          AND ml.resource_type = 'mission'
+          AND ml.resource_id = m.id
+          AND ml.status = 'active'
+         JOIN organization_resource_links cl
+           ON cl.organization_id = ml.organization_id
+          AND cl.resource_type = 'client'
+          AND cl.resource_id = m.client_id
+          AND cl.status = 'active'
+         JOIN organization_resource_links il
+           ON il.organization_id = ml.organization_id
+          AND il.resource_type = 'intervenant'
+          AND il.resource_id = m.intervenant_id
+          AND il.status = 'active'
+         JOIN organization_memberships cm
+           ON cm.organization_id = ml.organization_id
+          AND cm.user_id = c.user_id
+          AND cm.role = 'CLIENT'
+          AND cm.status = 'active'
+         JOIN organization_memberships pm
+           ON pm.organization_id = ml.organization_id
+          AND pm.user_id = i.user_id
+          AND pm.role = 'PROVIDER'
+          AND pm.status = 'active'
+        WHERE m.id = ?
+          AND m.intervenant_id IS NOT NULL
+          AND lower(m.status) IN ('confirmed','accepted','in_progress')
+        LIMIT 1`
+    ).bind(organizationId, missionId).first();
+    if (!assignment) {
+      return { ok:false, status:404, error:'MISSION_ASSIGNMENT_SCOPE_UNVERIFIED' };
+    }
+    return { ok:true, assignment };
+  } catch (_) {
+    return { ok:false, status:503, error:'MISSION_ASSIGNMENT_SCOPE_UNAVAILABLE' };
+  }
+}
+
+async function resolveMissionSecurityTenant(request, env, auth, permission = 'missions:read') {
+  const tenantResult = await resolveTenantContext(request, env.DB, auth?.user, permission);
+  if (!tenantResult.ok) {
+    return { ok:false, response:json({ok:false,error:tenantResult.error,version:VERSION},tenantResult.status) };
+  }
+  return { ok:true, tenant:tenantResult.tenant };
 }
 
 async function securityPrepareMission(request, env) {
@@ -581,28 +699,60 @@ async function securityPrepareMission(request, env) {
   const body = await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   if(!missionId||!clientId||!intervenantId) return json({ok:false,error:'MISSION_SECURITY_FIELDS_REQUIRED',version:VERSION},400);
-  // Caller-supplied identifiers and identity verification do not prove that
-  // the client and intervenant are assigned to this mission and organization.
-  // Keep the route disabled until canonical D1 ownership joins are implemented
-  // and tested. No DDL, database read/write, code generation or delivery here.
-  return json({
-    ok:false,
-    error:'MISSION_ASSIGNMENT_SCOPE_UNVERIFIED',
-    version:VERSION,
-    write_enabled:false,
-    message:'La préparation des codes de sécurité est suspendue jusqu’à la vérification de l’affectation réelle du client et de l’intervenant à cette mission.'
-  },503,{'cache-control':'no-store'});
+
+  const tenantResult = await resolveMissionSecurityTenant(request, env, auth, 'missions:write');
+  if (!tenantResult.ok) return tenantResult.response;
+  const scope = await resolveMissionSecurityAssignment(env.DB, tenantResult.tenant.organization_id, missionId);
+  if (!scope.ok) return json({ok:false,error:scope.error,version:VERSION,write_enabled:false},scope.status);
+  const assignment = scope.assignment;
+  if (clientId !== assignment.client_user_id || intervenantId !== assignment.intervenant_user_id) {
+    return json({ok:false,error:'MISSION_PARTICIPANT_MISMATCH',version:VERSION,write_enabled:false},403);
+  }
+
+  if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
+  const verified = await requireVerifiedIntervenant(env, assignment.intervenant_user_id);
+  if(!verified) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},409);
+  const existing=await env.DB.prepare('SELECT id,status FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
+  if(existing) return json({ok:false,error:'MISSION_SECURITY_ALREADY_PREPARED',version:VERSION,status:existing.status},409);
+  const arrival=securityCode(), end=securityCode();
+  const now=Date.now(), arrivalExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString(), endExpiry=new Date(now+SECURITY_CODE_TTL_SECONDS*1000).toISOString();
+  const id=crypto.randomUUID();
+  await env.DB.prepare(
+    `INSERT INTO mission_security (id,mission_id,client_id,intervenant_id,risk_level,arrival_code_hash,arrival_expires_at,end_code_hash,end_expires_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`
+  ).bind(id,missionId,assignment.client_user_id,assignment.intervenant_user_id,clean(body?.risk_level)||'standard',await sha256Base64url(arrival),arrivalExpiry,await sha256Base64url(end),endExpiry).run();
+  await securityAudit(env,'MISSION_SECURITY_PREPARED',missionId,auth.user.id,auth.user.role,'OK',{organization_id:tenantResult.tenant.organization_id,intervenant_id:assignment.intervenant_user_id,risk_level:clean(body?.risk_level)||'standard'});
+  const delivery = await deliverSecurityCodes(env, {
+    mission_id: missionId,
+    client_id: assignment.client_user_id,
+    arrival_code: arrival,
+    arrival_expires_at: arrivalExpiry,
+    end_code: end,
+    end_expires_at: endExpiry
+  });
+  if (!delivery.ok) {
+    await env.DB.prepare('DELETE FROM mission_security WHERE id=?').bind(id).run();
+    await securityAudit(env,'MISSION_SECURITY_PREPARE_DELIVERY_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{reason:delivery.error});
+    return json({ok:false,error:'SECURITY_CODE_DELIVERY_FAILED',version:VERSION,details:delivery.error},503);
+  }
+  await securityAudit(env,'SECURITY_CODES_DELIVERED',missionId,auth.user.id,auth.user.role,'OK',{channel:delivery.channel});
+  return json({ok:true,version:VERSION,mission_id:missionId,status:'prepared',arrival:{expires_at:arrivalExpiry},end:{expires_at:endExpiry},delivery:{channel:delivery.channel,delivered:true},security_note:'Les codes en clair ne sont jamais renvoyés par l’API.'},201);
 }
 
 async function securityPresence(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  const body=await readJson(request), missionId=clean(body?.mission_id);
+  if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
+  const tenantResult=await resolveMissionSecurityTenant(request,env,auth,'missions:read');
+  if(!tenantResult.ok) return tenantResult.response;
+  const scope=await resolveMissionSecurityAssignment(env.DB,tenantResult.tenant.organization_id,missionId);
+  if(!scope.ok) return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  if(scope.assignment.intervenant_user_id!==auth.user.id) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
   const identity = await requireVerifiedIntervenant(env, auth.user.id);
   if(!identity) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},403);
-  const body=await readJson(request), missionId=clean(body?.mission_id);
-  if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
+  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND client_id=? AND intervenant_id=? LIMIT 1').bind(missionId,scope.assignment.client_user_id,auth.user.id).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   const device=await deviceHash(request,auth.user.id);
   await env.DB.prepare(`INSERT INTO trusted_devices (id,user_id,device_hash,expires_at) VALUES (?,?,?,datetime('now',?)) ON CONFLICT(user_id,device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,status='active'`)
@@ -637,10 +787,15 @@ export async function consumeMissionSecurityCode(env, securityId, purpose, expec
 async function securityVerifyCode(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
   const body=await readJson(request), missionId=clean(body?.mission_id), purpose=clean(body?.purpose), code=clean(body?.code);
   if(!missionId||!['ARRIVAL','END'].includes(purpose)||!/^[0-9]{6}$/.test(code)) return json({ok:false,error:'INVALID_SECURITY_CODE_REQUEST',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND intervenant_id=? LIMIT 1').bind(missionId,auth.user.id).first();
+  const tenantResult=await resolveMissionSecurityTenant(request,env,auth,'missions:read');
+  if(!tenantResult.ok) return tenantResult.response;
+  const scope=await resolveMissionSecurityAssignment(env.DB,tenantResult.tenant.organization_id,missionId);
+  if(!scope.ok) return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  if(scope.assignment.intervenant_user_id!==auth.user.id) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
+  if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
+  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? AND client_id=? AND intervenant_id=? LIMIT 1').bind(missionId,scope.assignment.client_user_id,auth.user.id).first();
   if(!sec) return json({ok:false,error:'MISSION_NOT_ASSIGNED_OR_NOT_PREPARED',version:VERSION},404);
   const identity = await requireVerifiedIntervenant(env, auth.user.id);
   if(!identity) {
@@ -692,13 +847,22 @@ async function securityVerifyCode(request, env) {
 async function securityResendCodes(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante','client'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
-  if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
   const body=await readJson(request);
   const missionId=clean(body?.mission_id);
   if(!missionId) return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
-  const sec=await env.DB.prepare('SELECT * FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
+  const permission=auth.user.role==='gerante'?'missions:write':'missions:read';
+  const tenantResult=await resolveMissionSecurityTenant(request,env,auth,permission);
+  if(!tenantResult.ok) return tenantResult.response;
+  const scope=await resolveMissionSecurityAssignment(env.DB,tenantResult.tenant.organization_id,missionId);
+  if(!scope.ok) return json({ok:false,error:scope.error,version:VERSION},scope.status);
+  if(auth.user.role==='client' && scope.assignment.client_user_id!==auth.user.id) {
+    return json({ok:false,error:'MISSION_SECURITY_NOT_FOUND',version:VERSION},404);
+  }
+  if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
+  const sec=await env.DB.prepare(
+    'SELECT * FROM mission_security WHERE mission_id=? AND client_id=? AND intervenant_id=? LIMIT 1'
+  ).bind(missionId,scope.assignment.client_user_id,scope.assignment.intervenant_user_id).first();
   if(!sec) return json({ok:false,error:'MISSION_SECURITY_NOT_FOUND',version:VERSION},404);
-  if(auth.user.role==='client' && sec.client_id!==auth.user.id) return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   if(sec.status==='completed') return json({ok:false,error:'MISSION_ALREADY_COMPLETED',version:VERSION},409);
   return json({ok:false,error:'SECURITY_CODE_RESEND_REQUIRES_REGENERATION_FLOW',version:VERSION,message:'Pour éviter la réutilisation d’un ancien secret, la réémission doit générer de nouveaux codes et invalider les précédents.'},409);
 }
@@ -712,6 +876,9 @@ async function securityClientCode(request, env) {
 async function securityStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  // This endpoint exposes platform-wide security audit volume. Keep it restricted
+  // to the platform manager; tenant members must not infer activity across tenants.
+  if(!requireRole(auth,['gerante'])) return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
   const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM security_audit').first();
   return json({ok:true,version:VERSION,security:{identity:'verified_required',device:'bound',presence:'recorded',arrival_code:'single_use',end_code:'single_use',max_attempts:SECURITY_MAX_ATTEMPTS,code_ttl_seconds:SECURITY_CODE_TTL_SECONDS,audit_events:Number(count?.total||0)},user:auth.user},200);
@@ -1108,8 +1275,7 @@ export async function directoryList(
   let rows;
   if (kind === 'clients') {
     rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+      `SELECT c.id,c.city,c.postal_code,u.first_name,u.last_name
          FROM clients c JOIN users u ON u.id=c.user_id
          JOIN organization_resource_links org_link
            ON org_link.organization_id = ?
@@ -1120,9 +1286,7 @@ export async function directoryList(
     ).bind(organizationId, limit, offset).all();
   } else {
     rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+      `SELECT i.id,i.professional_status,i.service_area,u.first_name,u.last_name
          FROM intervenants i JOIN users u ON u.id=i.user_id
          JOIN organization_resource_links org_link
            ON org_link.organization_id = ?
@@ -3321,7 +3485,7 @@ async function brandIdentityEndpoint(request,env){
 
 async function brandClearanceRecord(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
+  if(a.role!=='ADMIN') return json({ok:false,error:'PLATFORM_ADMIN_REQUIRED'},403);
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
   const id=crypto.randomUUID();
@@ -3342,8 +3506,10 @@ async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
-  const category=clean(b.category)||'GENERAL';
+  const category=String(clean(b.category)||'GENERAL').slice(0,80).toUpperCase();
   const severity=String(b.severity||'LOW').toUpperCase();
+  if(!['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity)) return json({ok:false,error:'INVALID_SEVERITY',version:VERSION},400);
+  const description=String(clean(b.description)||'').slice(0,2000);
   const scenario=supportScenarioFor(category,severity);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
@@ -3351,14 +3517,17 @@ async function supportCreate(request,env){
   const id=crypto.randomUUID();
   const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
   await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+    // Caller-supplied tenant/resource IDs are not trusted. Until each resource
+    // has a verified organization-membership ownership check, keep associations
+    // null rather than attach a support case to another tenant's mission/company.
+    .bind(id,a.role,a.auth.user.id,null,null,null,category,severity,auto?'PROCESSING':'OPEN',description||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
   let autoResult=null;
   if(auto){
     autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:autoResult?.status==='RESOLVED',auto_result:autoResult,manager_approval_required:requiresManager || autoResult?.status!=='RESOLVED'});
 }
 
 async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
@@ -3367,10 +3536,13 @@ async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context=
   // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
   // simplement parce qu'il a généré une proposition. Une résolution automatique
   // n'est clôturée que lorsqu'une action downstream vérifiable a confirmé son succès.
-  const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
-  const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
+  // Never trust a request field as evidence that an external action occurred.
+  // Until a server-side PSP/action adapter supplies a verifiable receipt, keep
+  // every support case in WAITING_ACTION and require a human-reviewed workflow.
+  const verified=false;
+  const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal']};
   if(!verified){
-    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
+    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',requires_manager=1,resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
     await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
     await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
     return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
@@ -3385,7 +3557,8 @@ async function supportList(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   await ensureProcheliaMasterComplementSchema(env);
   const u=new URL(request.url),status=clean(u.searchParams.get('status')||'');
-  const isManager=['GERANTE','ADMIN'].includes(a.role);
+  // Only the platform ADMIN has an explicitly global support view; GERANTE remains requester-scoped until tenant context is verified.
+  const isManager=a.role==='ADMIN';
   let r;
   if(isManager){
     r=status?await env.DB.prepare(`SELECT * FROM support_cases WHERE status=? ORDER BY created_at DESC LIMIT 200`).bind(status).all():await env.DB.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC LIMIT 200`).all();
@@ -3397,7 +3570,7 @@ async function supportList(request,env){
 
 async function supportResolve(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  if(a.role!=='ADMIN') return json({ok:false,error:'PLATFORM_ADMIN_REQUIRED',version:VERSION},403);
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
@@ -3412,7 +3585,7 @@ async function supportResolve(request,env){
 
 async function supportDashboard(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
+  if(a.role!=='ADMIN') return json({ok:false,error:'PLATFORM_ADMIN_REQUIRED'},403);
   await ensureProcheliaMasterComplementSchema(env);
   const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases GROUP BY status,severity ORDER BY status,severity`).all();
   const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases ORDER BY created_at DESC LIMIT 30`).all();
@@ -3474,12 +3647,22 @@ async function productionRateLimit(request,env){
   if(!rateLimitSchema?.ready) {
     return {ok:false,response:json({ok:false,error:'RATE_LIMIT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'})};
   }
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
+  // Increment atomically: a SELECT followed by UPDATE/INSERT races under
+  // concurrent requests and can undercount bursts or collide on the UNIQUE key.
+  // SQLite/D1 RETURNING yields the committed counter from the single UPSERT.
+  let count;
+  try {
+    const incremented = await env.DB.prepare(
+      `INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count)
+       VALUES(?,?,?,?,1)
+       ON CONFLICT(bucket,subject_hash,window_start)
+       DO UPDATE SET request_count=security_rate_limits.request_count+1
+       RETURNING request_count`
+    ).bind(crypto.randomUUID(),bucket,subject,start).first();
+    count = Number(incremented?.request_count);
+    if (!Number.isSafeInteger(count) || count < 1) throw new Error("RATE_LIMIT_COUNTER_UNAVAILABLE");
+  } catch (_) {
+    return {ok:false,response:json({ok:false,error:'RATE_LIMIT_STORAGE_UNAVAILABLE',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'})};
   }
   if(count>limit){
     // Audit only when its separately provisioned table exists; never create
@@ -3500,7 +3683,7 @@ async function strictProductionAudit(request,env){
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
   const result=await productionConfigCheck(env);
   const extra=[
-    {code:'SECURITY_CODE_DELIVERY',status:finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK')&&finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK_SECRET')?'OK':'NOT_CONFIGURED'},
+    {code:'SECURITY_CODE_DELIVERY',status:finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK')&&finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK_SECRET')&&finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK_HOSTS')?'OK':'NOT_CONFIGURED'},
     {code:'CORS_ORIGIN',status:finalSecretConfigured(env,'CORS_ORIGIN')?'OK':'NOT_CONFIGURED'},
     {code:'BACKUP_R2',status:env.BACKUP_BUCKET&&finalSecretConfigured(env,'BACKUP_ENCRYPTION_KEY')?'OK':'NOT_CONFIGURED'},
     {code:'NOTIFICATION_PROVIDER',status:finalSecretConfigured(env,'NOTIFICATION_PROVIDER')?'OK':'NOT_CONFIGURED'},
