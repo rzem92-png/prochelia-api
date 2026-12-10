@@ -36,6 +36,12 @@ jobs:
       RESTORE_DB_ID: ${{ inputs.restore_test_db_id }}
       RESTORE_CONFIG: wrangler.restore-validation.jsonc
       BACKUP_RUN_ID: ${{ inputs.backup_run_id }}
+      EXPECTED_BACKUP_WORKFLOW: "PROCHÉLIA — sauvegarde D1 preview chiffrée vers R2 EU"
+      R2_BUCKET: belybuz-preview-backups-eu
+      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+      AWS_DEFAULT_REGION: auto
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
     steps:
       - name: Vérifier les entrées et les secrets
         shell: bash
@@ -70,18 +76,52 @@ jobs:
           [[ "$count" == "1" ]] || { echo "::error::La base de test n’existe pas ou le nom/UUID ne correspondent pas. Aucune restauration effectuée."; exit 1; }
           echo "Secrets présents, jeton actif et cible de test exacte confirmée."
 
-      - name: Télécharger l’archive de sauvegarde réussie
+      - name: Vérifier l’exécution de sauvegarde et récupérer l’archive privée R2 EU
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            test -n "${!name:-}" || { echo "::error::Secret R2 requis manquant : $name"; exit 1; }
+          done
+          run_json="$RUNNER_TEMP/backup-run.json"
+          gh run view "$BACKUP_RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,status,conclusion,headSha,event,headBranch > "$run_json"
+          jq -e --arg workflow "$EXPECTED_BACKUP_WORKFLOW" '.workflowName == $workflow and .status == "completed" and .conclusion == "success" and .event == "workflow_dispatch" and .headBranch == "main" and (.headSha | type == "string" and length == 40)' "$run_json" >/dev/null || { echo "::error::L’exécution indiquée n’est pas une sauvegarde R2 EU réussie du workflow attendu sur main."; exit 1; }
+          backup_sha="$(jq -r '.headSha' "$run_json")"
+          backup_prefix="preview-d1/prochelia-preview-eu-2026-11-17/"
+          token="$CLOUDFLARE_API_TOKEN"
+          token="${token#Bearer }"
+          token="${token#bearer }"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-bucket.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          [[ "$status" == "200" ]] || { echo "::error::Bucket R2 EU introuvable ; aucune restauration effectuée."; exit 1; }
+          jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/r2-bucket.json" >/dev/null || { echo "::error::Le bucket n’est pas confirmé en juridiction EU."; exit 1; }
           mkdir -p "$RUNNER_TEMP/prochelia-restore"
-          gh run download "$BACKUP_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "prochelia-preview-d1-encrypted-$BACKUP_RUN_ID" --dir "$RUNNER_TEMP/prochelia-restore"
+          aws s3api list-objects-v2 --bucket "$R2_BUCKET" --prefix "$backup_prefix" --endpoint-url "$R2_ENDPOINT" --region auto > "$RUNNER_TEMP/r2-objects.json"
+          python3 - "$RUNNER_TEMP/r2-objects.json" "$BACKUP_RUN_ID" "$backup_sha" "$RUNNER_TEMP/prochelia-restore" <<'PY'
+          import json, pathlib, sys
+          data=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          run_id=sys.argv[2]
+          sha=sys.argv[3][:12]
+          out=pathlib.Path(sys.argv[4])
+          prefix=f"{run_id}-{sha}"
+          keys=[x["Key"] for x in data.get("Contents",[]) if pathlib.PurePosixPath(x["Key"]).name.startswith(prefix) and pathlib.PurePosixPath(x["Key"]).name.endswith(".sql.gpg")]
+          if len(keys)!=1:
+              raise SystemExit(f"Expected exactly one encrypted backup object for run {run_id}; found {len(keys)}")
+          key=keys[0]
+          if key+".sha256" not in [x["Key"] for x in data.get("Contents",[])]:
+              raise SystemExit("Matching SHA-256 manifest is missing")
+          (out/"r2-object-key.txt").write_text(key)
+          print("Exact backup run object and checksum manifest identified.")
+          PY
+          key="$(cat "$RUNNER_TEMP/prochelia-restore/r2-object-key.txt")"
+          aws s3 cp "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/prochelia-restore/prochelia-preview.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key.sha256" "$RUNNER_TEMP/prochelia-restore/manifest.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
           test -s "$RUNNER_TEMP/prochelia-restore/prochelia-preview.sql.gpg"
-          test -s "$RUNNER_TEMP/prochelia-restore/README.txt"
-          grep -Fx 'database=prochelia-preview-eu-2026-11-17' "$RUNNER_TEMP/prochelia-restore/README.txt"
-          echo "Archive trouvée ; export SQL en clair non téléchargé."
+          test -s "$RUNNER_TEMP/prochelia-restore/manifest.sha256"
+          [[ "$(wc -c < "$RUNNER_TEMP/prochelia-restore/manifest.sha256")" -ge 64 ]] || { echo "::error::Manifest SHA-256 invalide."; exit 1; }
+          echo "Archive chiffrée téléchargée depuis R2 EU privé ; aucun SQL en clair affiché."
 
       - name: Déchiffrer et vérifier le fichier SQL
         shell: bash
@@ -95,7 +135,10 @@ jobs:
           test -s "$sql"
           grep -Eiq 'CREATE TABLE|INSERT INTO|CREATE INDEX|PRAGMA' "$sql" || { echo "::error::Le fichier déchiffré ne ressemble pas à un export SQL D1."; exit 1; }
           chmod 600 "$sql"
-          echo "Déchiffrement réussi ; export SQL non affiché dans les journaux."
+          actual="$(sha256sum "$sql" | awk '{print $1}')"
+          expected="$(tr -d '\r\n ' < "$RUNNER_TEMP/prochelia-restore/manifest.sha256")"
+          [[ "$expected" =~ ^[0-9a-fA-F]{64}$ && "$actual" == "$expected" ]] || { echo "::error::Le SHA-256 de l’archive déchiffrée ne correspond pas au manifeste R2."; exit 1; }
+          echo "Déchiffrement et SHA-256 vérifiés ; export SQL non affiché dans les journaux."
 
       - name: Installer Node.js
         uses: actions/setup-node@v5
