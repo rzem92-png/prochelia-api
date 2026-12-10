@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { enforceCyberShield, handleCyberShieldRoute } from "../src/cyber-shield.js";
 
 const SECRET = "cyber-shield-test-secret-32-bytes-minimum";
-const ADMIN = { user: { id: "admin-1", role: "GERANTE" } };
+const ADMIN = { user: { id: "admin-1", role: "ADMIN" } };
 
 function makeDb({ first = null, all = [] } = {}) {
   const calls = [];
@@ -123,8 +123,13 @@ test("block management requires a platform administrator", async () => {
 
   const forbidden = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
     CYBER_SHIELD_ENABLED: "true", CYBER_SHIELD_HASH_KEY: SECRET, DB: db
-  }, { user: { id: "member-1", role: "PROVIDER" } });
+  }, { user: { id: "manager-1", role: "GERANTE" } });
   assert.equal(forbidden.status, 403);
+
+  const providerForbidden = await handleCyberShieldRoute(request("/api/security/cyber-shield/blocks"), {
+    CYBER_SHIELD_ENABLED: "true", CYBER_SHIELD_HASH_KEY: SECRET, DB: db
+  }, { user: { id: "provider-1", role: "PROVIDER" } });
+  assert.equal(providerForbidden.status, 403);
 });
 
 test("management endpoint fails closed when the feature flag is disabled", async () => {
