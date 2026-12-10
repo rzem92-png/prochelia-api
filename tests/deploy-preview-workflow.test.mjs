@@ -42,7 +42,8 @@ test("Preview deploy runs the complete security suite and dry-run before the onl
   const tests = workflow.indexOf("Run backend contract and complete security regression suite");
   const dryRun = workflow.indexOf("Validate Wrangler bundle without deployment");
   const deploy = workflow.indexOf("Deploy ONLY the isolated Preview Worker");
-  assert.ok(tests >= 0 && dryRun > tests && deploy > dryRun);
+  const deployedBindings = workflow.indexOf("Verify deployed Preview Worker bindings from Cloudflare API");
+  assert.ok(tests >= 0 && dryRun > tests && deploy > dryRun && deployedBindings > deploy);
   assert.match(workflow, /tests\/directory-api\.test\.js/);
   assert.match(workflow, /tests\/bootstrap-atomic\.test\.js/);
   assert.match(workflow, /tests\/cyber-shield\.test\.mjs/);
