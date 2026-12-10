@@ -305,16 +305,32 @@ jobs:
               print(f"::error::Expected the exact 27-file reviewed chain (24 baseline + 3 pending); found {len(local)}.")
               raise SystemExit(1)
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
+          # Pin the complete reviewed 0000-0023 baseline, not just a handful of table names.
+          # The fingerprint covers sqlite_master SQL definitions (columns, constraints,
+          # indexes and triggers); _cf_KV and SQLite internal objects are excluded.
+          import hashlib
+          schema_inventory=sorted(
+              f'{row["type"]}:{row["name"]}:{row.get("sql") or ""}'
+              for row in objects
+              if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")
+          )
+          schema_fingerprint=hashlib.sha256("\\n".join(schema_inventory).encode("utf-8")).hexdigest()
+          reviewed_prefix_schema_matches=(
+              len(schema_inventory)==170
+              and schema_fingerprint=="56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948"
+          )
           if not remote and not non_internal:
               print("PASS: new EU Preview D1 is empty; all 27 reviewed migrations are pending.")
-          elif registry_present and remote == base:
-              required_base={"users","sessions","organizations","organization_memberships","organization_resource_links","supra_audit_events","supra_approval_requests","supra_approval_votes","supra_approval_events"}
-              present={row["name"] for row in objects if row["type"]=="table"}
-              if not required_base <= present:
-                  print("::error::The 24-entry baseline registry does not match the reviewed tenant schema; refusing migration.")
-                  print("Missing baseline tables:", ", ".join(sorted(required_base-present)))
-                  raise SystemExit(1)
-              print("PASS: exact reviewed 24-entry Preview baseline found; only migrations 0025-0027 are pending.")
+          elif registry_present and remote == base and reviewed_prefix_schema_matches:
+              print("PASS: exact reviewed 24-entry Preview baseline and exact 170-object SQL-definition SHA-256 verified; only migrations 0025-0027 are pending.")
+          elif registry_present and remote == local:
+              print("PASS: exact 27-entry canonical migration registry is already applied; rerun is idempotent.")
+          else:
+              print("::error::Preview migration registry or pre-migration schema differs from all reviewed safe states; no migration will run.")
+              print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
+              print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
+              print("Baseline schema object count:", len(schema_inventory))
+              print("Baseline schema fingerprint:", schema_fingerprint)
           elif registry_present and remote == local:
               print("PASS: exact 27-entry canonical migration registry is already applied; rerun is idempotent.")
           else:
