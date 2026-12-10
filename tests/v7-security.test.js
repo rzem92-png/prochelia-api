@@ -168,7 +168,7 @@ test("Copilot cannot accept caller-supplied execution_verified as proof of downs
     new URL("../src/index.js", import.meta.url), "utf8"
   );
   const start = source.indexOf("async function supportAutoResolve(");
-  const end = source.indexOf("\\n}\\n", start);
+  const end = source.indexOf("\n}\n", start);
   assert.ok(start >= 0 && end > start, "supportAutoResolve implementation must remain inspectable");
   const implementation = source.slice(start, end);
   assert.ok(implementation.includes("const verified=false;"));
