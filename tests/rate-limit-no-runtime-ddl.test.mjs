@@ -14,3 +14,17 @@ test("production rate limiter never creates schema on a live request", async () 
   assert.match(handler, /sqlite_master/);
   assert.match(handler, /if\(auditSchema\?\.ready\)/);
 });
+
+
+test("authentication mutations are covered by the strict persistent rate-limit bucket", async () => {
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function productionRateLimit(request,env){");
+  const end = source.indexOf("\nasync function strictProductionAudit", start);
+  assert.ok(start >= 0 && end > start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /path\.startsWith\('\/api\/auth\/'\)/);
+  assert.match(handler, /const limit=sensitive \? 20 : 120/);
+  assert.match(handler, /const windowSeconds=60/);
+  assert.match(handler, /security_rate_limits/);
+  assert.match(handler, /if\(count>limit\)/);
+});
