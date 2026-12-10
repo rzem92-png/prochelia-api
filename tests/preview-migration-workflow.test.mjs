@@ -43,7 +43,10 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
-    "0023_organization_membership_foundation.sql"
+    "0023_organization_membership_foundation.sql",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
+    "0027_payment_ledger_trigger_hardening.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -95,11 +98,16 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 24-entry canonical registry", () => {
+test("Preview migration workflow accepts only empty D1, exact 24-entry baseline, or exact 27-entry reviewed registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 24/);
+  assert.match(workflow, /len\(local\) != 27/);
+  assert.match(workflow, /remote == base/);
+  assert.match(workflow, /0025_master_complement_initial_seed\.sql/);
+  assert.match(workflow, /0026_payment_runtime_schema\.sql/);
+  assert.match(workflow, /0027_payment_ledger_trigger_hardening\.sql/);
+  assert.match(workflow, /exact reviewed 24-entry Preview baseline found/);
   assert.match(workflow, /remote == local/);
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
@@ -190,7 +198,11 @@ test("all canonical migrations required by the remote apply gate physically exis
     "0015_production_security_events.sql", "0016_security_identity_schema.sql",
     "0017_document_security_scans.sql", "0018_consolidated_business_schema.sql",
     "0019_backup_verifications.sql", "0020_auth_login_rate_limits.sql",
-    "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql"
+    "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql",
+    "0023_organization_membership_foundation.sql",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
+    "0027_payment_ledger_trigger_hardening.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
