@@ -182,3 +182,8 @@ The Cyber Shield feature from the separate 0024 workstream is now being reconcil
 The Preview migration workflow continues to require the exact reviewed empty/baseline/full states, the 170-object baseline fingerprint, D1 identity and EU jurisdiction checks, and encrypted R2 EU backup/restore verification before any remote schema write. The workflow is manually gated; this integration branch does not run it or activate the feature flag. No remote D1 migration, R2 operation, Worker deployment, or production change is authorized by this code work.
 
 The integration is pending its own Draft PR and exact-head CI. The earlier #910 green CI validates the underlying 27-file stack only; it does not validate this new 28-file Cyber Shield integration.
+
+
+### Cyber Shield audit-log immutability
+
+The `cyber_security_events` table is protected by two SQLite/D1 triggers: `trg_cyber_security_events_no_update` and `trg_cyber_security_events_no_delete`. Corrections and follow-up actions must be new events; historical audit records cannot be rewritten or removed through ordinary SQL. The canonical Preview migration gate verifies both trigger names, and the SQLite migration test attempts both forbidden operations and checks that the original event remains unchanged.
