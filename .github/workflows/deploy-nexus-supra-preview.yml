@@ -157,6 +157,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+          EXPECTED_MAIN_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -165,20 +166,23 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$RESTORE_RUN_ID")"
           test "$status" = "200" || { echo "::error::Could not retrieve the isolated-restore Actions run."; exit 1; }
-          jq -e '
+          jq -e --arg expected_sha "$EXPECTED_MAIN_SHA" '
             .path == ".github/workflows/restore-preview-r2-backup-isolated-test.yml" and
             .event == "workflow_dispatch" and
             .head_branch == "main" and
+            .head_sha == $expected_sha and
             .status == "completed" and
             .conclusion == "success"
-          ' "$RUNNER_TEMP/restore-run.json" >/dev/null || { echo "::error::Restore evidence must be a successful manual run of the isolated Preview restore workflow from main."; exit 1; }
+          ' "$RUNNER_TEMP/restore-run.json" >/dev/null || {
+            echo "::error::Restore evidence must be a successful manual isolated Preview restore run from main at the exact same commit as this deployment."; exit 1;
+          }
           created_at="$(jq -r '.created_at' "$RUNNER_TEMP/restore-run.json")"
           created_epoch="$(date -u -d "$created_at" +%s)"
           now_epoch="$(date -u +%s)"
           age_seconds="$((now_epoch - created_epoch))"
           test "$age_seconds" -ge 0 && test "$age_seconds" -le 604800 || { echo "::error::Isolated restore evidence is older than 7 days or has an invalid timestamp."; exit 1; }
           {
-            echo "PASS: isolated Preview R2 restore workflow run $RESTORE_RUN_ID completed successfully on main within the last 7 days."
+            echo "PASS: isolated Preview R2 restore workflow run $RESTORE_RUN_ID succeeded on the exact deployment commit $EXPECTED_MAIN_SHA within the last 7 days."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy ONLY the isolated NEXUS Preview Worker (no D1 migrations)
         env:
