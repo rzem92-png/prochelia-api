@@ -63,7 +63,7 @@ test("Preview migration workflow encrypts, restores and integrity-checks backup 
   assert.match(workflow, /test "\$expected" = "\$actual"/);
 });
 
-test("Preview post-migration verification checks identity, mission-security and rate-limit schema", () => {
+test("Preview post-migration verification checks security, tenant and payment runtime schemas", () => {
   for (const name of [
     "0016_security_identity_schema.sql",
     "identity_verifications",
@@ -94,7 +94,18 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_approval_requests_immutable", "trg_supra_approval_votes_no_update",
     "trg_supra_approval_votes_no_delete", "trg_supra_approval_events_no_update",
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
-    "trg_supra_approval_status_evidence"
+    "trg_supra_approval_status_evidence",
+    "0025_master_complement_initial_seed.sql",
+    "0026_payment_runtime_schema.sql",
+    "0027_payment_ledger_trigger_hardening.sql",
+    "payment_accounts", "wallets", "payment_transactions", "payout_requests",
+    "payment_webhook_events", "payment_disputes", "payment_reconciliation",
+    "payment_audit", "payment_wallet_ledger",
+    "idx_payment_tx_mission", "idx_payment_tx_intervenant", "idx_payout_user",
+    "idx_wallet_ledger_user_date", "idx_wallet_ledger_tx",
+    "trg_payment_wallet_ledger_require_wallet", "trg_payment_wallet_ledger_guard_balances",
+    "trg_payment_wallet_ledger_apply", "trg_payment_wallet_ledger_no_update",
+    "trg_payment_wallet_ledger_no_delete"
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
