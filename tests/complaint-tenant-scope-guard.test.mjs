@@ -24,3 +24,20 @@ test("complaint route retains an explicit fail-closed response until tenant-awar
   assert.match(route, /La création de réclamations pour les organisations reste suspendue/);
   assert.match(route, /},503,\{'cache-control':'no-store'\}\)/);
 });
+
+const qualityStart = source.indexOf("async function qualityCreate(request, env) {");
+const qualityEnd = source.indexOf("\nasync function capacityDashboard(", qualityStart);
+const qualityRoute = source.slice(qualityStart, qualityEnd);
+
+test("quality events fail closed before writes until mission and participant tenant ownership is verified", () => {
+  assert.ok(qualityStart >= 0, "qualityCreate route must exist");
+  assert.ok(qualityEnd > qualityStart, "qualityCreate route boundary must exist");
+  const auth = qualityRoute.indexOf("requireAuthRole(request,env,['gerante','client','entreprise'])");
+  const guard = qualityRoute.indexOf("if (!canCreateOperationalCase(gate.auth.user.role))");
+  const insert = qualityRoute.indexOf("INSERT INTO quality_events");
+  assert.ok(auth >= 0, "route must authenticate an allowed actor first");
+  assert.ok(guard > auth, "tenant-scope guard must follow authentication");
+  assert.ok(insert > guard, "quality event write must occur only after tenant-scope guard");
+  assert.match(qualityRoute, /error:'TENANT_SCOPE_REQUIRED'/);
+  assert.match(qualityRoute, /write_enabled:false/);
+});
