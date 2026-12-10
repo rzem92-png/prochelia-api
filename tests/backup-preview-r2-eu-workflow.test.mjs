@@ -58,3 +58,14 @@ test("Preview backup token assignments close the command substitution and quoted
   assert.equal(lines.length, 2);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
 });
+
+
+test("Backup re-verifies private R2 access immediately before uploading customer data", () => {
+  const privacy = workflow.indexOf("Verify R2 bucket remains private immediately before upload");
+  const upload = workflow.indexOf("Upload encrypted backup to private R2 EU bucket");
+  assert.ok(privacy >= 0 && upload > privacy);
+  assert.match(workflow, /domains\\/managed/);
+  assert.match(workflow, /domains\\/custom/);
+  assert.match(workflow, /\\.result\\.enabled == false/);
+  assert.match(workflow, /\\(\\.result\\.domains \\/\\/ \\[\\]\\) \\| length == 0/);
+});
