@@ -93,6 +93,27 @@ jobs:
           printf '%s' "$identity" | grep -Fq "$EXPECTED_ACCOUNT_ID"
           echo "PASS: Wrangler authenticated to the expected Cloudflare account."
 
+      - name: Ensure the dedicated EU R2 bucket exists (create only the exact guarded bucket)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$R2_BUCKET" = "belybuz-preview-backups-eu"
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          test -n "$token"
+          url="https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-bucket-before.json" --write-out '%{http_code}' "$url" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          if [[ "$status" == "404" ]]; then
+            create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-bucket-create.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -H 'cf-r2-jurisdiction: eu' --data "{\\"name\\":\\"$R2_BUCKET\\",\\"locationHint\\":\\"eeur\\",\\"storageClass\\":\\"Standard\\"}")"
+            [[ "$create_status" == "200" ]] || { echo "::error::Could not create the dedicated EU R2 bucket (HTTP $create_status). No D1 export performed."; exit 1; }
+            jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket' "$RUNNER_TEMP/r2-bucket-create.json" >/dev/null || { echo "::error::R2 bucket creation response did not confirm the exact bucket."; exit 1; }
+          elif [[ "$status" == "200" ]]; then
+            jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/r2-bucket-before.json" >/dev/null || { echo "::error::Existing R2 bucket is not the exact EU-jurisdiction bucket. No export performed."; exit 1; }
+          else
+            echo "::error::R2 bucket preflight failed (HTTP $status); no export performed."
+            exit 1
+          fi
+          echo "Dedicated EU R2 bucket existence confirmed."
+          
       - name: Verify exact EU R2 bucket and Preview D1 jurisdiction before export
         shell: bash
         run: |
