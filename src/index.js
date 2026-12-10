@@ -3647,12 +3647,22 @@ async function productionRateLimit(request,env){
   if(!rateLimitSchema?.ready) {
     return {ok:false,response:json({ok:false,error:'RATE_LIMIT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'})};
   }
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
+  // Increment atomically: a SELECT followed by UPDATE/INSERT races under
+  // concurrent requests and can undercount bursts or collide on the UNIQUE key.
+  // SQLite/D1 RETURNING yields the committed counter from the single UPSERT.
+  let count;
+  try {
+    const incremented = await env.DB.prepare(
+      `INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count)
+       VALUES(?,?,?,?,1)
+       ON CONFLICT(bucket,subject_hash,window_start)
+       DO UPDATE SET request_count=security_rate_limits.request_count+1
+       RETURNING request_count`
+    ).bind(crypto.randomUUID(),bucket,subject,start).first();
+    count = Number(incremented?.request_count);
+    if (!Number.isSafeInteger(count) || count < 1) throw new Error("RATE_LIMIT_COUNTER_UNAVAILABLE");
+  } catch (_) {
+    return {ok:false,response:json({ok:false,error:'RATE_LIMIT_STORAGE_UNAVAILABLE',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'})};
   }
   if(count>limit){
     // Audit only when its separately provisioned table exists; never create
