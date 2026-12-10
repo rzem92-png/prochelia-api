@@ -14,14 +14,11 @@ test("mission security preparation fails closed before schema access until assig
   const body = route.indexOf("const body = await readJson(request)");
   const required = route.indexOf("MISSION_SECURITY_FIELDS_REQUIRED");
   const guard = route.indexOf("MISSION_ASSIGNMENT_SCOPE_UNVERIFIED");
-  const schema = route.indexOf("await ensureSecuritySchema(env)");
-  const identity = route.indexOf("requireVerifiedIntervenant(env,intervenantId)");
-  const insert = route.indexOf("INSERT INTO mission_security");
   assert.ok(auth >= 0 && body > auth && required > body);
   assert.ok(guard > required, "scope guard follows authentication and basic input validation");
-  assert.ok(schema > guard, "guard must precede runtime DDL");
-  assert.ok(identity > guard, "guard must precede identity lookup");
-  assert.ok(insert > guard, "guard must precede mission-security writes");
+  assert.equal(route.includes("ensureSecuritySchema(env)"), false, "no runtime DDL in disabled route");
+  assert.equal(route.includes("requireVerifiedIntervenant(env,intervenantId)"), false, "no unscoped identity lookup");
+  assert.equal(route.includes("INSERT INTO mission_security"), false, "no mission-security write");
   assert.match(route, /write_enabled:false/);
   assert.match(route, /cache-control':'no-store/);
 });
