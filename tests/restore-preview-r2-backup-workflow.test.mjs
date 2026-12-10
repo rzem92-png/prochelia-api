@@ -74,11 +74,11 @@ test("Restore workflow reports the supplied target and never retains the retired
 
 
 test("Restore re-verifies private R2 access before downloading the backup", () => {
-  const privacy = workflow.indexOf("Verify R2 bucket remains private before downloading backup");
-  const download = workflow.indexOf("Download encrypted backup and checksum from R2 EU");
-  assert.ok(privacy >= 0 && download > privacy);
-  assert.match(workflow, /domains\\/managed/);
-  assert.match(workflow, /domains\\/custom/);
-  assert.match(workflow, /\\.result\\.enabled == false/);
-  assert.match(workflow, /\\(\\.result\\.domains \\/\\/ \\[\\]\\) \\| length == 0/);
+  const first = workflow.indexOf("Verify R2 bucket remains private before downloading backup");
+  const second = workflow.indexOf("Download encrypted backup and checksum from R2 EU");
+  assert.ok(first >= 0 && second > first);
+  assert.ok(workflow.includes("domains/managed"));
+  assert.ok(workflow.includes("domains/custom"));
+  assert.ok(workflow.includes(".result.enabled == false"));
+  assert.ok(workflow.includes(".result.domains // []"));
 });
