@@ -176,6 +176,18 @@ test("support cases reject unverified tenant resource links and bound caller inp
   assert.match(implementation, /slice\(0,2000\)/);
   assert.match(implementation, /\.bind\(id,a\.role,a\.auth\.user\.id,null,null,null,category/);
   assert.doesNotMatch(implementation, /\.bind\(id,a\.role,a\.auth\.user\.id,b\.company_id/);
+  const listStart = source.indexOf("async function supportList(request,env){");
+  const listEnd = source.indexOf("\\nasync function supportResolve(", listStart);
+  const listRoute = source.slice(listStart, listEnd);
+  assert.match(listRoute, /const isManager=a\.role==='ADMIN'/);
+  const resolveStart = source.indexOf("async function supportResolve(request,env){");
+  const resolveEnd = source.indexOf("\\nasync function supportDashboard(", resolveStart);
+  const resolveRoute = source.slice(resolveStart, resolveEnd);
+  assert.match(resolveRoute, /if\(a\.role!=='ADMIN'\)/);
+  const dashboardStart = source.indexOf("async function supportDashboard(request,env){");
+  const dashboardEnd = source.indexOf("\\nconst __procheliaComplementHandle", dashboardStart);
+  const dashboardRoute = source.slice(dashboardStart, dashboardEnd);
+  assert.match(dashboardRoute, /if\(a\.role!=='ADMIN'\)/);
 });
 
 test("Copilot cannot accept caller-supplied execution_verified as proof of downstream action", async () => {
