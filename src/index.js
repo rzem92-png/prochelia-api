@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { resolveTenantContext } from "./tenant-context.js";
+import { handleCyberShieldRoute, enforceCyberShield } from "./cyber-shield.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3390,6 +3391,11 @@ async function handle(request,env){
       const v7Response = await handleV7Route(request, env, url.pathname, v7Auth);
       if (v7Response) return v7Response;
     }
+    if (url.pathname === '/api/security/cyber-shield/blocks') {
+      const cyberAuth = await getSessionUser(request, env).catch(() => null);
+      const cyberResponse = await handleCyberShieldRoute(request, env, cyberAuth);
+      if (cyberResponse) return cyberResponse;
+    }
     const fw=await handleFinanceWorkspace(request,env); if(fw) return fw;
     const cr=await handleCommercialRecruitment(request,env); if(cr) return cr;
     if(url.pathname==='/api/system/final-audit' && request.method==='GET') return finalProductionAudit(request,env);
@@ -3933,6 +3939,10 @@ handle = async function(request,env){
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     }
+    // The opt-in Cyber Shield runs before the persistent rate limiter and fails closed
+    // when enabled without its migrated D1 schema or a strong HMAC secret.
+    const cyberShield = await enforceCyberShield(request, env);
+    if (!cyberShield.ok) return cyberShield.response;
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
