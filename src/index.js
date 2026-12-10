@@ -820,6 +820,9 @@ async function securityClientCode(request, env) {
 async function securityStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  // This endpoint exposes platform-wide security audit volume. Keep it restricted
+  // to the platform manager; tenant members must not infer activity across tenants.
+  if(!requireRole(auth,['gerante'])) return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   if (!(await securitySchemaReady(env))) return securitySchemaUnavailableResponse();
   const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM security_audit').first();
   return json({ok:true,version:VERSION,security:{identity:'verified_required',device:'bound',presence:'recorded',arrival_code:'single_use',end_code:'single_use',max_attempts:SECURITY_MAX_ATTEMPTS,code_ttl_seconds:SECURITY_CODE_TTL_SECONDS,audit_events:Number(count?.total||0)},user:auth.user},200);
