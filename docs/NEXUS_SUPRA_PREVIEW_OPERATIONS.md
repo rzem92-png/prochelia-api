@@ -163,3 +163,6 @@ PR #910 remains Draft and unmerged. No remote D1 write, R2 upload, migration, Wo
 The 24-entry migration baseline guard now requires the reviewed SQL-definition inventory, not merely a minimum set of table names. It excludes Cloudflare's internal `_cf_KV` and SQLite internal objects, then requires exactly 170 schema objects and SHA-256 `56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948`. This fingerprint covers the complete `sqlite_master` SQL definitions for the reviewed 0000–0023 baseline, including columns, constraints, indexes and triggers. A mismatched object count or fingerprint fails closed before migration.
 
 The new contract assertions were added to `tests/preview-migration-workflow.test.mjs`. They are awaiting a fresh exact-head CI result on the fingerprint change. The manually gated remote migration workflow has not been dispatched; no Preview D1 read/write or R2 operation was initiated by this code change.
+
+
+The first run of the fingerprint contract assertion exposed only a stale expected success-message string in the test. The assertion has been updated to the new exact-fingerprint message in commit `ff06be9172e2d4cc38ab97c02d0d0d05f61d8820`; a fresh exact-head CI run is required before this gate is considered validated.
