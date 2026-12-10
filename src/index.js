@@ -551,9 +551,11 @@ async function securityIdentityApprove(request, env) {
   return json({ok:true,version:VERSION,verification_id:verificationId,user_id:row.user_id,status,level,verified_at:verifiedAt},200);
 }
 
-export async function securityCodeWebhookSignature(secret, body) {
-  if (typeof secret !== 'string' || !secret || typeof body !== 'string') {
-    throw new TypeError('SECURITY_CODE_WEBHOOK_SIGNATURE_INPUT_INVALID');
+export async function signSecurityCodeWebhook(secret, body, timestamp, eventId) {
+  if (typeof secret !== 'string' || secret.length < 32 ||
+      typeof body !== 'string' || !Number.isSafeInteger(timestamp) ||
+      typeof eventId !== 'string' || !/^[0-9a-f-]{36}$/i.test(eventId)) {
+    throw new Error('INVALID_SECURITY_WEBHOOK_SIGNING_INPUT');
   }
   const key = await crypto.subtle.importKey(
     'raw',
@@ -562,15 +564,29 @@ export async function securityCodeWebhookSignature(secret, body) {
     false,
     ['sign']
   );
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
-  return base64url(mac);
+  const canonical = `${timestamp}.${eventId}.${body}`;
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(canonical)
+  ));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function deliverSecurityCodes(env, payload) {
   const webhook = clean(env.SECURITY_CODE_WEBHOOK);
   if (!webhook) return {ok:false,error:'SECURITY_CODE_WEBHOOK_NOT_CONFIGURED'};
   const secret = clean(env.SECURITY_CODE_WEBHOOK_SECRET);
-  if (!secret) return {ok:false,error:'SECURITY_CODE_WEBHOOK_SECRET_NOT_CONFIGURED'};
+  if (!secret || secret.length < 32) return {ok:false,error:'SECURITY_CODE_WEBHOOK_SECRET_INVALID'};
+  let target;
+  try {
+    target = new URL(webhook);
+    if (target.protocol !== 'https:' || target.username || target.password || target.hash) {
+      return {ok:false,error:'SECURITY_CODE_WEBHOOK_URL_INVALID'};
+    }
+  } catch {
+    return {ok:false,error:'SECURITY_CODE_WEBHOOK_URL_INVALID'};
+  }
   const body = JSON.stringify({
     event:'PROCHELIA_SECURITY_CODES',
     mission_id:payload.mission_id,
@@ -580,14 +596,29 @@ async function deliverSecurityCodes(env, payload) {
     end_code:payload.end_code,
     end_expires_at:payload.end_expires_at
   });
-  const signature = await securityCodeWebhookSignature(secret, body);
-  const response = await fetch(webhook,{
-    method:'POST',
-    headers:{'content-type':'application/json','x-prochelia-signature':signature},
-    body
-  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const eventId = crypto.randomUUID();
+  const signature = await signSecurityCodeWebhook(secret, body, timestamp, eventId);
+  let response;
+  try {
+    response = await fetch(target.toString(),{
+      method:'POST',
+      redirect:'error',
+      cache:'no-store',
+      headers:{
+        'content-type':'application/json',
+        'x-prochelia-timestamp':String(timestamp),
+        'x-prochelia-event-id':eventId,
+        'x-prochelia-signature':`v1=${signature}`,
+        'idempotency-key':eventId
+      },
+      body
+    });
+  } catch {
+    return {ok:false,error:'NOTIFICATION_PROVIDER_UNREACHABLE'};
+  }
   if (!response.ok) return {ok:false,error:'NOTIFICATION_PROVIDER_REJECTED'};
-  return {ok:true,channel:'authenticated_notification_webhook'};
+  return {ok:true,channel:'authenticated_hmac_webhook',event_id:eventId};
 }
 
 export async function resolveMissionSecurityAssignment(db, organizationId, missionId) {
