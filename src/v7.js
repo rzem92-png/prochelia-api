@@ -1,3 +1,5 @@
+import { isPlatformAdministratorRole } from "./platform-roles.js";
+
 // =====================================================
 // PROCHÉLIA V7 - MODULE SERVEUR ADDITIF
 // =====================================================
@@ -256,23 +258,7 @@ function v7CheckPermissions({
   permissions = {}
 } = {}) {
 
-  const administratorRoles = [
-
-    "Gérante",
-    "Administrateur",
-
-    "gerante",
-    "admin",
-
-    "GERANTE",
-    "ADMIN"
-  ];
-
-  if (
-    administratorRoles.includes(
-      String(role || "")
-    )
-  ) {
+  if (isPlatformAdministratorRole(role)) {
 
     return v7Result(
       true,
@@ -1431,7 +1417,9 @@ function v7PreMissionCheck({
     true,
     {
       checks,
-      missionAuthorized:
+      preMissionChecksPassed:
+        true,
+      advisoryOnly:
         true
     }
   );
