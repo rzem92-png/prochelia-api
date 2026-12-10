@@ -37,3 +37,15 @@ BEFORE DELETE ON cyber_security_events
 BEGIN
   SELECT RAISE(ABORT, 'CYBER_SECURITY_EVENTS_APPEND_ONLY');
 END;
+
+-- SQLite REPLACE can bypass DELETE triggers when recursive_triggers is off.
+-- Reject duplicate event IDs before conflict resolution so the audit row cannot
+-- be silently replaced by INSERT OR REPLACE / REPLACE.
+CREATE TRIGGER IF NOT EXISTS trg_cyber_security_events_no_replace
+BEFORE INSERT ON cyber_security_events
+WHEN EXISTS (
+  SELECT 1 FROM cyber_security_events WHERE id = NEW.id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'CYBER_SECURITY_EVENTS_APPEND_ONLY');
+END;
