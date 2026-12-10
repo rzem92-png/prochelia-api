@@ -145,6 +145,9 @@ for sql, message in [
      "Cyber Shield security event update unexpectedly accepted"),
     ("DELETE FROM cyber_security_events WHERE id='cyber-event-a'",
      "Cyber Shield security event delete unexpectedly accepted"),
+    ("""INSERT OR REPLACE INTO cyber_security_events
+       (id,event_type,reason_code) VALUES ('cyber-event-a','IP_BLOCK_REPLACED','OTHER')""",
+     "Cyber Shield security event REPLACE unexpectedly accepted"),
 ]:
     try:
         db.execute(sql)
