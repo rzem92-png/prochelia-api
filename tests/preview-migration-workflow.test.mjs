@@ -98,13 +98,20 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 25-entry canonical registry", () => {
+test("Preview migration workflow accepts only empty D1, exact 24-entry canonical prefix, or exact 25-entry registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
   assert.match(workflow, /len\(local\) != 25/);
   assert.match(workflow, /remote == local/);
-  assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
+  assert.match(workflow, /pending = \{"0024_nexus_cyber_shield\.sql"\}/);
+  assert.match(workflow, /reviewed_prefix = local - pending/);
+  assert.match(workflow, /remote == reviewed_prefix/);
+  assert.match(workflow, /exact reviewed 24-entry canonical prefix 0000-0023/);
+  assert.match(workflow, /required_prefix_objects <= object_names/);
+  assert.match(workflow, /organization_memberships/);
+  assert.match(workflow, /idx_org_memberships_org_status_role/);
+  assert.match(workflow, /differs from all reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
