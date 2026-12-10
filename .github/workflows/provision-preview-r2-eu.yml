@@ -85,8 +85,9 @@ jobs:
             echo "No public exposure was enabled or modified."
           } >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "Created/verified Preview-only R2 bucket: $BUCKET."
+            echo "Created/verified Preview-only R2 bucket: belybuz-preview-backups-eu."
             echo "Cloudflare API explicitly returned jurisdiction=eu."
+            echo "r2.dev public access is disabled and no custom domains are attached."
             echo "No existing bucket was renamed, deleted, rebound, or copied."
             echo "No Worker deployment, D1 migration, Production change, or customer-data transfer occurred."
           } >> "$GITHUB_STEP_SUMMARY"
