@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
+    "0024_nexus_cyber_shield.sql",
     "0025_master_complement_initial_seed.sql",
     "0026_payment_runtime_schema.sql",
     "0027_payment_ledger_trigger_hardening.sql",
@@ -54,6 +55,7 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships", "organization_resource_links",
+    "cyber_ip_blocks", "cyber_security_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
@@ -137,4 +139,4 @@ except sqlite3.IntegrityError:
 assert db.execute("SELECT available_cents FROM wallets WHERE id='wallet-a'").fetchone()[0] == -50
 
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant and payment-ledger constraints hold; foreign_key_check=0.")
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant, Cyber Shield and payment-ledger constraints hold; foreign_key_check=0.")
