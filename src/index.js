@@ -2516,6 +2516,18 @@ async function loyaltyUpdate(request, env) {
 
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  // Quality events contain mission and participant identifiers. Do not write
+  // them until the mission and actor's organization/resource ownership are
+  // checked by the tenant-aware quality workflow.
+  if (!canCreateOperationalCase(gate.auth.user.role)) {
+    return json({
+      ok:false,
+      error:'TENANT_SCOPE_REQUIRED',
+      version:VERSION,
+      write_enabled:false,
+      message:'La création d’évaluations pour les organisations reste suspendue jusqu’à la vérification du périmètre organisationnel et des ressources associées.'
+    },503,{'cache-control':'no-store'});
+  }
   await ensureOperationalSchema(env); const b=await readJson(request)||{};
   if(!b.mission_id)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();
