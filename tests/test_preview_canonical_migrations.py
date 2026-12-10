@@ -46,6 +46,15 @@ db.execute("PRAGMA foreign_keys = ON")
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 
+# The canonical bootstrap must seed the current BELYBUZ identity, not the legacy name.
+brand = db.execute(
+    "SELECT brand_key, name FROM brand_identity WHERE id='seed-brand-belybuz'"
+).fetchone()
+assert brand == ("BELYBUZ", "BELYBUZ"), f"unexpected canonical brand seed: {brand}"
+assert db.execute(
+    "SELECT COUNT(*) FROM brand_identity WHERE brand_key='PROCHELIA'"
+).fetchone()[0] == 0, "legacy brand identity must not be seeded into the BELYBUZ Preview"
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Canonical migration chain creates foreign-key violations: {violations[:10]}"
 
