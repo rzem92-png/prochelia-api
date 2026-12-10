@@ -39,4 +39,7 @@ test("R2 provisioning verifies public r2.dev access is disabled and no custom do
   assert.match(workflow, /\.result\.domains \/\/ \[\]/);
   assert.match(workflow, /R2 public r2\.dev domain must remain disabled/);
   assert.match(workflow, /R2 bucket must not have custom public domains/);
+  assert.match(workflow, /Created\/verified Preview-only R2 bucket: belybuz-preview-backups-eu/);
+  const privateStep = workflow.slice(workflow.indexOf("Verify bucket is not publicly exposed"));
+  assert.doesNotMatch(privateStep, /\$BUCKET/);
 });
