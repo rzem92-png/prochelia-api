@@ -158,6 +158,7 @@ test("mission security webhook requires an exact approved DNS hostname and rejec
   const deliveryEnd = source.indexOf("\nexport async function resolveMissionSecurityAssignment", deliveryStart);
   const delivery = source.slice(deliveryStart, deliveryEnd);
   assert.ok(delivery.includes("SECURITY_CODE_WEBHOOK_HOSTS"));
+  assert.ok(delivery.includes("(clean(env.SECURITY_CODE_WEBHOOK_HOSTS) || '')"));
   assert.ok(delivery.includes("allowlist.includes(hostname)"));
   assert.ok(delivery.includes("validDnsName"));
   assert.ok(delivery.includes("ipLiteral"));
