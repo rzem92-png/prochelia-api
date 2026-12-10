@@ -99,7 +99,7 @@ test("Preview post-migration verification checks identity, mission-security and 
 });
 
 test("Preview migration workflow accepts only empty D1, exact 24-entry canonical prefix, or exact 25-entry registry", () => {
-  assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
+  assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
   assert.match(workflow, /len\(local\) != 25/);
@@ -111,8 +111,10 @@ test("Preview migration workflow accepts only empty D1, exact 24-entry canonical
   assert.match(workflow, /required_prefix_objects <= object_names/);
   assert.match(workflow, /schema_inventory = sorted/);
   assert.match(workflow, /len\(schema_inventory\) == 170/);
-  assert.match(workflow, /fingerprint == 0xb1732105/);
-  assert.ok(workflow.includes('for char in "\\n".join(schema_inventory):'));
+  assert.match(workflow, /hashlib\.sha256/);
+  assert.match(workflow, /row\.get\("sql"\) or ""/);
+  assert.match(workflow, /schema_fingerprint == "70788c0c9b5411eae497e0982541e728cf3e79ecf6134080c721802abe9aa64d"/);
+  assert.ok(workflow.includes('hashlib.sha256("\\n".join(schema_inventory).encode("utf-8")).hexdigest()'));
   assert.match(workflow, /organization_memberships/);
   assert.match(workflow, /idx_org_memberships_org_status_role/);
   assert.match(workflow, /differs from all reviewed safe states/);
