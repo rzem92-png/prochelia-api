@@ -24,3 +24,16 @@ CREATE TABLE IF NOT EXISTS cyber_security_events (
 );
 CREATE INDEX IF NOT EXISTS idx_cyber_security_events_date
   ON cyber_security_events(event_type, created_at);
+
+-- Security events are an immutable audit trail. Corrections must be represented
+-- by a new event; historical records are never edited or removed.
+CREATE TRIGGER IF NOT EXISTS trg_cyber_security_events_no_update
+BEFORE UPDATE ON cyber_security_events
+BEGIN
+  SELECT RAISE(ABORT, 'CYBER_SECURITY_EVENTS_APPEND_ONLY');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_cyber_security_events_no_delete
+BEFORE DELETE ON cyber_security_events
+BEGIN
+  SELECT RAISE(ABORT, 'CYBER_SECURITY_EVENTS_APPEND_ONLY');
+END;
