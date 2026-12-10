@@ -673,7 +673,7 @@ export async function resolveMissionSecurityAssignment(db, organizationId, missi
           AND pm.status = 'active'
         WHERE m.id = ?
           AND m.intervenant_id IS NOT NULL
-          AND lower(m.status) NOT IN ('cancelled','canceled','rejected','completed')
+          AND lower(m.status) IN ('confirmed','accepted','in_progress')
         LIMIT 1`
     ).bind(organizationId, missionId).first();
     if (!assignment) {
