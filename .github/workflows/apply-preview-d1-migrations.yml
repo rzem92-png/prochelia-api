@@ -86,6 +86,7 @@ jobs:
             "0021_supra_audit_events.sql",
             "0022_supra_persisted_approvals.sql",
             "0023_organization_membership_foundation.sql",
+            "0024_nexus_cyber_shield.sql",
             "0025_master_complement_initial_seed.sql",
             "0026_payment_runtime_schema.sql",
             "0027_payment_ledger_trigger_hardening.sql",
