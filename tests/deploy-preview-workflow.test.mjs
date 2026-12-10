@@ -85,6 +85,9 @@ test("NEXUS Preview deploy requires manual confirmation on main and a dedicated 
   assert.match(nexusWorkflow, /actions: read/);
   assert.match(nexusWorkflow, /RESTORE_RUN_ID/);
   assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
+  assert.match(nexusWorkflow, /EXPECTED_MAIN_SHA: \$\{\{ github\.sha \}\}/);
+  assert.match(nexusWorkflow, /\.head_sha == \$expected_sha/);
+  assert.match(nexusWorkflow, /exact same commit as this deployment/);
   assert.match(nexusWorkflow, /\.status == "completed"/);
   assert.match(nexusWorkflow, /\.conclusion == "success"/);
   assert.match(nexusWorkflow, /test "\$age_seconds" -ge 0 && test "\$age_seconds" -le 604800/);
