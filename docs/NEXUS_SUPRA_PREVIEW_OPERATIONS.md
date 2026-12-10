@@ -132,3 +132,13 @@ The connector's read-only request surface does not allow an explicit `cf-r2-juri
 
 The dedicated `belybuz-preview-backups-eu` bucket was not found by the default-scoped bucket lookup. Its EU-scoped existence and contents remain unverified in this audit. The workflow must continue to refuse deployment unless its explicit EU-jurisdiction GET succeeds and a recent encrypted backup plus isolated restore are independently validated.
 
+## Exact-head CI evidence — 10 December 2026, 18:38 UTC
+
+Commit `2a50c8e34a17f927b678ab6b9dd54a2efede08f5` (PR #910 head) completed the following pull-request checks:
+
+- `BELYBUZ NEXUS tenant Workers runtime isolation`, run `48618583534`: SUCCESS. Exact-head checkout passed; NEXUS security/behavior tests passed; the R2 jurisdiction evidence unit tests passed; real two-tenant Workers runtime acceptance passed; isolated NEXUS Preview Worker dry-run build passed. No deployment was performed.
+- `PROCHÉLIA migration SQL tests`, run `48618583028`: SUCCESS.
+- `BELYBUZ tenant migration exact-head tests`, run `48618583066`: SUCCESS.
+
+These results validate the tests and dry-run build at this exact PR commit only. They do not prove that the dedicated NEXUS Worker is deployed, that Cloudflare Pages has its NEXUS service binding, that an EU R2 backup/restore has completed, or that production is ready. PR #910 remains Draft and unmerged.
+
