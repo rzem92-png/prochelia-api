@@ -4,9 +4,9 @@ import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
 import worker from "../src/index.js";
 
-const post = (path, body) => new Request("https://example.test" + path, {
+const post = (path, body, extraHeaders = {}) => new Request("https://example.test" + path, {
   method: "POST",
-  headers: { "content-type": "application/json" },
+  headers: { "content-type": "application/json", ...extraHeaders },
   body: JSON.stringify(body ?? {})
 });
 
@@ -65,17 +65,112 @@ test("audit route rejects non-manager session", async () => {
   assert.equal(response.status, 403);
 });
 
-test("audit actor is taken from authenticated session, not request body", async () => {
+test("audit route requires an explicit organization scope", async () => {
   const response = await handleV7Route(
-    post("/api/v7/security/audit", { action: "TEST_ACTION", actorId: "forged", actorRole: "admin" }),
-    {},
+    post("/api/v7/security/audit", { action: "TEST_ACTION" }),
+    { DB: {} },
     "/api/v7/security/audit",
     { user: { id: "manager-real", role: "gerante" } }
   );
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "ORGANIZATION_SCOPE_REQUIRED");
+});
+
+test("audit event is durably stored only after verifying active manager membership", async () => {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              async first() {
+                calls.push({ type: "membership", sql, values });
+                return { id: "membership-1" };
+              },
+              async run() {
+                calls.push({ type: "insert", sql, values });
+                return { success: true };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleV7Route(
+    post("/api/v7/security/audit", {
+      action: "TEST_ACTION",
+      actorId: "forged",
+      actorRole: "admin",
+      entityType: "MISSION",
+      entityId: "mission-1",
+      result: "OK"
+    }, { "x-belybuz-organization-id": "org-1" }),
+    env,
+    "/api/v7/security/audit",
+    { user: { id: "manager-real", role: "gerante" } }
+  );
+  assert.equal(response.status, 201);
   const body = await response.json();
+  assert.equal(body.persisted, true);
   assert.equal(body.audit.actorId, "manager-real");
   assert.equal(body.audit.actorRole, "gerante");
+  assert.equal(body.audit.organizationId, "org-1");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /organization_memberships/);
+  assert.deepEqual(calls[0].values, ["org-1", "manager-real"]);
+  assert.match(calls[1].sql, /INSERT INTO security_audit/);
+  assert.equal(calls[1].values[1], "TEST_ACTION");
+  assert.equal(calls[1].values[2], "manager-real");
+  assert.equal(calls[1].values[3], "gerante");
+  const metadata = JSON.parse(calls[1].values[5]);
+  assert.equal(metadata.organization_id, "org-1");
+  assert.equal(metadata.entity_type, "MISSION");
+  assert.equal(metadata.entity_id, "mission-1");
+});
+
+test("audit route refuses membership failures and never reports persistence success", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return { bind() { return { async first() { return null; } }; } };
+      }
+    }
+  };
+  const response = await handleV7Route(
+    post("/api/v7/security/audit", { action: "TEST_ACTION" }, { "x-belybuz-organization-id": "org-1" }),
+    env,
+    "/api/v7/security/audit",
+    { user: { id: "manager-real", role: "gerante" } }
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "ACTIVE_ORGANIZATION_MEMBERSHIP_REQUIRED");
+});
+
+test("audit route returns unavailable when durable insert fails", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async first() { return { id: "membership-1" }; },
+              async run() { throw new Error("write failed"); }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleV7Route(
+    post("/api/v7/security/audit", { action: "TEST_ACTION" }, { "x-belybuz-organization-id": "org-1" }),
+    env,
+    "/api/v7/security/audit",
+    { user: { id: "manager-real", role: "gerante" } }
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "AUDIT_PERSISTENCE_FAILED");
 });
 
 
@@ -116,6 +211,8 @@ test("directory listing validates offsets before tenant-scoped reads and returns
   assert.deepEqual(boundValues,["org-a",101,0]);
   assert.match(query,/JOIN organization_resource_links org_link/);
   assert.match(query,/org_link\.resource_type = 'client'/);
+  assert.match(query,/SELECT c\.id,c\.city,c\.postal_code,u\.first_name,u\.last_name/);
+  assert.doesNotMatch(query,/u\.email|u\.phone|c\.address|user_status/);
   const large=await directoryList(
     new Request("https://example.test/api/clients?offset=50001"),env,"clients",session,tenant
   );
@@ -141,6 +238,8 @@ test("intervenant directory returns deterministic pagination and enforces active
   assert.match(query,/FROM intervenants i JOIN users u/);
   assert.match(query,/JOIN organization_resource_links org_link/);
   assert.match(query,/org_link\.resource_type = 'intervenant'/);
+  assert.match(query,/SELECT i\.id,i\.professional_status,i\.service_area,u\.first_name,u\.last_name/);
+  assert.doesNotMatch(query,/u\.email|u\.phone|i\.description|i\.hourly_rate|validation_status/);
   assert.deepEqual(boundValues,["org-b",101,0]);
 });
 
@@ -157,6 +256,49 @@ test("directory listing rejects unknown resource collections", async () => {
   assert.equal((await response.json()).error,"INVALID_DIRECTORY_KIND");
 });
 
+
+
+test("support cases reject unverified tenant resource links and bound caller input", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const start = source.indexOf("async function supportCreate(request,env){");
+  const end = source.indexOf("\nasync function supportAutoResolve(", start);
+  assert.ok(start >= 0 && end > start, "supportCreate implementation must remain inspectable");
+  const implementation = source.slice(start, end);
+  assert.match(implementation, /!\['LOW','MEDIUM','HIGH','CRITICAL'\]\.includes\(severity\)/);
+  assert.match(implementation, /slice\(0,80\)/);
+  assert.match(implementation, /slice\(0,2000\)/);
+  assert.match(implementation, /\.bind\(id,a\.role,a\.auth\.user\.id,null,null,null,category/);
+  assert.doesNotMatch(implementation, /\.bind\(id,a\.role,a\.auth\.user\.id,b\.company_id/);
+  const listStart = source.indexOf("async function supportList(request,env){");
+  const listEnd = source.indexOf("\nasync function supportResolve(", listStart);
+  const listRoute = source.slice(listStart, listEnd);
+  assert.match(listRoute, /const isManager=a\.role==='ADMIN'/);
+  const resolveStart = source.indexOf("async function supportResolve(request,env){");
+  const resolveEnd = source.indexOf("\nasync function supportDashboard(", resolveStart);
+  const resolveRoute = source.slice(resolveStart, resolveEnd);
+  assert.match(resolveRoute, /if\(a\.role!=='ADMIN'\)/);
+  const dashboardStart = source.indexOf("async function supportDashboard(request,env){");
+  const dashboardEnd = source.indexOf("\nconst __procheliaComplementHandle", dashboardStart);
+  const dashboardRoute = source.slice(dashboardStart, dashboardEnd);
+  assert.match(dashboardRoute, /if\(a\.role!=='ADMIN'\)/);
+});
+
+test("Copilot cannot accept caller-supplied execution_verified as proof of downstream action", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const start = source.indexOf("async function supportAutoResolve(");
+  const end = source.indexOf("\n}\n", start);
+  assert.ok(start >= 0 && end > start, "supportAutoResolve implementation must remain inspectable");
+  const implementation = source.slice(start, end);
+  assert.ok(implementation.includes("const verified=false;"));
+  assert.ok(!implementation.includes("context?.execution_verified"));
+  assert.ok(!implementation.includes("context:context||{}"));
+  assert.ok(implementation.includes("NO_VERIFIED_DOWNSTREAM_ACTION"));
+  assert.ok(implementation.includes("requires_manager=1"));
+});
 
 test("Finance routes fail closed for all read and write methods before authentication helpers, origin checks, rate limiting, or D1 access", async () => {
   let dbTouched = false;
@@ -196,4 +338,39 @@ test("Finance routes fail closed for all read and write methods before authentic
     }
   }
   assert.equal(dbTouched, false);
+});
+
+
+test("V7 never treats caller-supplied payment or QR claims as verified provider evidence", async () => {
+  const routes = await (await import("node:fs/promises")).readFile(
+    new URL("../src/v7-routes.js", import.meta.url), "utf8"
+  );
+  const paymentStart = routes.indexOf('path === "/api/v7/check/payment"');
+  const qrStart = routes.indexOf('path === "/api/v7/check/qr"');
+  assert.ok(paymentStart >= 0 && qrStart >= 0);
+  const paymentBlock = routes.slice(routes.lastIndexOf("if (", paymentStart), routes.indexOf("\n    }", paymentStart) + 6);
+  const qrBlock = routes.slice(routes.lastIndexOf("if (", qrStart), routes.indexOf("\n    }", qrStart) + 6);
+  assert.match(paymentBlock, /PAYMENT_PROVIDER_VERIFICATION_REQUIRED/);
+  assert.match(paymentBlock, /status: 503/);
+  assert.doesNotMatch(paymentBlock, /checkPayment\(/);
+  assert.match(qrBlock, /QR_SIGNATURE_VERIFICATION_REQUIRED/);
+  assert.match(qrBlock, /status: 503/);
+  assert.doesNotMatch(qrBlock, /checkQr\(/);
+});
+
+test("V7 pre-mission checks are authenticated advisory checks and never authorize mission execution", async () => {
+  const routes = await (await import("node:fs/promises")).readFile(
+    new URL("../src/v7-routes.js", import.meta.url), "utf8"
+  );
+  const core = await (await import("node:fs/promises")).readFile(
+    new URL("../src/v7.js", import.meta.url), "utf8"
+  );
+  const start = routes.indexOf('path === "/api/v7/check/pre-mission"');
+  const block = routes.slice(routes.lastIndexOf("if (", start), routes.indexOf("\n\n    // =================================================", start));
+  assert.match(block, /if \(!auth\?\.user\)/);
+  assert.match(block, /missionAuthorized: false/);
+  assert.match(block, /advisoryOnly: true/);
+  assert.match(core, /preMissionChecksPassed:\s*true/);
+  assert.match(core, /advisoryOnly:\s*true/);
+  assert.doesNotMatch(core, /missionAuthorized:\s*true/);
 });
