@@ -3838,7 +3838,14 @@ async function productionRateLimit(request,env){
   const subject=await productionSubjectHash(request,path);
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
-  await ensureFinalHardeningSchema(env);
+  // The canonical migration 0011 owns this table. Never run DDL in the
+  // request middleware: if migration is missing, fail closed without writes.
+  const rateLimitSchema=await env.DB.prepare(
+    "SELECT 1 AS ready FROM sqlite_master WHERE type='table' AND name='security_rate_limits' LIMIT 1"
+  ).first();
+  if(!rateLimitSchema?.ready) {
+    return {ok:false,response:json({ok:false,error:'RATE_LIMIT_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'})};
+  }
   const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
   const count=Number(existing?.request_count||0)+1;
   if(existing){
@@ -3847,9 +3854,15 @@ async function productionRateLimit(request,env){
     await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
   }
   if(count>limit){
-    await productionSafetySchema(env);
-    await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
+    // Audit only when its separately provisioned table exists; never create
+    // production tables from a live request path.
+    const auditSchema=await env.DB.prepare(
+      "SELECT 1 AS ready FROM sqlite_master WHERE type='table' AND name='production_security_events' LIMIT 1"
+    ).first();
+    if(auditSchema?.ready) {
+      await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
+    }
     return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:Math.max(1,windowSeconds-(now%windowSeconds))},429,{'retry-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
   }
   return {ok:true};
