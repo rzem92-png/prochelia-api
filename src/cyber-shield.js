@@ -141,7 +141,7 @@ export async function handleCyberShieldRoute(request, env, auth) {
   if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
   const role = String(auth.user.role || "")
     .normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
   // The authenticated user role is the platform role. Organization roles are
