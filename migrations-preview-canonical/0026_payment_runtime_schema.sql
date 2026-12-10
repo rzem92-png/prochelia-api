@@ -1,4 +1,4 @@
--- PROCHÉLIA — payment runtime schema v1
+-- BELYBUZ — payment runtime schema v1
 -- Additive/idempotent migration. Does not create accounts, missions or payment records.
 -- Never run automatically from GET handlers. Review and apply explicitly per environment.
 
@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS payment_audit (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Wallet ledger is append-only and idempotent; ledger rows update wallet balances atomically.
+-- Append-only ledger. Inserts atomically update the corresponding wallet.
 CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
   id TEXT PRIMARY KEY,
   idempotency_key TEXT NOT NULL UNIQUE,
@@ -143,3 +143,54 @@ CREATE TABLE IF NOT EXISTS payment_wallet_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_user_date ON payment_wallet_ledger(user_id,created_at);
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_tx ON payment_wallet_ledger(transaction_id,entry_type);
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_require_wallet
+BEFORE INSERT ON payment_wallet_ledger
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM wallets
+      WHERE user_id = NEW.user_id AND currency = NEW.currency
+    ) THEN RAISE(ABORT, 'PAYMENT_WALLET_NOT_FOUND')
+  END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_guard_balances
+BEFORE INSERT ON payment_wallet_ledger
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM wallets
+      WHERE user_id = NEW.user_id
+        AND currency = NEW.currency
+        AND available_cents + NEW.available_delta_cents >= 0
+        AND pending_cents + NEW.pending_delta_cents >= 0
+        AND reserved_cents + NEW.reserved_delta_cents >= 0
+        AND paid_cents + NEW.paid_delta_cents >= 0
+    ) THEN RAISE(ABORT, 'PAYMENT_WALLET_BALANCE_INVALID')
+  END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_apply
+AFTER INSERT ON payment_wallet_ledger
+BEGIN
+  UPDATE wallets
+  SET available_cents = available_cents + NEW.available_delta_cents,
+      pending_cents = pending_cents + NEW.pending_delta_cents,
+      reserved_cents = reserved_cents + NEW.reserved_delta_cents,
+      paid_cents = paid_cents + NEW.paid_delta_cents,
+      updated_at = CURRENT_TIMESTAMP
+  WHERE user_id = NEW.user_id AND currency = NEW.currency;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_update
+BEFORE UPDATE ON payment_wallet_ledger
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_LEDGER_IMMUTABLE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_payment_wallet_ledger_no_delete
+BEFORE DELETE ON payment_wallet_ledger
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_LEDGER_IMMUTABLE');
+END;
