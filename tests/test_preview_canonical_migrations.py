@@ -100,9 +100,9 @@ for sql, message in [
     ("UPDATE payment_wallet_ledger SET available_delta_cents=999 WHERE id='ledger-a'", "immutable payment ledger update unexpectedly accepted"),
     ("DELETE FROM payment_wallet_ledger WHERE id='ledger-a'", "immutable payment ledger delete unexpectedly accepted"),
     ("""INSERT INTO payment_wallet_ledger
-       (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
-       VALUES ('ledger-overdraw','ledger-key-overdraw','tenant-owner','DEBIT',-99999,'EUR')""",
-     "negative wallet balance unexpectedly accepted"),
+       (id,idempotency_key,user_id,entry_type,pending_delta_cents,currency)
+       VALUES ('ledger-overdraw','ledger-key-overdraw','tenant-owner','DEBIT',-1,'EUR')""",
+     "negative protected pending balance unexpectedly accepted"),
 ]:
     try:
         db.execute(sql)
