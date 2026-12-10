@@ -244,3 +244,38 @@ test("Finance routes fail closed for all read and write methods before authentic
   }
   assert.equal(dbTouched, false);
 });
+
+
+test("V7 never treats caller-supplied payment or QR claims as verified provider evidence", async () => {
+  const routes = await (await import("node:fs/promises")).readFile(
+    new URL("../src/v7-routes.js", import.meta.url), "utf8"
+  );
+  const paymentStart = routes.indexOf('path === "/api/v7/check/payment"');
+  const qrStart = routes.indexOf('path === "/api/v7/check/qr"');
+  assert.ok(paymentStart >= 0 && qrStart >= 0);
+  const paymentBlock = routes.slice(routes.lastIndexOf("if (", paymentStart), routes.indexOf("\n    }", paymentStart) + 6);
+  const qrBlock = routes.slice(routes.lastIndexOf("if (", qrStart), routes.indexOf("\n    }", qrStart) + 6);
+  assert.match(paymentBlock, /PAYMENT_PROVIDER_VERIFICATION_REQUIRED/);
+  assert.match(paymentBlock, /status: 503/);
+  assert.doesNotMatch(paymentBlock, /checkPayment\(/);
+  assert.match(qrBlock, /QR_SIGNATURE_VERIFICATION_REQUIRED/);
+  assert.match(qrBlock, /status: 503/);
+  assert.doesNotMatch(qrBlock, /checkQr\(/);
+});
+
+test("V7 pre-mission checks are authenticated advisory checks and never authorize mission execution", async () => {
+  const routes = await (await import("node:fs/promises")).readFile(
+    new URL("../src/v7-routes.js", import.meta.url), "utf8"
+  );
+  const core = await (await import("node:fs/promises")).readFile(
+    new URL("../src/v7.js", import.meta.url), "utf8"
+  );
+  const start = routes.indexOf('path === "/api/v7/check/pre-mission"');
+  const block = routes.slice(routes.lastIndexOf("if (", start), routes.indexOf("\n\n    // =================================================", start));
+  assert.match(block, /if \(!auth\?\.user\)/);
+  assert.match(block, /missionAuthorized: false/);
+  assert.match(block, /advisoryOnly: true/);
+  assert.match(core, /preMissionChecksPassed:\s*true/);
+  assert.match(core, /advisoryOnly:\s*true/);
+  assert.doesNotMatch(core, /missionAuthorized:\s*true/);
+});
