@@ -2934,7 +2934,13 @@ async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
-  await ensureFinanceWorkspaceSchema(env);
+  if (!await financeWorkspaceSchemaReady(env)) {
+    return { response: json({
+      ok:false,error:'FINANCE_SCHEMA_MIGRATION_REQUIRED',version:VERSION,
+      write_enabled:false,
+      message:'Le schéma financier doit être installé par la migration versionnée avant toute utilisation.'
+    },503,{'cache-control':'no-store'}) };
+  }
   return { auth };
 }
 
