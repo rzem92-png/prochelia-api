@@ -35,6 +35,7 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/cyber-shield.js
       - name: Run backend contract and complete security regression suite
         run: |
           node --test tests/auth-handler-wiring.test.js tests/directory-api.test.js
@@ -47,7 +48,8 @@ jobs:
             tests/payment-settlement-guard.test.js \
             tests/payment-webhook-settlement-gate.test.js \
             tests/bootstrap-atomic.test.js \
-            tests/preview-e2e-workflow.test.mjs
+            tests/preview-e2e-workflow.test.mjs \
+            tests/cyber-shield.test.mjs
       - name: Test D1 backup restore preparation logic
         run: python3 -m unittest tests/test_prepare_d1_restore.py
       - name: Validate Wrangler bundle without deployment
