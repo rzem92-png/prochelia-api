@@ -301,8 +301,7 @@ jobs:
           }
           object_names = {row["name"] for row in objects}
           # Exact snapshot of the reviewed 0000-0023 Preview schema, excluding
-          # Cloudflare's internal _cf_KV table. This is a drift fingerprint,
-          # not a cryptographic security control.
+          # Cloudflare's internal _cf_KV table. SHA-256 covers each SQL definition.
           schema_inventory = sorted(
               f'{row["type"]}:{row["name"]}:{row.get("sql") or ""}'
               for row in objects
@@ -311,7 +310,7 @@ jobs:
           # SHA-256 covers complete sqlite_master SQL definitions, not only
           # object names: columns, constraints, index expressions and triggers.
           import hashlib
-          schema_fingerprint = hashlib.sha256("\\n".join(schema_inventory).encode("utf-8")).hexdigest()
+          schema_fingerprint = hashlib.sha256("\n".join(schema_inventory).encode("utf-8")).hexdigest()
           reviewed_prefix_schema_matches = (
               len(schema_inventory) == 170
               and schema_fingerprint == "70788c0c9b5411eae497e0982541e728cf3e79ecf6134080c721802abe9aa64d"
