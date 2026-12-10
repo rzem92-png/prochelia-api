@@ -112,3 +112,12 @@ The canonical R2 bucket configuration is now aligned in the reviewed Preview dep
 6. After the dedicated Worker exists, configure the Pages Preview `NEXUS_SUPRA` Service Binding and run authenticated OWNER/non-OWNER, missing/revoked membership and cross-tenant acceptance tests.
 
 **No step above is authorized by CI success alone.** No branch has been merged, no D1 database has been created or modified, no R2 object has been uploaded, no migration has been run remotely, no Worker/Pages deployment has occurred, and Production/Stripe Live remain NO-GO.
+
+
+### Cyber Shield edge-IP metadata — fail-open review finding
+
+A further code review of `src/cyber-shield.js` and `tests/cyber-shield.test.mjs` found that enforcement currently treats a missing **or malformed** `CF-Connecting-IP` value as a successful no-op. The tests explicitly encode this behavior for non-canonical IPv4 and malformed IPv6 values. It correctly avoids trusting `X-Forwarded-For`, but it also means that when the feature flag is enabled, a malformed edge-IP value bypasses the block lookup instead of producing an observable degraded/fail-closed result.
+
+This is not evidence that an external client can forge Cloudflare's edge header; it is a resilience and deployment-contract gap. Before enabling Cyber Shield, establish the exact request paths on which Cloudflare guarantees `CF-Connecting-IP` (including Pages-to-Worker/service-binding paths), distinguish an intentionally absent header from a present-but-invalid value, and choose/test the required behavior. A present-but-invalid trusted-edge value should not silently be treated as an ordinary unblocked client. Any stricter behavior must be integration-tested against real Preview ingress and internal service-binding traffic to avoid blocking legitimate requests. Keep the feature disabled until that contract and its regression tests are approved.
+
+No code behavior was changed by this finding. The current fail-open behavior remains documented as a pre-activation blocker; do not infer that the Cyber Shield is ready for activation from passing CI.
