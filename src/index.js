@@ -3,6 +3,7 @@ import { resolveTenantContext } from "./tenant-context.js";
 import { consolidatedSchemaReady } from "./consolidated-schema-readiness.js";
 import { operationalSchemaReady } from "./operational-schema-readiness.js";
 import { strategicSchemaReady } from "./strategic-schema-readiness.js";
+import { nationalContinuitySchemaReady } from "./national-continuity-schema-readiness.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3194,18 +3195,9 @@ const NATIONAL_SCALE_DEFAULTS = Object.freeze({
 });
 
 async function ensureNationalContinuitySchema(env){
-  if(!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sqls=[
-    `CREATE TABLE IF NOT EXISTS platform_scale_config(id TEXT PRIMARY KEY,key TEXT NOT NULL UNIQUE,value_json TEXT NOT NULL,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS backup_runs(id TEXT PRIMARY KEY,status TEXT NOT NULL,trigger_type TEXT NOT NULL,storage_provider TEXT,started_at TEXT DEFAULT CURRENT_TIMESTAMP,completed_at TEXT,object_count INTEGER DEFAULT 0,row_count INTEGER DEFAULT 0,error_message TEXT,metadata_json TEXT)`,
-    `CREATE TABLE IF NOT EXISTS backup_objects(id TEXT PRIMARY KEY,backup_run_id TEXT NOT NULL,object_key TEXT NOT NULL,table_name TEXT,row_count INTEGER DEFAULT 0,byte_size INTEGER DEFAULT 0,checksum TEXT,encrypted INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE INDEX IF NOT EXISTS idx_backup_runs_date ON backup_runs(status,started_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_backup_objects_run ON backup_objects(backup_run_id)`,
-    `CREATE INDEX IF NOT EXISTS idx_scale_key ON platform_scale_config(key)`
-  ];
-  for(const q of sqls) await env.DB.prepare(q).run();
-  for(const [k,v] of Object.entries(NATIONAL_SCALE_DEFAULTS))
-    await env.DB.prepare(`INSERT OR IGNORE INTO platform_scale_config(id,key,value_json) VALUES(?,?,?)`).bind(crypto.randomUUID(),k,JSON.stringify(v)).run();
+  // Compatibility shim only. Migration 0012 owns tables, indexes and defaults.
+  if (!await nationalContinuitySchemaReady(env?.DB)) throw new Error('NATIONAL_CONTINUITY_SCHEMA_MIGRATION_REQUIRED');
+  return true;
 }
 
 function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode(...u8.subarray(i,i+0x8000));return btoa(s)}
@@ -3278,6 +3270,10 @@ const __procheliaNationalHandle = handle;
 handle = async function(request,env){
   const url=new URL(request.url);
   try{
+    const nationalPaths = new Set(['/api/system/scale','/api/system/backups','/api/system/backup/run']);
+    if (nationalPaths.has(url.pathname) && !await nationalContinuitySchemaReady(env?.DB)) {
+      return json({ok:false,error:'NATIONAL_CONTINUITY_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
+    }
     if(request.method==='GET'&&url.pathname==='/api/system/scale'){
       const auth=await getSessionUser(request,env).catch(()=>null); if(!auth?.user||String(auth.user.role||'').toUpperCase()!=='GERANTE') return json({ok:false,error:'FORBIDDEN'},403);
       return json(await nationalScaleStatus(env));
