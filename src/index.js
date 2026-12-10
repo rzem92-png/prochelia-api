@@ -583,7 +583,7 @@ async function deliverSecurityCodes(env, payload) {
   const signature = await securityCodeWebhookSignature(secret, body);
   const response = await fetch(webhook,{
     method:'POST',
-    headers:{'content-type':'application/json','x-prochelia-signature':`sha256=${signature}`},
+    headers:{'content-type':'application/json','x-prochelia-signature':signature},
     body
   });
   if (!response.ok) return {ok:false,error:'NOTIFICATION_PROVIDER_REJECTED'};
