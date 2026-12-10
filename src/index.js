@@ -1275,8 +1275,7 @@ export async function directoryList(
   let rows;
   if (kind === 'clients') {
     rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+      `SELECT c.id,c.city,c.postal_code,u.first_name,u.last_name
          FROM clients c JOIN users u ON u.id=c.user_id
          JOIN organization_resource_links org_link
            ON org_link.organization_id = ?
@@ -1287,9 +1286,7 @@ export async function directoryList(
     ).bind(organizationId, limit, offset).all();
   } else {
     rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+      `SELECT i.id,i.professional_status,i.service_area,u.first_name,u.last_name
          FROM intervenants i JOIN users u ON u.id=i.user_id
          JOIN organization_resource_links org_link
            ON org_link.organization_id = ?
