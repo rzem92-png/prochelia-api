@@ -612,10 +612,21 @@ async function deliverSecurityCodes(env, payload) {
 async function securityPrepareMission(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user?403:401);
-  await ensureSecuritySchema(env);
   const body = await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
   if(!missionId||!clientId||!intervenantId) return json({ok:false,error:'MISSION_SECURITY_FIELDS_REQUIRED',version:VERSION},400);
+  // Fail closed until mission/client/intervenant ownership is resolved against
+  // canonical D1 relations. Caller-supplied IDs plus identity verification do
+  // not prove assignment to the same mission or organization. Return before
+  // runtime DDL, reads, writes, code generation or code delivery.
+  return json({
+    ok:false,
+    error:'MISSION_ASSIGNMENT_SCOPE_UNVERIFIED',
+    version:VERSION,
+    write_enabled:false,
+    message:'La préparation des codes de sécurité est suspendue jusqu’à la vérification de l’affectation réelle du client et de l’intervenant à cette mission.'
+  },503,{'cache-control':'no-store'});
+  await ensureSecuritySchema(env);
   const verified = await requireVerifiedIntervenant(env,intervenantId);
   if(!verified) return json({ok:false,error:'INTERVENANT_IDENTITY_NOT_VERIFIED',version:VERSION},409);
   const existing=await env.DB.prepare('SELECT id,status FROM mission_security WHERE mission_id=? LIMIT 1').bind(missionId).first();
