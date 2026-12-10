@@ -53,7 +53,8 @@ jobs:
           [[ "$BACKUP_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::L’ID d’exécution doit être numérique."; exit 1; }
           [[ "$RESTORE_DB_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "::error::UUID de base de test invalide."; exit 1; }
           [[ "$RESTORE_DB_NAME" == "belybuz-restore-validation-20261210" && "$RESTORE_DB_ID" == "8b92d492-462d-4b45-be17-e982fc605eca" ]] || { echo "::error::Garde-fou : seule la base de test dédiée est autorisée."; exit 1; }
-          [[ -n "${CLOUDFLARE_API_TOKEN:-}" && -n "${BACKUP_ENCRYPTION_KEY:-}" ]] || { echo "::error::Secret requis manquant."; exit 1; }
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" && -n "${BACKUP_ENCRYPTION_KEY:-}" && -n "${AWS_ACCESS_KEY_ID:-}" && -n "${AWS_SECRET_ACCESS_KEY:-}" ]] || { echo "::error::Un secret Cloudflare, chiffrement ou accès R2 requis est manquant."; exit 1; }
+          [[ "${#AWS_ACCESS_KEY_ID}" -eq 32 ]] || { echo "::error::R2_EU_ACCESS_KEY_ID doit être un identifiant S3 R2 de 32 caractères."; exit 1; }
           token="$CLOUDFLARE_API_TOKEN"
           token="${token#Bearer }"
           token="${token#bearer }"
