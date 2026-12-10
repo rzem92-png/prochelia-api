@@ -20,7 +20,7 @@ test("Preview R2 backup is manually gated to main and pinned to the reviewed EU 
 
 test("Cloudflare token normalization strips actual CR and LF characters without deleting token characters", () => {
   const lines = workflow.split("\n").filter(line => line.includes("tr -d"));
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   const expected = "tr -d '" + String.fromCharCode(92) + "r" + String.fromCharCode(92) + "n'";
   for (const line of lines) assert.ok(line.includes(expected), line);
 });
