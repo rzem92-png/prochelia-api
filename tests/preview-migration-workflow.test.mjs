@@ -115,6 +115,11 @@ test("Preview migration workflow accepts only empty D1, exact 24-entry baseline,
   assert.match(workflow, /non_internal/);
   assert.match(workflow, /len\(local\) != 27/);
   assert.match(workflow, /remote == base/);
+  assert.match(workflow, /schema_inventory=sorted/);
+  assert.match(workflow, /len\(schema_inventory\)==170/);
+  assert.match(workflow, /56cabcfc318cc6760b8966a53025edce5ce29fffca5a10531aa5204811bbe948/);
+  assert.match(workflow, /hashlib\.sha256/);
+  assert.match(workflow, /Baseline schema fingerprint/);
   assert.match(workflow, /0025_master_complement_initial_seed\.sql/);
   assert.match(workflow, /0026_payment_runtime_schema\.sql/);
   assert.match(workflow, /0027_payment_ledger_trigger_hardening\.sql/);
