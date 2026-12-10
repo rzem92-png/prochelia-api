@@ -77,4 +77,41 @@ try:
 except sqlite3.IntegrityError:
     pass
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant constraints hold; foreign_key_check=0.")
+
+# Payment wallet ledger invariants: atomic balance updates, idempotency and immutability.
+db.execute("INSERT INTO wallets (id,user_id,currency,available_cents,pending_cents,reserved_cents,paid_cents) VALUES ('wallet-a','tenant-owner','EUR',1000,0,0,0)")
+db.execute("""
+    INSERT INTO payment_wallet_ledger
+      (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+    VALUES ('ledger-a','ledger-key-a','tenant-owner','CREDIT',250,'EUR')
+""")
+balance = db.execute("SELECT available_cents FROM wallets WHERE id='wallet-a'").fetchone()[0]
+assert balance == 1250, f"ledger insert did not atomically update wallet balance: {balance}"
+
+try:
+    db.execute("""
+        INSERT INTO payment_wallet_ledger
+          (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+        VALUES ('ledger-duplicate','ledger-key-a','tenant-owner','CREDIT',250,'EUR')
+    """)
+    raise AssertionError("duplicate payment ledger idempotency key unexpectedly accepted")
+except sqlite3.IntegrityError:
+    pass
+
+for sql, message in [
+    ("UPDATE payment_wallet_ledger SET available_delta_cents=999 WHERE id='ledger-a'", "immutable payment ledger update unexpectedly accepted"),
+    ("DELETE FROM payment_wallet_ledger WHERE id='ledger-a'", "immutable payment ledger delete unexpectedly accepted"),
+    ("""INSERT INTO payment_wallet_ledger
+       (id,idempotency_key,user_id,entry_type,available_delta_cents,currency)
+       VALUES ('ledger-overdraw','ledger-key-overdraw','tenant-owner','DEBIT',-99999,'EUR')""",
+     "negative wallet balance unexpectedly accepted"),
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError(message)
+    except sqlite3.IntegrityError:
+        pass
+
+assert db.execute("SELECT available_cents FROM wallets WHERE id='wallet-a'").fetchone()[0] == 1250
+
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant and payment-ledger constraints hold; foreign_key_check=0.")
