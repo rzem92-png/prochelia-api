@@ -22,9 +22,14 @@ on:
         description: "Type DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY to deploy the isolated NEXUS Preview Worker"
         required: true
         type: string
+      restore_run_id:
+        description: "GitHub Actions run ID of a successful isolated Preview R2 restore validation from the last 7 days"
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: belybuz-nexus-supra-preview
@@ -148,6 +153,33 @@ jobs:
             .result.jurisdiction == "eu"
           ' >/dev/null || { echo "Exact BELYBUZ backup bucket is not verified in EU jurisdiction; refusing deployment."; exit 1; }
           echo "PASS: exact BELYBUZ Preview backup bucket is verified in EU jurisdiction."
+      - name: Require recent successful isolated Preview R2 restore evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RESTORE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::A numeric isolated-restore Actions run ID is required."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/restore-run.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$RESTORE_RUN_ID")"
+          test "$status" = "200" || { echo "::error::Could not retrieve the isolated-restore Actions run."; exit 1; }
+          jq -e '
+            .path == ".github/workflows/restore-preview-r2-backup-isolated-test.yml" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .status == "completed" and
+            .conclusion == "success"
+          ' "$RUNNER_TEMP/restore-run.json" >/dev/null || { echo "::error::Restore evidence must be a successful manual run of the isolated Preview restore workflow from main."; exit 1; }
+          created_at="$(jq -r '.created_at' "$RUNNER_TEMP/restore-run.json")"
+          created_epoch="$(date -u -d "$created_at" +%s)"
+          now_epoch="$(date -u +%s)"
+          age_seconds="$((now_epoch - created_epoch))"
+          test "$age_seconds" -ge 0 && test "$age_seconds" -le 604800 || { echo "::error::Isolated restore evidence is older than 7 days or has an invalid timestamp."; exit 1; }
+          {
+            echo "PASS: isolated Preview R2 restore workflow run $RESTORE_RUN_ID completed successfully on main within the last 7 days."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy ONLY the isolated NEXUS Preview Worker (no D1 migrations)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN }}
