@@ -117,11 +117,11 @@ test("mission security notification signs the exact webhook body with HMAC-SHA-2
   assert.notEqual(actual, createHmac("sha256", secret).update(body + "tampered", "utf8").digest("base64url"));
 
   const deliveryStart = source.indexOf("async function deliverSecurityCodes(env, payload) {");
-  const deliveryEnd = source.indexOf("\\nexport async function resolveMissionSecurityAssignment", deliveryStart);
+  const deliveryEnd = source.indexOf("\nexport async function resolveMissionSecurityAssignment", deliveryStart);
   const delivery = source.slice(deliveryStart, deliveryEnd);
-  assert.match(delivery, /securityCodeWebhookSignature\\(secret, body\\)/);
-  assert.match(delivery, /x-prochelia-signature':`sha256=\\$\\{signature\\}`/);
-  assert.doesNotMatch(delivery, /sha256Base64url\\(secret \\+ '\\.' \\+ body\\)/);
+  assert.ok(delivery.includes("securityCodeWebhookSignature(secret, body)"));
+  assert.ok(delivery.includes("x-prochelia-signature':`sha256=${signature}`"));
+  assert.ok(!delivery.includes("sha256Base64url(secret + '.' + body)"));
 });
 
 test("mission security webhook HMAC rejects missing secrets and non-string bodies", async () => {
