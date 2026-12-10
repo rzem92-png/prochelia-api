@@ -234,7 +234,9 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
   ]);
   const previewName = "prochelia-preview-eu-2026-11-17";
   const previewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
-  assert.ok(restore.includes(`database=${previewName}`));
+  assert.ok(restore.includes(`preview-d1/${previewName}/`), "restore must read the canonical Preview backup prefix without binding the Preview database as its destination");
+  assert.match(restore, /RESTORE_DB_NAME: belybuz-restore-validation-20261210/);
+  assert.match(restore, /RESTORE_DB_ID: \$\{\{ inputs\.restore_test_db_id \}\}/);
   assert.ok(restoreV2.includes(`database=${previewName}`));
   for (const workflow of [restore, restoreV2, verify, verifyV2, productionRestore]) {
     assert.ok(workflow.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
