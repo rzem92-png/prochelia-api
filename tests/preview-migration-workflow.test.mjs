@@ -112,7 +112,7 @@ test("Preview migration workflow accepts only empty D1, exact 24-entry canonical
   assert.match(workflow, /schema_inventory = sorted/);
   assert.match(workflow, /len\(schema_inventory\) == 170/);
   assert.match(workflow, /fingerprint == 0xb1732105/);
-  assert.match(workflow, /for char in "\\\\n"\.join\(schema_inventory\)/);
+  assert.ok(workflow.includes('for char in "\\n".join(schema_inventory):'));
   assert.match(workflow, /organization_memberships/);
   assert.match(workflow, /idx_org_memberships_org_status_role/);
   assert.match(workflow, /differs from all reviewed safe states/);
