@@ -1417,7 +1417,9 @@ function v7PreMissionCheck({
     true,
     {
       checks,
-      missionAuthorized:
+      preMissionChecksPassed:
+        true,
+      advisoryOnly:
         true
     }
   );
