@@ -151,3 +151,17 @@ test("mission security webhook fails closed for invalid URL and weak secret conf
   assert.match(delivery, /SECURITY_CODE_WEBHOOK_URL_INVALID/);
   assert.match(delivery, /NOTIFICATION_PROVIDER_UNREACHABLE/);
 });
+
+ 
+test("mission security webhook requires an exact approved DNS hostname and rejects local or IP destinations", () => {
+  const deliveryStart = source.indexOf("async function deliverSecurityCodes(env, payload) {");
+  const deliveryEnd = source.indexOf("\nexport async function resolveMissionSecurityAssignment", deliveryStart);
+  const delivery = source.slice(deliveryStart, deliveryEnd);
+  assert.ok(delivery.includes("SECURITY_CODE_WEBHOOK_HOSTS"));
+  assert.ok(delivery.includes("allowlist.includes(hostname)"));
+  assert.ok(delivery.includes("validDnsName"));
+  assert.ok(delivery.includes("ipLiteral"));
+  assert.ok(delivery.includes("forbiddenLocal"));
+  assert.ok(!delivery.includes("allowlist.some("));
+  assert.ok(source.includes("finalSecretConfigured(env,'SECURITY_CODE_WEBHOOK_HOSTS')"));
+});
