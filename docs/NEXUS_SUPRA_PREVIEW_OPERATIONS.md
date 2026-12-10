@@ -80,3 +80,27 @@ Release consequence: do not claim the NEXUS dashboard integration is complete. F
 - No customer personal data in reasoning prompts or connector snapshots.
 
 Future write-capable tools must be separate, least-privilege capabilities with tenant-scoped authorization, a human approval ledger, immutable audit records, idempotency, rate limits, and a kill switch. They are not part of this Preview tranche.
+
+
+## BELYBUZ consolidated release status — 10 December 2026 (latest review)
+
+The current API review chain is now:
+- **#893** — canonical Preview R2 EU bucket, privacy gates, encrypted backup/isolated restore safeguards; Draft, unmerged.
+- **#895** — successor Cyber Shield integration on top of #893, using migration `0024_nexus_cyber_shield.sql`; Draft, unmerged.
+- Historical #889 (backup workflow) and #890 (initial Cyber Shield migration numbered 0023) are reference-only and must not be merged independently. Migration 0023 is already owned by the organization-membership foundation.
+
+The latest #895 exact HEAD reviewed on 10 December is `8b126765f869241c8b16bc00591f77ae4992433c`. V7 security, canonical Preview migration, tenant migration SQL, Worker build, tenant runtime isolation and NEXUS Preview validation all completed successfully on that HEAD. The NEXUS workflow's deployment job is skipped for PR validation by design. A later push-trigger correction ensures changes to `src/cyber-shield.js` and `migrations-preview-canonical/**` also trigger the main-branch V7 suite.
+
+Cyber Shield is an opt-in API capability only. `CYBER_SHIELD_ENABLED` remains unset, `CYBER_SHIELD_HASH_KEY` has not been installed, migration 0024 has not been applied remotely, and no block enforcement is active. Its management endpoint requires a platform GERANTE/ADMIN role and an active organization OWNER membership with `nexus:execute` for the NEXUS Agent; those are separate authorization gates. The implementation uses a temporary HMAC digest, never stores raw IPs, rejects spoofable `X-Forwarded-For`, limits temporary blocks to 5–1440 minutes, and batches block/audit writes atomically. Formal retention, purge, appeal, monitoring and legal review remain required before any activation.
+
+The canonical R2 bucket configuration is now aligned in the reviewed Preview deployment generator to `belybuz-preview-backups-eu` (EU). The Preview Worker build verifies this binding, and the guarded deployment workflow checks the bucket's EU jurisdiction and absence of public `r2.dev`/custom domains before a Worker deployment. This is a code/configuration validation only: the deployed `prochelia-api-preview` binding has not yet been changed, and no upload/restore has been run.
+
+### Exact next gates
+1. Provision a **new empty EU D1 restore target** with the required `belybuz-restore-validation-YYYYMMDD` name and record its UUID. Do not reuse the populated November restore database.
+2. Confirm the dedicated R2 S3 access key, secret key and backup encryption key are present in GitHub Actions secrets; do not expose them in logs or chat.
+3. Run the manually confirmed Preview-to-R2 backup workflow from `main`, then independently verify its encrypted object key, checksum and local round-trip checks.
+4. Run the isolated restore workflow against the newly created empty target; retain its successful Actions run ID and exact `main` SHA.
+5. Only then consider the separately confirmed NEXUS Preview deployment workflow, which requires a successful restore run on the exact same `main` commit within 7 days.
+6. After the dedicated Worker exists, configure the Pages Preview `NEXUS_SUPRA` Service Binding and run authenticated OWNER/non-OWNER, missing/revoked membership and cross-tenant acceptance tests.
+
+**No step above is authorized by CI success alone.** No branch has been merged, no D1 database has been created or modified, no R2 object has been uploaded, no migration has been run remotely, no Worker/Pages deployment has occurred, and Production/Stripe Live remain NO-GO.
