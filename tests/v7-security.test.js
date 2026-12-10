@@ -200,6 +200,7 @@ test("Copilot cannot accept caller-supplied execution_verified as proof of downs
   const implementation = source.slice(start, end);
   assert.ok(implementation.includes("const verified=false;"));
   assert.ok(!implementation.includes("context?.execution_verified"));
+  assert.ok(!implementation.includes("context:context||{}"));
   assert.ok(implementation.includes("NO_VERIFIED_DOWNSTREAM_ACTION"));
   assert.ok(implementation.includes("requires_manager=1"));
 });
