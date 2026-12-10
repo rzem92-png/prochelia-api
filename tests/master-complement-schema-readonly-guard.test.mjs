@@ -62,13 +62,13 @@ test('seed migration is additive and complete', async () => {
   const migration = await readFile(new URL('../migrations-preview-canonical/0025_master_complement_initial_seed.sql', import.meta.url), 'utf8');
   assert.match(migration, /INSERT OR IGNORE INTO brand_identity/);
   for (const value of [...REQUIRED_ROLES, ...REQUIRED_SCENARIOS]) assert.ok(migration.includes(value));
-  assert.doesNotMatch(migration, /\\b(DROP|DELETE|UPDATE)\\s+/i);
+  assert.doesNotMatch(migration, /\b(DROP|DELETE|UPDATE)\s+/i);
 });
 
 test('runtime helper contains no DDL or seed writes', async () => {
   const source = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
   const start = source.indexOf('async function ensureProcheliaMasterComplementSchema');
-  const end = source.indexOf('\\nfunction supportRoleAllowed', start);
+  const end = source.indexOf('\nfunction supportRoleAllowed', start);
   assert.ok(start >= 0 && end > start);
   const helper = source.slice(start, end);
   assert.doesNotMatch(helper, /CREATE TABLE|CREATE INDEX|INSERT OR IGNORE/i);
