@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
+    "0024_nexus_cyber_shield.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -50,9 +51,13 @@ required = {
     "users", "sessions", "clients", "intervenants", "missions",
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
-    "organizations", "organization_memberships", "organization_resource_links",
+    "organizations", "organization_memberships", "organization_resource_links", "cyber_ip_blocks", "cyber_security_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+indexes = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+required_indexes = {"idx_cyber_ip_blocks_active", "idx_cyber_security_events_date"}
+assert required_indexes <= indexes, f"Cyber Shield indexes missing: {sorted(required_indexes-indexes)}"
 
 db.execute("INSERT INTO users (id,role,email,first_name,last_name,password_hash) VALUES ('tenant-owner','GERANTE','owner@example.test','Owner','One','hash')")
 db.execute("INSERT INTO organizations (id,display_name,created_by_user_id) VALUES ('org-a','Organization A','tenant-owner')")
