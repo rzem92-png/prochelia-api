@@ -126,6 +126,9 @@ test("mission security webhook signer rejects weak or malformed inputs", async (
   const secret = "test-only-secret-with-at-least-32-characters";
   await assert.rejects(() => signSecurityCodeWebhook("short", "{}", 1796371200, "6a5a1a1e-2c2d-4c3b-8a9d-4f5a6b7c8d9e"), /INVALID_SECURITY_WEBHOOK_SIGNING_INPUT/);
   await assert.rejects(() => signSecurityCodeWebhook(secret, "{}", 1.5, "6a5a1a1e-2c2d-4c3b-8a9d-4f5a6b7c8d9e"), /INVALID_SECURITY_WEBHOOK_SIGNING_INPUT/);
+  await assert.rejects(() => signSecurityCodeWebhook(secret, "{}", 0, "6a5a1a1e-2c2d-4c3b-8a9d-4f5a6b7c8d9e"), /INVALID_SECURITY_WEBHOOK_SIGNING_INPUT/);
+  await assert.rejects(() => signSecurityCodeWebhook(secret, "{}", -1, "6a5a1a1e-2c2d-4c3b-8a9d-4f5a6b7c8d9e"), /INVALID_SECURITY_WEBHOOK_SIGNING_INPUT/);
+  await assert.rejects(() => signSecurityCodeWebhook(secret, "{}", 1796371200, "6a5a1a1e-2c2d-4c3b-8a9d-4f5a6b7c8d9"), /INVALID_SECURITY_WEBHOOK_SIGNING_INPUT/);
   await assert.rejects(() => signSecurityCodeWebhook(secret, "{}", 1796371200, "not-an-event-id"), /INVALID_SECURITY_WEBHOOK_SIGNING_INPUT/);
 });
 
