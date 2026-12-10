@@ -133,14 +133,14 @@ test("mission security webhook sender requires HTTPS, disables redirects and bin
   const deliveryStart = source.indexOf("async function deliverSecurityCodes(env, payload) {");
   const deliveryEnd = source.indexOf("\nexport async function resolveMissionSecurityAssignment", deliveryStart);
   const delivery = source.slice(deliveryStart, deliveryEnd);
-  assert.match(delivery, /target\\.protocol !== 'https:'/);
-  assert.match(delivery, /target\\.username \\|\\| target\\.password \\|\\| target\\.hash/);
-  assert.match(delivery, /redirect:'error'/);
-  assert.match(delivery, /x-prochelia-timestamp/);
-  assert.match(delivery, /x-prochelia-event-id/);
-  assert.match(delivery, /idempotency-key/);
-  assert.match(delivery, /x-prochelia-signature':`v1=\\$\\{signature\\}`/);
-  assert.doesNotMatch(delivery, /sha256Base64url\\(secret \\+ '\\.' \\+ body\\)/);
+  assert.ok(delivery.includes("target.protocol !== 'https:'"));
+  assert.ok(delivery.includes("target.username || target.password || target.hash"));
+  assert.ok(delivery.includes("redirect:'error'"));
+  assert.ok(delivery.includes("x-prochelia-timestamp"));
+  assert.ok(delivery.includes("x-prochelia-event-id"));
+  assert.ok(delivery.includes("idempotency-key"));
+  assert.ok(delivery.includes("x-prochelia-signature':`v1=${signature}`"));
+  assert.ok(!delivery.includes("sha256Base64url(secret + '.' + body)"));
 });
 
 test("mission security webhook fails closed for invalid URL and weak secret configuration", () => {
