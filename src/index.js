@@ -873,6 +873,7 @@ export function paymentsConfigured(env) {
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const provider = paymentProvider(env);
@@ -902,6 +903,7 @@ async function paymentStatus(request, env) {
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
@@ -969,6 +971,7 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -1057,6 +1060,7 @@ async function paymentWebhook(request, env) {
   if (!eventId || !type || typeof event !== 'object' || Array.isArray(event)) {
     return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
   }
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,retryable:true,write_enabled:false},503);
   // Do not accept financial state transitions until the settlement ledger can
   // atomically deduplicate by transaction/payout, not only by provider event ID.
   if (requiresAtomicFinancialSettlement(type)) {
