@@ -108,3 +108,18 @@ The canonical R2 bucket configuration is now aligned in the reviewed Preview dep
 6. After the dedicated Worker exists, configure the Pages Preview `NEXUS_SUPRA` Service Binding and run authenticated OWNER/non-OWNER, missing/revoked membership and cross-tenant acceptance tests.
 
 **No step above is authorized by CI success alone.** No branch has been merged, no D1 database has been created or modified, no R2 object has been uploaded, no migration has been run remotely, no Worker/Pages deployment has occurred, and Production/Stripe Live remain NO-GO.
+
+
+## Recontrôle direct D1 via API Cloudflare — 10 décembre 2026, 21:40 UTC
+
+Nouvelle lecture strictement en lecture seule du contenu SQL, car le champ `num_tables` renvoyé par la liste D1 indique `0` pour ces bases et ne reflète pas le contenu réel de `sqlite_master` :
+
+| Base | Région d'exécution | Tables utilisateur (sqlite_master) | Entrées d1_migrations | Dernière migration |
+|---|---:|---:|---:|---|
+| Preview `prochelia-preview-eu-2026-11-17` (`e3cf167c-37e1-4d72-9ac6-b3e27c14b97f`) | `EEUR` | 97 | 24 | `0023_organization_membership_foundation.sql` |
+| Ancienne cible `prochelia-r2-restore-validation-2026-11-18` (`6b9a2659-53b7-499a-a53c-eeae64166508`) | `EEUR` | 94 | 23 | `0022_supra_persisted_approvals.sql` |
+| Ancienne cible `prochelia-r2-restore-validation-2026-11` (`3caebbc6-982a-4562-96a7-e509185e9e9a`) | `EEUR` | 94 | 23 | `0022_supra_persisted_approvals.sql` |
+
+Le contrôle des tables d'initialisation sur Preview retourne `users=0`, `organizations=0` et `organization_memberships=0`. Le bootstrap initial GERANTE et la première organisation n'ont donc pas encore été réalisés. Toutes les requêtes ont retourné `changed_db=false` et `rows_written=0` ; aucune écriture distante n'a eu lieu.
+
+Conséquences : les deux anciennes cibles de restauration sont toujours non vides et ne doivent pas être réutilisées, vidées ou supprimées. Le champ `num_tables` de l'inventaire D1 ne doit pas servir de preuve de vacuité ; le workflow de restauration doit continuer à vérifier `sqlite_master` avant tout write. Les anciens totaux de tables de cet historique sont remplacés par les mesures ci-dessus pour ce contrôle du 10 décembre. Aucune sauvegarde, restauration, migration, création de base, modification Worker/Pages ou opération Production n'a été exécutée.
