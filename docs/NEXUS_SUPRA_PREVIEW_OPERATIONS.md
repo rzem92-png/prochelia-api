@@ -124,3 +124,11 @@ Read-only verification against the Cloudflare account confirms the following ope
 
 The frontend Preview shell is deployed and intentionally inert. The API Preview Worker is deployed from an older release. The dedicated NEXUS Preview Worker is absent, and the Pages Preview NEXUS binding is absent. Before functional Preview activation, reconcile the API Worker deployment with a reviewed main-branch commit, complete the encrypted backup and isolated restore gates, deploy the dedicated NEXUS Preview Worker through its guarded workflow, then configure the Pages Preview Service Binding and run the authenticated end-to-end acceptance suite. Production remains NO-GO.
 
+## R2 jurisdiction and object inventory follow-up — 10 December 2026
+
+A further read-only Cloudflare API check returned the following for the legacy bucket `prochelia-preview-backups-eu`: `jurisdiction=default`, `location=WEUR`. Its default-scoped object listing contains encrypted `.sql.gpg` objects and adjacent `.sha256` files, with the newest returned object dated 16 November 2026. This is historical backup evidence only; it is not evidence of a current backup of the latest Preview D1, and the bucket's name does not make it an EU-jurisdiction bucket.
+
+The connector's read-only request surface does not allow an explicit `cf-r2-jurisdiction: eu` request header. Therefore this follow-up cannot independently enumerate or disprove the existence of a separate EU-scoped bucket. The guarded GitHub Actions preflight, which sends the explicit EU header, remains the required authority for EU bucket identity and object operations. Do not substitute the legacy default-jurisdiction bucket or infer EU residency from its name or WEUR location.
+
+The dedicated `belybuz-preview-backups-eu` bucket was not found by the default-scoped bucket lookup. Its EU-scoped existence and contents remain unverified in this audit. The workflow must continue to refuse deployment unless its explicit EU-jurisdiction GET succeeds and a recent encrypted backup plus isolated restore are independently validated.
+
