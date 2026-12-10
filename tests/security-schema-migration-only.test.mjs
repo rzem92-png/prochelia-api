@@ -6,7 +6,7 @@ import { securitySchemaReady } from "../src/index.js";
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("security schema readiness is read-only and requires every canonical migration object", () => {
-  const start = source.indexOf("async function securitySchemaReady(env) {");
+  const start = source.indexOf("export async function securitySchemaReady(env) {");
   const end = source.indexOf("\nfunction securitySchemaUnavailableResponse()", start);
   const helper = source.slice(start, end);
   assert.ok(start >= 0 && end > start);
