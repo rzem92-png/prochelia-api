@@ -1,0 +1,8 @@
+const REQUIRED=["table:payment_accounts","table:wallets","table:payment_transactions","index:idx_payment_tx_mission","index:idx_payment_tx_intervenant","table:payout_requests","index:idx_payout_user","table:payment_webhook_events","table:payment_disputes","table:payment_reconciliation","table:payment_audit","table:payment_wallet_ledger","index:idx_wallet_ledger_user_date","index:idx_wallet_ledger_tx","trigger:trg_payment_wallet_ledger_require_wallet","trigger:trg_payment_wallet_ledger_guard_balances","trigger:trg_payment_wallet_ledger_apply","trigger:trg_payment_wallet_ledger_no_update","trigger:trg_payment_wallet_ledger_no_delete"];
+export async function paymentSchemaReady(db){
+ if(!db)return false;
+ try{
+  const r=await db.prepare("SELECT type,name FROM sqlite_master WHERE (type='table' AND name IN ('payment_accounts','wallets','payment_transactions','payout_requests','payment_webhook_events','payment_disputes','payment_reconciliation','payment_audit','payment_wallet_ledger')) OR (type='index' AND name IN ('idx_payment_tx_mission','idx_payment_tx_intervenant','idx_payout_user','idx_wallet_ledger_user_date','idx_wallet_ledger_tx')) OR (type='trigger' AND name IN ('trg_payment_wallet_ledger_require_wallet','trg_payment_wallet_ledger_guard_balances','trg_payment_wallet_ledger_apply','trg_payment_wallet_ledger_no_update','trg_payment_wallet_ledger_no_delete'))").all();
+  const found=new Set((r?.results||[]).map(x=>x.type+":"+x.name));return REQUIRED.every(x=>found.has(x));
+ }catch{return false}
+}
