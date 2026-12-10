@@ -76,6 +76,14 @@ jobs:
           [[ "$count" == "1" ]] || { echo "::error::La base de test n’existe pas ou le nom/UUID ne correspondent pas. Aucune restauration effectuée."; exit 1; }
           echo "Secrets présents, jeton actif et cible de test exacte confirmée."
 
+      - name: Installer AWS CLI pour R2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user --break-system-packages awscli
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_ENV"
+
       - name: Vérifier l’exécution de sauvegarde et récupérer l’archive privée R2 EU
         shell: bash
         env:
