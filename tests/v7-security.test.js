@@ -122,8 +122,9 @@ test("audit event is durably stored only after verifying active manager membersh
   assert.deepEqual(calls[0].values, ["org-1", "manager-real"]);
   assert.match(calls[1].sql, /INSERT INTO security_audit/);
   assert.equal(calls[1].values[1], "TEST_ACTION");
-  assert.equal(calls[1].values[3], "manager-real");
-  const metadata = JSON.parse(calls[1].values[6]);
+  assert.equal(calls[1].values[2], "manager-real");
+  assert.equal(calls[1].values[3], "gerante");
+  const metadata = JSON.parse(calls[1].values[5]);
   assert.equal(metadata.organization_id, "org-1");
   assert.equal(metadata.entity_type, "MISSION");
   assert.equal(metadata.entity_id, "mission-1");
