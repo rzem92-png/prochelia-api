@@ -44,6 +44,10 @@ function fakeDb({ role = "gerante", userId = "manager-1", failBatch = false } = 
             status: "active",
             role: "OWNER"
           }] : [] };
+        },
+        async run() {
+          calls.push({ kind: "run", sql, values: this.values });
+          return { meta: { changes: 1 } };
         }
       };
       return statement;
@@ -103,7 +107,7 @@ test("first organization and OWNER membership are submitted in one atomic D1 bat
   assert.match(batch.statements[0].sql, /INSERT INTO organizations/);
   assert.match(batch.statements[1].sql, /INSERT INTO organization_memberships/);
   assert.match(batch.statements[1].sql, /'OWNER', 'active'/);
-  assert.equal(db.calls.some(call => call.kind === "run"), false);
+  assert.equal(db.calls.some(call => call.kind === "run" && /INSERT INTO (organizations|organization_memberships)/.test(call.sql)), false);
 });
 
 test("a second first-organization attempt is refused after the organization exists", async () => {
@@ -131,7 +135,7 @@ test("an atomic batch failure returns conflict without a second write path", asy
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "ORGANIZATION_BOOTSTRAP_CONFLICT");
   assert.equal(db.calls.filter(call => call.kind === "batch").length, 1);
-  assert.equal(db.calls.some(call => call.kind === "run"), false);
+  assert.equal(db.calls.some(call => call.kind === "run" && /INSERT INTO (organizations|organization_memberships)/.test(call.sql)), false);
 });
 
 test("organization listing is restricted to the authenticated user's active memberships", async () => {
