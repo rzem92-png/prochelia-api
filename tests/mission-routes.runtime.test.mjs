@@ -211,6 +211,10 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       token: tokens["client-a"], organizationId: "org-a"
     });
     expect(clientLinkRevoked.status).toBe(404);
+    const clientListAfterRevocation = await apiRequest("/api/missions", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect((await clientListAfterRevocation.json()).items.map((item) => item.id)).not.toContain("mission-a");
     await env.DB.prepare(
       "UPDATE organization_resource_links SET status = 'active' WHERE organization_id = 'org-a' AND resource_type = 'client' AND resource_id = 'client-a'"
     ).run();
@@ -222,6 +226,10 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       token: tokens["client-a"], organizationId: "org-a"
     });
     expect(providerLinkRevoked.status).toBe(404);
+    const providerListAfterRevocation = await apiRequest("/api/missions", {
+      token: tokens["provider-a"], organizationId: "org-a"
+    });
+    expect((await providerListAfterRevocation.json()).items.map((item) => item.id)).not.toContain("mission-a");
     await env.DB.prepare(
       "UPDATE organization_resource_links SET status = 'active' WHERE organization_id = 'org-a' AND resource_type = 'intervenant' AND resource_id = 'provider-a'"
     ).run();
@@ -243,6 +251,29 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       token: tokens["provider-a"], organizationId: "org-a"
     });
     expect(revokedMembership.status).toBe(403);
+  });
+
+  it("denies a valid session with no active organization membership", async () => {
+    const token = await seedUser({
+      id: "unaffiliated-client",
+      role: "CLIENT",
+      organizationId: "org-a"
+    });
+    await env.DB.prepare(
+      "DELETE FROM organization_memberships WHERE organization_id = 'org-a' AND user_id = 'unaffiliated-client'"
+    ).run();
+
+    const list = await apiRequest("/api/missions", {
+      token,
+      organizationId: "org-a"
+    });
+    expect(list.status).toBe(403);
+
+    const detail = await apiRequest("/api/missions/mission-a", {
+      token,
+      organizationId: "org-a"
+    });
+    expect(detail.status).toBe(403);
   });
 
   it("fails closed when the mission organization link is no longer active", async () => {
