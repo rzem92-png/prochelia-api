@@ -16,7 +16,7 @@ async function tokenHash(token) {
   return base64url(new Uint8Array(digest));
 }
 
-async function seedUser({ id, role, organizationId }) {
+async function seedUser({ id, role, organizationId, membershipRole = role }) {
   const token = `mission-runtime-${id}-session-token`;
   await env.DB.prepare(
     "INSERT INTO users (id, role, email, first_name, last_name, password_hash, status) VALUES (?, ?, ?, 'Runtime', 'Fixture', 'test-only-password-hash', 'active')"
@@ -26,17 +26,20 @@ async function seedUser({ id, role, organizationId }) {
   ).bind(`session-${id}`, id, await tokenHash(token)).run();
   await env.DB.prepare(
     "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, ?, 'active')"
-  ).bind(`membership-${id}-${organizationId}`, organizationId, id, role).run();
+  ).bind(`membership-${id}-${organizationId}`, organizationId, id, membershipRole).run();
   return token;
 }
 
-async function apiRequest(path, { token, organizationId, method = "GET" }) {
+async function apiRequest(path, { token, organizationId, method = "GET", body }) {
+  const headers = {
+    cookie: `${SESSION_COOKIE}=${token}`,
+    "x-belybuz-organization-id": organizationId
+  };
+  if (body !== undefined) headers["content-type"] = "application/json";
   return worker.fetch(new Request(`${ORIGIN}${path}`, {
     method,
-    headers: {
-      cookie: `${SESSION_COOKIE}=${token}`,
-      "x-belybuz-organization-id": organizationId
-    }
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
   }), env, { waitUntil() {} });
 }
 
@@ -82,7 +85,20 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     }
 
     tokens = {};
+    for (const organizationId of ["org-a", "org-b"]) {
+      const ownerId = `owner-${organizationId}`;
+      const token = `directory-runtime-${ownerId}-session-token`;
+      await env.DB.prepare(
+        "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
+      ).bind(`session-${ownerId}`, ownerId, await tokenHash(token)).run();
+      await env.DB.prepare(
+        "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')"
+      ).bind(`membership-${ownerId}`, organizationId, ownerId).run();
+      tokens[ownerId] = token;
+    }
+
     for (const [id, role, organizationId] of [
+      ["legacy-client", "client", "org-a"],
       ["client-a", "CLIENT", "org-a"],
       ["other-client-a", "CLIENT", "org-a"],
       ["provider-a", "PROVIDER", "org-a"],
@@ -90,7 +106,10 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       ["client-b", "CLIENT", "org-b"],
       ["provider-b", "PROVIDER", "org-b"]
     ]) {
-      tokens[id] = await seedUser({ id, role, organizationId });
+      tokens[id] = await seedUser({
+        id, role, organizationId,
+        membershipRole: role === "client" ? "CLIENT" : role
+      });
     }
 
     await seedMission({
@@ -117,6 +136,68 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     await env.DB.prepare(
       "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status, linked_by_user_id) VALUES ('link-other-provider-a', 'org-a', 'intervenant', 'other-provider-a', 'active', 'owner-org-a')"
     ).run();
+  });
+
+  it("scopes client and provider directories to the active organization and role permission", async () => {
+    const clientsA = await apiRequest("/api/clients", {
+      token: tokens["owner-org-a"], organizationId: "org-a"
+    });
+    expect(clientsA.status).toBe(200);
+    const clientIdsA = (await clientsA.json()).items.map((item) => item.id).sort();
+    expect(clientIdsA).toEqual(["client-a", "other-client-a"]);
+
+    const providersA = await apiRequest("/api/intervenants", {
+      token: tokens["owner-org-a"], organizationId: "org-a"
+    });
+    expect(providersA.status).toBe(200);
+    const providerIdsA = (await providersA.json()).items.map((item) => item.id).sort();
+    expect(providerIdsA).toEqual(["other-provider-a", "provider-a"]);
+
+    const clientsB = await apiRequest("/api/clients", {
+      token: tokens["owner-org-b"], organizationId: "org-b"
+    });
+    expect(clientsB.status).toBe(200);
+    expect((await clientsB.json()).items.map((item) => item.id)).toEqual(["client-b"]);
+
+    const crossTenant = await apiRequest("/api/clients", {
+      token: tokens["owner-org-a"], organizationId: "org-b"
+    });
+    expect(crossTenant.status).toBe(403);
+
+    const financeToken = await seedUser({
+      id: "finance-a",
+      role: "FINANCE",
+      organizationId: "org-a"
+    });
+    const financeDenied = await apiRequest("/api/clients", {
+      token: financeToken, organizationId: "org-a"
+    });
+    expect(financeDenied.status).toBe(403);
+  });
+
+  it("keeps operational case and complaint creation closed for organization members until tenant ownership is implemented", async () => {
+    const caseResponse = await apiRequest("/api/cases", {
+      token: tokens["legacy-client"],
+      organizationId: "org-a",
+      method: "POST",
+      body: { case_type: "test", client_id: "client-a", description: "synthetic" }
+    });
+    expect(caseResponse.status).toBe(503);
+    expect((await caseResponse.json()).error).toBe("TENANT_SCOPE_REQUIRED");
+
+    const complaintResponse = await apiRequest("/api/complaints", {
+      token: tokens["legacy-client"],
+      organizationId: "org-a",
+      method: "POST",
+      body: { category: "test", client_id: "client-a", description: "synthetic" }
+    });
+    expect(complaintResponse.status).toBe(503);
+    expect((await complaintResponse.json()).error).toBe("TENANT_SCOPE_REQUIRED");
+
+    const complaintCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM complaints WHERE client_id = 'client-a'"
+    ).first();
+    expect(Number(complaintCount?.count || 0)).toBe(0);
   });
 
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
