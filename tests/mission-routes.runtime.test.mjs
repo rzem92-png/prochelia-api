@@ -119,6 +119,20 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     ).run();
   });
 
+  it("enforces canonical foreign keys for business records and tenant resource links", async () => {
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO clients (id, user_id) VALUES ('fk-invalid-client', 'missing-user')"
+      ).run()
+    ).rejects.toThrow();
+
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status, linked_by_user_id) VALUES ('fk-invalid-link', 'org-a', 'client', 'client-a', 'active', 'missing-user')"
+      ).run()
+    ).rejects.toThrow();
+  });
+
   it("returns only the authenticated client's own mission from the selected tenant", async () => {
     const response = await apiRequest("/api/missions", {
       token: tokens["client-a"], organizationId: "org-a"
