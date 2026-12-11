@@ -1345,6 +1345,79 @@ export async function directoryList(
   });
 }
 
+/* ============================================================
+   BELYBUZ — TENANT-SCOPED, READ-ONLY MISSION LIST
+   No financial or address fields are exposed by this endpoint.
+=============================================================== */
+export async function missionList(
+  request,
+  env,
+  resolveSession = getSessionUser,
+  resolveTenant = resolveTenantContext
+) {
+  const auth = await resolveSession(request, env);
+  if (!auth?.user?.id) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!env.DB?.prepare) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+
+  const url = new URL(request.url);
+  const offset = parseDirectoryOffset(url);
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  if (offset > 100000) return json({ok:false,error:'OFFSET_OUT_OF_RANGE',version:VERSION},400);
+
+  const tenantResult = await resolveTenant(request, env.DB, auth.user, 'missions:read');
+  if (!tenantResult?.ok || !tenantResult.tenant?.organization_id) {
+    return json({ok:false,error:tenantResult?.error || 'ORGANIZATION_CONTEXT_REQUIRED',version:VERSION},tenantResult?.status || 403);
+  }
+
+  const pageSize = 50;
+  const rows = await env.DB.prepare(
+    `SELECT m.id, m.status, m.start_at, m.end_at, p.name AS prestation_name
+       FROM missions m
+       JOIN organization_resource_links mission_link
+         ON mission_link.organization_id = ?
+        AND mission_link.resource_type = 'mission'
+        AND mission_link.resource_id = m.id
+        AND mission_link.status = 'active'
+       JOIN clients c ON c.id = m.client_id
+       JOIN organization_resource_links client_link
+         ON client_link.organization_id = mission_link.organization_id
+        AND client_link.resource_type = 'client'
+        AND client_link.resource_id = c.id
+        AND client_link.status = 'active'
+       LEFT JOIN intervenants i ON i.id = m.intervenant_id
+       LEFT JOIN organization_resource_links provider_link
+         ON provider_link.organization_id = mission_link.organization_id
+        AND provider_link.resource_type = 'intervenant'
+        AND provider_link.resource_id = i.id
+        AND provider_link.status = 'active'
+       JOIN prestations p ON p.id = m.prestation_id
+      WHERE (m.intervenant_id IS NULL OR provider_link.resource_id IS NOT NULL)
+        AND (? != 'CLIENT' OR c.user_id = ?)
+        AND (? != 'PROVIDER' OR i.user_id = ?)
+      ORDER BY m.start_at DESC, m.id DESC
+      LIMIT ? OFFSET ?`
+  ).bind(
+    tenantResult.tenant.organization_id,
+    tenantResult.tenant.role,
+    auth.user.id,
+    tenantResult.tenant.role,
+    auth.user.id,
+    pageSize + 1,
+    offset
+  ).all();
+
+  const fetched = rows.results || [];
+  const hasMore = fetched.length > pageSize;
+  const items = fetched.slice(0, pageSize);
+  return json({
+    ok:true,
+    version:VERSION,
+    items,
+    pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
+    read_only:true
+  });
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
@@ -1418,6 +1491,10 @@ async function handleBase(request, env) {
     // ownership/participation checks. Otherwise this endpoint can be used as
     // an unauthenticated oracle for client, provider and service IDs.
     return json({ ok: false, error: 'AUTHENTICATED_VALIDATION_REQUIRED', version: VERSION, write_enabled: false }, 403);
+  }
+
+  if (url.pathname === '/api/missions' && request.method === 'GET') {
+    return missionList(request, env);
   }
 
   if (url.pathname === '/api/missions') {
