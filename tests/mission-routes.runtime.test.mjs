@@ -217,7 +217,7 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
   it("blocks global operational case creation and approval even for GERANTE until resource ownership is tenant-verified", async () => {
     const managerToken = await seedUser({
       id: "global-manager-case-guard",
-      role: "GERANTE",
+      role: "gerante",
       organizationId: "org-a",
       membershipRole: "MANAGER"
     });
