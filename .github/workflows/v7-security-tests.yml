@@ -7,6 +7,7 @@ on:
       - "src/v7-routes.js"
       - "src/index.js"
       - "tests/**"
+      - "vitest.mission-runtime.config.mjs"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
@@ -48,6 +49,8 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/apply-preview-d1-migrations.yml .github/workflows/preview-directory-e2e-acceptance.yml .github/workflows/provision-preview-r2-eu.yml .github/workflows/backup-preview-d1-to-r2-eu.yml .github/workflows/backup-preview-d1.yml .github/workflows/restore-preview-r2-backup-isolated-test.yml
+      - name: Validate full canonical Preview migration chain in isolated SQLite
+        run: python3 tests/test_preview_canonical_migrations.py
       - name: Run V7 authorization regression tests
         run: node --experimental-default-type=module --test tests/v7-security.test.js tests/organizations-api.test.mjs tests/first-manager-bootstrap.test.mjs tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs tests/backup-preview-d1-workflow.test.mjs tests/operational-case-tenant-scope-guard.test.mjs tests/complaint-tenant-scope-guard.test.mjs tests/mission-security-scope-guard.test.mjs tests/mission-list-tenant-scope.test.mjs tests/mission-detail-tenant-scope.test.mjs tests/security-schema-migration-only.test.mjs tests/payments-configured-guard.test.js tests/rate-limit-no-runtime-ddl.test.mjs tests/finance-schema-readonly-guard.test.mjs tests/commercial-schema-readonly-guard.test.mjs tests/consolidated-schema-readonly-guard.test.mjs tests/operational-schema-readonly-guard.test.mjs tests/strategic-schema-readonly-guard.test.mjs tests/national-continuity-schema-readonly-guard.test.mjs tests/master-complement-schema-readonly-guard.test.mjs tests/final-hardening-schema-readonly-guard.test.mjs tests/payment-schema-readonly-guard.test.mjs tests/cyber-shield.test.mjs tests/cyber-shield-routing.test.mjs
 
@@ -76,6 +79,8 @@ jobs:
           package-manager-cache: false
       - name: Run full security regression suite on exact PR head
         run: node --experimental-default-type=module --test tests/v7-security.test.js tests/organizations-api.test.mjs tests/first-manager-bootstrap.test.mjs tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs tests/backup-preview-d1-workflow.test.mjs tests/operational-case-tenant-scope-guard.test.mjs tests/complaint-tenant-scope-guard.test.mjs tests/mission-security-scope-guard.test.mjs tests/mission-list-tenant-scope.test.mjs tests/mission-detail-tenant-scope.test.mjs tests/security-schema-migration-only.test.mjs tests/payments-configured-guard.test.js tests/rate-limit-no-runtime-ddl.test.mjs tests/finance-schema-readonly-guard.test.mjs tests/commercial-schema-readonly-guard.test.mjs tests/consolidated-schema-readonly-guard.test.mjs tests/operational-schema-readonly-guard.test.mjs tests/strategic-schema-readonly-guard.test.mjs tests/national-continuity-schema-readonly-guard.test.mjs tests/master-complement-schema-readonly-guard.test.mjs tests/final-hardening-schema-readonly-guard.test.mjs tests/payment-schema-readonly-guard.test.mjs tests/cyber-shield.test.mjs tests/cyber-shield-routing.test.mjs
+      - name: Validate full canonical Preview migration chain on exact PR head
+        run: python3 tests/test_preview_canonical_migrations.py
 
   mission-routes-d1-runtime:
     if: github.event_name == 'pull_request'
