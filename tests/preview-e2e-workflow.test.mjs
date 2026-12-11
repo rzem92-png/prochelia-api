@@ -52,6 +52,9 @@ test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", ()
   assert.match(workflow, /DELETE FROM organization_resource_links/);
   assert.match(workflow, /DELETE FROM organization_memberships/);
   assert.match(workflow, /DELETE FROM organizations/);
+  assert.match(workflow, /resource_links == 0/);
+  assert.match(workflow, /memberships == 0/);
+  assert.match(workflow, /organizations == 0/);
   assert.match(workflow, /all synthetic Preview test rows and sessions removed/);
 });
 
