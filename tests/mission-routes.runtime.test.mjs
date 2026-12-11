@@ -1,0 +1,211 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { env, exports } from "cloudflare:workers";
+
+const worker = exports.default;
+const ORIGIN = "https://belybuz.test";
+const SESSION_COOKIE = "prochelia_session";
+
+function base64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+}
+
+async function tokenHash(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return base64url(new Uint8Array(digest));
+}
+
+async function seedUser({ id, role, organizationId }) {
+  const token = `mission-runtime-${id}-session-token`;
+  await env.DB.prepare(
+    "INSERT INTO users (id, role, email, first_name, last_name, status) VALUES (?, ?, ?, 'Runtime', 'Fixture', 'active')"
+  ).bind(id, role, `${id}@example.invalid`).run();
+  await env.DB.prepare(
+    "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
+  ).bind(`session-${id}`, id, await tokenHash(token)).run();
+  await env.DB.prepare(
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, ?, 'active')"
+  ).bind(`membership-${id}-${organizationId}`, organizationId, id, role).run();
+  return token;
+}
+
+async function apiRequest(path, { token, organizationId, method = "GET" }) {
+  return worker.fetch(new Request(`${ORIGIN}${path}`, {
+    method,
+    headers: {
+      cookie: `${SESSION_COOKIE}=${token}`,
+      "x-belybuz-organization-id": organizationId
+    }
+  }), env, { waitUntil() {} });
+}
+
+async function seedMission({ suffix, organizationId, clientId, providerId }) {
+  await env.DB.prepare(
+    "INSERT INTO clients (id, user_id) VALUES (?, ?)"
+  ).bind(clientId, clientId).run();
+  await env.DB.prepare(
+    "INSERT INTO intervenants (id, user_id) VALUES (?, ?)"
+  ).bind(providerId, providerId).run();
+  await env.DB.prepare(
+    "INSERT INTO prestations (id, name, active) VALUES (?, 'Prestation runtime', 1)"
+  ).bind(`prestation-${suffix}`).run();
+  await env.DB.prepare(
+    "INSERT INTO missions (id, status, start_at, end_at, prestation_id, client_id, intervenant_id) VALUES (?, 'accepted', '2026-12-12T10:00:00Z', '2026-12-12T11:00:00Z', ?, ?, ?)"
+  ).bind(`mission-${suffix}`, `prestation-${suffix}`, clientId, providerId).run();
+  for (const [type, id] of [
+    ["mission", `mission-${suffix}`],
+    ["client", clientId],
+    ["intervenant", providerId]
+  ]) {
+    await env.DB.prepare(
+      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status) VALUES (?, ?, ?, ?, 'active')"
+    ).bind(`link-${suffix}-${type}`, organizationId, type, id).run();
+  }
+}
+
+describe("mission list and detail tenant isolation on the real local D1 runtime", () => {
+  let tokens;
+
+  beforeAll(async () => {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+      first_name TEXT, last_name TEXT, phone TEXT, status TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY, display_name TEXT NOT NULL, created_by_user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_memberships (
+      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_resource_links (
+      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS clients (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS intervenants (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS prestations (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS missions (
+      id TEXT PRIMARY KEY, status TEXT NOT NULL, start_at TEXT, end_at TEXT,
+      prestation_id TEXT NOT NULL, client_id TEXT NOT NULL, intervenant_id TEXT
+    )`).run();
+
+    for (const [id, label] of [["org-a", "Organisation A"], ["org-b", "Organisation B"]]) {
+      await env.DB.prepare(
+        "INSERT INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, 'fixture', 'active')"
+      ).bind(id, label).run();
+    }
+
+    tokens = {};
+    for (const [id, role, organizationId] of [
+      ["client-a", "CLIENT", "org-a"],
+      ["other-client-a", "CLIENT", "org-a"],
+      ["provider-a", "PROVIDER", "org-a"],
+      ["other-provider-a", "PROVIDER", "org-a"],
+      ["client-b", "CLIENT", "org-b"],
+      ["provider-b", "PROVIDER", "org-b"]
+    ]) {
+      tokens[id] = await seedUser({ id, role, organizationId });
+    }
+
+    await seedMission({
+      suffix: "a",
+      organizationId: "org-a",
+      clientId: "client-a",
+      providerId: "provider-a"
+    });
+    await seedMission({
+      suffix: "b",
+      organizationId: "org-b",
+      clientId: "client-b",
+      providerId: "provider-b"
+    });
+
+    // A second active client/provider identity in org A must not inherit mission A.
+    await env.DB.prepare("INSERT INTO clients (id, user_id) VALUES ('other-client-a', 'other-client-a')").run();
+    await env.DB.prepare("INSERT INTO intervenants (id, user_id) VALUES ('other-provider-a', 'other-provider-a')").run();
+    await env.DB.prepare(
+      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status) VALUES ('link-other-client-a', 'org-a', 'client', 'other-client-a', 'active')"
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status) VALUES ('link-other-provider-a', 'org-a', 'intervenant', 'other-provider-a', 'active')"
+    ).run();
+  });
+
+  it("returns only the authenticated client's own mission from the selected tenant", async () => {
+    const response = await apiRequest("/api/missions", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.items.map((item) => item.id)).toEqual(["mission-a"]);
+    expect(body.read_only).toBe(true);
+    expect(body.items[0]).not.toHaveProperty("address");
+    expect(body.items[0]).not.toHaveProperty("commission");
+  });
+
+  it("returns an empty list and the same generic 404 for a different client in the same tenant", async () => {
+    const list = await apiRequest("/api/missions", {
+      token: tokens["other-client-a"], organizationId: "org-a"
+    });
+    expect(list.status).toBe(200);
+    expect((await list.json()).items).toEqual([]);
+
+    const detail = await apiRequest("/api/missions/mission-a", {
+      token: tokens["other-client-a"], organizationId: "org-a"
+    });
+    expect(detail.status).toBe(404);
+    expect((await detail.json()).error).toBe("MISSION_NOT_FOUND");
+  });
+
+  it("returns only the assigned provider's mission and denies another provider", async () => {
+    const list = await apiRequest("/api/missions", {
+      token: tokens["provider-a"], organizationId: "org-a"
+    });
+    expect(list.status).toBe(200);
+    expect((await list.json()).items.map((item) => item.id)).toEqual(["mission-a"]);
+
+    const detail = await apiRequest("/api/missions/mission-a", {
+      token: tokens["other-provider-a"], organizationId: "org-a"
+    });
+    expect(detail.status).toBe(404);
+    expect((await detail.json()).error).toBe("MISSION_NOT_FOUND");
+  });
+
+  it("keeps the second organization isolated and rejects a cross-tenant selector", async () => {
+    const tenantB = await apiRequest("/api/missions", {
+      token: tokens["client-b"], organizationId: "org-b"
+    });
+    expect(tenantB.status).toBe(200);
+    expect((await tenantB.json()).items.map((item) => item.id)).toEqual(["mission-b"]);
+
+    const crossTenant = await apiRequest("/api/missions", {
+      token: tokens["client-a"], organizationId: "org-b"
+    });
+    expect(crossTenant.status).toBe(403);
+  });
+
+  it("fails closed when the mission organization link is no longer active", async () => {
+    await env.DB.prepare(
+      "UPDATE organization_resource_links SET status = 'revoked' WHERE organization_id = 'org-a' AND resource_type = 'mission' AND resource_id = 'mission-a'"
+    ).run();
+    const detail = await apiRequest("/api/missions/mission-a", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect(detail.status).toBe(404);
+    expect((await detail.json()).error).toBe("MISSION_NOT_FOUND");
+  });
+});
