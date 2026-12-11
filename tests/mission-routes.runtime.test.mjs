@@ -175,6 +175,32 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(financeDenied.status).toBe(403);
   });
 
+  it("does not cache mission validation denials or mutate mission records", async () => {
+    const before = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM missions"
+    ).first();
+
+    const response = await apiRequest("/api/missions/validate", {
+      method: "POST",
+      body: {
+        client_id: "client-a",
+        intervenant_id: "provider-a",
+        prestation_id: "prestation-a"
+      }
+    });
+
+    expect(response.status).toBe(403);
+    const payload = await response.json();
+    expect(payload.error).toBe("AUTHENTICATED_VALIDATION_REQUIRED");
+    expect(payload.write_enabled).toBe(false);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+
+    const after = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM missions"
+    ).first();
+    expect(Number(after?.count || 0)).toBe(Number(before?.count || 0));
+  });
+
   it("keeps mission creation disabled for an authenticated organization owner without changing D1", async () => {
     const before = await env.DB.prepare(
       "SELECT COUNT(*) AS count FROM missions"
