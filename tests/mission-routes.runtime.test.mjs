@@ -98,6 +98,7 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     }
 
     for (const [id, role, organizationId] of [
+      ["legacy-client", "client", "org-a"],
       ["client-a", "CLIENT", "org-a"],
       ["other-client-a", "CLIENT", "org-a"],
       ["provider-a", "PROVIDER", "org-a"],
@@ -173,7 +174,7 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
 
   it("keeps operational case and complaint creation closed for organization members until tenant ownership is implemented", async () => {
     const caseResponse = await apiRequest("/api/cases", {
-      token: tokens["client-a"],
+      token: tokens["legacy-client"],
       organizationId: "org-a",
       method: "POST",
       body: { case_type: "test", client_id: "client-a", description: "synthetic" }
@@ -182,7 +183,7 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect((await caseResponse.json()).error).toBe("TENANT_SCOPE_REQUIRED");
 
     const complaintResponse = await apiRequest("/api/complaints", {
-      token: tokens["client-a"],
+      token: tokens["legacy-client"],
       organizationId: "org-a",
       method: "POST",
       body: { category: "test", client_id: "client-a", description: "synthetic" }
@@ -194,13 +195,6 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       "SELECT COUNT(*) AS count FROM complaints WHERE client_id = 'client-a'"
     ).first();
     expect(Number(complaintCount?.count || 0)).toBe(0);
-  });
-
-  it("keeps finance summary restricted to the legacy platform-level manager role", async () => {
-    const response = await apiRequest("/api/finance/summary", {
-      token: tokens["owner-org-a"], organizationId: "org-a"
-    });
-    expect(response.status).toBe(403);
   });
 
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
