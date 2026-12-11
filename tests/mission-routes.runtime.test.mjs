@@ -227,7 +227,7 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     });
     expect(providerLinkRevoked.status).toBe(404);
     const providerListAfterRevocation = await apiRequest("/api/missions", {
-      token: tokens["client-a"], organizationId: "org-a"
+      token: tokens["provider-a"], organizationId: "org-a"
     });
     expect((await providerListAfterRevocation.json()).items.map((item) => item.id)).not.toContain("mission-a");
     await env.DB.prepare(
