@@ -3149,6 +3149,12 @@ async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    // Financial endpoints remain deliberately unavailable until the PSP adapter,
+    // settlement ledger, webhook lifecycle and read-only status semantics are reviewed.
+    // This guard must run before any handler can create payment schema or mutate wallets.
+    if (url.pathname === '/api/payments' || url.pathname.startsWith('/api/payments/')) {
+      return json({ok:false,error:'PAYMENTS_DISABLED',version:VERSION,payments_configured:paymentsConfigured(env),write_enabled:false},503);
+    }
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
@@ -3666,6 +3672,10 @@ handle = async function(request,env){
     // the database is unavailable, instead of masking them as a generic 500.
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    }
+    // Financial endpoints are closed before rate limiting or any D1 dependency.
+    if (preflightPath === '/api/payments' || preflightPath.startsWith('/api/payments/')) {
+      return json({ok:false,error:'PAYMENTS_DISABLED',version:VERSION,payments_configured:paymentsConfigured(env),write_enabled:false},503);
     }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
