@@ -40,7 +40,7 @@ test("mission list enforces missions:read tenant membership and returns bounded 
   const body=await response.json();
   assert.equal(body.read_only,true);
   assert.equal(body.items.length,1);
-  assert.equal(body.items[0].id,"m-1");
+  assert.equal(body.items[0].id,"m-51");
   assert.equal(body.items[0].prestation_name,"Aide à domicile");
   assert.equal(Object.hasOwn(body.items[0],"address"),false);
   assert.equal(Object.hasOwn(body.items[0],"price_client"),false);
@@ -70,7 +70,7 @@ test("mission list rejects invalid pagination and tenant permission failures",as
 
 test("mission list returns a stable nested pagination contract at the page boundary", async()=> {
   const rows=Array.from({length:51},(_,index)=>({
-    id:`m-${index+1}`,
+    id:`m-${index+51}`,
     status:"requested",
     start_at:"2026-12-12T10:00:00Z",
     end_at:null,
