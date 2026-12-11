@@ -4,23 +4,22 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const migrations = await readD1Migrations(
+  path.join(root, "migrations-preview-canonical")
+);
+
+if (migrations.length !== 28) {
+  throw new Error(`Expected 28 canonical Preview migrations, found ${migrations.length}`);
+}
 
 export default defineConfig({
   plugins: [
-    cloudflareTest(async () => {
-      const migrations = await readD1Migrations(
-        path.join(root, "migrations-preview-canonical")
-      );
-      if (migrations.length !== 28) {
-        throw new Error(`Expected 28 canonical Preview migrations, found ${migrations.length}`);
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      remoteBindings: false,
+      miniflare: {
+        bindings: { TEST_MIGRATIONS: migrations }
       }
-      return {
-        wrangler: { configPath: "./wrangler.jsonc" },
-        remoteBindings: false,
-        miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations }
-        }
-      };
     })
   ],
   test: {
