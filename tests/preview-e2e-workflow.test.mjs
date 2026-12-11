@@ -34,10 +34,10 @@ test("Pages binding mismatch diagnostics expose only non-secret deployment metad
 });
 
 test("Preview E2E synthetic fixtures establish active tenant membership and resource links", () => {
-  assert.match(workflow, /INSERT INTO organizations \\(id,legal_name,display_name,country_code,status,created_by_user_id\\) VALUES/);
-  assert.match(workflow, /INSERT INTO organization_memberships \\(id,organization_id,user_id,role,status,invited_by_user_id,activated_at\\) VALUES/);
-  assert.match(workflow, /q\\('OWNER'\\), q\\('active'\\), q\\(managerId\\)/);
-  assert.match(workflow, /INSERT INTO organization_resource_links \\(id,organization_id,resource_type,resource_id,status,linked_by_user_id\\) VALUES/);
+  assert.match(workflow, /INSERT INTO organizations \(id,legal_name,display_name,country_code,status,created_by_user_id\) VALUES/);
+  assert.match(workflow, /INSERT INTO organization_memberships \(id,organization_id,user_id,role,status,invited_by_user_id,activated_at\) VALUES/);
+  assert.match(workflow, /q\('OWNER'\), q\('active'\), q\(managerId\)/);
+  assert.match(workflow, /INSERT INTO organization_resource_links \(id,organization_id,resource_type,resource_id,status,linked_by_user_id\) VALUES/);
   assert.match(workflow, /resourceLinkValues/);
 });
 
