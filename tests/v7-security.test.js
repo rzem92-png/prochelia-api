@@ -315,6 +315,26 @@ test("Finance data reads fail closed instead of silently reporting empty financi
   assert.match(source, /error\?\.message === 'FINANCE_DATA_UNAVAILABLE'[\s\S]*?FINANCE_DATA_UNAVAILABLE[\s\S]*?},503,\{'cache-control':'no-store'\}\)/);
 });
 
+test("Only platform ADMIN can reach legacy platform-wide Finance queries or case resolution", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const rowsStart = source.indexOf("async function financeRowsForUser(env, user)");
+  const rowsEnd = source.indexOf("\nfunction financeSummaryFromRows", rowsStart);
+  assert.ok(rowsStart >= 0 && rowsEnd > rowsStart);
+  const rows = source.slice(rowsStart, rowsEnd);
+  assert.equal((rows.match(/role === 'ADMIN'/g) || []).length, 3,
+    "only platform ADMIN may use unscoped payment, ledger and payout reads");
+  assert.doesNotMatch(rows, /role\s*===?\s*['\"](?:GERANTE|FINANCE)['\"]|['\"](?:GERANTE|FINANCE)['\"]\s*,\s*['\"]ADMIN['\"]/,
+    "organization-facing roles must never select platform-wide Finance rows");
+  const resolveStart = source.indexOf("async function financeProblemResolve(request,env)");
+  const resolveEnd = source.indexOf("\nasync function handleFinanceWorkspace", resolveStart);
+  assert.ok(resolveStart >= 0 && resolveEnd > resolveStart);
+  const resolution = source.slice(resolveStart, resolveEnd);
+  assert.match(resolution, /const manager=role === 'ADMIN'/);
+  assert.doesNotMatch(resolution, /role\s*===?\s*['\"](?:GERANTE|FINANCE)['\"]/);
+});
+
 test("Finance routes use authenticated tenant policy instead of an unconditional global preflight", async () => {
   const source = await (await import("node:fs/promises")).readFile(
     new URL("../src/index.js", import.meta.url), "utf8"
@@ -330,8 +350,7 @@ test("Finance routes use authenticated tenant policy instead of an unconditional
   assert.match(authPolicy, /getSessionUser\(request,\s*env\)/);
   assert.match(authPolicy, /UNAUTHENTICATED/);
   assert.match(authPolicy, /role === 'SUPPORT'[\s\S]*?FORBIDDEN/);
-  assert.match(authPolicy, /role === 'FINANCE'[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
-  assert.match(authPolicy, /role === 'GERANTE'[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
+  assert.match(authPolicy, /\['FINANCE','GERANTE','SOCIETE','COMPANY'\]\.includes\(role\)[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
   assert.match(authPolicy, /financeWorkspaceSchemaReady\(env\)/);
 });
 
