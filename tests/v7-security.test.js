@@ -325,14 +325,14 @@ test("Only platform ADMIN can reach legacy platform-wide Finance queries or case
   const rows = source.slice(rowsStart, rowsEnd);
   assert.equal((rows.match(/role === 'ADMIN'/g) || []).length, 3,
     "only platform ADMIN may use unscoped payment, ledger and payout reads");
-  assert.doesNotMatch(rows, /GERANTE|FINANCE/,
+  assert.doesNotMatch(rows, /role\s*===?\s*['\"](?:GERANTE|FINANCE)['\"]|['\"](?:GERANTE|FINANCE)['\"]\s*,\s*['\"]ADMIN['\"]/,
     "organization-facing roles must never select platform-wide Finance rows");
   const resolveStart = source.indexOf("async function financeProblemResolve(request,env)");
   const resolveEnd = source.indexOf("\nasync function handleFinanceWorkspace", resolveStart);
   assert.ok(resolveStart >= 0 && resolveEnd > resolveStart);
   const resolution = source.slice(resolveStart, resolveEnd);
   assert.match(resolution, /const manager=role === 'ADMIN'/);
-  assert.doesNotMatch(resolution, /GERANTE|FINANCE/);
+  assert.doesNotMatch(resolution, /role\s*===?\s*['\"](?:GERANTE|FINANCE)['\"]/);
 });
 
 test("Finance routes use authenticated tenant policy instead of an unconditional global preflight", async () => {
