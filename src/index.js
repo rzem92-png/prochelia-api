@@ -2980,7 +2980,7 @@ async function financeAuth(request, env) {
   // deny them until every query is constrained by an active tenant membership
   // and explicit resource links. Only ADMIN is the separately governed
   // platform-wide finance operator in this legacy route.
-  if (role === 'FINANCE' || role === 'GERANTE') return { response: json({
+  if (['FINANCE','GERANTE','SOCIETE','COMPANY'].includes(role)) return { response: json({
     ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,
     write_enabled:false,
     message:'L’accès Finance organisation reste suspendu jusqu’au filtrage de toutes les données par organisation active.'
