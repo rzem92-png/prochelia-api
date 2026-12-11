@@ -198,7 +198,7 @@ jobs:
               q(prefix+'link-intervenant'), q(organizationId), q('intervenant'),
               q(prefix+'intervenant'), q('active'), q(managerId)
             ]
-          ].map(values => '(' + values.join(',') + ')').join(',\\n');
+          ].map(values => '(' + values.join(',') + ')').join(',\n');
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
