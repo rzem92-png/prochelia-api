@@ -179,7 +179,7 @@ test("mission security webhook requires an exact approved DNS hostname and rejec
 test("concurrent mission-code failures atomically persist attempts and lock at threshold", async () => {
   let failures = 0;
   let lockedUntil = null;
-  let queue = Promise.resolve();
+  // Serialize the fixture batches to model D1 transaction ordering under concurrency.\n  let queue = Promise.resolve();
   const db = {
     prepare(sql) {
       return {
