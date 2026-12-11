@@ -82,6 +82,18 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     }
 
     tokens = {};
+    for (const organizationId of ["org-a", "org-b"]) {
+      const ownerId = `owner-${organizationId}`;
+      const token = `directory-runtime-${ownerId}-session-token`;
+      await env.DB.prepare(
+        "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
+      ).bind(`session-${ownerId}`, ownerId, await tokenHash(token)).run();
+      await env.DB.prepare(
+        "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')"
+      ).bind(`membership-${ownerId}`, organizationId, ownerId).run();
+      tokens[ownerId] = token;
+    }
+
     for (const [id, role, organizationId] of [
       ["client-a", "CLIENT", "org-a"],
       ["other-client-a", "CLIENT", "org-a"],
@@ -117,6 +129,43 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     await env.DB.prepare(
       "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status, linked_by_user_id) VALUES ('link-other-provider-a', 'org-a', 'intervenant', 'other-provider-a', 'active', 'owner-org-a')"
     ).run();
+  });
+
+  it("scopes client and provider directories to the active organization and role permission", async () => {
+    const clientsA = await apiRequest("/api/clients", {
+      token: tokens["owner-org-a"], organizationId: "org-a"
+    });
+    expect(clientsA.status).toBe(200);
+    const clientIdsA = (await clientsA.json()).items.map((item) => item.id).sort();
+    expect(clientIdsA).toEqual(["client-a", "other-client-a"]);
+
+    const providersA = await apiRequest("/api/intervenants", {
+      token: tokens["owner-org-a"], organizationId: "org-a"
+    });
+    expect(providersA.status).toBe(200);
+    const providerIdsA = (await providersA.json()).items.map((item) => item.id).sort();
+    expect(providerIdsA).toEqual(["other-provider-a", "provider-a"]);
+
+    const clientsB = await apiRequest("/api/clients", {
+      token: tokens["owner-org-b"], organizationId: "org-b"
+    });
+    expect(clientsB.status).toBe(200);
+    expect((await clientsB.json()).items.map((item) => item.id)).toEqual(["client-b"]);
+
+    const crossTenant = await apiRequest("/api/clients", {
+      token: tokens["owner-org-a"], organizationId: "org-b"
+    });
+    expect(crossTenant.status).toBe(403);
+
+    const financeToken = await seedUser({
+      id: "finance-a",
+      role: "FINANCE",
+      organizationId: "org-a"
+    });
+    const financeDenied = await apiRequest("/api/clients", {
+      token: financeToken, organizationId: "org-a"
+    });
+    expect(financeDenied.status).toBe(403);
   });
 
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
