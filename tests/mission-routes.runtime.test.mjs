@@ -175,6 +175,45 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(financeDenied.status).toBe(403);
   });
 
+  it("keeps mission creation disabled for an authenticated organization owner without changing D1", async () => {
+    const before = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM missions"
+    ).first();
+
+    const response = await apiRequest("/api/missions", {
+      token: tokens["owner-org-a"],
+      organizationId: "org-a",
+      method: "POST",
+      body: {
+        id: "mission-write-gate-probe",
+        client_id: "client-a",
+        intervenant_id: "provider-a",
+        prestation_id: "prestation-a",
+        start_at: "2026-12-13T10:00:00Z",
+        end_at: "2026-12-13T11:00:00Z",
+        price_client: 100,
+        price_intervenant: 80,
+        commission: 20
+      }
+    });
+
+    expect(response.status).toBe(503);
+    const payload = await response.json();
+    expect(payload.error).toBe("MISSION_API_NOT_ACTIVATED");
+    expect(payload.write_enabled).toBe(false);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+
+    const after = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM missions"
+    ).first();
+    expect(Number(after?.count || 0)).toBe(Number(before?.count || 0));
+
+    const probe = await env.DB.prepare(
+      "SELECT id FROM missions WHERE id = 'mission-write-gate-probe' LIMIT 1"
+    ).first();
+    expect(probe).toBeNull();
+  });
+
   it("keeps operational case and complaint creation closed for organization members until tenant ownership is implemented", async () => {
     const caseResponse = await apiRequest("/api/cases", {
       token: tokens["legacy-client"],
