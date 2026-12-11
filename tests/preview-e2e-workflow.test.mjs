@@ -66,7 +66,7 @@ test("Preview directory acceptance exercises the Pages BFF to Worker path and de
   assert.match(workflow, /created_at,updated_at/);
   assert.match(workflow, /E2E_CLIENT_OFFSET=0/);
   assert.match(workflow, /E2E_INTERVENANT_OFFSET=0/);
-  assert.doesNotMatch(workflow, /SELECT \\(SELECT COUNT\\(\\*\\) FROM clients\\)/);
+  assert.ok(!workflow.includes("SELECT (SELECT COUNT(*) FROM clients)"));
   assert.match(workflow, /9999-12-31 23:59:59/);
   assert.match(workflow, /offset=not-a-number/);
   assert.doesNotMatch(workflow, /offset=50001/);
