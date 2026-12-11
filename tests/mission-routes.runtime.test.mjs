@@ -19,7 +19,7 @@ async function tokenHash(token) {
 async function seedUser({ id, role, organizationId }) {
   const token = `mission-runtime-${id}-session-token`;
   await env.DB.prepare(
-    "INSERT INTO users (id, role, email, first_name, last_name, status) VALUES (?, ?, ?, 'Runtime', 'Fixture', 'active')"
+    "INSERT INTO users (id, role, email, first_name, last_name, password_hash, status) VALUES (?, ?, ?, 'Runtime', 'Fixture', 'test-only-password-hash', 'active')"
   ).bind(id, role, `${id}@example.invalid`).run();
   await env.DB.prepare(
     "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
@@ -40,7 +40,7 @@ async function apiRequest(path, { token, organizationId, method = "GET" }) {
   }), env, { waitUntil() {} });
 }
 
-async function seedMission({ suffix, organizationId, clientId, providerId }) {
+async function seedMission({ suffix, organizationId, clientId, providerId, linkedByUserId }) {
   await env.DB.prepare(
     "INSERT INTO clients (id, user_id) VALUES (?, ?)"
   ).bind(clientId, clientId).run();
@@ -59,8 +59,8 @@ async function seedMission({ suffix, organizationId, clientId, providerId }) {
     ["intervenant", providerId]
   ]) {
     await env.DB.prepare(
-      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status) VALUES (?, ?, ?, ?, 'active')"
-    ).bind(`link-${suffix}-${type}`, organizationId, type, id).run();
+      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status, linked_by_user_id) VALUES (?, ?, ?, ?, 'active', ?)"
+    ).bind(`link-${suffix}-${type}`, organizationId, type, id, linkedByUserId).run();
   }
 }
 
@@ -68,45 +68,17 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
   let tokens;
 
   beforeAll(async () => {
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-      first_name TEXT, last_name TEXT, phone TEXT, status TEXT NOT NULL,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
-      expires_at TEXT NOT NULL
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organizations (
-      id TEXT PRIMARY KEY, display_name TEXT NOT NULL, created_by_user_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active'
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_memberships (
-      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
-      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_resource_links (
-      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL,
-      resource_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS clients (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS intervenants (
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS prestations (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1
-    )`).run();
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS missions (
-      id TEXT PRIMARY KEY, status TEXT NOT NULL, start_at TEXT, end_at TEXT,
-      prestation_id TEXT NOT NULL, client_id TEXT NOT NULL, intervenant_id TEXT
-    )`).run();
+    // Real canonical migrations are applied by the Vitest setup file before fixtures.
+    for (const organizationId of ["org-a", "org-b"]) {
+      await env.DB.prepare(
+        "INSERT INTO users (id, role, email, first_name, last_name, password_hash, status) VALUES (?, 'OWNER', ?, 'Runtime', 'Owner', 'test-only-password-hash', 'active')"
+      ).bind(`owner-${organizationId}`, `owner-${organizationId}@example.invalid`).run();
+    }
 
     for (const [id, label] of [["org-a", "Organisation A"], ["org-b", "Organisation B"]]) {
       await env.DB.prepare(
-        "INSERT INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, 'fixture', 'active')"
-      ).bind(id, label).run();
+        "INSERT INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
+      ).bind(id, label, `owner-${id}`).run();
     }
 
     tokens = {};
@@ -125,23 +97,25 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       suffix: "a",
       organizationId: "org-a",
       clientId: "client-a",
-      providerId: "provider-a"
+      providerId: "provider-a",
+      linkedByUserId: "owner-org-a"
     });
     await seedMission({
       suffix: "b",
       organizationId: "org-b",
       clientId: "client-b",
-      providerId: "provider-b"
+      providerId: "provider-b",
+      linkedByUserId: "owner-org-b"
     });
 
     // A second active client/provider identity in org A must not inherit mission A.
     await env.DB.prepare("INSERT INTO clients (id, user_id) VALUES ('other-client-a', 'other-client-a')").run();
     await env.DB.prepare("INSERT INTO intervenants (id, user_id) VALUES ('other-provider-a', 'other-provider-a')").run();
     await env.DB.prepare(
-      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status) VALUES ('link-other-client-a', 'org-a', 'client', 'other-client-a', 'active')"
+      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status, linked_by_user_id) VALUES ('link-other-client-a', 'org-a', 'client', 'other-client-a', 'active', 'owner-org-a')"
     ).run();
     await env.DB.prepare(
-      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status) VALUES ('link-other-provider-a', 'org-a', 'intervenant', 'other-provider-a', 'active')"
+      "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, status, linked_by_user_id) VALUES ('link-other-provider-a', 'org-a', 'intervenant', 'other-provider-a', 'active', 'owner-org-a')"
     ).run();
   });
 
