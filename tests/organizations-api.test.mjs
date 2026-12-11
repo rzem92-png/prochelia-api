@@ -60,7 +60,7 @@ test("GET organizations requires an active session and returns only active membe
   assert.deepEqual(db.calls.find(x=>x.kind==="all").values,["user-owner"]);
 });
 
-test("POST organizations atomically creates the first organization and OWNER membership", async () => {
+test("POST organizations atomically creates an organization with a unique ID and OWNER membership", async () => {
   const db=fakeDb({user:sessionUser,count:0});
   const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
     method:"POST",headers:{cookie,"content-type":"application/json"},
@@ -69,7 +69,7 @@ test("POST organizations atomically creates the first organization and OWNER mem
   assert.equal(response.status,201);
   const body=await response.json();
   assert.equal(body.organization.membership_role,"OWNER");
-  assert.equal(body.organization.id,"belybuz-initial-organization");
+  assert.match(body.organization.id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   const batch=db.calls.find(x=>x.kind==="batch");
   assert.ok(batch);
   assert.equal(batch.statements.length,2);
@@ -91,15 +91,20 @@ test("POST organizations rejects a later platform manager", async () => {
   assert.equal(db.calls.some(x=>x.kind==="batch"),false);
 });
 
-test("POST organizations rejects a second bootstrap", async () => {
+test("POST organizations permits a second independent organization for the initial platform manager", async () => {
   const db=fakeDb({user:sessionUser,count:1});
   const response=await worker.fetch(new Request("https://api.example.test/api/organizations",{
     method:"POST",headers:{cookie,"content-type":"application/json"},
     body:JSON.stringify({display_name:"Another organization"})
   }),{DB:db});
-  assert.equal(response.status,409);
-  assert.equal((await response.json()).error,"INITIAL_ORGANIZATION_ALREADY_EXISTS");
-  assert.equal(db.calls.some(x=>x.kind==="batch"),false);
+  assert.equal(response.status,201);
+  const body=await response.json();
+  assert.equal(body.created,true);
+  assert.match(body.organization.id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  const batch=db.calls.find(x=>x.kind==="batch");
+  assert.ok(batch);
+  assert.equal(batch.statements.length,2);
+  assert.equal(db.calls.some(x=>x.sql?.includes("COUNT(*) AS total FROM organizations")),false);
 });
 
 test("POST organizations fails closed when migration 0023 tables are absent", async () => {
