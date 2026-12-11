@@ -200,21 +200,29 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(Number(complaintCount?.count || 0)).toBe(0);
   });
 
-  it("fails closed for organization FINANCE until every finance query is tenant-scoped", async () => {
-    const financeToken = await seedUser({
-      id: "finance-tenant-guard",
-      role: "FINANCE",
-      organizationId: "org-a"
-    });
-    const response = await apiRequest("/api/finance/dashboard", {
-      token: financeToken,
-      organizationId: "org-a"
-    });
-    expect(response.status).toBe(503);
-    const body = await response.json();
-    expect(body.error).toBe("FINANCE_TENANT_SCOPE_REQUIRED");
-    expect(body.write_enabled).toBe(false);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+  it("fails closed for every organization-facing finance role until all finance queries are tenant-scoped", async () => {
+    for (const [id, role, membershipRole] of [
+      ["finance-tenant-guard", "FINANCE", "FINANCE"],
+      ["manager-finance-guard", "GERANTE", "MANAGER"],
+      ["company-finance-guard", "COMPANY", "MANAGER"],
+      ["societe-finance-guard", "SOCIETE", "MANAGER"]
+    ]) {
+      const token = await seedUser({
+        id,
+        role,
+        organizationId: "org-a",
+        membershipRole
+      });
+      const response = await apiRequest("/api/finance/dashboard", {
+        token,
+        organizationId: "org-a"
+      });
+      expect(response.status, role).toBe(503);
+      const body = await response.json();
+      expect(body.error, role).toBe("FINANCE_TENANT_SCOPE_REQUIRED");
+      expect(body.write_enabled, role).toBe(false);
+      expect(response.headers.get("cache-control"), role).toBe("no-store");
+    }
   });
 
   it("denies SUPPORT from finance workspace without an explicit finance permission", async () => {
