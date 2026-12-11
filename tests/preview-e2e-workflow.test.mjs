@@ -18,6 +18,7 @@ test("Preview E2E pins its own D1, Worker and Pages deployment", () => {
   assert.match(workflow, /PAGES_PREVIEW_URL: https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(workflow, /prochelia-api-preview/);
   assert.match(workflow, /3846562300e97a1816b2aa7e317448449270c2bc/);
+  assert.match(workflow, /--arg commit "3846562300e97a1816b2aa7e317448449270c2bc"/);
   assert.doesNotMatch(workflow, /PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
 
