@@ -211,6 +211,10 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       token: tokens["client-a"], organizationId: "org-a"
     });
     expect(clientLinkRevoked.status).toBe(404);
+    const clientListAfterRevocation = await apiRequest("/api/missions", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect((await clientListAfterRevocation.json()).items.map((item) => item.id)).not.toContain("mission-a");
     await env.DB.prepare(
       "UPDATE organization_resource_links SET status = 'active' WHERE organization_id = 'org-a' AND resource_type = 'client' AND resource_id = 'client-a'"
     ).run();
@@ -222,6 +226,10 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       token: tokens["client-a"], organizationId: "org-a"
     });
     expect(providerLinkRevoked.status).toBe(404);
+    const providerListAfterRevocation = await apiRequest("/api/missions", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect((await providerListAfterRevocation.json()).items.map((item) => item.id)).not.toContain("mission-a");
     await env.DB.prepare(
       "UPDATE organization_resource_links SET status = 'active' WHERE organization_id = 'org-a' AND resource_type = 'intervenant' AND resource_id = 'provider-a'"
     ).run();
