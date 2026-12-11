@@ -180,20 +180,48 @@ jobs:
             [prefix+'manager-session',managerId,hash(managerToken)],
             [prefix+'client-session',clientUsers[0].id,hash(clientToken)]
           ].map(x=>'('+[...x.map(q),"datetime('now','+2 hours')"].join(',')+')').join(',\n');
+          const organizationId = prefix + 'organization';
+          const organizationValues = '(' + [
+            q(organizationId), 'NULL', q('Synthetic E2E organization'), q('FR'),
+            q('active'), q(managerId)
+          ].join(',') + ')';
+          const membershipValues = '(' + [
+            q(prefix+'manager-membership'), q(organizationId), q(managerId),
+            q('OWNER'), q('active'), q(managerId), 'CURRENT_TIMESTAMP'
+          ].join(',') + ')';
+          const resourceLinkValues = [
+            ...clientUsers.map((u,i) => [
+              q(prefix+'link-client-'+String(i).padStart(3,'0')), q(organizationId), q('client'),
+              q(prefix+'client-'+String(i).padStart(3,'0')), q('active'), q(managerId)
+            ]),
+            [
+              q(prefix+'link-intervenant'), q(organizationId), q('intervenant'),
+              q(prefix+'intervenant'), q('active'), q(managerId)
+            ]
+          ].map(values => '(' + values.join(',') + ')').join(',\\n');
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
+            'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id) VALUES',
+            organizationValues + ';',
+            'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,activated_at) VALUES',
+            membershipValues + ';',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at) VALUES',
             clientValues + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+');',
+            'INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES',
+            resourceLinkValues + ';',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
           ].join('\n');
           const cleanup = [
             `DELETE FROM sessions WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_resource_links WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_memberships WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM clients WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organizations WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM users WHERE id LIKE ${q(prefix+'%')};`
           ].join('\n');
           const seedPath = process.env.RUNNER_TEMP + '/preview-e2e-seed.sql';
