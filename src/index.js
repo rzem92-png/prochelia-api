@@ -784,6 +784,44 @@ export async function consumeMissionSecurityCode(env, securityId, purpose, expec
   return Number(result?.meta?.changes || 0) === 1;
 }
 
+export async function recordMissionSecurityFailure(env, securityId, purpose, actorUserId, deviceId) {
+  if (!env?.DB?.batch || !securityId || !['ARRIVAL','END'].includes(purpose) || !actorUserId || !deviceId) {
+    throw new Error('MISSION_SECURITY_FAILURE_INPUT_INVALID');
+  }
+  const lockedUntil = new Date(Date.now() + SECURITY_LOCK_SECONDS * 1000).toISOString();
+  // D1 batch is transactional: the failed attempt and threshold-based lock
+  // are committed together, so concurrent requests cannot split the count
+  // and lock into independently racing writes.
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO mission_security_attempts
+       (id,security_id,purpose,actor_user_id,device_id,result,reason)
+       VALUES (?,?,?,?,?,'FAIL','CODE_MISMATCH')`
+    ).bind(crypto.randomUUID(), securityId, purpose, actorUserId, deviceId),
+    env.DB.prepare(
+      `UPDATE mission_security
+          SET locked_until = CASE
+            WHEN (SELECT COUNT(*) FROM mission_security_attempts
+                   WHERE security_id=? AND purpose=? AND result='FAIL'
+                     AND created_at >= datetime('now','-15 minutes')) >= ?
+            THEN CASE
+              WHEN locked_until IS NULL OR julianday(locked_until) <= julianday('now')
+              THEN ? ELSE locked_until END
+            ELSE locked_until
+          END,
+          updated_at=CURRENT_TIMESTAMP
+        WHERE id=?`
+    ).bind(securityId, purpose, SECURITY_MAX_ATTEMPTS, lockedUntil, securityId)
+  ]);
+  const attempts = await env.DB.prepare(
+    `SELECT COUNT(*) AS total FROM mission_security_attempts
+      WHERE security_id=? AND purpose=? AND result='FAIL'
+        AND created_at >= datetime('now','-15 minutes')`
+  ).bind(securityId, purpose).first();
+  const count = Number(attempts?.total || 0);
+  return { count, locked: count >= SECURITY_MAX_ATTEMPTS, locked_until: lockedUntil };
+}
+
 async function securityVerifyCode(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
@@ -822,19 +860,16 @@ async function securityVerifyCode(request, env) {
   if(purpose==='ARRIVAL' && sec.status !== 'prepared') return json({ok:false,error:'MISSION_NOT_READY_FOR_ARRIVAL',version:VERSION},409);
   if(!expires||expires<=now) return json({ok:false,error:'SECURITY_CODE_EXPIRED',version:VERSION},410);
   const expected=await sha256Base64url(code), ok=expected===stored;
-  await env.DB.prepare(`INSERT INTO mission_security_attempts (id,security_id,purpose,actor_user_id,device_id,result,reason) VALUES (?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),sec.id,purpose,auth.user.id,device,ok?'SUCCESS':'FAIL',ok?'CODE_MATCH':'CODE_MISMATCH').run();
   if(!ok){
-    const attempts=await env.DB.prepare(`SELECT COUNT(*) AS total FROM mission_security_attempts WHERE security_id=? AND purpose=? AND result='FAIL' AND created_at >= datetime('now','-15 minutes')`).bind(sec.id,purpose).first();
-    const count=Number(attempts?.total||0);
-    if(count>=SECURITY_MAX_ATTEMPTS){
-      const locked=new Date(Date.now()+SECURITY_LOCK_SECONDS*1000).toISOString();
-      await env.DB.prepare('UPDATE mission_security SET locked_until=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(locked,sec.id).run();
-      await securityAudit(env,'SECURITY_CODE_LOCK',missionId,auth.user.id,auth.user.role,'BLOCKED',{purpose,attempts:count});
-      return json({ok:false,error:'SECURITY_TOO_MANY_ATTEMPTS',version:VERSION,locked_until:locked},423);
+    const failure = await recordMissionSecurityFailure(env, sec.id, purpose, auth.user.id, device);
+    if(failure.locked){
+      await securityAudit(env,'SECURITY_CODE_LOCK',missionId,auth.user.id,auth.user.role,'BLOCKED',{purpose,attempts:failure.count});
+      return json({ok:false,error:'SECURITY_TOO_MANY_ATTEMPTS',version:VERSION,locked_until:failure.locked_until},423);
     }
-    await securityAudit(env,'SECURITY_CODE_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose,attempts:count});
-    return json({ok:false,error:'SECURITY_CODE_INVALID',version:VERSION,remaining_attempts:Math.max(0,SECURITY_MAX_ATTEMPTS-count)},401);
+    await securityAudit(env,'SECURITY_CODE_FAILED',missionId,auth.user.id,auth.user.role,'DENIED',{purpose,attempts:failure.count});
+    return json({ok:false,error:'SECURITY_CODE_INVALID',version:VERSION,remaining_attempts:Math.max(0,SECURITY_MAX_ATTEMPTS-failure.count)},401);
   }
+  await env.DB.prepare(`INSERT INTO mission_security_attempts (id,security_id,purpose,actor_user_id,device_id,result,reason) VALUES (?,?,?,?,?,'SUCCESS','CODE_MATCH')`).bind(crypto.randomUUID(),sec.id,purpose,auth.user.id,device).run();
   const consumed = await consumeMissionSecurityCode(env, sec.id, purpose, expected);
   if (!consumed) {
     await securityAudit(env,'SECURITY_CODE_CONSUMPTION_CONFLICT',missionId,auth.user.id,auth.user.role,'DENIED',{purpose});
