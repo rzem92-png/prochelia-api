@@ -1558,7 +1558,7 @@ async function handleBase(request, env) {
     return json({ ok: false, error: 'AUTHENTICATED_VALIDATION_REQUIRED', version: VERSION, write_enabled: false }, 403);
   }
 
-  const missionDetailMatch = url.pathname.match(/^\\/api\\/missions\\/([A-Za-z0-9_-]{1,128})$/);
+  const missionDetailMatch = url.pathname.match(/^\/api\/missions\/([A-Za-z0-9_-]{1,128})$/);
   if (missionDetailMatch) {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
     return missionDetail(request, env, missionDetailMatch[1]);
