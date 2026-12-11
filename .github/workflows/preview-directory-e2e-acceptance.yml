@@ -252,7 +252,10 @@ jobs:
           const clientOffset = Number(process.env.E2E_CLIENT_OFFSET);
           const providerOffset = Number(process.env.E2E_INTERVENANT_OFFSET);
           async function request(path, token) {
-            const headers = { accept: 'application/json' };
+            const headers = {
+              accept: 'application/json',
+              'x-belybuz-organization-id': prefix + 'organization'
+            };
             if (token) headers.cookie = 'prochelia_session=' + token;
             return fetch(base + path, { headers, redirect: 'manual' });
           }
