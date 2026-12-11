@@ -200,6 +200,41 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(Number(complaintCount?.count || 0)).toBe(0);
   });
 
+  it("fails closed for organization FINANCE until every finance query is tenant-scoped", async () => {
+    const financeToken = await seedUser({
+      id: "finance-tenant-guard",
+      role: "FINANCE",
+      organizationId: "org-a"
+    });
+    const response = await apiRequest("/api/finance/dashboard", {
+      token: financeToken,
+      organizationId: "org-a"
+    });
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe("FINANCE_TENANT_SCOPE_REQUIRED");
+    expect(body.write_enabled).toBe(false);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("denies SUPPORT from finance workspace without an explicit finance permission", async () => {
+    const supportToken = await seedUser({
+      id: "support-finance-guard",
+      role: "SUPPORT",
+      organizationId: "org-a"
+    });
+    const storedUser = await env.DB.prepare(
+      "SELECT role FROM users WHERE id = 'support-finance-guard'"
+    ).first();
+    expect(storedUser?.role).toBe("SUPPORT");
+    const response = await apiRequest("/api/finance/dashboard", {
+      token: supportToken,
+      organizationId: "org-a"
+    });
+    const body = await response.json();
+    expect({status:response.status,error:body.error}).toEqual({status:403,error:"FORBIDDEN"});
+  });
+
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
     await expect(
       env.DB.prepare(
