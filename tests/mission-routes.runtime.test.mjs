@@ -168,6 +168,23 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(financeDenied.status).toBe(403);
   });
 
+  it("fails closed for organization FINANCE until every finance query is tenant-scoped", async () => {
+    const financeToken = await seedUser({
+      id: "finance-tenant-guard",
+      role: "FINANCE",
+      organizationId: "org-a"
+    });
+    const response = await apiRequest("/api/finance/dashboard", {
+      token: financeToken,
+      organizationId: "org-a"
+    });
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe("FINANCE_TENANT_SCOPE_REQUIRED");
+    expect(body.write_enabled).toBe(false);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
     await expect(
       env.DB.prepare(
