@@ -352,6 +352,7 @@ test("Finance routes use authenticated tenant policy instead of an unconditional
   assert.match(authPolicy, /role === 'SUPPORT'[\s\S]*?FORBIDDEN/);
   assert.match(authPolicy, /role === 'FINANCE'[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
   assert.match(authPolicy, /role === 'GERANTE'[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
+  assert.match(authPolicy, /\['FINANCE','GERANTE','SOCIETE','COMPANY'\]\.includes\(role\)[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
   assert.match(authPolicy, /financeWorkspaceSchemaReady\(env\)/);
 });
 
