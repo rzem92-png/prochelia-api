@@ -2975,11 +2975,12 @@ async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   const role = String(auth.user.role || '').toUpperCase();
-  // FINANCE is an organization-level role in the tenant RBAC model. The legacy
-  // finance workspace still reads global transaction/ledger/payout tables for
-  // this role, so deny it until every query is constrained by active tenant
-  // membership and resource links. Never silently grant platform-wide finance.
-  if (role === 'FINANCE') return { response: json({
+  // GERANTE and FINANCE are organization-facing roles. The legacy workspace
+  // still reads global transaction/ledger/payout tables for these roles, so
+  // deny them until every query is constrained by an active tenant membership
+  // and explicit resource links. Only ADMIN is the separately governed
+  // platform-wide finance operator in this legacy route.
+  if (role === 'FINANCE' || role === 'GERANTE') return { response: json({
     ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,
     write_enabled:false,
     message:'L’accès Finance organisation reste suspendu jusqu’au filtrage de toutes les données par organisation active.'
