@@ -1557,7 +1557,7 @@ async function handleBase(request, env) {
     // Fail closed until validation is bound to the authenticated actor and
     // ownership/participation checks. Otherwise this endpoint can be used as
     // an unauthenticated oracle for client, provider and service IDs.
-    return json({ ok: false, error: 'AUTHENTICATED_VALIDATION_REQUIRED', version: VERSION, write_enabled: false }, 403);
+    return json({ ok: false, error: 'AUTHENTICATED_VALIDATION_REQUIRED', version: VERSION, write_enabled: false }, 403, {'cache-control':'no-store'});
   }
 
   const missionDetailMatch = url.pathname.match(/^\/api\/missions\/([A-Za-z0-9_-]{1,128})$/);
