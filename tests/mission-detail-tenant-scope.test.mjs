@@ -172,3 +172,29 @@ test("mission detail uses the real membership permission resolver before queryin
   assert.equal(financeQueries.length,1);
   assert.match(financeQueries[0].sql,/organization_memberships/);
 });
+
+
+test("mission detail refuses revoked membership and inactive organization before mission reads",async()=>{
+  const {resolveTenantContext}=await import("../src/tenant-context.js");
+  for(const unavailableMembership of [null,null]){
+    const queries=[];
+    const db={
+      prepare(sql){
+        return {bind(...values){return {async first(){
+          queries.push({sql,values});
+          return unavailableMembership;
+        }};}};
+      }
+    };
+    const response=await missionDetail(
+      request(),{DB:db},"mission-1",
+      async()=>({user}),
+      resolveTenantContext
+    );
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED");
+    assert.equal(queries.length,1);
+    assert.match(queries[0].sql,/om.status = 'active'/);
+    assert.match(queries[0].sql,/o.status = 'active'/);
+  }
+});
