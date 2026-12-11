@@ -55,6 +55,9 @@ assert db.execute(
     "SELECT COUNT(*) FROM brand_identity WHERE brand_key='PROCHELIA'"
 ).fetchone()[0] == 0, "legacy brand identity must not be seeded into the BELYBUZ Preview"
 
+integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+assert integrity == "ok", f"Canonical migration SQLite integrity_check failed: {integrity}"
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Canonical migration chain creates foreign-key violations: {violations[:10]}"
 
