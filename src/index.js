@@ -3374,12 +3374,6 @@ async function organizationsRoute(request, env) {
 async function handle(request,env){
   try {
     const url=new URL(request.url);
-    // Finance remains unavailable until every read/write/export path is tenant-scoped
-    // and backed by a verified organization membership. Fail closed before auth helpers,
-    // D1 schema checks, aggregation, or mutation handlers can touch financial data.
-    if (url.pathname === '/api/finance' || url.pathname.startsWith('/api/finance/')) {
-      return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
-    }
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     // Cyber Shield is opt-in and inert unless CYBER_SHIELD_ENABLED=true.
     // When enabled, enforce the trusted Cloudflare edge IP digest before route dispatch.
@@ -3917,11 +3911,6 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
-    // Finance must fail closed before origin checks and the persistent rate limiter:
-    // those outer middleware paths can touch D1 before the inner handler is reached.
-    if (preflightPath === '/api/finance' || preflightPath.startsWith('/api/finance/')) {
-      return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
-    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
