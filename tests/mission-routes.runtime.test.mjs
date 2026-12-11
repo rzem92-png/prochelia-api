@@ -223,12 +223,16 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       role: "SUPPORT",
       organizationId: "org-a"
     });
+    const storedUser = await env.DB.prepare(
+      "SELECT role FROM users WHERE id = 'support-finance-guard'"
+    ).first();
+    expect(storedUser?.role).toBe("SUPPORT");
     const response = await apiRequest("/api/finance/dashboard", {
       token: supportToken,
       organizationId: "org-a"
     });
-    expect(response.status).toBe(403);
-    expect((await response.json()).error).toBe("FORBIDDEN");
+    const body = await response.json();
+    expect({status:response.status,error:body.error}).toEqual({status:403,error:"FORBIDDEN"});
   });
 
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
