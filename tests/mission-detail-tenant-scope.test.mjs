@@ -198,3 +198,27 @@ test("mission detail refuses revoked membership and inactive organization before
     assert.match(queries[0].sql,/o.status = 'active'/);
   }
 });
+
+
+test("mission detail response is no-store and exposes only the approved read-only fields",async()=>{
+  const db=fakeDb({
+    id:"mission-safe-1",
+    status:"accepted",
+    start_at:"2026-12-12T10:00:00Z",
+    end_at:"2026-12-12T11:00:00Z",
+    prestation_name:"Aide à domicile"
+  });
+  const response=await missionDetail(
+    request(),{DB:db},"mission-safe-1",
+    async()=>({user}),
+    async()=>({ok:true,tenant:{organization_id:"org-a",role:"OWNER"}})
+  );
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  const body=await response.json();
+  assert.deepEqual(Object.keys(body).sort(),["item","ok","read_only","version"].sort());
+  assert.deepEqual(Object.keys(body.item).sort(),["end_at","id","prestation_name","start_at","status"].sort());
+  assert.equal(body.read_only,true);
+  assert.match(db.calls[0].sql,/SELECT m\.id, m\.status, m\.start_at, m\.end_at, p\.name AS prestation_name/);
+  assert.doesNotMatch(db.calls[0].sql,/address|phone|email|bank|amount|payment|internal_note/i);
+});
