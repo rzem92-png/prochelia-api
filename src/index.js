@@ -1707,11 +1707,11 @@ async function copilotRecommend(env, input) {
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
 }
 
-export function canCreateOperationalCase(role) {
-  // Until operational cases carry a verified organization scope and each
-  // referenced resource is checked against that organization, only the
-  // platform-level manager may create a global operational case.
-  return String(role || '').toLowerCase() === 'gerante';
+export function canCreateOperationalCase(_role) {
+  // No global operational-case write is safe until case, mission, client,
+  // provider and company references are resolved inside one verified tenant.
+  // Platform role alone is not a substitute for resource ownership checks.
+  return false;
 }
 
 async function createOperationalCase(request, env) {
@@ -1723,7 +1723,7 @@ async function createOperationalCase(request, env) {
       error:'TENANT_SCOPE_REQUIRED',
       version:VERSION,
       write_enabled:false,
-      message:'La création de dossiers opérationnels pour les organisations reste suspendue jusqu’à la vérification du périmètre organisationnel et des ressources associées.'
+      message:'La création et l’approbation des dossiers opérationnels restent suspendues jusqu’à la vérification du périmètre organisationnel et de chaque ressource associée.'
     },503,{'cache-control':'no-store'});
   }
   const body=await readJson(request)||{};
@@ -1857,6 +1857,13 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
 
 async function approveOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return json({
+    ok:false,
+    error:'TENANT_SCOPE_REQUIRED',
+    version:VERSION,
+    write_enabled:false,
+    message:'L’approbation et l’exécution des dossiers restent suspendues jusqu’à la vérification du périmètre organisationnel et de chaque ressource associée.'
+  },503,{'cache-control':'no-store'});
   const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
   return json({...result,version:VERSION},result.ok?200:409);
