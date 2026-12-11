@@ -45,7 +45,9 @@ test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", ()
 
 
 test("Preview directory acceptance exercises the deployed Worker and deterministic synthetic ordering", () => {
-  assert.match(workflow, /https:\/\/prochelia-api-preview\.rzem92\.workers\.dev/);
+  assert.match(workflow, /const base = process\.env\.PAGES_PREVIEW_URL/);
+  assert.match(workflow, /83a36d32\.prochelia\.pages\.dev/);
+  assert.doesNotMatch(workflow, /const base = 'https:\/\/prochelia-api-preview\.rzem92\.workers\.dev'/);
   assert.match(workflow, /created_at,updated_at/);
   assert.match(workflow, /9999-12-31 23:59:59/);
   assert.match(workflow, /offset=not-a-number/);
