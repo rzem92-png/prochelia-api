@@ -419,7 +419,8 @@ jobs:
               "trg_payment_wallet_ledger_no_update",
               "trg_payment_wallet_ledger_no_delete",
               "trg_cyber_security_events_no_update",
-              "trg_cyber_security_events_no_delete','trg_cyber_security_events_no_replace",
+              "trg_cyber_security_events_no_delete",
+              "trg_cyber_security_events_no_replace",
           ])
           actual_triggers=sorted(row["name"] for row in objects if row["type"] == "trigger")
           expected_indexes=sorted([
