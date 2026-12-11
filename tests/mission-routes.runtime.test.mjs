@@ -217,6 +217,20 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("denies SUPPORT from finance workspace without an explicit finance permission", async () => {
+    const supportToken = await seedUser({
+      id: "support-finance-guard",
+      role: "SUPPORT",
+      organizationId: "org-a"
+    });
+    const response = await apiRequest("/api/finance/dashboard", {
+      token: supportToken,
+      organizationId: "org-a"
+    });
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toBe("FORBIDDEN");
+  });
+
   it("enforces canonical foreign keys for business records and tenant resource links", async () => {
     await expect(
       env.DB.prepare(
