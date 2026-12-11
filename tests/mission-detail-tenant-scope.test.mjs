@@ -66,3 +66,47 @@ test("mission detail rejects unsafe identifiers and denied tenant permissions",a
   assert.equal((await denied.json()).error,"ORGANIZATION_PERMISSION_DENIED");
   assert.equal(db.calls.length,0);
 });
+
+
+test("mission detail RBAC allows SUPPORT, OWNER and MANAGER only inside the active organization",async()=>{
+  const row={id:"mission-1",status:"accepted",start_at:"2026-12-12T10:00:00Z",end_at:null,prestation_name:"Aide à domicile"};
+  for(const role of ["SUPPORT","OWNER","MANAGER"]){
+    const db=fakeDb(row);
+    const response=await missionDetail(
+      request(),{DB:db},"mission-1",
+      async()=>({user}),
+      async()=>({ok:true,tenant:{organization_id:"org-a",role}})
+    );
+    assert.equal(response.status,200,role);
+    assert.equal((await response.json()).item.id,"mission-1",role);
+    assert.equal(db.calls.length,1,role);
+    assert.deepEqual(db.calls[0].values,["org-a","mission-1",role,"user-client",role,"user-client"]);
+    assert.match(db.calls[0].sql,/mission_link\.status = 'active'/);
+    assert.match(db.calls[0].sql,/client_link\.status = 'active'/);
+    assert.match(db.calls[0].sql,/provider_link\.status = 'active'/);
+  }
+});
+
+test("mission detail denies FINANCE before mission data access",async()=>{
+  const db=fakeDb({id:"mission-1"});
+  const response=await missionDetail(
+    request(),{DB:db},"mission-1",
+    async()=>({user}),
+    async()=>({ok:false,status:403,error:"ORGANIZATION_PERMISSION_DENIED"})
+  );
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"ORGANIZATION_PERMISSION_DENIED");
+  assert.equal(db.calls.length,0);
+});
+
+test("mission detail returns the same generic 404 for another organization's mission and a missing identifier",async()=>{
+  const db=fakeDb(null);
+  const response=await missionDetail(
+    request(),{DB:db},"mission-from-org-b",
+    async()=>({user}),
+    async()=>({ok:true,tenant:{organization_id:"org-a",role:"OWNER"}})
+  );
+  assert.equal(response.status,404);
+  assert.equal((await response.json()).error,"MISSION_NOT_FOUND");
+  assert.deepEqual(db.calls[0].values,["org-a","mission-from-org-b","OWNER","user-client","OWNER","user-client"]);
+});
