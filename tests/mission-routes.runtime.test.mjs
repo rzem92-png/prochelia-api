@@ -16,7 +16,7 @@ async function tokenHash(token) {
   return base64url(new Uint8Array(digest));
 }
 
-async function seedUser({ id, role, organizationId }) {
+async function seedUser({ id, role, organizationId, membershipRole = role }) {
   const token = `mission-runtime-${id}-session-token`;
   await env.DB.prepare(
     "INSERT INTO users (id, role, email, first_name, last_name, password_hash, status) VALUES (?, ?, ?, 'Runtime', 'Fixture', 'test-only-password-hash', 'active')"
@@ -26,7 +26,7 @@ async function seedUser({ id, role, organizationId }) {
   ).bind(`session-${id}`, id, await tokenHash(token)).run();
   await env.DB.prepare(
     "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, ?, 'active')"
-  ).bind(`membership-${id}-${organizationId}`, organizationId, id, role).run();
+  ).bind(`membership-${id}-${organizationId}`, organizationId, id, membershipRole).run();
   return token;
 }
 
@@ -106,7 +106,10 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
       ["client-b", "CLIENT", "org-b"],
       ["provider-b", "PROVIDER", "org-b"]
     ]) {
-      tokens[id] = await seedUser({ id, role, organizationId });
+      tokens[id] = await seedUser({
+        id, role, organizationId,
+        membershipRole: role === "client" ? "CLIENT" : role
+      });
     }
 
     await seedMission({
