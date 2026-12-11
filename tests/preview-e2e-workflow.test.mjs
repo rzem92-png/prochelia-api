@@ -33,6 +33,14 @@ test("Pages binding mismatch diagnostics expose only non-secret deployment metad
   assert.doesNotMatch(block, /CLOUDFLARE_API_TOKEN|Authorization|Bearer/);
 });
 
+test("Preview E2E synthetic fixtures establish active tenant membership and resource links", () => {
+  assert.match(workflow, /INSERT INTO organizations \\(id,legal_name,display_name,country_code,status,created_by_user_id\\) VALUES/);
+  assert.match(workflow, /INSERT INTO organization_memberships \\(id,organization_id,user_id,role,status,invited_by_user_id,activated_at\\) VALUES/);
+  assert.match(workflow, /q\\('OWNER'\\), q\\('active'\\), q\\(managerId\\)/);
+  assert.match(workflow, /INSERT INTO organization_resource_links \\(id,organization_id,resource_type,resource_id,status,linked_by_user_id\\) VALUES/);
+  assert.match(workflow, /resourceLinkValues/);
+});
+
 test("Preview E2E synthetic users provide every required users field, including password_hash", () => {
   assert.match(workflow, /INSERT INTO users \(id,role,email,first_name,last_name,status,password_hash\) VALUES/);
   assert.match(workflow, /q\('active'\),q\(hash\(randomBytes\(48\)\.toString\('base64url'\)\)\)/);
@@ -41,6 +49,9 @@ test("Preview E2E synthetic users provide every required users field, including 
 test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", () => {
   assert.match(workflow, /Generate synthetic test fixtures and guaranteed cleanup SQL/);
   assert.match(workflow, /Always remove synthetic Preview fixtures and verify cleanup/);
+  assert.match(workflow, /DELETE FROM organization_resource_links/);
+  assert.match(workflow, /DELETE FROM organization_memberships/);
+  assert.match(workflow, /DELETE FROM organizations/);
   assert.match(workflow, /all synthetic Preview test rows and sessions removed/);
 });
 
