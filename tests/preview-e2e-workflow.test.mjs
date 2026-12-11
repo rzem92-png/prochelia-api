@@ -44,7 +44,7 @@ test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", ()
 });
 
 
-test("Preview directory acceptance exercises the deployed Worker and deterministic synthetic ordering", () => {
+test("Preview directory acceptance exercises the Pages BFF to Worker path and deterministic synthetic ordering", () => {
   assert.match(workflow, /const base = process\.env\.PAGES_PREVIEW_URL/);
   assert.match(workflow, /83a36d32\.prochelia\.pages\.dev/);
   assert.doesNotMatch(workflow, /const base = 'https:\/\/prochelia-api-preview\.rzem92\.workers\.dev'/);
