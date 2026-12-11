@@ -174,15 +174,31 @@ test("mission detail uses the real membership permission resolver before queryin
 });
 
 
-test("mission detail refuses revoked membership and inactive organization before mission reads",async()=>{
+test("mission detail fails closed for revoked membership and inactive organization as separate states",async()=>{
   const {resolveTenantContext}=await import("../src/tenant-context.js");
-  for(const unavailableMembership of [null,null]){
+  const scenarios=[
+    {name:"revoked membership",membershipStatus:"revoked",organizationStatus:"active"},
+    {name:"inactive organization",membershipStatus:"active",organizationStatus:"suspended"}
+  ];
+  for(const scenario of scenarios){
     const queries=[];
     const db={
       prepare(sql){
         return {bind(...values){return {async first(){
           queries.push({sql,values});
-          return unavailableMembership;
+          // Model the rows that the real SQL filters must exclude.
+          assert.match(sql,/om\.status = 'active'/,scenario.name);
+          assert.match(sql,/o\.status = 'active'/,scenario.name);
+          const candidate={
+            membership_id:"membership-a",
+            organization_id:"org-a",
+            organization_role:"OWNER",
+            membership_status:scenario.membershipStatus,
+            organization_status:scenario.organizationStatus
+          };
+          return candidate.membership_status==="active" && candidate.organization_status==="active"
+            ? candidate
+            : null;
         }};}};
       }
     };
@@ -191,11 +207,10 @@ test("mission detail refuses revoked membership and inactive organization before
       async()=>({user}),
       resolveTenantContext
     );
-    assert.equal(response.status,403);
-    assert.equal((await response.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED");
-    assert.equal(queries.length,1);
-    assert.match(queries[0].sql,/om.status = 'active'/);
-    assert.match(queries[0].sql,/o.status = 'active'/);
+    assert.equal(response.status,403,scenario.name);
+    assert.equal((await response.json()).error,"ORGANIZATION_MEMBERSHIP_REQUIRED",scenario.name);
+    assert.equal(queries.length,1,scenario.name);
+    assert.deepEqual(queries[0].values,["user-client","org-a"],scenario.name);
   }
 });
 
