@@ -243,6 +243,30 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(createPayload.write_enabled).toBe(false);
     expect(createResponse.headers.get("cache-control")).toBe("no-store");
 
+    const complaintsBefore = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM complaints"
+    ).first();
+    const complaintResponse = await apiRequest("/api/complaints", {
+      token: managerToken,
+      organizationId: "org-a",
+      method: "POST",
+      body: {
+        category: "reclamation_information",
+        client_id: "client-a",
+        mission_id: "mission-a",
+        description: "synthetic complaint tenant-scope guard probe"
+      }
+    });
+    expect(complaintResponse.status).toBe(503);
+    const complaintPayload = await complaintResponse.json();
+    expect(complaintPayload.error).toBe("TENANT_SCOPE_REQUIRED");
+    expect(complaintPayload.write_enabled).toBe(false);
+    expect(complaintResponse.headers.get("cache-control")).toBe("no-store");
+    const complaintsAfter = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM complaints"
+    ).first();
+    expect(Number(complaintsAfter?.count || 0)).toBe(Number(complaintsBefore?.count || 0));
+
     const approveResponse = await apiRequest("/api/cases/approve", {
       token: managerToken,
       organizationId: "org-a",
