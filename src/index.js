@@ -2968,7 +2968,7 @@ export async function financeWorkspaceSchemaReady(env) {
 }
 
 function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE'].includes(String(role||'').toUpperCase());
 }
 
 async function financeAuth(request, env) {
