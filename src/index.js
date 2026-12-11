@@ -2984,6 +2984,8 @@ async function financeAuth(request, env) {
     write_enabled:false,
     message:'L’accès Finance organisation reste suspendu jusqu’au filtrage de toutes les données par organisation active.'
   },503,{'cache-control':'no-store'}) };
+  // SUPPORT has no finance permission in the tenant RBAC matrix.
+  if (role === 'SUPPORT') return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
   if (!await financeWorkspaceSchemaReady(env)) {
     return { response: json({
