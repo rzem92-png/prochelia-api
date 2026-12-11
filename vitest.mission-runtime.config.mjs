@@ -23,7 +23,10 @@ export default defineConfig({
     })
   ],
   test: {
-    include: ["tests/mission-routes.runtime.test.mjs"],
+    include: [
+      "tests/mission-routes.runtime.test.mjs",
+      "tests/organizations-bootstrap.runtime.test.mjs"
+    ],
     setupFiles: ["./tests/apply-canonical-migrations.setup.mjs"],
     fileParallelism: false,
     testTimeout: 30000,
