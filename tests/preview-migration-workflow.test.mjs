@@ -107,7 +107,10 @@ test("Preview post-migration verification checks security, tenant and payment ru
     "idx_wallet_ledger_user_date", "idx_wallet_ledger_tx", "idx_cyber_ip_blocks_active", "idx_cyber_security_events_date",
     "trg_payment_wallet_ledger_require_wallet", "trg_payment_wallet_ledger_guard_balances",
     "trg_payment_wallet_ledger_apply", "trg_payment_wallet_ledger_no_update",
-    "trg_payment_wallet_ledger_no_delete"
+    "trg_payment_wallet_ledger_no_delete",
+    "trg_cyber_security_events_no_update",
+    "trg_cyber_security_events_no_delete",
+    "trg_cyber_security_events_no_replace"
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
