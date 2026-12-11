@@ -155,6 +155,16 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(body.read_only).toBe(true);
     expect(body.items[0]).not.toHaveProperty("address");
     expect(body.items[0]).not.toHaveProperty("commission");
+
+    const detail = await apiRequest("/api/missions/mission-a", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect(detail.status).toBe(200);
+    const detailBody = await detail.json();
+    expect(detailBody.read_only).toBe(true);
+    expect(detailBody.item.id).toBe("mission-a");
+    expect(detailBody.item).not.toHaveProperty("address");
+    expect(detailBody.item).not.toHaveProperty("commission");
   });
 
   it("returns an empty list and the same generic 404 for a different client in the same tenant", async () => {
@@ -177,6 +187,12 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     });
     expect(list.status).toBe(200);
     expect((await list.json()).items.map((item) => item.id)).toEqual(["mission-a"]);
+
+    const assignedDetail = await apiRequest("/api/missions/mission-a", {
+      token: tokens["provider-a"], organizationId: "org-a"
+    });
+    expect(assignedDetail.status).toBe(200);
+    expect((await assignedDetail.json()).item.id).toBe("mission-a");
 
     const detail = await apiRequest("/api/missions/mission-a", {
       token: tokens["other-provider-a"], organizationId: "org-a"
