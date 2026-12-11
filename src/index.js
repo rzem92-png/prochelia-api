@@ -1265,7 +1265,9 @@ async function paymentAdminResolve(request, env) {
    Personal fields are limited to those required by the manager UI.
 =============================================================== */
 function parseDirectoryOffset(url) {
-  const raw = url.searchParams.get('offset') ?? '0';
+  const supplied = url.searchParams.getAll('offset');
+  if (supplied.length > 1) return null;
+  const raw = supplied[0] ?? '0';
   if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null;
   const value = Number(raw);
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -1418,6 +1420,71 @@ export async function missionList(
   });
 }
 
+
+/* ============================================================
+   BELYBUZ — TENANT-SCOPED, READ-ONLY MISSION DETAIL
+   Exposes only the same minimal fields as the mission list.
+=============================================================== */
+export async function missionDetail(
+  request,
+  env,
+  missionId,
+  resolveSession = getSessionUser,
+  resolveTenant = resolveTenantContext
+) {
+  if (typeof missionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(missionId)) {
+    return json({ok:false,error:'INVALID_MISSION_ID',version:VERSION},400);
+  }
+  const auth = await resolveSession(request, env);
+  if (!auth?.user?.id) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!env.DB?.prepare) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+
+  const tenantResult = await resolveTenant(request, env.DB, auth.user, 'missions:read');
+  if (!tenantResult?.ok || !tenantResult.tenant?.organization_id) {
+    return json({ok:false,error:tenantResult?.error || 'ORGANIZATION_CONTEXT_REQUIRED',version:VERSION},tenantResult?.status || 403);
+  }
+
+  const row = await env.DB.prepare(
+    `SELECT m.id, m.status, m.start_at, m.end_at, p.name AS prestation_name
+       FROM missions m
+       JOIN organization_resource_links mission_link
+         ON mission_link.organization_id = ?
+        AND mission_link.resource_type = 'mission'
+        AND mission_link.resource_id = m.id
+        AND mission_link.status = 'active'
+       JOIN clients c ON c.id = m.client_id
+       JOIN organization_resource_links client_link
+         ON client_link.organization_id = mission_link.organization_id
+        AND client_link.resource_type = 'client'
+        AND client_link.resource_id = c.id
+        AND client_link.status = 'active'
+       LEFT JOIN intervenants i ON i.id = m.intervenant_id
+       LEFT JOIN organization_resource_links provider_link
+         ON provider_link.organization_id = mission_link.organization_id
+        AND provider_link.resource_type = 'intervenant'
+        AND provider_link.resource_id = i.id
+        AND provider_link.status = 'active'
+       JOIN prestations p ON p.id = m.prestation_id
+      WHERE m.id = ?
+        AND (m.intervenant_id IS NULL OR provider_link.resource_id IS NOT NULL)
+        AND (? != 'CLIENT' OR c.user_id = ?)
+        AND (? != 'PROVIDER' OR i.user_id = ?)
+      LIMIT 1`
+  ).bind(
+    tenantResult.tenant.organization_id,
+    missionId,
+    tenantResult.tenant.role,
+    auth.user.id,
+    tenantResult.tenant.role,
+    auth.user.id
+  ).first();
+
+  // A missing mission and a mission outside the caller's tenant/role scope
+  // intentionally produce the same response to prevent identifier probing.
+  if (!row) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  return json({ok:true,version:VERSION,item:row,read_only:true});
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
@@ -1491,6 +1558,12 @@ async function handleBase(request, env) {
     // ownership/participation checks. Otherwise this endpoint can be used as
     // an unauthenticated oracle for client, provider and service IDs.
     return json({ ok: false, error: 'AUTHENTICATED_VALIDATION_REQUIRED', version: VERSION, write_enabled: false }, 403);
+  }
+
+  const missionDetailMatch = url.pathname.match(/^\/api\/missions\/([A-Za-z0-9_-]{1,128})$/);
+  if (missionDetailMatch) {
+    if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    return missionDetail(request, env, missionDetailMatch[1]);
   }
 
   if (url.pathname === '/api/missions' && request.method === 'GET') {
