@@ -3149,6 +3149,12 @@ async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    // Financial endpoints remain deliberately unavailable until the PSP adapter,
+    // settlement ledger, webhook lifecycle and read-only status semantics are reviewed.
+    // This guard must run before any handler can create payment schema or mutate wallets.
+    if (url.pathname === '/api/payments' || url.pathname.startsWith('/api/payments/')) {
+      return json({ok:false,error:'PAYMENTS_DISABLED',version:VERSION,payments_configured:paymentsConfigured(env),write_enabled:false},503);
+    }
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
