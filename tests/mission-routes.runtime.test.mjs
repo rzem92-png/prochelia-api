@@ -214,6 +214,49 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(crossTenant.status).toBe(403);
   });
 
+
+  it("fails closed for revoked client and provider resource links", async () => {
+    await env.DB.prepare(
+      "UPDATE organization_resource_links SET status = 'revoked' WHERE organization_id = 'org-a' AND resource_type = 'client' AND resource_id = 'client-a'"
+    ).run();
+    const clientLinkRevoked = await apiRequest("/api/missions/mission-a", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect(clientLinkRevoked.status).toBe(404);
+    await env.DB.prepare(
+      "UPDATE organization_resource_links SET status = 'active' WHERE organization_id = 'org-a' AND resource_type = 'client' AND resource_id = 'client-a'"
+    ).run();
+
+    await env.DB.prepare(
+      "UPDATE organization_resource_links SET status = 'revoked' WHERE organization_id = 'org-a' AND resource_type = 'intervenant' AND resource_id = 'provider-a'"
+    ).run();
+    const providerLinkRevoked = await apiRequest("/api/missions/mission-a", {
+      token: tokens["client-a"], organizationId: "org-a"
+    });
+    expect(providerLinkRevoked.status).toBe(404);
+    await env.DB.prepare(
+      "UPDATE organization_resource_links SET status = 'active' WHERE organization_id = 'org-a' AND resource_type = 'intervenant' AND resource_id = 'provider-a'"
+    ).run();
+  });
+
+  it("rejects expired sessions and revoked memberships at the real route boundary", async () => {
+    await env.DB.prepare(
+      "UPDATE sessions SET expires_at = datetime('now', '-1 day') WHERE user_id = 'other-client-a'"
+    ).run();
+    const expired = await apiRequest("/api/missions", {
+      token: tokens["other-client-a"], organizationId: "org-a"
+    });
+    expect(expired.status).toBe(401);
+
+    await env.DB.prepare(
+      "UPDATE organization_memberships SET status = 'revoked' WHERE organization_id = 'org-a' AND user_id = 'provider-a'"
+    ).run();
+    const revokedMembership = await apiRequest("/api/missions", {
+      token: tokens["provider-a"], organizationId: "org-a"
+    });
+    expect(revokedMembership.status).toBe(403);
+  });
+
   it("fails closed when the mission organization link is no longer active", async () => {
     await env.DB.prepare(
       "UPDATE organization_resource_links SET status = 'revoked' WHERE organization_id = 'org-a' AND resource_type = 'mission' AND resource_id = 'mission-a'"
