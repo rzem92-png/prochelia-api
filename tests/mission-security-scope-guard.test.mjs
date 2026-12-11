@@ -196,7 +196,7 @@ test("concurrent mission-code failures atomically persist attempts and lock at t
         assert.equal(statements.length, 2);
         assert.match(statements[0].sql, /INSERT INTO mission_security_attempts/);
         assert.match(statements[1].sql, /UPDATE mission_security/);
-        assert.match(statements[1].sql, /SELECT COUNT\\(\\*\\) FROM mission_security_attempts/);
+        assert.match(statements[1].sql, /SELECT COUNT\(\*\) FROM mission_security_attempts/);
         failures += 1;
         if (failures >= 5 && !lockedUntil) lockedUntil = "locked";
         return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
