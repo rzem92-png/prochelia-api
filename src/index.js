@@ -964,6 +964,14 @@ async function payoutRequest(request, env) {
     }
     return json({ok:true,version:VERSION,idempotent_replay:true,payout:existing},200);
   }
+
+  // Fail closed before account/wallet reads and, critically, before reserving funds.
+  // Existing idempotent replays remain readable above; no new payout can be reserved
+  // until a reviewed PSP adapter is fully configured.
+  if (!paymentsConfigured(env)) {
+    return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+  }
+
   const account = await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   if (!account || Number(account.payouts_enabled) !== 1) {
     return json({ok:false,error:'PAYOUT_ACCOUNT_NOT_READY',version:VERSION,message:'Le compte de paiement de l’intervenant doit être vérifié et activé par le PSP.'},409);
