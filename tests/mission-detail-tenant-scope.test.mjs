@@ -110,3 +110,65 @@ test("mission detail returns the same generic 404 for another organization's mis
   assert.equal((await response.json()).error,"MISSION_NOT_FOUND");
   assert.deepEqual(db.calls[0].values,["org-a","mission-from-org-b","OWNER","user-client","OWNER","user-client"]);
 });
+
+
+test("mission detail uses the real membership permission resolver before querying mission data",async()=>{
+  const {resolveTenantContext}=await import("../src/tenant-context.js");
+  for(const role of ["SUPPORT","OWNER","MANAGER"]){
+    const queries=[];
+    const db={
+      prepare(sql){
+        return {
+          bind(...values){
+            return {
+              async first(){
+                queries.push({sql,values});
+                if(sql.includes("FROM organization_memberships")) return {
+                  membership_id:"membership-a",
+                  organization_id:"org-a",
+                  organization_role:role
+                };
+                if(sql.includes("FROM missions m")) return {
+                  id:"mission-1",status:"accepted",start_at:null,end_at:null,prestation_name:"Aide à domicile"
+                };
+                throw new Error("Unexpected query");
+              }
+            };
+          }
+        };
+      }
+    };
+    const response=await missionDetail(
+      request(),{DB:db},"mission-1",
+      async()=>({user}),
+      resolveTenantContext
+    );
+    assert.equal(response.status,200,role);
+    assert.equal(queries.length,2,role);
+    assert.deepEqual(queries[0].values,["user-client","org-a"]);
+    assert.equal(queries[1].values[0],"org-a");
+  }
+
+  const financeQueries=[];
+  const financeDb={
+    prepare(sql){
+      return {bind(...values){return {async first(){
+        financeQueries.push({sql,values});
+        return {
+          membership_id:"membership-finance",
+          organization_id:"org-a",
+          organization_role:"FINANCE"
+        };
+      }};}};
+    }
+  };
+  const denied=await missionDetail(
+    request(),{DB:financeDb},"mission-1",
+    async()=>({user}),
+    resolveTenantContext
+  );
+  assert.equal(denied.status,403);
+  assert.equal((await denied.json()).error,"ORGANIZATION_PERMISSION_DENIED");
+  assert.equal(financeQueries.length,1);
+  assert.match(financeQueries[0].sql,/organization_memberships/);
+});
