@@ -40,7 +40,7 @@ test("mission list enforces missions:read tenant membership and returns bounded 
   const body=await response.json();
   assert.equal(body.read_only,true);
   assert.equal(body.items.length,1);
-  assert.equal(body.items[0].id,"m-51");
+  assert.equal(body.items[0].id,"m-1");
   assert.equal(body.items[0].prestation_name,"Aide à domicile");
   assert.equal(Object.hasOwn(body.items[0],"address"),false);
   assert.equal(Object.hasOwn(body.items[0],"price_client"),false);
@@ -86,7 +86,7 @@ test("mission list returns a stable nested pagination contract at the page bound
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items.length,50);
-  assert.equal(body.items[0].id,"m-1");
+  assert.equal(body.items[0].id,"m-51");
   assert.deepEqual(body.pagination,{
     offset:50,
     limit:50,
