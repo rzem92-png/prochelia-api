@@ -395,7 +395,7 @@ test("organization bootstrap supports multiple isolated tenants without legacy o
     new URL("../src/index.js", import.meta.url), "utf8"
   );
   const start = source.indexOf("async function organizationsRoute(request, env)");
-  const end = source.indexOf("\\nasync function handle(request,env)", start);
+  const end = source.indexOf("\nasync function handle(request,env)", start);
   assert.ok(start >= 0 && end > start, "organizationsRoute must remain inspectable");
   const route = source.slice(start, end);
   assert.match(route, /lower\\(role\\) = 'gerante'/);
