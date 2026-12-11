@@ -245,6 +245,29 @@ describe("mission list and detail tenant isolation on the real local D1 runtime"
     expect(revokedMembership.status).toBe(403);
   });
 
+  it("denies a valid session with no active organization membership", async () => {
+    const token = await seedUser({
+      id: "unaffiliated-client",
+      role: "CLIENT",
+      organizationId: "org-a"
+    });
+    await env.DB.prepare(
+      "DELETE FROM organization_memberships WHERE organization_id = 'org-a' AND user_id = 'unaffiliated-client'"
+    ).run();
+
+    const list = await apiRequest("/api/missions", {
+      token,
+      organizationId: "org-a"
+    });
+    expect(list.status).toBe(403);
+
+    const detail = await apiRequest("/api/missions/mission-a", {
+      token,
+      organizationId: "org-a"
+    });
+    expect(detail.status).toBe(403);
+  });
+
   it("fails closed when the mission organization link is no longer active", async () => {
     await env.DB.prepare(
       "UPDATE organization_resource_links SET status = 'revoked' WHERE organization_id = 'org-a' AND resource_type = 'mission' AND resource_id = 'mission-a'"
