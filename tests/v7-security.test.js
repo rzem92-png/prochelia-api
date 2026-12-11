@@ -388,3 +388,23 @@ test("V7 pre-mission checks are authenticated advisory checks and never authoriz
   assert.match(core, /advisoryOnly:\s*true/);
   assert.doesNotMatch(core, /missionAuthorized:\s*true/);
 });
+
+
+test("organization bootstrap supports multiple isolated tenants without legacy ownership backfill", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const start = source.indexOf("async function organizationsRoute(request, env)");
+  const end = source.indexOf("\nasync function handle(request,env)", start);
+  assert.ok(start >= 0 && end > start, "organizationsRoute must remain inspectable");
+  const route = source.slice(start, end);
+  assert.ok(route.includes("lower(role) = 'gerante'"));
+  assert.ok(route.includes("initialManager.id !== auth.user.id"));
+  assert.ok(route.includes("const organizationId = crypto.randomUUID()"));
+  assert.ok(route.includes("await env.DB.batch(["));
+  assert.ok(route.includes("INSERT INTO organizations"));
+  assert.ok(route.includes("INSERT INTO organization_memberships"));
+  assert.ok(!route.includes("SELECT COUNT(*) AS total FROM organizations"));
+  assert.ok(!route.includes("belybuz-initial-organization"));
+  assert.ok(!route.includes("INSERT INTO organization_resource_links"));
+});
