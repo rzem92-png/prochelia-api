@@ -2974,6 +2974,16 @@ function financeRoleAllowed(role) {
 async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
+  const role = String(auth.user.role || '').toUpperCase();
+  // FINANCE is an organization-level role in the tenant RBAC model. The legacy
+  // finance workspace still reads global transaction/ledger/payout tables for
+  // this role, so deny it until every query is constrained by active tenant
+  // membership and resource links. Never silently grant platform-wide finance.
+  if (role === 'FINANCE') return { response: json({
+    ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,
+    write_enabled:false,
+    message:'L’accès Finance organisation reste suspendu jusqu’au filtrage de toutes les données par organisation active.'
+  },503,{'cache-control':'no-store'}) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
   if (!await financeWorkspaceSchemaReady(env)) {
     return { response: json({
