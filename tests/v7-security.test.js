@@ -300,6 +300,21 @@ test("Copilot cannot accept caller-supplied execution_verified as proof of downs
   assert.ok(implementation.includes("requires_manager=1"));
 });
 
+test("Finance data reads fail closed instead of silently reporting empty financial data", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  const start = source.indexOf("async function financeRowsForUser(env, user)");
+  const end = source.indexOf("\nfunction financeSummaryFromRows", start);
+  assert.ok(start >= 0 && end > start, "financeRowsForUser must remain inspectable");
+  const reads = source.slice(start, end);
+  assert.equal((reads.match(/throw new Error\('FINANCE_DATA_UNAVAILABLE'\)/g) || []).length, 3,
+    "payment, ledger and payout query failures must all abort the financial response");
+  assert.doesNotMatch(reads, /catch\s*\(_\)\s*\{\s*\}/,
+    "no financial read error may be converted into an empty result");
+  assert.match(source, /error\?\.message === 'FINANCE_DATA_UNAVAILABLE'[\s\S]*?FINANCE_DATA_UNAVAILABLE[\s\S]*?},503,\{'cache-control':'no-store'\}\)/);
+});
+
 test("Finance routes use authenticated tenant policy instead of an unconditional global preflight", async () => {
   const source = await (await import("node:fs/promises")).readFile(
     new URL("../src/index.js", import.meta.url), "utf8"
