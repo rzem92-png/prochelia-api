@@ -7,6 +7,7 @@ import { nationalContinuitySchemaReady } from "./national-continuity-schema-read
 import { masterComplementSchemaReady } from "./master-complement-schema-readiness.js";
 import { finalHardeningSchemaReady } from "./final-hardening-schema-readiness.js";
 import { paymentSchemaReady } from "./payment-schema-readiness.js";
+import { enforceCyberShield, handleCyberShieldRoute } from "./cyber-shield.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3019,6 +3020,16 @@ async function handle(request,env){
       return json({ok:false,error:'FINANCE_TENANT_SCOPE_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
     }
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    // Cyber Shield is opt-in and inert unless CYBER_SHIELD_ENABLED=true.
+    // When enabled, enforce the trusted Cloudflare edge IP digest before route dispatch.
+    const cyberEnforcement = await enforceCyberShield(request, env);
+    if (!cyberEnforcement.ok) return cyberEnforcement.response;
+    if (url.pathname === "/api/security/cyber-shield/blocks") {
+      const cyberManagement = await handleCyberShieldRoute(
+        request, env, await getSessionUser(request, env).catch(() => null)
+      );
+      if (cyberManagement) return cyberManagement;
+    }
     if (url.pathname === '/api/organizations') return organizationsRoute(request, env);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.

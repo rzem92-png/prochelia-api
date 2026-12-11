@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
+    "0024_nexus_cyber_shield.sql",
     "0025_master_complement_initial_seed.sql",
     "0026_payment_runtime_schema.sql",
     "0027_payment_ledger_trigger_hardening.sql",
@@ -45,6 +46,15 @@ db.execute("PRAGMA foreign_keys = ON")
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 
+# The canonical bootstrap must seed the current BELYBUZ identity, not the legacy name.
+brand = db.execute(
+    "SELECT brand_key, name FROM brand_identity WHERE id='seed-brand-belybuz'"
+).fetchone()
+assert brand == ("BELYBUZ", "BELYBUZ"), f"unexpected canonical brand seed: {brand}"
+assert db.execute(
+    "SELECT COUNT(*) FROM brand_identity WHERE brand_key='PROCHELIA'"
+).fetchone()[0] == 0, "legacy brand identity must not be seeded into the BELYBUZ Preview"
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Canonical migration chain creates foreign-key violations: {violations[:10]}"
 
@@ -54,6 +64,7 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships", "organization_resource_links",
+    "cyber_ip_blocks", "cyber_security_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
@@ -135,6 +146,25 @@ try:
 except sqlite3.IntegrityError:
     pass
 assert db.execute("SELECT available_cents FROM wallets WHERE id='wallet-a'").fetchone()[0] == -50
+# Cyber Shield security events are a genuinely append-only audit trail.
+db.execute("""INSERT INTO cyber_security_events (id,event_type,reason_code)
+              VALUES ('cyber-event-a','IP_BLOCK_CREATED','BRUTE_FORCE')""")
+for sql, message in [
+    ("UPDATE cyber_security_events SET reason_code='OTHER' WHERE id='cyber-event-a'",
+     "Cyber Shield security event update unexpectedly accepted"),
+    ("DELETE FROM cyber_security_events WHERE id='cyber-event-a'",
+     "Cyber Shield security event delete unexpectedly accepted"),
+    ("""INSERT OR REPLACE INTO cyber_security_events
+       (id,event_type,reason_code) VALUES ('cyber-event-a','IP_BLOCK_REPLACED','OTHER')""",
+     "Cyber Shield security event REPLACE unexpectedly accepted"),
+]:
+    try:
+        db.execute(sql)
+        raise AssertionError(message)
+    except sqlite3.IntegrityError as exc:
+        assert "CYBER_SECURITY_EVENTS_APPEND_ONLY" in str(exc), str(exc)
+assert db.execute("SELECT reason_code FROM cyber_security_events WHERE id='cyber-event-a'").fetchone()[0] == "BRUTE_FORCE"
 
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant and payment-ledger constraints hold; foreign_key_check=0.")
+
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply; tenant, immutable Cyber Shield audit, and payment-ledger constraints hold; foreign_key_check=0.")

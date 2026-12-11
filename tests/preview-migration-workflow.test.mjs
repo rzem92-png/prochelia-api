@@ -44,6 +44,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
+    "0024_nexus_cyber_shield.sql",
     "0025_master_complement_initial_seed.sql",
     "0026_payment_runtime_schema.sql",
     "0027_payment_ledger_trigger_hardening.sql"
@@ -84,7 +85,8 @@ test("Preview post-migration verification checks security, tenant and payment ru
     "idx_supra_audit_events_actor",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
-    "organizations", "organization_memberships", "organization_resource_links",
+    "0024_nexus_cyber_shield.sql",
+    "organizations", "organization_memberships", "organization_resource_links", "cyber_ip_blocks", "cyber_security_events",
     "idx_organizations_status", "idx_org_memberships_user_status",
     "idx_org_memberships_org_status_role", "idx_org_resource_links_resource",
     "idx_org_resource_links_org",
@@ -102,18 +104,21 @@ test("Preview post-migration verification checks security, tenant and payment ru
     "payment_webhook_events", "payment_disputes", "payment_reconciliation",
     "payment_audit", "payment_wallet_ledger",
     "idx_payment_tx_mission", "idx_payment_tx_intervenant", "idx_payout_user",
-    "idx_wallet_ledger_user_date", "idx_wallet_ledger_tx",
+    "idx_wallet_ledger_user_date", "idx_wallet_ledger_tx", "idx_cyber_ip_blocks_active", "idx_cyber_security_events_date",
     "trg_payment_wallet_ledger_require_wallet", "trg_payment_wallet_ledger_guard_balances",
     "trg_payment_wallet_ledger_apply", "trg_payment_wallet_ledger_no_update",
-    "trg_payment_wallet_ledger_no_delete"
+    "trg_payment_wallet_ledger_no_delete",
+    "trg_cyber_security_events_no_update",
+    "trg_cyber_security_events_no_delete",
+    "trg_cyber_security_events_no_replace"
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only empty D1, exact 24-entry baseline, or exact 27-entry reviewed registry", () => {
+test("Preview migration workflow accepts only empty D1, exact 24-entry baseline, or exact 28-entry reviewed registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 27/);
+  assert.match(workflow, /len\(local\) != 28/);
   assert.match(workflow, /remote == base/);
   assert.match(workflow, /schema_inventory=sorted/);
   assert.match(workflow, /len\(schema_inventory\)==170/);
@@ -125,7 +130,7 @@ test("Preview migration workflow accepts only empty D1, exact 24-entry baseline,
   assert.match(workflow, /0027_payment_ledger_trigger_hardening\.sql/);
   assert.match(workflow, /exact reviewed 24-entry Preview baseline and exact 170-object SQL-definition SHA-256 verified/);
   assert.match(workflow, /remote == local/);
-  assert.match(workflow, /differs from the empty, 24-entry baseline and exact 27-entry reviewed states/);
+  assert.match(workflow, /pre-migration schema differs from all reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
@@ -171,6 +176,7 @@ test("Preview migration workflow checks out the exact dispatched main commit", (
   assert.match(workflow, /0021_supra_audit_events\.sql/);
   assert.match(workflow, /0022_supra_persisted_approvals\.sql/);
   assert.match(workflow, /0023_organization_membership_foundation\.sql/);
+  assert.match(workflow, /0024_nexus_cyber_shield\.sql/);
 });
 
 test("Preview migration workflow verifies every persisted approval table, index and trigger", () => {
@@ -216,6 +222,7 @@ test("all canonical migrations required by the remote apply gate physically exis
     "0019_backup_verifications.sql", "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
+    "0024_nexus_cyber_shield.sql",
     "0025_master_complement_initial_seed.sql",
     "0026_payment_runtime_schema.sql",
     "0027_payment_ledger_trigger_hardening.sql"
