@@ -1265,7 +1265,9 @@ async function paymentAdminResolve(request, env) {
    Personal fields are limited to those required by the manager UI.
 =============================================================== */
 function parseDirectoryOffset(url) {
-  const raw = url.searchParams.get('offset') ?? '0';
+  const supplied = url.searchParams.getAll('offset');
+  if (supplied.length > 1) return null;
+  const raw = supplied[0] ?? '0';
   if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null;
   const value = Number(raw);
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
