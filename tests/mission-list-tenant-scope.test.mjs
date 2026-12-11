@@ -58,6 +58,9 @@ test("mission list rejects invalid pagination and tenant permission failures",as
   const db=fakeDb();
   const badOffset=await missionList(request("https://api.example.test/api/missions?offset=-1"),{DB:db},async()=>({user}),async()=>({ok:true,tenant:{organization_id:"org-a",role:"OWNER"}}));
   assert.equal(badOffset.status,400);
+  const excessiveOffset=await missionList(request("https://api.example.test/api/missions?offset=100001"),{DB:db},async()=>({user}),async()=>({ok:true,tenant:{organization_id:"org-a",role:"OWNER"}}));
+  assert.equal(excessiveOffset.status,400);
+  assert.equal((await excessiveOffset.json()).error,"OFFSET_OUT_OF_RANGE");
   const denied=await missionList(request(),{DB:db},async()=>({user}),async()=>({ok:false,status:403,error:"ORGANIZATION_PERMISSION_DENIED"}));
   assert.equal(denied.status,403);
   assert.equal((await denied.json()).error,"ORGANIZATION_PERMISSION_DENIED");

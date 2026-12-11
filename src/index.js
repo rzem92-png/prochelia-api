@@ -1362,6 +1362,7 @@ export async function missionList(
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
   if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  if (offset > 100000) return json({ok:false,error:'OFFSET_OUT_OF_RANGE',version:VERSION},400);
 
   const tenantResult = await resolveTenant(request, env.DB, auth.user, 'missions:read');
   if (!tenantResult?.ok || !tenantResult.tenant?.organization_id) {
