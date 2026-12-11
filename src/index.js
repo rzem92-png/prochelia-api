@@ -3030,7 +3030,9 @@ async function financeRowsForUser(env, user) {
         ORDER BY created_at DESC LIMIT 5000`
     ).bind(...params).all();
     payments = r.results || [];
-  } catch (_) {}
+  } catch (_) {
+    throw new Error('FINANCE_DATA_UNAVAILABLE');
+  }
 
   let ledger = [];
   try {
@@ -3047,7 +3049,9 @@ async function financeRowsForUser(env, user) {
       ).bind(uid).all();
       ledger = r.results || [];
     }
-  } catch (_) {}
+  } catch (_) {
+    throw new Error('FINANCE_DATA_UNAVAILABLE');
+  }
 
   let payouts=[];
   try {
@@ -3055,7 +3059,9 @@ async function financeRowsForUser(env, user) {
       ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
       : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
     const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
+  } catch (_) {
+    throw new Error('FINANCE_DATA_UNAVAILABLE');
+  }
   return {payments,ledger,payouts};
 }
 
@@ -3413,6 +3419,9 @@ async function handle(request,env){
     if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   } catch(error) {
+    if (error?.message === 'FINANCE_DATA_UNAVAILABLE') {
+      return json({ok:false,error:'FINANCE_DATA_UNAVAILABLE',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'});
+    }
     return json({ok:false,error:'INTERNAL_ERROR',version:VERSION},500);
   }
 }
