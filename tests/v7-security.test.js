@@ -300,44 +300,23 @@ test("Copilot cannot accept caller-supplied execution_verified as proof of downs
   assert.ok(implementation.includes("requires_manager=1"));
 });
 
-test("Finance routes fail closed for all read and write methods before authentication helpers, origin checks, rate limiting, or D1 access", async () => {
-  let dbTouched = false;
-  const env = {
-    DB: {
-      prepare() {
-        dbTouched = true;
-        throw new Error("Finance guard must run before D1 access");
-      }
-    }
-  };
-  const paths = [
-    "/api/finance",
-    "/api/finance/summary",
-    "/api/finance/forecast",
-    "/api/finance/dashboard",
-    "/api/finance/export",
-    "/api/finance/entry",
-    "/api/finance/problem",
-    "/api/finance/problem/resolve"
-  ];
-  const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
-  for (const path of paths) {
-    for (const method of methods) {
-      const response = await worker.fetch(new Request("https://api.example.test" + path, {
-        method,
-        ...(method === "GET" ? {} : {
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ probe: true })
-        })
-      }), env);
-      assert.equal(response.status, 503, `${method} ${path}`);
-      const body = await response.json();
-      assert.equal(body.error, "FINANCE_TENANT_SCOPE_REQUIRED");
-      assert.equal(body.write_enabled, false);
-      assert.equal(response.headers.get("cache-control"), "no-store");
-    }
-  }
-  assert.equal(dbTouched, false);
+test("Finance routes use authenticated tenant policy instead of an unconditional global preflight", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/index.js", import.meta.url), "utf8"
+  );
+  assert.doesNotMatch(source, /url\.pathname\s*===\s*['"]\/api\/finance['"]/);
+  assert.doesNotMatch(source, /preflightPath\s*===\s*['"]\/api\/finance['"]/);
+  assert.match(source, /const fw\s*=\s*await handleFinanceWorkspace\(request,\s*env\)/);
+
+  const authStart = source.indexOf("async function financeAuth(request, env)");
+  const authEnd = source.indexOf("\nfunction financeMoney(", authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart, "financeAuth policy must remain inspectable");
+  const authPolicy = source.slice(authStart, authEnd);
+  assert.match(authPolicy, /getSessionUser\(request,\s*env\)/);
+  assert.match(authPolicy, /UNAUTHENTICATED/);
+  assert.match(authPolicy, /role === 'SUPPORT'[\s\S]*?FORBIDDEN/);
+  assert.match(authPolicy, /role === 'FINANCE'[\s\S]*?FINANCE_TENANT_SCOPE_REQUIRED/);
+  assert.match(authPolicy, /financeWorkspaceSchemaReady\(env\)/);
 });
 
 
