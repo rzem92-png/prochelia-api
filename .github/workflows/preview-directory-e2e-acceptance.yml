@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           # The dedicated synthetic organization contains only this run's linked fixtures.
           # Global table counts are not valid offsets for tenant-scoped directory queries.
-          printf 'E2E_CLIENT_OFFSET=0\\nE2E_INTERVENANT_OFFSET=0\\n' >> "$GITHUB_ENV"
+          printf 'E2E_CLIENT_OFFSET=0\nE2E_INTERVENANT_OFFSET=0\n' >> "$GITHUB_ENV"
           echo "Synthetic tenant directory offsets pinned to zero."
 
       - name: Generate synthetic test fixtures and guaranteed cleanup SQL
