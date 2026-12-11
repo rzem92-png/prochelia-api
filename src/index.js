@@ -3341,14 +3341,10 @@ async function organizationsRoute(request, env) {
     if (!initialManager?.id || initialManager.id !== auth.user.id) {
       return json({ ok:false, error:"INITIAL_MANAGER_REQUIRED", version:VERSION }, 403);
     }
-    const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM organizations").first();
-    if (Number(existing?.total || 0) > 0) {
-      return json({ ok:false, error:"INITIAL_ORGANIZATION_ALREADY_EXISTS", version:VERSION }, 409);
-    }
-
-    // Concurrent first-organization attempts collide on this fixed primary key;
-    // D1 batch commits both rows or neither row.
-    const organizationId = "belybuz-initial-organization";
+    // The initial platform manager may provision multiple independent organizations.
+    // Each organization receives a unique identifier and an OWNER membership in one
+    // atomic D1 batch. No legacy clients, missions, or financial rows are backfilled.
+    const organizationId = crypto.randomUUID();
     const membershipId = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
