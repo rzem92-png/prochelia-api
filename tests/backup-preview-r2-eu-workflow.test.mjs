@@ -69,3 +69,15 @@ test("Backup re-verifies private R2 access immediately before uploading customer
   assert.ok(workflow.includes(".result.enabled == false"));
   assert.ok(workflow.includes(".result.domains // []"));
 });
+
+test("Backup workflow fails closed when the EU bucket is missing and never provisions infrastructure", () => {
+  const guard = workflow.indexOf("Require the dedicated EU R2 bucket to exist (never provision during backup)");
+  const exportStep = workflow.indexOf("Export preview D1 (read-only)");
+  assert.ok(guard >= 0 && exportStep > guard);
+  const guardBlock = workflow.slice(guard, workflow.indexOf("Verify exact EU R2 bucket and Preview D1 jurisdiction before export"));
+  assert.match(guardBlock, /test "\$status" = "200"/);
+  assert.match(guardBlock, /refusing backup/);
+  assert.match(guardBlock, /jurisdiction == "eu"/);
+  assert.doesNotMatch(guardBlock, /curl[^\\n]*-X POST/);
+  assert.doesNotMatch(guardBlock, /locationHint/);
+});
