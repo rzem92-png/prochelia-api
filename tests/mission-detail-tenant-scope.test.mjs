@@ -237,3 +237,34 @@ test("mission detail response is no-store and exposes only the approved read-onl
   assert.match(db.calls[0].sql,/SELECT m\.id, m\.status, m\.start_at, m\.end_at, p\.name AS prestation_name/);
   assert.doesNotMatch(db.calls[0].sql,/address|phone|email|bank|amount|payment|internal_note/i);
 });
+
+
+test("mission detail binds client and provider identities into role-specific ownership predicates",async()=>{
+  const row={id:"mission-1",status:"accepted",start_at:null,end_at:null,prestation_name:"Aide à domicile"};
+  const scenarios=[
+    {name:"client owner",role:"CLIENT",userId:"client-user",expected:200,values:["org-a","mission-1","CLIENT","client-user","CLIENT","client-user"]},
+    {name:"client foreign user",role:"CLIENT",userId:"other-client",expected:404,values:["org-a","mission-1","CLIENT","other-client","CLIENT","other-client"]},
+    {name:"assigned provider",role:"PROVIDER",userId:"provider-user",expected:200,values:["org-a","mission-1","PROVIDER","provider-user","PROVIDER","provider-user"]},
+    {name:"different provider",role:"PROVIDER",userId:"other-provider",expected:404,values:["org-a","mission-1","PROVIDER","other-provider","PROVIDER","other-provider"]}
+  ];
+  for(const scenario of scenarios){
+    const db=fakeDb(scenario.expected===200?row:null);
+    const actor={id:scenario.userId,role:scenario.role.toLowerCase()};
+    const response=await missionDetail(
+      request(),{DB:db},"mission-1",
+      async()=>({user:actor}),
+      async()=>({ok:true,tenant:{organization_id:"org-a",role:scenario.role}})
+    );
+    assert.equal(response.status,scenario.expected,scenario.name);
+    if(scenario.expected===404){
+      assert.equal((await response.json()).error,"MISSION_NOT_FOUND",scenario.name);
+    }else{
+      assert.equal((await response.json()).item.id,"mission-1",scenario.name);
+    }
+    assert.equal(db.calls.length,1,scenario.name);
+    const call=db.calls[0];
+    assert.match(call.sql,/\(\? != 'CLIENT' OR c\.user_id = \?\)/,scenario.name);
+    assert.match(call.sql,/\(\? != 'PROVIDER' OR i\.user_id = \?\)/,scenario.name);
+    assert.deepEqual(call.values,scenario.values,scenario.name);
+  }
+});
