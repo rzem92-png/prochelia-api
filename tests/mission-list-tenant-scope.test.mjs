@@ -66,3 +66,36 @@ test("mission list rejects invalid pagination and tenant permission failures",as
   assert.equal((await denied.json()).error,"ORGANIZATION_PERMISSION_DENIED");
   assert.equal(db.calls.length,0);
 });
+
+
+test("mission list returns a stable nested pagination contract at the page boundary", async()=> {
+  const rows=Array.from({length:51},(_,index)=>({
+    id:`m-${index+1}`,
+    status:"requested",
+    start_at:"2026-12-12T10:00:00Z",
+    end_at:null,
+    prestation_name:"Aide à domicile"
+  }));
+  const db=fakeDb(rows);
+  const response=await missionList(
+    request("https://api.example.test/api/missions?offset=50"),
+    {DB:db},
+    async()=>({user}),
+    async()=>({ok:true,tenant:{organization_id:"org-a",role:"CLIENT"}})
+  );
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.items.length,50);
+  assert.equal(body.items[0].id,"m-1");
+  assert.deepEqual(body.pagination,{
+    offset:50,
+    limit:50,
+    returned:50,
+    has_more:true,
+    next_offset:100
+  });
+  assert.equal(Object.hasOwn(body,"next_offset"),false);
+  assert.equal(Object.hasOwn(body,"has_more"),false);
+  assert.equal(db.calls[0].values.at(-2),51);
+  assert.equal(db.calls[0].values.at(-1),50);
+});
