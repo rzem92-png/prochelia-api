@@ -374,9 +374,13 @@ export class NexusSupraAgent extends Agent {
     const previous = this.state || {};
     const allTasks = { ...(previous.specialistReports || {}) };
     let taskRecord = allTasks[payload.task_id];
-    if (taskRecord && (taskRecord.expires_at <= Date.now() || taskRecord.objective_hash !== objectiveHash)) {
+    if (taskRecord && taskRecord.expires_at <= Date.now()) {
       delete allTasks[payload.task_id];
+      this.setState({ ...previous, specialistReports: allTasks });
       taskRecord = null;
+    }
+    if (taskRecord && taskRecord.objective_hash !== objectiveHash) {
+      return response({ ok: false, error: "COLLABORATION_TASK_ID_CONFLICT" }, 409);
     }
     if (taskRecord?.reports?.[payload.agent_id]) {
       return response({ ok: false, error: "SPECIALIST_REPORT_ALREADY_RECORDED" }, 409);
@@ -469,6 +473,9 @@ export class NexusSupraAgent extends Agent {
       const currentTask = currentTasks[payload.task_id];
       if (currentTask && currentTask.objective_hash !== objectiveHash) {
         return response({ ok: false, error: "COLLABORATION_TASK_ID_CONFLICT" }, 409);
+      }
+      if (currentTask?.reports?.[assignment.agent_id]) {
+        return response({ ok: false, error: "SPECIALIST_REPORT_ALREADY_RECORDED" }, 409);
       }
       const reports = { ...(currentTask?.reports || {}), [assignment.agent_id]: report };
       const nowIso = new Date().toISOString();
