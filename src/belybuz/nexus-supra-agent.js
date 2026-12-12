@@ -4,6 +4,7 @@ import { collectNexusEvidence } from "./nexus-supra-evidence.js";
 import { readRequestTextLimited } from "./nexus-supra-body.js";
 import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-registry.js";
 import { buildNexusCrisisPlan } from "./nexus-crisis-planner.js";
+import { buildNexusFinanceScenario } from "./nexus-finance-scenario.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -137,6 +138,27 @@ export class NexusSupraAgent extends Agent {
           legal_commitments: false,
           production_actions: false
         }
+      });
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/team/finance-scenario")) {
+      const declaredLength = Number(request.headers.get("content-length") || 0);
+      if (declaredLength > 2048) return response({ ok: false, error: "INPUT_TOO_LARGE" }, 413);
+      let payload;
+      try {
+        payload = JSON.parse(await readRequestTextLimited(request, 2048));
+      } catch (error) {
+        if (error instanceof RangeError && error.message === "REQUEST_BODY_TOO_LARGE") {
+          return response({ ok: false, error: "INPUT_TOO_LARGE" }, 413);
+        }
+        return response({ ok: false, error: "INVALID_JSON" }, 400);
+      }
+      const result = buildNexusFinanceScenario(payload);
+      if (!result.ok) return response({ ok: false, error: result.code, field: result.field || null }, 400);
+      return response({
+        ok: true,
+        mode: "ADVISORY_FINANCIAL_SCENARIO",
+        scenario: result.scenario,
+        note: "Mechanical scenario based on supplied assumptions only. It is not a prediction, accounting opinion, financing recommendation or authorization to move money."
       });
     }
     if (request.method === "POST" && url.pathname.endsWith("/team/crisis-plan")) {
