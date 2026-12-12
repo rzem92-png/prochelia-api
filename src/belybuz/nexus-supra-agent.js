@@ -391,7 +391,8 @@ export class NexusSupraAgent extends Agent {
     const alreadyQueued = this.getQueue(queueId);
     if (alreadyQueued) {
       const queuedPayload = alreadyQueued.payload || {};
-      const sameRequest = queuedPayload.task_id === payload.task_id &&
+      const sameRequest = queuedPayload.queue_type === "NEXUS_SPECIALIST" &&
+        queuedPayload.task_id === payload.task_id &&
         queuedPayload.agent_id === payload.agent_id &&
         queuedPayload.objective === payload.objective &&
         JSON.stringify(queuedPayload.domains) === JSON.stringify(payload.domains) &&
