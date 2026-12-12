@@ -317,9 +317,10 @@ export class NexusSupraAgent extends Agent {
       return response({ ok: false, error: "NOT_FOUND" }, 404);
     }
     await this.heartbeat();
+    const { specialistReports: _privateSpecialistReports, ...publicAgentState } = this.state || {};
     return response({
       ok: true,
-      agent: this.state,
+      agent: publicAgentState,
       authority: {
         github: "READ_ONLY_EVIDENCE_ONLY",
         cloudflare_control_plane: "READ_ONLY_EVIDENCE_ONLY",
