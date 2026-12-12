@@ -1,3 +1,4 @@
+import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const ACTION = /^[A-Z][A-Z0-9_]{1,63}$/;
 const CURRENCY = /^[A-Z]{3}$/;
@@ -53,6 +54,7 @@ export async function createNexusApprovalRequest(db, tenant, input, now = Date.n
   }
   if (!ACTION.test(input.action || "") || !ID.test(input.resource_id || "")) return fail("INVALID_APPROVAL_ACTION_OR_RESOURCE");
   if (typeof input.reason !== "string" || input.reason.trim().length < 8 || input.reason.trim().length > 500) return fail("INVALID_APPROVAL_REASON");
+  if (containsSensitiveInput(input.reason)) return fail("SENSITIVE_APPROVAL_REASON_NOT_ALLOWED");
   if (!["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(input.risk)) return fail("INVALID_APPROVAL_RISK");
   if (![1, 2].includes(input.required_approvals)) return fail("INVALID_APPROVAL_COUNT");
   if ((TWO_PERSON_ACTIONS.has(input.action) || ["HIGH", "CRITICAL"].includes(input.risk)) && input.required_approvals !== 2) return fail("TWO_PERSON_APPROVAL_REQUIRED");
@@ -68,6 +70,7 @@ export async function createNexusApprovalRequest(db, tenant, input, now = Date.n
     return fail(error?.message || "INVALID_APPROVAL_PAYLOAD");
   }
   if (new TextEncoder().encode(payloadJson).byteLength > MAX_PAYLOAD_BYTES) return fail("APPROVAL_PAYLOAD_TOO_LARGE", 413);
+  if (containsSensitiveInput(payloadJson)) return fail("SENSITIVE_APPROVAL_PAYLOAD_NOT_ALLOWED");
 
   const id = crypto.randomUUID();
   const payloadHash = await sha256Hex(payloadJson);
