@@ -57,6 +57,7 @@ export class NexusSupraAgent extends Agent {
     reasoningWindowStartedAt: null,
     reasoningDay: null,
     specialistReports: {},
+    queuedSpecialistJobs: {},
     lastReasoningAt: null,
     supervisorHeartbeatCount: 0,
     lastSupervisorTickAt: null,
@@ -172,6 +173,13 @@ export class NexusSupraAgent extends Agent {
     if (approvalPath && request.method === "GET" && !approvalPath[2]) {
       const result = await readNexusApprovalRequest(this.env.DB, this.nexusTenantContext(request), approvalPath[1]);
       return response(result.ok ? { ok: true, request: result.request, votes: result.votes } : { ok: false, error: result.code }, result.ok ? 200 : (result.status || 400));
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/team/collaborate/queue")) {
+      return this.enqueueSpecialist(request);
+    }
+    const queuedStatus = url.pathname.match(/\\/team\\/collaborate\\/queue\\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/);
+    if (request.method === "GET" && queuedStatus) {
+      return this.readQueuedSpecialistStatus(queuedStatus[1]);
     }
     if (request.method === "POST" && url.pathname.endsWith("/team/collaborate/invoke")) {
       return this.invokeSpecialist(request);
@@ -354,6 +362,141 @@ export class NexusSupraAgent extends Agent {
         "bounded reasoning with monitored usage and human-reviewed proposals"
       ]
     });
+  }
+
+  async enqueueSpecialist(request) {
+    if (!this.env?.AI || typeof this.env.AI.run !== "function") {
+      return response({ ok: false, error: "AI_BINDING_NOT_CONFIGURED" }, 503);
+    }
+    const parsed = await this.readBoundedJson(request, 2048);
+    if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
+    const payload = parsed.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+        Object.keys(payload).some((key) => !["task_id", "objective", "domains", "risk", "agent_id"].includes(key)) ||
+        typeof payload.agent_id !== "string") {
+      return response({ ok: false, error: "INVALID_SPECIALIST_INVOCATION" }, 400);
+    }
+    const collaboration = buildNexusCollaborationRound(payload);
+    if (!collaboration.ok) return response({ ok: false, error: collaboration.code }, 400);
+    const assignment = collaboration.round.assignments.find((item) => item.agent_id === payload.agent_id);
+    if (!assignment) return response({ ok: false, error: "SPECIALIST_NOT_ASSIGNED" }, 400);
+    if (containsSensitiveInput(payload.objective)) {
+      return response({ ok: false, error: "SENSITIVE_INPUT_NOT_ALLOWED" }, 400);
+    }
+    const existing = this.state?.specialistReports?.[payload.task_id];
+    if (existing?.reports?.[payload.agent_id]) {
+      return response({ ok: false, error: "SPECIALIST_REPORT_ALREADY_RECORDED" }, 409);
+    }
+    const queueId = `nexus-specialist-${await objectiveDigest(`${payload.task_id}:${payload.agent_id}`)}`;
+    const alreadyQueued = this.getQueue(queueId);
+    if (alreadyQueued) {
+      return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: true }, 202);
+    }
+    await this.queue("runQueuedSpecialist", {
+      task_id: payload.task_id,
+      objective: payload.objective,
+      domains: payload.domains,
+      risk: payload.risk || "LOW",
+      agent_id: payload.agent_id,
+      queue_id: queueId
+    }, {
+      id: queueId,
+      retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
+    });
+    this.setState({
+      ...this.state,
+      queuedSpecialistJobs: {
+        ...(this.state?.queuedSpecialistJobs || {}),
+        [queueId]: {
+          task_id: payload.task_id,
+          agent_id: payload.agent_id,
+          status: "QUEUED",
+          created_at: new Date().toISOString(),
+          last_error: null
+        }
+      }
+    });
+    return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: false }, 202);
+  }
+
+  async readQueuedSpecialistStatus(queueId) {
+    const job = this.state?.queuedSpecialistJobs?.[queueId];
+    if (!job) return response({ ok: false, error: "QUEUED_SPECIALIST_NOT_FOUND" }, 404);
+    const pending = this.getQueue(queueId);
+    const report = this.state?.specialistReports?.[job.task_id]?.reports?.[job.agent_id] || null;
+    let status = job.status;
+    if (report) status = "SUCCEEDED";
+    else if (pending) status = "QUEUED";
+    else if (status === "RETRYING") status = "REQUIRES_REVIEW";
+    return response({
+      ok: true,
+      queue_id: queueId,
+      task_id: job.task_id,
+      agent_id: job.agent_id,
+      status,
+      report,
+      last_error: job.last_error || null
+    });
+  }
+
+  async runQueuedSpecialist(payload, queueItem) {
+    if (!payload || typeof payload !== "object" ||
+        typeof payload.queue_id !== "string" ||
+        typeof payload.task_id !== "string" ||
+        typeof payload.agent_id !== "string") {
+      throw new Error("INVALID_QUEUED_SPECIALIST_PAYLOAD");
+    }
+    const cleanPayload = {
+      task_id: payload.task_id,
+      objective: payload.objective,
+      domains: payload.domains,
+      risk: payload.risk,
+      agent_id: payload.agent_id
+    };
+    const request = new Request("https://nexus.internal/team/collaborate/invoke", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(cleanPayload)
+    });
+    const result = await this.invokeSpecialist(request);
+    let body;
+    try {
+      body = await result.json();
+    } catch {
+      body = { ok: false, error: "INVALID_SPECIALIST_QUEUE_RESPONSE" };
+    }
+    if (result.ok || body.error === "SPECIALIST_REPORT_ALREADY_RECORDED") {
+      this.setState({
+        ...this.state,
+        queuedSpecialistJobs: {
+          ...(this.state?.queuedSpecialistJobs || {}),
+          [payload.queue_id]: {
+            task_id: payload.task_id,
+            agent_id: payload.agent_id,
+            status: "SUCCEEDED",
+            queue_item_id: queueItem?.id || payload.queue_id,
+            completed_at: new Date().toISOString(),
+            last_error: null
+          }
+        }
+      });
+      return;
+    }
+    const retryable = result.status >= 500 || result.status === 429;
+    this.setState({
+      ...this.state,
+      queuedSpecialistJobs: {
+        ...(this.state?.queuedSpecialistJobs || {}),
+        [payload.queue_id]: {
+          task_id: payload.task_id,
+          agent_id: payload.agent_id,
+          status: retryable ? "RETRYING" : "FAILED",
+          queue_item_id: queueItem?.id || payload.queue_id,
+          last_error: String(body.error || "SPECIALIST_QUEUE_FAILED").slice(0, 120)
+        }
+      }
+    });
+    if (retryable) throw new Error(`NEXUS_SPECIALIST_RETRY:${payload.queue_id}`);
   }
 
   async invokeSpecialist(request) {
