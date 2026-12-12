@@ -132,17 +132,12 @@ export async function voteNexusApproval(db, tenant, requestId, input, now = Date
         requestId, tenant.organization_id, createdAt, tenant.user_id, tenant.user_id),
       db.prepare(
         `UPDATE supra_approval_requests
-            SET status = CASE
-              WHEN ? = 'REJECT' THEN 'REJECTED'
-              WHEN (SELECT COUNT(*) FROM supra_approval_votes WHERE request_id = ? AND decision = 'APPROVE') >= required_approvals THEN 'APPROVED'
-              ELSE 'PENDING'
-            END,
-            approved_at = CASE
-              WHEN ? = 'APPROVE' AND
-                (SELECT COUNT(*) FROM supra_approval_votes WHERE request_id = ? AND decision = 'APPROVE') >= required_approvals
-              THEN ? ELSE approved_at END
-          WHERE id = ? AND tenant_id = ? AND status = 'PENDING'`
-      ).bind(input.decision, requestId, input.decision, requestId, createdAt, requestId, tenant.organization_id),
+            SET status = CASE WHEN ? = 'REJECT' THEN 'REJECTED' ELSE 'APPROVED' END,
+                approved_at = CASE WHEN ? = 'APPROVE' THEN ? ELSE approved_at END
+          WHERE id = ? AND tenant_id = ? AND status = 'PENDING'
+            AND (? = 'REJECT' OR
+              (SELECT COUNT(*) FROM supra_approval_votes WHERE request_id = ? AND decision = 'APPROVE') >= required_approvals)`
+      ).bind(input.decision, input.decision, createdAt, requestId, tenant.organization_id, input.decision, requestId),
       db.prepare(
         `INSERT INTO supra_approval_events
           (id, request_id, actor_user_id, actor_role, event_type, details_json, created_at)
