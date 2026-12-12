@@ -23,6 +23,8 @@ on:
       - "wrangler.nexus-preview.jsonc"
       - "vitest.nexus.config.mjs"
       - "tests/nexus-supra-agent*.mjs"
+      - "src/belybuz/nexus-task-queue.js"
+      - "tests/nexus-task-queue.test.mjs"
       - "tests/market-readiness.test.mjs"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
@@ -115,5 +117,5 @@ jobs:
       - name: Wrangler bundle validation only (no deploy)
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
-          npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/belybuz-preview-worker-dry-run"
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
           npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc --outdir "$RUNNER_TEMP/belybuz-nexus-preview-dry-run"
