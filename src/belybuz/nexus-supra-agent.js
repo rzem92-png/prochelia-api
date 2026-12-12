@@ -5,6 +5,7 @@ import { readRequestTextLimited } from "./nexus-supra-body.js";
 import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-registry.js";
 import { buildNexusCrisisPlan } from "./nexus-crisis-planner.js";
 import { buildNexusFinanceScenario } from "./nexus-finance-scenario.js";
+import { createNexusApprovalRequest, readNexusApprovalRequest, voteNexusApproval } from "./nexus-approval-service.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -123,8 +124,46 @@ export class NexusSupraAgent extends Agent {
     return result.connectorStatuses;
   }
 
+  nexusTenantContext(request) {
+    const organization_id = request.headers.get("x-nexus-tenant-id") || "";
+    const user_id = request.headers.get("x-nexus-actor-id") || "";
+    const role = request.headers.get("x-nexus-membership-role") || "";
+    const permissions = (request.headers.get("x-nexus-permissions") || "").split(",").filter(Boolean);
+    return { organization_id, user_id, role, permissions };
+  }
+
+  async readBoundedJson(request, maxBytes) {
+    const declaredLength = Number(request.headers.get("content-length") || 0);
+    if (declaredLength > maxBytes) return { ok: false, status: 413, error: "INPUT_TOO_LARGE" };
+    try {
+      return { ok: true, payload: JSON.parse(await readRequestTextLimited(request, maxBytes)) };
+    } catch (error) {
+      if (error instanceof RangeError && error.message === "REQUEST_BODY_TOO_LARGE") {
+        return { ok: false, status: 413, error: "INPUT_TOO_LARGE" };
+      }
+      return { ok: false, status: 400, error: "INVALID_JSON" };
+    }
+  }
+
   async onRequest(request) {
     const url = new URL(request.url);
+    const approvalPath = url.pathname.match(/\/approvals\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})(?:\/(vote))?$/);
+    if (request.method === "POST" && url.pathname.endsWith("/approvals")) {
+      const parsed = await this.readBoundedJson(request, 4096);
+      if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
+      const result = await createNexusApprovalRequest(this.env.DB, this.nexusTenantContext(request), parsed.payload);
+      return response(result.ok ? { ok: true, request: result.request } : { ok: false, error: result.code }, result.ok ? 201 : (result.status || 400));
+    }
+    if (approvalPath && request.method === "POST" && approvalPath[2] === "vote") {
+      const parsed = await this.readBoundedJson(request, 1024);
+      if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
+      const result = await voteNexusApproval(this.env.DB, this.nexusTenantContext(request), approvalPath[1], parsed.payload);
+      return response(result.ok ? { ok: true, request: result.request } : { ok: false, error: result.code }, result.ok ? 200 : (result.status || 400));
+    }
+    if (approvalPath && request.method === "GET" && !approvalPath[2]) {
+      const result = await readNexusApprovalRequest(this.env.DB, this.nexusTenantContext(request), approvalPath[1]);
+      return response(result.ok ? { ok: true, request: result.request, votes: result.votes } : { ok: false, error: result.code }, result.ok ? 200 : (result.status || 400));
+    }
     if (request.method === "GET" && url.pathname.endsWith("/team")) {
       return response({
         ok: true,
