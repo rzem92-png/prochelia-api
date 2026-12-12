@@ -117,6 +117,19 @@ jobs:
             [[ "$(wc -l < "$counts" | tr -d ' ')" -eq "$(( $(wc -l < "$out/$target-tables.txt" | tr -d ' ') + 1 ))" ]] || { echo "::error::Comptage incomplet pour $target."; exit 1; }
             echo "Comptage terminé pour $target."
             echo "::endgroup::"
+
+            echo "::group::Inventaire du registre de migrations — $target ($db)"
+            grep -qx "d1_migrations" "$out/$target-tables.txt" || { echo "::error::Registre d1_migrations absent pour $target."; exit 1; }
+            migrations_json="$out/$target-migrations.json"
+            if ! timeout 45s ./node_modules/.bin/wrangler d1 execute "$db" --remote --config "$config" --command="SELECT id, name FROM d1_migrations ORDER BY id;" --json > "$migrations_json"; then
+              echo "::error::Lecture du registre de migrations impossible pour $target."
+              exit 1
+            fi
+            jq -e . "$migrations_json" >/dev/null
+            jq -r '[.. | objects | select(has("results")) | .results[]? | .name? // empty] | map(select(type == "string")) | .[]' "$migrations_json" > "$out/$target-migrations.txt"
+            [[ -s "$out/$target-migrations.txt" ]] || { echo "::error::Registre de migrations vide pour $target."; exit 1; }
+            echo "Migrations enregistrées : $(wc -l < "$out/$target-migrations.txt" | tr -d ' ')"
+            echo "::endgroup::"
           done
 
           {
@@ -129,6 +142,9 @@ jobs:
             echo ""
             echo "### Restauration validée du 18 novembre"
             cat "$out/test-row-counts.csv"
+            echo ""
+            echo "### Différences du registre de migrations"
+            if [[ -s "$out/migration-ledger-diff.txt" ]]; then cat "$out/migration-ledger-diff.txt"; else echo "Registres identiques."; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Comparer les écarts de tables et de volumes
@@ -137,6 +153,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/d1-compare"
           diff -u "$out/preview-tables.txt" "$out/test-tables.txt" > "$out/table-schema-diff.txt" || true
+          diff -u "$out/preview-migrations.txt" "$out/test-migrations.txt" > "$out/migration-ledger-diff.txt" || true
           {
             echo "table,preview_rows,restore_v2_rows,difference"
             awk -F, 'NR==FNR {gsub(/"/,"",$1); a[$1]=$2; next} {gsub(/"/,"",$1); b[$1]=$2} END {for (t in a) {x=a[t]+0; y=(t in b)?b[t]+0:0; print t "," x "," y "," y-x} for (t in b) if (!(t in a)) print t ",0," b[t] "," b[t]}' "$out/preview-row-counts.csv" "$out/test-row-counts.csv" | sort
