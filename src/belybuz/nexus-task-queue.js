@@ -197,15 +197,25 @@ export function recordNexusTaskProgress(queue, taskId, agentId, report, nextAgen
   const assignedAgentIds = task.domains
     .map((domain) => NEXUS_AGENT_CATALOG.find((agent) => agent.domain === domain)?.id)
     .filter(Boolean);
+  const completedSpecialists = assignedAgentIds.filter((assignedId) => Object.hasOwn(reports, assignedId)).length;
   if (agentId === "auditor") {
-    if (assignedAgentIds.some((assignedId) => !Object.hasOwn(reports, assignedId))) {
+    if (completedSpecialists !== assignedAgentIds.length) {
       return result(false, "INDEPENDENT_AUDIT_NOT_READY", current, task);
     }
-  } else if (!assignedAgentIds.includes(agentId)) {
-    return result(false, "SPECIALIST_NOT_ASSIGNED", current, task);
+    if (nextAgentIndex !== assignedAgentIds.length + 1) {
+      return result(false, "INVALID_TASK_PROGRESS_INDEX", current, task);
+    }
+  } else {
+    if (!assignedAgentIds.includes(agentId)) {
+      return result(false, "SPECIALIST_NOT_ASSIGNED", current, task);
+    }
+    if (nextAgentIndex !== completedSpecialists + 1) {
+      return result(false, "INVALID_TASK_PROGRESS_INDEX", current, task);
+    }
   }
   if (Object.hasOwn(reports, agentId)) {
-    return JSON.stringify(reports[agentId]) === serialized
+    return JSON.stringify(reports[agentId]) === serialized &&
+      task.next_agent_index === nextAgentIndex
       ? result(true, "TASK_PROGRESS_ALREADY_RECORDED", current, task)
       : result(false, "TASK_PROGRESS_CONFLICT", current, task);
   }
