@@ -108,6 +108,26 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (request_id) REFERENCES supra_approval_requests(id)
     )`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_status_transitions
+      BEFORE UPDATE OF status ON supra_approval_requests
+      WHEN NOT (
+        (OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED','REVOKED','EXPIRED')) OR
+        (OLD.status = 'APPROVED' AND NEW.status IN ('CONSUMED','REVOKED'))
+      )
+      BEGIN SELECT RAISE(ABORT, 'INVALID_APPROVAL_STATUS_TRANSITION'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_status_evidence
+      BEFORE UPDATE OF status ON supra_approval_requests
+      WHEN (NEW.status IN ('APPROVED','CONSUMED') AND
+        (NEW.approved_at IS NULL OR
+         (SELECT COUNT(*) FROM supra_approval_votes WHERE request_id = NEW.id AND decision = 'APPROVE') < NEW.required_approvals))
+      OR (NEW.status = 'CONSUMED' AND (NEW.consumed_at IS NULL OR NEW.consumed_by IS NULL))
+      BEGIN SELECT RAISE(ABORT, 'APPROVAL_STATUS_EVIDENCE_MISSING'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_votes_no_update
+      BEFORE UPDATE ON supra_approval_votes
+      BEGIN SELECT RAISE(ABORT, 'APPROVAL_VOTES_ARE_APPEND_ONLY'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_events_no_update
+      BEFORE UPDATE ON supra_approval_events
+      BEGIN SELECT RAISE(ABORT, 'APPROVAL_EVENTS_ARE_APPEND_ONLY'); END`).run();
     await env.DB.prepare(
       "INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES ('runtime-fixture.sql', CURRENT_TIMESTAMP)"
     ).run();
