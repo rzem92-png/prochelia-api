@@ -427,7 +427,27 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     const queueId = "nexus-specialist-" + "b".repeat(64);
     const id = env.NexusSupra.idFromName("org-runtime-org-b");
     const stub = env.NexusSupra.get(id);
-    await runInDurableObject(stub, (instance) => {
+    const queueReceipt = await runInDurableObject(stub, async (instance) => {
+      const payload = {
+        queue_type: "NEXUS_SPECIALIST",
+        task_id: "runtime-private-task",
+        objective: "Review operational continuity and identify evidence gaps",
+        domains: ["OPERATIONS"],
+        risk: "LOW",
+        agent_id: "operations",
+        queue_id: queueId
+      };
+      const firstId = await instance.queue("runQueuedSpecialist", payload, {
+        id: queueId,
+        retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
+      });
+      const firstPending = instance.getQueue(firstId);
+      const duplicateId = await instance.queue("runQueuedSpecialist", payload, {
+        id: queueId,
+        retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
+      });
+      const duplicatePending = instance.getQueue(duplicateId);
+      const removed = instance.dequeue(queueId);
       instance.setState({
         ...instance.state,
         queuedSpecialistJobs: {
@@ -440,7 +460,13 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
           }
         }
       });
+      return { firstId, duplicateId, firstPending, duplicatePending, removed };
     });
+    expect(queueReceipt.firstId).toBe(queueId);
+    expect(queueReceipt.duplicateId).toBe(queueId);
+    expect(queueReceipt.firstPending?.payload?.queue_type).toBe("NEXUS_SPECIALIST");
+    expect(queueReceipt.duplicatePending?.id).toBe(queueId);
+    expect(queueReceipt.removed).toBe(true);
 
     const crossTenant = await requestAgentRoute({
       token: tokenA,
