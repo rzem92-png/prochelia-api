@@ -379,3 +379,14 @@ test("NEXUS crisis planning endpoint is bounded, strict and advisory-only", asyn
   assert.match(agent, /ADVISORY_CRISIS_RESPONSE/);
   assert.match(agent, /not a live incident command/);
 });
+
+
+test("NEXUS finance scenario endpoint is bounded, deterministic and cannot move money", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /import \{ buildNexusFinanceScenario \} from "\.\/nexus-finance-scenario\.js"/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/finance-scenario"\)/);
+  assert.match(agent, /readRequestTextLimited\(request, 2048\)/);
+  assert.match(agent, /buildNexusFinanceScenario\(payload\)/);
+  assert.match(agent, /ADVISORY_FINANCIAL_SCENARIO/);
+  assert.match(agent, /not a prediction, accounting opinion, financing recommendation or authorization to move money/);
+});
