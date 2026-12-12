@@ -426,8 +426,10 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
   });
 
   it("keeps queued specialist status tenant-scoped and hides private queue receipts from public state", async () => {
+    const tokenA = await seedMember({ userId: "runtime-queue-user-a", organizationId: "runtime-queue-org-a" });
+    const tokenB = await seedMember({ userId: "runtime-queue-user-b", organizationId: "runtime-queue-org-b" });
     const queueId = "nexus-specialist-" + "b".repeat(64);
-    const id = env.NexusSupra.idFromName("org-runtime-approval-org");
+    const id = env.NexusSupra.idFromName("org-runtime-queue-org-b");
     const stub = env.NexusSupra.get(id);
     const queueReceipt = await runInDurableObject(stub, async (instance) => {
       const payload = {
@@ -472,15 +474,15 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     expect(queueReceipt.afterRemoval).toBeUndefined();
 
     const crossTenant = await requestAgentRoute({
-      token: foreignTenantToken,
-      organizationId: "runtime-approval-other-org",
+      token: tokenA,
+      organizationId: "runtime-queue-org-a",
       path: `team/collaborate/queue/${queueId}`
     });
     expect(crossTenant.status).toBe(404);
 
     const sameTenant = await requestAgentRoute({
-      token: requesterToken,
-      organizationId: "runtime-approval-org",
+      token: tokenB,
+      organizationId: "runtime-queue-org-b",
       path: `team/collaborate/queue/${queueId}`
     });
     expect(sameTenant.status).toBe(200);
@@ -488,7 +490,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
 
     const publicStatus = await requestAgent({
       token: tokenB,
-      organizationId: "runtime-org-b"
+      organizationId: "runtime-queue-org-b"
     });
     expect(publicStatus.status).toBe(200);
     expect((await publicStatus.json()).agent).not.toHaveProperty("queuedSpecialistJobs");
