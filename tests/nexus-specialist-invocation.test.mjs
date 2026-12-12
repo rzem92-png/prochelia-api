@@ -83,6 +83,7 @@ test("requires tenant-stored specialist reports before invoking the independent 
   const result = await reconciled.json();
   assert.equal(result.result.status, "BLOCKED_PENDING_REVIEW");
   assert.equal(result.result.human_review_required, true);
+  assert.equal(result.round.execution.model_invocations, 2);
 });
 
 test("rejects unassigned specialists, client-supplied reports and auditor calls without tenant-stored reports", async () => {
