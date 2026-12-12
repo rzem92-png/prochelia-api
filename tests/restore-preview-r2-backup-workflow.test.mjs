@@ -22,14 +22,21 @@ test("Restore source is pinned to the new EU Preview D1 and matching R2 object p
   assert.doesNotMatch(workflow, /prochelia-preview-db|6adb95e5-e542-4bec-9008-fbea01042305/);
 });
 
-test("Both source and isolated restore D1 identities and EU jurisdictions are checked", () => {
-  assert.match(workflow, /source-d1\.json/);
-  assert.match(workflow, /restore-d1\.json/);
-  assert.match(workflow, /result\.jurisdiction == "eu"/);
-  assert.match(workflow, /RESTORE_DB_NAME: prochelia-r2-restore-validation-2026-11-18/);
-  assert.match(workflow, /RESTORE_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508/);
+test("Restore target is an explicit isolated EU D1 input with strict name and UUID validation", () => {
+  assert.match(workflow, /restore_db_name:/);
+  assert.match(workflow, /restore_db_id:/);
+  assert.match(workflow, /RESTORE_DB_NAME:.*inputs\.restore_db_name/);
+  assert.match(workflow, /RESTORE_DB_ID:.*inputs\.restore_db_id/);
+  assert.match(workflow, /belybuz-restore-validation-\[0-9\]\{8\}/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
+  assert.match(workflow, /process\.env\.RESTORE_DB_NAME/);
+  assert.match(workflow, /process\.env\.RESTORE_DB_ID/);
+  assert.match(workflow, /result\.jurisdiction == "eu"/);
+  assert.match(workflow, /restore-d1\.json/);
+  assert.match(workflow, /pre-restore\.json/);
+  assert.match(workflow, /type IN \('table','index','view','trigger'\)/);
+  assert.doesNotMatch(workflow, /prochelia-r2-restore-validation-2026-11-18|6b9a2659-53b7-499a-a53c-eeae64166508/);
 });
 
 test("Restore validates encryption, checksum and SQLite integrity before remote writes", () => {
