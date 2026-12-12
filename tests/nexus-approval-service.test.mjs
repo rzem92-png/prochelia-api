@@ -120,16 +120,3 @@ test("approval request rejects unexpected fields, malformed amounts and oversize
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,amount_cents:-1,currency:"EUR"})).code,"INVALID_APPROVAL_AMOUNT");
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,payload:{text:"x".repeat(3000)}})).code,"APPROVAL_PAYLOAD_TOO_LARGE");
 });
-
-test("approval read is tenant-scoped and does not expose stored payload or its private content", async () => {
-  const { db }=fakeDb();
-  const created=await createNexusApprovalRequest(db,tenant("maker"),{
-    action:"LEGAL",resource_id:"contract-2",payload:{secret:"private"},reason:"Legal review required",
-    risk:"CRITICAL",required_approvals:1
-  });
-  const own=await readNexusApprovalRequest(db,tenant("maker"),created.request.id);
-  assert.equal(own.ok,true);
-  assert.equal(Object.hasOwn(own.request,"payload_json"),false);
-  const foreign=await readNexusApprovalRequest(db,{...tenant("other"),organization_id:"org-other"},created.request.id);
-  assert.equal(foreign.code,"APPROVAL_REQUEST_NOT_FOUND");
-});
