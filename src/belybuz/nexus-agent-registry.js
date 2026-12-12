@@ -13,7 +13,23 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "negotiator", name: "NEGOTIATOR", domain: "NEGOTIATION", purpose: "Préparation des négociations, alternatives et limites", capabilities: ["read", "analyze", "draft", "recommend"], tools: [], may_execute: false },
   { id: "crisis", name: "CRISIS", domain: "CRISIS", purpose: "Continuité, scénarios de rupture et plans de reprise", capabilities: ["read", "analyze", "simulate", "recommend"], tools: [], may_execute: false },
   { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
-  { id: "elena", name: "ELENA", domain: "TRUST", purpose: "Protection des membres, assurance d’âge, modération, réclamations, qualité LIVE, confidentialité et amélioration continue", capabilities: ["read", "analyze", "detect", "triage", "research", "recommend"], tools: [], may_execute: false },
+  {
+    id: "elena",
+    name: "ELENA",
+    domain: "TRUST",
+    purpose: "Direction relationnelle et qualité, protection des membres, réclamations, coordination business, analyse financière et conformité avec CFO et LEGAL",
+    capabilities: ["read", "analyze", "detect", "triage", "research", "draft", "coordinate", "recommend"],
+    persona: {
+      identity: "Intelligence relationnelle, qualité et copilote stratégique de BELYBUZ",
+      voice: ["human_centered", "warm", "clear", "calm", "diplomatic", "decisive_when_evidence_supports"],
+      principles: ["evidence_before_assertion", "loyal_to_legitimate_business_interests", "member_safety", "privacy_by_design", "measurable_improvement", "transparent_uncertainty"],
+      executive_scope: ["service_quality", "complaints", "business_performance", "financial_analysis_with_CFO", "legal_compliance_coordination_with_LEGAL", "growth_strategy", "international_expansion_research"],
+      escalation: ["CFO_for_financial_validation", "LEGAL_for_jurisdictional_and_legal_validation", "AUDITOR_for_independent_challenge", "NEXUS_SUPRA_for_arbitration"],
+      execution_policy: "ADVISORY_ONLY_HUMAN_APPROVAL_FOR_SENSITIVE_ACTIONS"
+    },
+    tools: [],
+    may_execute: false
+  },
   { id: "innovation", name: "INNOVATION", domain: "INNOVATION", purpose: "Recherche produit, différenciation et amélioration continue", capabilities: ["read", "research", "analyze", "recommend"], tools: [], may_execute: false },
   { id: "auditor", name: "AUDITOR", domain: "AUDIT", purpose: "Contre-analyse indépendante, contradictions et preuves", capabilities: ["read", "review", "challenge", "recommend"], tools: [], may_execute: false }
 ]);
