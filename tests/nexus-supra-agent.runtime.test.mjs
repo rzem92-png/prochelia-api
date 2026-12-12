@@ -27,11 +27,11 @@ async function seedMember({ userId, organizationId }) {
     "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
   ).bind(`session-${userId}`, userId, await hashToken(token)).run();
   await env.DB.prepare(
-    "INSERT INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
+    "INSERT OR IGNORE INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
   ).bind(organizationId, organizationId, userId).run();
   await env.DB.prepare(
     "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')"
-  ).bind(`membership-${organizationId}`, organizationId, userId).run();
+  ).bind(`membership-${organizationId}-${userId}`, organizationId, userId).run();
   return token;
 }
 
