@@ -551,7 +551,7 @@ export async function handleV7Route(
       if (!auth?.user) {
         return Response.json(
           { ok: false, version: procheliaV7.version, error: "UNAUTHENTICATED" },
-          { status: 401 }
+          { status:  401 }
         );
       }
       if (auth.user.role !== "gerante") {
@@ -567,15 +567,23 @@ export async function handleV7Route(
         );
       }
 
-      const organizationId = String(
-        request.headers.get("x-belybuz-organization-id") || ""
-      ).trim();
-      if (!organizationId || organizationId.length > 128) {
+      // Use the canonical resolver: the organization selector is not authority.
+      // It verifies both active membership and active organization, then derives
+      // audit permission from the organization role (OWNER only).
+      const tenantResult = await resolveTenantContext(
+        request, env.DB, auth.user, "audit:write"
+      );
+      if (!tenantResult?.ok) {
         return Response.json(
-          { ok: false, version: procheliaV7.version, error: "ORGANIZATION_SCOPE_REQUIRED" },
-          { status: 400 }
+          {
+            ok: false,
+            version: procheliaV7.version,
+            error: tenantResult?.error || "ORGANIZATION_PERMISSION_DENIED"
+          },
+          { status: tenantResult?.status || 403 }
         );
       }
+      const organizationId = tenantResult.tenant.organization_id;
 
       let body;
       try {
@@ -603,16 +611,6 @@ export async function handleV7Route(
       }
 
       try {
-        const membership = await env.DB.prepare(
-          "SELECT id FROM organization_memberships WHERE organization_id=? AND user_id=? AND status='active' AND lower(role) IN ('gerante','owner','admin') LIMIT 1"
-        ).bind(organizationId, auth.user.id).first();
-        if (!membership) {
-          return Response.json(
-            { ok: false, version: procheliaV7.version, error: "ACTIVE_ORGANIZATION_MEMBERSHIP_REQUIRED" },
-            { status: 403 }
-          );
-        }
-
         const auditId = crypto.randomUUID();
         const metadata = JSON.stringify({
           organization_id: organizationId,
