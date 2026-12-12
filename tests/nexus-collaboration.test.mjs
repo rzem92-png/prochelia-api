@@ -51,6 +51,21 @@ test("auditor challenges block consensus and require escalation", () => {
   assert.equal(result.result.human_review_required,true);
 });
 
+test("unreferenced specialist claims cannot be marked reviewed without an explicit auditor challenge", () => {
+  const r=round();
+  const reports=reportsFor(r);
+  for (const report of reports.filter((item)=>item.agent_id !== "auditor")) {
+    for (const claim of report.claims) claim.evidence_refs=[];
+  }
+  assert.equal(reconcileNexusCollaboration(r,reports).code,"COLLABORATION_EVIDENCE_UNVERIFIED");
+  const auditor=reports.find((item)=>item.agent_id==="auditor");
+  auditor.review_status="CHALLENGED";
+  auditor.challenges=["Claims have no independently supplied evidence references"];
+  const challenged=reconcileNexusCollaboration(r,reports);
+  assert.equal(challenged.result.status,"BLOCKED_PENDING_REVIEW");
+  assert.equal(challenged.result.human_review_required,true);
+});
+
 test("conflicting specialist claims prevent consensus", () => {
   const r=round();
   const reports=reportsFor(r);
