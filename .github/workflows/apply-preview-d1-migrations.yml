@@ -31,12 +31,12 @@ jobs:
             echo
             echo "Blocking evidence on the audited candidate:"
             echo "- The previous runbook was pinned to obsolete commit 1fc258c9c8d25e5e7b89241504218bf102afbf27."
-            echo "- Its expected migration inventory contained 23 entries while the current canonical directory contains 37 SQL migrations (0000–0036)."
+            echo "- Its expected migration inventory contained 23 entries while the current canonical directory contains 23 SQL migrations (0000–0022)."
             echo "- Its preflight and postflight assertions were therefore not a complete certification of the current schema."
             echo "- R2 bucket identity and EU jurisdiction must be reconciled independently before any backup or migration."
             echo
             echo "Required before replacing this hard stop:"
-            echo "1. Pin the runbook to the exact reviewed main commit and verify all 37 migration filenames and Git blob pins."
+            echo "1. Pin the runbook to the exact reviewed main commit and verify all 23 migration filenames and Git blob pins."
             echo "2. Prove the remote D1 migration registry is either empty or exactly matches a reviewed, explicitly approved baseline."
             echo "3. Verify the exact Preview D1 ID, account, jurisdiction, and production-deny list."
             echo "4. Verify the exact private R2 bucket name, EU jurisdiction, access scope, encryption, retention, and object round-trip."
@@ -46,5 +46,5 @@ jobs:
             echo
             echo "This workflow is intentionally fail-closed. No migration has been attempted."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::Preview D1 migration workflow is intentionally disabled pending full 37-migration, R2 jurisdiction, backup/restore and target requalification."
+          echo "::error::Preview D1 migration workflow is intentionally disabled pending full 23-migration, R2 jurisdiction, backup/restore and target requalification."
           exit 1
