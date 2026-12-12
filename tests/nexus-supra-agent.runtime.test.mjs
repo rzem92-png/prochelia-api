@@ -35,18 +35,21 @@ async function seedMember({ userId, organizationId }) {
   return token;
 }
 
-async function requestAgent({ token, organizationId, origin = ORIGIN }) {
+async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path = "status", method = "GET", body }) {
+  const headers = {
+    cookie: `prochelia_session=${token}`,
+    origin,
+    "x-belybuz-organization-id": organizationId
+  };
+  if (body !== undefined) headers["content-type"] = "application/json";
   return worker.fetch(new Request(
-    "https://belybuz.test/agents/nexus-supra/executive/status",
-    {
-      method: "GET",
-      headers: {
-        cookie: `prochelia_session=${token}`,
-        origin,
-        "x-belybuz-organization-id": organizationId
-      }
-    }
+    `https://belybuz.test/agents/nexus-supra/executive/${path}`,
+    { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }
   ), env, { waitUntil() {} });
+}
+
+async function requestAgent({ token, organizationId, origin = ORIGIN }) {
+  return requestAgentRoute({ token, organizationId, origin });
 }
 
 async function heartbeatCount(organizationId) {
@@ -140,5 +143,55 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     const unaffected = await requestAgent({ token: tokenB, organizationId: "runtime-org-b" });
     expect(unaffected.status, `org B after revoke response: ${await unaffected.clone().text()}`).toBe(200);
     expect((await unaffected.json()).agent.heartbeatCount).toBe(2);
+  });
+});
+
+
+describe("NEXUS specialist planning API in the real tenant-isolated Workers runtime", () => {
+  let token;
+  beforeAll(async () => {
+    token = await seedMember({ userId: "runtime-team-user", organizationId: "runtime-team-org" });
+  });
+
+  it("serves the specialist catalog with no execution privileges", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team"
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_ONLY");
+    expect(payload.director).toBe("NEXUS SUPRA");
+    expect(payload.agents).toHaveLength(8);
+    expect(payload.execution).toEqual({
+      tools_enabled: false,
+      writes_enabled: false,
+      financial_execution: false,
+      legal_commitments: false,
+      production_actions: false
+    });
+  });
+
+  it("builds a finance plan with an independent auditor and mandatory human review", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team/plan",
+      method: "POST", body: { domains: ["FINANCE"], risk: "LOW" }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.plan.agents.map((agent) => agent.id)).toEqual(["cfo", "auditor"]);
+    expect(payload.plan.required_controls).toContain("human_review_before_any_sensitive_action");
+    expect(payload.plan.execution.financial_execution).toBe(false);
+  });
+
+  it("rejects unknown planning fields and cross-tenant access", async () => {
+    const invalid = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team/plan",
+      method: "POST", body: { domains: ["FINANCE"], risk: "LOW", execute: true }
+    });
+    expect(invalid.status).toBe(400);
+    const crossTenant = await requestAgentRoute({
+      token, organizationId: "runtime-other-org", path: "team"
+    });
+    expect(crossTenant.status).toBe(403);
   });
 });
