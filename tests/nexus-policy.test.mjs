@@ -4,7 +4,7 @@ import { evaluateNexusIntent } from "../src/nexus-policy.js";
 const now=Date.parse("2026-12-12T10:00:00.000Z"), future="2026-12-12T11:00:00.000Z";
 const tenant={active:true,organization_id:"org-a",user_id:"owner-a",permissions:["nexus:execute"]};
 const intent=(x={})=>({action_id:"act-1",tenant_id:"org-a",actor_id:"owner-a",category:"OPERATIONS",risk:"LOW",resource_type:"mission",resource_id:"mission-a",idempotency_key:"idem-1",expires_at:future,...x});
-const mandate=(x={})=>({id:"mandate-1",tenant_id:"org-a",actor_id:"owner-a",status:"active",allowed_categories:["OPERATIONS","MONEY_MOVEMENT","CONTRACT"],resource_scope:[{type:"mission",id:"mission-a"}],max_amount_minor:5000,currency:"EUR",expires_at:future,...x});
+const mandate=(x={})=>({id:"mandate-1",tenant_id:"org-a",actor_id:"owner-a",status:"active",allowed_categories:["OPERATIONS","FINANCE","MONEY_MOVEMENT","CONTRACT"],resource_scope:[{type:"mission",id:"mission-a"}],max_amount_minor:5000,currency:"EUR",expires_at:future,...x});
 const approval=(x={})=>({status:"approved",tenant_id:"org-a",actor_id:"owner-a",action_id:"act-1",mandate_id:"mandate-1",idempotency_key:"idem-1",approver_id:"second-owner",expires_at:future,...x});
 const run=(x={})=>evaluateNexusIntent({intent:intent(),tenant,mandate:mandate(),now,...x});
 test("valid low-risk intent is allowed by policy but never executed",()=>{const r=run();assert.equal(r.decision,"allow");assert.equal(r.executable,false);});
@@ -16,3 +16,5 @@ test("sensitive actions require separately bound, fresh human approval",()=>{con
 test("financial amount and currency cannot exceed the mandate",()=>{assert.equal(run({intent:intent({category:"MONEY_MOVEMENT",amount_minor:6000,currency:"EUR"})}).code,"MANDATE_AMOUNT_LIMIT_EXCEEDED");assert.equal(run({intent:intent({category:"MONEY_MOVEMENT",amount_minor:100,currency:"USD"})}).code,"MANDATE_CURRENCY_MISMATCH");assert.equal(run({intent:intent({amount_minor:-1,currency:"EUR"})}).code,"INVALID_AMOUNT");});
 test("malformed and expired intents fail closed",()=>{assert.equal(run({intent:intent({expires_at:"bad"})}).code,"INTENT_EXPIRED_OR_INVALID");assert.equal(run({intent:intent({action_id:"../org"})}).code,"INVALID_INTENT_IDENTIFIER");assert.equal(run({intent:intent({category:"ROOT"})}).code,"UNKNOWN_ACTION_CATEGORY");assert.equal(run({intent:intent({risk:"UNBOUNDED"})}).code,"INVALID_RISK_LEVEL");});
 test("critical category requires approval even when risk is mislabeled LOW",()=>assert.equal(run({intent:intent({category:"CONTRACT",risk:"LOW"})}).decision,"approval_required"));
+
+test("every FINANCE action requires independent human approval even when risk is LOW",()=>{const i=intent({category:"FINANCE",risk:"LOW",amount_minor:100,currency:"EUR"});assert.equal(run({intent:i}).decision,"approval_required");assert.equal(run({intent:i,approval:approval()}).decision,"allow");});
