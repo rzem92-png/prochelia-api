@@ -34,7 +34,14 @@ export default {
       }
       segments[3] = `org-${tenant.organization_id}`;
       url.pathname = segments.join("/");
-      const tenantRequest = new Request(url, request);
+      const trustedHeaders = new Headers(request.headers);
+      // These values are derived from the authenticated D1 membership, never
+      // from caller-supplied headers. Overwrite any spoofed copies.
+      trustedHeaders.set("x-nexus-tenant-id", tenant.organization_id);
+      trustedHeaders.set("x-nexus-actor-id", tenant.user_id);
+      trustedHeaders.set("x-nexus-membership-role", tenant.role);
+      trustedHeaders.set("x-nexus-permissions", tenant.permissions.join(","));
+      const tenantRequest = new Request(url, { method: request.method, headers: trustedHeaders, body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body, redirect: "manual" });
 
       const authorize = async (currentRequest, route) => {
         if (!["NexusSupra", "NexusSupraAgent"].includes(route?.className)) {
