@@ -3,6 +3,7 @@ const ACTION = /^[A-Z][A-Z0-9_]{1,63}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const MAX_PAYLOAD_BYTES = 2048;
 const REQUEST_TTL_MS = 15 * 60 * 1000;
+const TWO_PERSON_ACTIONS = new Set(["MONEY_MOVEMENT", "REFUND", "CONTRACT", "LEGAL", "IDENTITY", "SUSPENSION", "SENSITIVE_DATA", "SAFETY", "SECURITY", "CRISIS", "FINANCE"]);
 
 function canonical(value, depth = 0) {
   if (depth > 8) throw new TypeError("PAYLOAD_TOO_DEEP");
@@ -54,6 +55,7 @@ export async function createNexusApprovalRequest(db, tenant, input, now = Date.n
   if (typeof input.reason !== "string" || input.reason.trim().length < 8 || input.reason.trim().length > 500) return fail("INVALID_APPROVAL_REASON");
   if (!["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(input.risk)) return fail("INVALID_APPROVAL_RISK");
   if (![1, 2].includes(input.required_approvals)) return fail("INVALID_APPROVAL_COUNT");
+  if ((TWO_PERSON_ACTIONS.has(input.action) || ["HIGH", "CRITICAL"].includes(input.risk)) && input.required_approvals !== 2) return fail("TWO_PERSON_APPROVAL_REQUIRED");
   if (input.amount_cents !== undefined && (!Number.isSafeInteger(input.amount_cents) || input.amount_cents < 0)) return fail("INVALID_APPROVAL_AMOUNT");
   if (input.amount_cents !== undefined && (typeof input.currency !== "string" || !CURRENCY.test(input.currency))) return fail("INVALID_APPROVAL_CURRENCY");
   if (input.amount_cents === undefined && input.currency !== undefined) return fail("CURRENCY_WITHOUT_AMOUNT");
