@@ -73,7 +73,7 @@ test("audit route requires an explicit organization scope", async () => {
     { user: { id: "manager-real", role: "gerante" } }
   );
   assert.equal(response.status, 400);
-  assert.equal((await response.json()).error, "ORGANIZATION_SCOPE_REQUIRED");
+  assert.equal((await response.json()).error, "ORGANIZATION_CONTEXT_REQUIRED");
 });
 
 test("audit event is durably stored only after verifying active manager membership", async () => {
