@@ -1,38 +1,47 @@
-const MAX_MINOR = Number.MAX_SAFE_INTEGER;
-const isMinor = (value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_MINOR;
+const MAX_MINOR_BIG = BigInt(Number.MAX_SAFE_INTEGER);
+const isMinor = (value) => Number.isSafeInteger(value) && value >= 0;
 const bps = (value) => Number.isInteger(value) && value >= 0 && value <= 10000;
-const safeMinor = (value) => Number.isSafeInteger(value) && Math.abs(value) <= MAX_MINOR;
+const toSafeNumber = (value) => value >= -MAX_MINOR_BIG && value <= MAX_MINOR_BIG ? Number(value) : null;
+const roundBps = (amount, multiplier) => (BigInt(amount) * BigInt(multiplier) + 5000n) / 10000n;
 
 function project({ opening_cash_minor, monthly_revenue_minor, monthly_fixed_costs_minor, variable_cost_rate_bps, receivables_due_minor, payables_due_minor, horizon_months, revenue_decline_bps, fixed_cost_increase_bps }) {
   const rows = [];
-  let cash = opening_cash_minor;
-  let runway_month = cash <= 0 ? 0 : null;
-  let minimum_cash_minor = cash;
+  let cash = BigInt(opening_cash_minor);
+  let runway_month = cash <= 0n ? 0 : null;
+  let minimum_cash = cash;
   for (let month = 1; month <= horizon_months; month += 1) {
-    const revenue = Math.round(monthly_revenue_minor * (10000 - revenue_decline_bps) / 10000);
-    const fixedCosts = Math.round(monthly_fixed_costs_minor * (10000 + fixed_cost_increase_bps) / 10000);
-    const variableCosts = Math.round(revenue * variable_cost_rate_bps / 10000);
-    const oneOffNet = month === 1 ? receivables_due_minor - payables_due_minor : 0;
+    const revenue = roundBps(monthly_revenue_minor, 10000 - revenue_decline_bps);
+    const fixedCosts = roundBps(monthly_fixed_costs_minor, 10000 + fixed_cost_increase_bps);
+    const variableCosts = roundBps(Number(revenue), variable_cost_rate_bps);
+    const oneOffNet = month === 1
+      ? BigInt(receivables_due_minor) - BigInt(payables_due_minor)
+      : 0n;
     const netOperating = revenue - fixedCosts - variableCosts;
     const change = netOperating + oneOffNet;
-    if (![revenue, fixedCosts, variableCosts, oneOffNet, netOperating, change].every(safeMinor)) {
+    cash += change;
+    minimum_cash = cash < minimum_cash ? cash : minimum_cash;
+
+    const row = {
+      month,
+      revenue_minor: toSafeNumber(revenue),
+      fixed_costs_minor: toSafeNumber(fixedCosts),
+      variable_costs_minor: toSafeNumber(variableCosts),
+      one_off_net_minor: toSafeNumber(oneOffNet),
+      net_operating_minor: toSafeNumber(netOperating),
+      closing_cash_minor: toSafeNumber(cash)
+    };
+    if (Object.values(row).some((value) => value === null)) {
       return { ok: false, code: "FINANCIAL_PROJECTION_OVERFLOW", rows: [] };
     }
-    cash += change;
-    if (!safeMinor(cash)) return { ok: false, code: "FINANCIAL_PROJECTION_OVERFLOW", rows: [] };
-    minimum_cash_minor = Math.min(minimum_cash_minor, cash);
-    if (runway_month === null && cash <= 0) runway_month = month;
-    rows.push({
-      month,
-      revenue_minor: revenue,
-      fixed_costs_minor: fixedCosts,
-      variable_costs_minor: variableCosts,
-      one_off_net_minor: oneOffNet,
-      net_operating_minor: netOperating,
-      closing_cash_minor: cash
-    });
+    if (runway_month === null && cash <= 0n) runway_month = month;
+    rows.push(row);
   }
-  return { ok: true, rows, runway_month, minimum_cash_minor, ending_cash_minor: cash };
+  const minimum_cash_minor = toSafeNumber(minimum_cash);
+  const ending_cash_minor = toSafeNumber(cash);
+  if (minimum_cash_minor === null || ending_cash_minor === null) {
+    return { ok: false, code: "FINANCIAL_PROJECTION_OVERFLOW", rows: [] };
+  }
+  return { ok: true, rows, runway_month, minimum_cash_minor, ending_cash_minor };
 }
 
 /**
