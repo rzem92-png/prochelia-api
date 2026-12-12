@@ -32,7 +32,7 @@ test("sensitive domains and high risk require human review", () => {
 });
 
 test("unknown, duplicate, empty and oversized domain lists fail closed", () => {
-  for (const domains of [undefined, [], ["ROOT"], ["FINANCE", "FINANCE"], ["FINANCE", "LEGAL", "SECURITY", "NEGOTIATION", "CRISIS", "OPERATIONS", "INNOVATION"]]) {
+  for (const domains of [undefined, [], ["ROOT"], ["FINANCE", "FINANCE"], ["FINANCE", "LEGAL", "SECURITY", "NEGOTIATION", "CRISIS", "OPERATIONS", "INNOVATION", "AUDIT"]]) {
     assert.equal(buildNexusDelegationPlan({ domains }).code, "INVALID_DELEGATION_DOMAINS");
   }
   assert.equal(buildNexusDelegationPlan({ domains: ["FINANCE"], risk: "UNBOUNDED" }).code, "INVALID_DELEGATION_RISK");
