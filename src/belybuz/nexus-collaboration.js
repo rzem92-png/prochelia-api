@@ -121,6 +121,11 @@ export function reconcileNexusCollaboration(round, reports) {
         !report.recommendations.every((item) => cleanText(item, 3, 300)) ||
         !["LOW", "MEDIUM", "HIGH"].includes(report.confidence) ||
         !safeJson(report)) return fail("INVALID_SPECIALIST_REPORT");
+
+    const isAuditor = report.agent_id === "auditor";
+    if (!isAuditor && ("review_status" in report || "challenges" in report)) {
+      return fail("INVALID_SPECIALIST_REPORT");
+    }
     if (containsSensitiveInput(JSON.stringify(report))) return fail("SENSITIVE_SPECIALIST_REPORT");
     seen.add(report.agent_id);
     normalized.push(report);
@@ -129,7 +134,9 @@ export function reconcileNexusCollaboration(round, reports) {
   const auditor = normalized.find((item) => item.agent_id === "auditor");
   if (!auditor || !["REVIEWED", "CHALLENGED"].includes(auditor.review_status) ||
       !Array.isArray(auditor.challenges) || auditor.challenges.length > 10 ||
-      !auditor.challenges.every((item) => cleanText(item, 3, 300))) {
+      !auditor.challenges.every((item) => cleanText(item, 3, 300)) ||
+      (auditor.review_status === "REVIEWED" && auditor.challenges.length !== 0) ||
+      (auditor.review_status === "CHALLENGED" && auditor.challenges.length === 0)) {
     return fail("INDEPENDENT_AUDIT_REQUIRED");
   }
 
