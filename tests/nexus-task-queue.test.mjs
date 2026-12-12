@@ -39,8 +39,9 @@ test("claims oldest ready work and requires a live lease to settle", () => {
   const claim = claimNextNexusTask(queue, 2000);
   assert.equal(claim.task.task_id, "task-a");
   assert.equal(claim.task.status, "RUNNING");
-  assert.equal(settleNexusTask(claim.queue, "task-a", { ok: true }, 2001).code, "TASK_SUCCEEDED");
-  assert.equal(settleNexusTask(claim.queue, "task-a", { ok: true }, 2001).code, "TASK_SUCCEEDED");
+  const settled = settleNexusTask(claim.queue, "task-a", { ok: true }, 2001);
+  assert.equal(settled.code, "TASK_SUCCEEDED");
+  assert.equal(settleNexusTask(settled.queue, "task-a", { ok: true }, 2002).code, "TASK_ALREADY_TERMINAL");
   assert.equal(settleNexusTask(claim.queue, "task-a", { ok: true }, 2000 + NEXUS_TASK_QUEUE_LIMITS.lease_ms + 1).code, "TASK_LEASE_NOT_HELD");
 });
 
@@ -58,7 +59,7 @@ test("retries retryable failures with bounded attempts and backoff", () => {
 });
 
 test("recovers expired worker leases and expires tasks beyond their TTL", () => {
-  let queue = enqueueNexusTask(createNexusTaskQueue(), input(), 1000).queue;
+  const queue = enqueueNexusTask(createNexusTaskQueue(), input(), 1000).queue;
   const claim = claimNextNexusTask(queue, 1001);
   const recovered = recoverExpiredNexusTaskLeases(claim.queue, 1001 + NEXUS_TASK_QUEUE_LIMITS.lease_ms + 1);
   assert.equal(recovered.queue.tasks["task-1"].status, "QUEUED");
