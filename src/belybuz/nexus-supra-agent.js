@@ -6,6 +6,7 @@ import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-reg
 import { buildNexusCrisisPlan } from "./nexus-crisis-planner.js";
 import { buildNexusFinanceScenario } from "./nexus-finance-scenario.js";
 import { createNexusApprovalRequest, readNexusApprovalRequest, voteNexusApproval } from "./nexus-approval-service.js";
+import { buildNexusCollaborationRound, reconcileNexusCollaboration } from "./nexus-collaboration.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -163,6 +164,28 @@ export class NexusSupraAgent extends Agent {
     if (approvalPath && request.method === "GET" && !approvalPath[2]) {
       const result = await readNexusApprovalRequest(this.env.DB, this.nexusTenantContext(request), approvalPath[1]);
       return response(result.ok ? { ok: true, request: result.request, votes: result.votes } : { ok: false, error: result.code }, result.ok ? 200 : (result.status || 400));
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/team/collaborate")) {
+      const parsed = await this.readBoundedJson(request, 2048);
+      if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
+      const payload = parsed.payload;
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+          Object.keys(payload).some((key) => !["task_id", "objective", "domains", "risk", "reports"].includes(key))) {
+        return response({ ok: false, error: "INVALID_COLLABORATION_REQUEST" }, 400);
+      }
+      const collaboration = buildNexusCollaborationRound(payload);
+      if (!collaboration.ok) return response({ ok: false, error: collaboration.code }, 400);
+      if (payload.reports === undefined) {
+        return response({
+          ok: true,
+          mode: "GOVERNED_MULTI_AGENT_ADVISORY",
+          round: collaboration.round,
+          note: "The collaboration contract is prepared. Specialist model runs have not yet been invoked; no tools, writes or actions are enabled."
+        });
+      }
+      const reconciled = reconcileNexusCollaboration(collaboration.round, payload.reports);
+      if (!reconciled.ok) return response({ ok: false, error: reconciled.code, round: collaboration.round }, 409);
+      return response({ ok: true, mode: "GOVERNED_MULTI_AGENT_ADVISORY", round: collaboration.round, result: reconciled.result });
     }
     if (request.method === "GET" && url.pathname.endsWith("/team")) {
       return response({
