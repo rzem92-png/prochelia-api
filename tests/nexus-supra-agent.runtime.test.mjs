@@ -85,6 +85,29 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS organization_resource_links (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active')").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY, applied_at TEXT)").run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_requests (
+      id TEXT PRIMARY KEY NOT NULL, requester_user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+      action TEXT NOT NULL, resource_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
+      payload_json TEXT NOT NULL, amount_cents INTEGER, currency TEXT, reason TEXT NOT NULL,
+      risk TEXT NOT NULL, required_approvals INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING', expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, approved_at TEXT,
+      consumed_at TEXT, consumed_by TEXT
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_votes (
+      id TEXT PRIMARY KEY NOT NULL, request_id TEXT NOT NULL,
+      approver_user_id TEXT NOT NULL, approver_role TEXT NOT NULL,
+      decision TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (request_id) REFERENCES supra_approval_requests(id),
+      UNIQUE (request_id, approver_user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_events (
+      id TEXT PRIMARY KEY NOT NULL, request_id TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL, actor_role TEXT NOT NULL,
+      event_type TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (request_id) REFERENCES supra_approval_requests(id)
+    )`).run();
     await env.DB.prepare(
       "INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES ('runtime-fixture.sql', CURRENT_TIMESTAMP)"
     ).run();
