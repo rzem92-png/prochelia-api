@@ -200,10 +200,10 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
-          jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed."; exit 1; }
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 1 and ($r[0].results[0].quick_check == "ok"))' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed or returned an unexpected result shape."; exit 1; }
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed."; exit 1; }
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 0)' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed or returned an unexpected result shape."; exit 1; }
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.table_count > 0 and .migration_count > 0)] | any' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty."; exit 1; }
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 1 and ($r[0].results[0].table_count > 0) and ($r[0].results[0].migration_count > 0))' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty or returned an unexpected result shape."; exit 1; }
           echo "SUCCESS: isolated D1 restore passed quick_check, foreign_key_check and non-empty schema/migration inventory."
           cat "$RUNNER_TEMP/inventory.json" >> "$GITHUB_STEP_SUMMARY"
