@@ -31,7 +31,7 @@ jobs:
             echo
             echo "Blocking evidence:"
             echo "- The previous workflow checked out obsolete commit 1fc258c9c8d25e5e7b89241504218bf102afbf27 rather than the reviewed current migration chain."
-            echo "- The canonical Preview migration inventory now contains 37 SQL files (0000–0036); the prior operational workflow did not verify all current blob pins."
+            echo "- The canonical Preview migration inventory now contains 23 SQL files (0000–0022); the prior operational workflow did not verify all current blob pins."
             echo "- The workflow used a logical database export. A local SQLite integrity check does not prove that the export is a transactionally consistent point-in-time snapshot under concurrent writes."
             echo "- The R2 bucket name differs across provisioning, backup, restore, and Preview deployment workflows; no bucket may be selected by assumption."
             echo
@@ -46,5 +46,5 @@ jobs:
             echo
             echo "This hard stop is intentional. No backup has been attempted."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::Preview D1 backup is intentionally disabled pending consistent-snapshot, 37-migration, R2 identity and isolated-restore requalification."
+          echo "::error::Preview D1 backup is intentionally disabled pending consistent-snapshot, 23-migration, R2 identity and isolated-restore requalification."
           exit 1
