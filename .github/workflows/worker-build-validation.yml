@@ -48,6 +48,7 @@ jobs:
         run: |
           node --experimental-default-type=module --check src/nexus-entry.js
           node --experimental-default-type=module --check src/belybuz/nexus-agent-registry.js
+          node --experimental-default-type=module --check src/belybuz/nexus-task-queue.js
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
@@ -97,11 +98,12 @@ jobs:
       - name: Syntax check Worker ES modules on exact PR head
         run: |
           node --experimental-default-type=module --check src/nexus-entry.js
+          node --experimental-default-type=module --check src/belybuz/nexus-task-queue.js
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
       - name: Run NEXUS unit tests on exact PR head
-        run: node --experimental-default-type=module --test tests/nexus-agent-registry.test.mjs tests/nexus-supra-agent.test.mjs tests/market-readiness.test.mjs
+        run: node --experimental-default-type=module --test tests/nexus-agent-registry.test.mjs tests/nexus-task-queue.test.mjs tests/nexus-supra-agent.test.mjs tests/market-readiness.test.mjs
       - name: Run two-tenant NEXUS Workers runtime acceptance on exact PR head
         run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
       - name: Lint guarded Preview deployment workflow
@@ -113,5 +115,5 @@ jobs:
       - name: Wrangler bundle validation only (no deploy)
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
-          npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/belybuz-preview-worker-dry-run"
           npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc --outdir "$RUNNER_TEMP/belybuz-nexus-preview-dry-run"
