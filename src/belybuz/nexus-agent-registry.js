@@ -13,6 +13,7 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "negotiator", name: "NEGOTIATOR", domain: "NEGOTIATION", purpose: "Préparation des négociations, alternatives et limites", capabilities: ["read", "analyze", "draft", "recommend"], tools: [], may_execute: false },
   { id: "crisis", name: "CRISIS", domain: "CRISIS", purpose: "Continuité, scénarios de rupture et plans de reprise", capabilities: ["read", "analyze", "simulate", "recommend"], tools: [], may_execute: false },
   { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
+  { id: "elena", name: "ELENA", domain: "TRUST", purpose: "Protection des membres, assurance d’âge, modération, réclamations, qualité LIVE, confidentialité et amélioration continue", capabilities: ["read", "analyze", "detect", "triage", "research", "recommend"], tools: [], may_execute: false },
   { id: "innovation", name: "INNOVATION", domain: "INNOVATION", purpose: "Recherche produit, différenciation et amélioration continue", capabilities: ["read", "research", "analyze", "recommend"], tools: [], may_execute: false },
   { id: "auditor", name: "AUDITOR", domain: "AUDIT", purpose: "Contre-analyse indépendante, contradictions et preuves", capabilities: ["read", "review", "challenge", "recommend"], tools: [], may_execute: false }
 ]);
@@ -45,7 +46,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
   const selected = domains.map((domain) => NEXUS_AGENT_CATALOG.find((agent) => agent.domain === domain));
   const auditor = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "auditor");
   const requiresHumanReview = risk === "HIGH" || risk === "CRITICAL" || domains.some((domain) =>
-    ["FINANCE", "LEGAL", "SECURITY", "CRISIS"].includes(domain));
+    ["FINANCE", "LEGAL", "SECURITY", "CRISIS", "TRUST"].includes(domain));
 
   const plan = freeze({
     director: "NEXUS SUPRA",
@@ -63,6 +64,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
       "untrusted_input_and_evidence",
       "provenance_for_each_claim",
       "independent_audit_review",
+      ...(domains.includes("TRUST") ? ["age_assurance_privacy_minimization", "moderation_appeal_and_human_escalation"] : []),
       ...(requiresHumanReview ? ["human_review_before_any_sensitive_action"] : [])
     ],
     execution: Object.freeze({
