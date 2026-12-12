@@ -33,6 +33,8 @@ test("rejects conflicting task IDs, malformed inputs and prototype keys", () => 
   assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), objective: "short" }, 1000).code, "INVALID_TASK");
   assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), domains: ["UNKNOWN"] }, 1000).code, "INVALID_TASK");
   assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), domains: ["OPERATIONS", "OPERATIONS"] }, 1000).code, "INVALID_TASK");
+  assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), objective: "Investigate contact patient@example.com now" }, 1000).code, "SENSITIVE_TASK_INPUT");
+  assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), objective: "Investigate leaked token=ghp_abcdefghijklmnopqrstuvwxyz123456" }, 1000).code, "SENSITIVE_TASK_INPUT");
 });
 
 test("claims oldest ready work and requires a live lease to settle", () => {
