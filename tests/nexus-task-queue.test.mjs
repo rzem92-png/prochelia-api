@@ -6,7 +6,8 @@ import {
   claimNextNexusTask,
   settleNexusTask,
   recoverExpiredNexusTaskLeases,
-  NEXUS_TASK_QUEUE_LIMITS
+  NEXUS_TASK_QUEUE_LIMITS,
+  recordNexusTaskProgress
 } from "../src/belybuz/nexus-task-queue.js";
 
 const input = (task_id="task-1") => ({
@@ -75,4 +76,20 @@ test("caps the number of active tasks", () => {
     queue = enqueueNexusTask(queue, input(`task-${index}`), 1000).queue;
   }
   assert.equal(enqueueNexusTask(queue, input("overflow"), 1000).code, "TASK_QUEUE_FULL");
+});
+
+
+test("persists bounded specialist progress idempotently under a live task lease", () => {
+  const queued = enqueueNexusTask(createNexusTaskQueue(), input(), 1000);
+  const claimed = claimNextNexusTask(queued.queue, 1001);
+  const report = { summary: "Operational risks identified", confidence: "MEDIUM" };
+  const saved = recordNexusTaskProgress(claimed.queue, "task-1", "operations", report, 1, 1002);
+  assert.equal(saved.code, "TASK_PROGRESS_RECORDED");
+  assert.deepEqual(saved.task.reports.operations, report);
+  assert.equal(saved.task.next_agent_index, 1);
+  const duplicate = recordNexusTaskProgress(saved.queue, "task-1", "operations", report, 1, 1003);
+  assert.equal(duplicate.code, "TASK_PROGRESS_ALREADY_RECORDED");
+  assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "operations", { summary: "Conflicting report" }, 1, 1004).code, "TASK_PROGRESS_CONFLICT");
+  assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "legal", { summary: "Late" }, 2, 1001 + NEXUS_TASK_QUEUE_LIMITS.lease_ms + 1).code, "TASK_LEASE_NOT_HELD");
+  assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "legal", { summary: "x".repeat(7000) }, 2, 1004).code, "TASK_PROGRESS_TOO_LARGE");
 });
