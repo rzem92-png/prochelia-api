@@ -132,3 +132,15 @@ test("sensitive finance, refund, contract and high-risk requests require two ind
   const high = await createNexusApprovalRequest(db, tenant("maker"), { ...base, action:"REPORT", risk:"HIGH" });
   assert.equal(high.code, "TWO_PERSON_APPROVAL_REQUIRED");
 });
+
+
+test("approval requests reject personal data and credential-like payload content", async () => {
+  const { db } = fakeDb();
+  const base = { action:"REPORT", resource_id:"report-1", reason:"Prepare a compliance report", risk:"LOW", required_approvals:1 };
+  const email = await createNexusApprovalRequest(db, tenant("maker"), { ...base, payload:{ contact:"person@example.test" } });
+  assert.equal(email.code, "SENSITIVE_APPROVAL_PAYLOAD_NOT_ALLOWED");
+  const phone = await createNexusApprovalRequest(db, tenant("maker"), { ...base, payload:{ contact:"+33 6 12 34 56 78" } });
+  assert.equal(phone.code, "SENSITIVE_APPROVAL_PAYLOAD_NOT_ALLOWED");
+  const reason = await createNexusApprovalRequest(db, tenant("maker"), { ...base, reason:"Send report to person@example.test", payload:{ safe:true } });
+  assert.equal(reason.code, "SENSITIVE_APPROVAL_REASON_NOT_ALLOWED");
+});
