@@ -47,6 +47,8 @@ export function enqueueNexusTask(queue, input, now = Date.now()) {
       typeof input.objective !== "string" || input.objective.trim().length < 12 ||
       input.objective.length > MAX_OBJECTIVE_CHARS ||
       !Array.isArray(input.domains) || input.domains.length < 1 || input.domains.length > 7 ||
+      input.domains.some((domain) => typeof domain !== "string" || !DOMAIN_SET.has(domain)) ||
+      new Set(input.domains).size !== input.domains.length ||
       !["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(input.risk || "LOW")) {
     return result(false, "INVALID_TASK");
   }
