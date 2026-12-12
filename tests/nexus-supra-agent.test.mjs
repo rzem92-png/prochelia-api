@@ -357,6 +357,8 @@ test("NEXUS exposes the governed specialist catalog and bounded advisory delegat
   assert.match(agent, /financial_execution: false/);
   assert.match(agent, /legal_commitments: false/);
   assert.match(agent, /production_actions: false/);
+  assert.match(agent, /specialistReports: _privateSpecialistReports, \.\.\.publicAgentState/);
+  assert.match(agent, /agent: publicAgentState/);
 });
 
 test("NEXUS specialist planning rejects unknown fields and does not accept caller-supplied authority", async () => {
