@@ -177,7 +177,7 @@ export class NexusSupraAgent extends Agent {
     if (request.method === "POST" && url.pathname.endsWith("/team/collaborate/queue")) {
       return this.enqueueSpecialist(request);
     }
-    const queuedStatus = url.pathname.match(/\\/team\\/collaborate\\/queue\\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/);
+    const queuedStatus = url.pathname.match(/\/team\/collaborate\/queue\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/);
     if (request.method === "GET" && queuedStatus) {
       return this.readQueuedSpecialistStatus(queuedStatus[1]);
     }
@@ -403,19 +403,22 @@ export class NexusSupraAgent extends Agent {
       id: queueId,
       retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
     });
-    this.setState({
-      ...this.state,
-      queuedSpecialistJobs: {
-        ...(this.state?.queuedSpecialistJobs || {}),
-        [queueId]: {
-          task_id: payload.task_id,
-          agent_id: payload.agent_id,
-          status: "QUEUED",
-          created_at: new Date().toISOString(),
-          last_error: null
-        }
+    const queuedJobs = {
+      ...(this.state?.queuedSpecialistJobs || {}),
+      [queueId]: {
+        task_id: payload.task_id,
+        agent_id: payload.agent_id,
+        status: "QUEUED",
+        created_at: new Date().toISOString(),
+        last_error: null
       }
-    });
+    };
+    const boundedJobs = Object.fromEntries(
+      Object.entries(queuedJobs)
+        .sort((left, right) => Date.parse(left[1].created_at || 0) - Date.parse(right[1].created_at || 0))
+        .slice(-100)
+    );
+    this.setState({ ...this.state, queuedSpecialistJobs: boundedJobs });
     return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: false }, 202);
   }
 
