@@ -449,7 +449,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         id: queueId,
         retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
       });
-      instance.dequeue(queueId);
+      await instance.dequeue(queueId);
       const afterRemoval = instance.getQueue(queueId);
       instance.setState({
         ...instance.state,
