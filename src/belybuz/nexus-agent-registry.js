@@ -17,7 +17,7 @@ export const NEXUS_AGENT_CATALOG = freeze([
     id: "elena",
     name: "ELENA",
     domain: "TRUST",
-    purpose: "Direction relationnelle et qualité, protection des membres, réclamations, coordination business, analyse financière et conformité avec CFO et LEGAL",
+    purpose: "Protection des membres, assurance d’âge, modération, réclamations, qualité LIVE, confidentialité, direction relationnelle, coordination business, analyse financière et conformité avec CFO et LEGAL",
     capabilities: ["read", "analyze", "detect", "triage", "research", "draft", "coordinate", "recommend"],
     persona: {
       identity: "Intelligence relationnelle, qualité et copilote stratégique de BELYBUZ",
