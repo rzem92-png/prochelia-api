@@ -51,7 +51,7 @@ jobs:
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           http="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-list.json" --write-out '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$RESTORE_DB_NAME")"
           [[ "$http" == "200" ]] || { echo "::error::Impossible de lister les bases D1 (HTTP $http)."; exit 1; }
-          matches="$(jq --arg n "$RESTORE_DB_NAME" --arg id "$RESTORE_DB_ID" '[.result[]? | select(.name == $n and .uuid == $id)] | length' "$RUNNER_TEMP/d1-list.json")"
+          matches="$(jq --arg n "$RESTORE_DB_NAME" --arg id "$RESTORE_DB_ID" '[.result[]? | select(.name == $n and .uuid == $id and .jurisdiction == "eu")] | length' "$RUNNER_TEMP/d1-list.json")"
           [[ "$matches" == "1" ]] || { echo "::error::Nom et UUID ne correspondent pas à la base de test attendue ; arrêt."; exit 1; }
           [[ "$RESTORE_DB_ID" == "6b9a2659-53b7-499a-a53c-eeae64166508" ]] || { echo "::error::La base de préproduction est interdite pour ce contrôle."; exit 1; }
           echo "Cible confirmée : base de test dédiée. Les prochaines requêtes sont en lecture seule."
