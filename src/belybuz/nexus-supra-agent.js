@@ -371,12 +371,13 @@ export class NexusSupraAgent extends Agent {
     }
 
     const objectiveHash = await objectiveDigest(payload.objective);
-    const previous = this.state || {};
+    let previous = this.state || {};
     const allTasks = { ...(previous.specialistReports || {}) };
     let taskRecord = allTasks[payload.task_id];
     if (taskRecord && taskRecord.expires_at <= Date.now()) {
       delete allTasks[payload.task_id];
       this.setState({ ...previous, specialistReports: allTasks });
+      previous = { ...previous, specialistReports: allTasks };
       taskRecord = null;
     }
     if (taskRecord && taskRecord.objective_hash !== objectiveHash) {
