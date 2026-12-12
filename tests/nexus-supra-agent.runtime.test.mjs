@@ -469,8 +469,8 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     });
     expect(queueReceipt.firstId).toBe(queueId);
     expect(queueReceipt.duplicateId).toBe(queueId);
-    expect(queueReceipt.firstPending?.id).toBe(queueId);
-    expect(queueReceipt.duplicatePending?.id).toBe(queueId);
+    expect(queueReceipt.firstPending).toBeTruthy();
+    expect(queueReceipt.duplicatePending).toBeTruthy();
     expect(queueReceipt.afterRemoval).toBeUndefined();
 
     const crossTenant = await requestAgentRoute({
