@@ -450,7 +450,7 @@ export class NexusSupraAgent extends Agent {
           typeof output.summary !== "string" || output.summary.trim().length < 8 || output.summary.length > 1200 ||
           !Array.isArray(output.claims) || output.claims.length > 20 ||
           !Array.isArray(output.assumptions) || output.assumptions.length > 10 ||
-          !output.assumptions.every((item) => typeof item === "string" && item.length <= 300) ||
+          !output.assumptions.every((item) => typeof item === "string" && item.length >= 3 && item.length <= 300) ||
           !Array.isArray(output.risks) || output.risks.length > 10 ||
           !output.risks.every((item) => typeof item === "string" && item.length <= 300) ||
           !Array.isArray(output.recommendations) || output.recommendations.length > 10 ||
