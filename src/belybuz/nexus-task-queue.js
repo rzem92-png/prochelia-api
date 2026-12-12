@@ -1,4 +1,7 @@
+import { NEXUS_DOMAINS } from "./nexus-agent-registry.js";
+
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const DOMAIN_SET = new Set(NEXUS_DOMAINS);
 const MAX_TASKS = 20;
 const MAX_OBJECTIVE_CHARS = 1200;
 const MAX_ATTEMPTS = 3;
