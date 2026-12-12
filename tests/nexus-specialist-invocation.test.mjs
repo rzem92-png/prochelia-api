@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { NexusSupraAgent } from "../src/belybuz/nexus-supra-agent.js";
+
+const objective = "Assess financial continuity risk under a severe market disruption";
+const specialistOutput = JSON.stringify({
+  summary: "The supplied task is insufficient for a verified financial conclusion.",
+  claims: [],
+  assumptions: ["No financial statements or cash-flow data were supplied"],
+  risks: ["Liquidity exposure cannot be quantified from the task alone"],
+  recommendations: ["Obtain verified cash-flow and receivables data"],
+  confidence: "LOW"
+});
+const auditorOutput = JSON.stringify({
+  summary: "Independent review completed; the specialist did not claim unsupported facts.",
+  claims: [],
+  assumptions: ["Only the submitted specialist report was available"],
+  risks: ["No source documents were independently verified"],
+  recommendations: ["Keep all conclusions provisional until source evidence is reviewed"],
+  confidence: "MEDIUM",
+  review_status: "CHALLENGED",
+  challenges: ["No independent financial evidence was attached"]
+});
+
+function makeAgent(modelOutput = specialistOutput) {
+  const agent = Object.create(NexusSupraAgent.prototype);
+  agent.state = {};
+  agent.setState = (state) => { agent.state = state; };
+  agent.calls = 0;
+  agent.env = { AI: { run: async (_model, input) => {
+    agent.calls += 1;
+    assert.equal(input.max_tokens, 384);
+    assert.ok(input.messages.some((message) => message.role === "system"));
+    return { response: modelOutput };
+  } } };
+  return agent;
+}
+
+function request(body) {
+  return new Request("https://belybuz.test/agents/nexus-supra/executive/team/collaborate/invoke", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+}
+
+test("invokes one assigned specialist as a real bounded model call and returns a server-bound report", async () => {
+  const agent = makeAgent();
+  const response = await agent.invokeSpecialist(request({
+    task_id: "finance-task-1", objective, domains: ["FINANCE"], risk: "MEDIUM", agent_id: "cfo"
+  }));
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.report.agent_id, "cfo");
+  assert.equal(payload.mode, "GOVERNED_SPECIALIST_REPORT");
+  assert.equal(payload.authority.financial_execution, false);
+  assert.equal(agent.calls, 1);
+  assert.equal(agent.state.reasoningCallsHour, 1);
+});
+
+test("requires the full specialist set before invoking the independent auditor", async () => {
+  const agent = makeAgent(auditorOutput);
+  const prior = {
+    agent_id: "cfo",
+    summary: "Financial review is provisional because no source statements were provided.",
+    claims: [],
+    assumptions: ["No statements supplied"],
+    risks: ["Liquidity cannot be measured"],
+    recommendations: ["Request verified statements"],
+    confidence: "LOW"
+  };
+  const response = await agent.invokeSpecialist(request({
+    task_id: "finance-task-2", objective, domains: ["FINANCE"], risk: "HIGH",
+    agent_id: "auditor", reports: [prior]
+  }));
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.report.agent_id, "auditor");
+  assert.equal(payload.report.review_status, "CHALLENGED");
+  assert.equal(payload.authority.legal_commitments, false);
+});
+
+test("rejects unassigned specialists and duplicate or malformed audit reports before model invocation", async () => {
+  const agent = makeAgent();
+  const unassigned = await agent.invokeSpecialist(request({
+    task_id: "finance-task-3", objective, domains: ["FINANCE"], agent_id: "legal"
+  }));
+  assert.equal(unassigned.status, 400);
+  const duplicate = {
+    agent_id: "cfo", summary: "A sufficiently long summary for this specialist report.",
+    claims: [], assumptions: [], risks: [], recommendations: [], confidence: "LOW"
+  };
+  const auditor = await agent.invokeSpecialist(request({
+    task_id: "finance-task-4", objective, domains: ["FINANCE"], agent_id: "auditor",
+    reports: [duplicate, duplicate]
+  }));
+  assert.equal(auditor.status, 400);
+  assert.equal(agent.calls, 0);
+});
+
+test("shares a strict three-call hourly and twelve-call daily budget with executive reasoning", async () => {
+  const agent = makeAgent();
+  for (let index = 0; index < 3; index += 1) {
+    const response = await agent.invokeSpecialist(request({
+      task_id: `budget-task-${index}`, objective, domains: ["FINANCE"], agent_id: "cfo"
+    }));
+    assert.equal(response.status, 200);
+  }
+  const blocked = await agent.invokeSpecialist(request({
+    task_id: "budget-task-4", objective, domains: ["FINANCE"], agent_id: "cfo"
+  }));
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, "REASONING_BUDGET_EXHAUSTED");
+  assert.equal(agent.calls, 3);
+  assert.equal(agent.state.reasoningCallsDay, 3);
+});
+
+test("fails closed when the model does not return the exact JSON report contract", async () => {
+  const agent = makeAgent("I cannot provide structured output.");
+  const response = await agent.invokeSpecialist(request({
+    task_id: "invalid-output-task", objective, domains: ["FINANCE"], agent_id: "cfo"
+  }));
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).error, "SPECIALIST_MODEL_REQUEST_FAILED");
+  assert.equal(agent.state.reasoningCallsHour, 1);
+});
