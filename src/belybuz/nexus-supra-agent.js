@@ -443,7 +443,7 @@ export class NexusSupraAgent extends Agent {
     let status = job.status;
     if (report) status = "SUCCEEDED";
     else if (pending) status = "QUEUED";
-    else if (status === "RETRYING") status = "REQUIRES_REVIEW";
+    else if (status === "RETRYING" || status === "QUEUED") status = "REQUIRES_REVIEW";
     return response({
       ok: true,
       queue_id: queueId,
