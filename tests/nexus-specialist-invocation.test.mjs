@@ -27,8 +27,10 @@ function makeAgent(modelOutput = specialistOutput) {
   agent.state = {};
   agent.setState = (state) => { agent.state = state; };
   agent.calls = 0;
+  agent.lastInput = null;
   agent.env = { AI: { run: async (_model, input) => {
     agent.calls += 1;
+    agent.lastInput = input;
     assert.equal(input.max_tokens, 384);
     assert.ok(input.messages.some((message) => message.role === "system"));
     return { response: modelOutput };
@@ -152,4 +154,20 @@ test("rejects oversized model reports before storing them in tenant state", asyn
   }));
   assert.equal(response.status, 502);
   assert.equal(agent.state.specialistReports, undefined);
+});
+
+
+test("legal specialist receives explicit French, EU and Algerian jurisdiction safeguards", async () => {
+  const agent = makeAgent();
+  const response = await agent.invokeSpecialist(request({
+    task_id: "legal-task-1",
+    objective: "Assess legal compliance questions for cross-border operations",
+    domains: ["LEGAL"],
+    agent_id: "legal"
+  }));
+  assert.equal(response.status, 200);
+  const system = agent.lastInput.messages.find((message) => message.role === "system").content;
+  assert.match(system, /French, EU, Algerian/);
+  assert.match(system, /official source, publication date and effective date/);
+  assert.match(system, /never promise liability protection/);
 });
