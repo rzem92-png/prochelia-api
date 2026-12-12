@@ -93,3 +93,20 @@ test("high-risk collaboration always requires human review", () => {
   assert.equal(result.result.status,"ADVISORY_READY");
   assert.equal(result.result.human_review_required,true);
 });
+
+test("TRUST/ELENA collaboration requires privacy-minimized age assurance and human review", () => {
+  const result = buildNexusCollaborationRound({
+    task_id:"elena-trust-1",
+    objective:"Assess age assurance, moderation appeals and LIVE safety controls",
+    domains:["TRUST","OPERATIONS"],
+    risk:"HIGH"
+  });
+  assert.equal(result.ok,true);
+  const elena = result.round.assignments.find((item)=>item.agent_id==="elena");
+  assert.ok(elena);
+  assert.equal(elena.domain,"TRUST");
+  assert.match(elena.instruction,/evidence-backed findings/);
+  assert.equal(result.round.execution.tools_enabled,false);
+  assert.equal(result.round.execution.writes_enabled,false);
+  assert.ok(result.round.collaboration_rules.includes("no_agent_can_authorize_or_execute_actions"));
+});
