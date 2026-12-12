@@ -388,7 +388,7 @@ export class NexusSupraAgent extends Agent {
       return response({ ok: false, error: "SPECIALIST_REPORT_ALREADY_RECORDED" }, 409);
     }
     const queueId = `nexus-specialist-${await objectiveDigest(`${payload.task_id}:${payload.agent_id}`)}`;
-    const alreadyQueued = this.getQueue(queueId);
+    const alreadyQueued = await this.getQueue(queueId);
     if (alreadyQueued) {
       const queuedPayload = alreadyQueued.payload || {};
       const sameRequest = queuedPayload.queue_type === "NEXUS_SPECIALIST" &&
@@ -400,7 +400,7 @@ export class NexusSupraAgent extends Agent {
       if (!sameRequest) return response({ ok: false, error: "QUEUED_TASK_ID_CONFLICT" }, 409);
       return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: true }, 202);
     }
-    const pendingSpecialists = this.getQueues("queue_type", "NEXUS_SPECIALIST");
+    const pendingSpecialists = await this.getQueues("queue_type", "NEXUS_SPECIALIST");
     if (pendingSpecialists.length >= MAX_SPECIALIST_TASKS) {
       return response({ ok: false, error: "SPECIALIST_QUEUE_FULL" }, 429);
     }
@@ -438,7 +438,7 @@ export class NexusSupraAgent extends Agent {
   async readQueuedSpecialistStatus(queueId) {
     const job = this.state?.queuedSpecialistJobs?.[queueId];
     if (!job) return response({ ok: false, error: "QUEUED_SPECIALIST_NOT_FOUND" }, 404);
-    const pending = this.getQueue(queueId);
+    const pending = await this.getQueue(queueId);
     const report = this.state?.specialistReports?.[job.task_id]?.reports?.[job.agent_id] || null;
     let status = job.status;
     if (report) status = "SUCCEEDED";
