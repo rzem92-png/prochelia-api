@@ -34,7 +34,7 @@ const preview = {
   }],
   r2_buckets: [{
     binding: "BACKUP_BUCKET",
-    bucket_name: "prochelia-preview-backups-eu-locked",
+    bucket_name: "belybuz-preview-backups-eu",
     jurisdiction: "eu"
   }],
   observability: { logs: { enabled: true, invocation_logs: true } }
@@ -43,7 +43,8 @@ const preview = {
 if (preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
-    preview.r2_buckets[0].jurisdiction !== "eu") {
+    preview.r2_buckets[0].jurisdiction !== "eu" ||
+    preview.r2_buckets[0].bucket_name !== "belybuz-preview-backups-eu") {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 

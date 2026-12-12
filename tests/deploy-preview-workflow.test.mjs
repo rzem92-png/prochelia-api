@@ -26,9 +26,14 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
-  assert.match(generator, /bucket_name:\s*"prochelia-preview-backups-eu-locked"/);
+  assert.match(generator, /bucket_name:\s*"belybuz-preview-backups-eu"/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
-  assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
+  assert.match(workflow, /Verify canonical Preview R2 bucket has EU jurisdiction/);
+  assert.match(workflow, /Verify canonical Preview R2 bucket remains private/);
+  assert.ok(workflow.includes("/domains/managed"));
+  assert.ok(workflow.includes(".result.enabled == false"));
+  assert.ok(workflow.includes("/domains/custom"));
+  assert.ok(workflow.includes("((.result.domains // []) | length == 0)"));
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
 });
@@ -66,6 +71,7 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
+    assert.equal(generated.r2_buckets[0].bucket_name, "belybuz-preview-backups-eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -81,6 +87,20 @@ test("NEXUS Preview deploy requires manual confirmation on main and a dedicated 
   assert.match(nexusWorkflow, /secrets\.NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN/);
   assert.match(nexusWorkflow, /CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb/);
   assert.match(nexusWorkflow, /secrets\.NEXUS_CLOUDFLARE_READ_TOKEN/);
+  assert.match(nexusWorkflow, /restore_run_id:/);
+  assert.match(nexusWorkflow, /actions: read/);
+  assert.match(nexusWorkflow, /RESTORE_RUN_ID/);
+  assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
+  assert.match(nexusWorkflow, /EXPECTED_MAIN_SHA: \$\{\{ github\.sha \}\}/);
+  assert.match(nexusWorkflow, /\.head_sha == \$expected_sha/);
+  assert.match(nexusWorkflow, /exact same commit as this deployment/);
+  assert.match(nexusWorkflow, /\.status == "completed"/);
+  assert.match(nexusWorkflow, /\.conclusion == "success"/);
+  assert.match(nexusWorkflow, /test "\$age_seconds" -ge 0 && test "\$age_seconds" -le 604800/);
+  const bucketGate = nexusWorkflow.indexOf("Require the exact R2 backup bucket");
+  const restoreGate = nexusWorkflow.indexOf("Require recent successful isolated Preview R2 restore evidence");
+  const deployStep = nexusWorkflow.indexOf("Deploy ONLY the isolated NEXUS Preview Worker");
+  assert.ok(bucketGate >= 0 && restoreGate > bucketGate && deployStep > restoreGate);
   assert.doesNotMatch(nexusWorkflow, /secrets\.CLOUDFLARE_API_TOKEN/);
   assert.doesNotMatch(nexusWorkflow, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 });

@@ -117,7 +117,7 @@ test("Preview migration workflow verifies the final registry exactly after apply
 test("Preview D1 migration requires an encrypted R2 EU backup round-trip before any schema write", () => {
   assert.match(workflow, /AWS_ACCESS_KEY_ID: \$\{\{ secrets\.R2_EU_ACCESS_KEY_ID \}\}/);
   assert.match(workflow, /AWS_SECRET_ACCESS_KEY: \$\{\{ secrets\.R2_EU_SECRET_ACCESS_KEY \}\}/);
-  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /R2_BUCKET: belybuz-preview-backups-eu/);
   assert.match(workflow, /R2_ENDPOINT: https:\/\/f2a79e9fa41566a8ec80fb24c02c60eb\.eu\.r2\.cloudflarestorage\.com/);
   const upload = workflow.indexOf("Upload encrypted backup and manifest to private R2 EU bucket");
   const verify = workflow.indexOf("Download R2 backup and verify encrypted round-trip");
@@ -224,8 +224,9 @@ test("Preview D1 metadata guard strips only CR/LF from the Cloudflare API token"
   assert.doesNotMatch(workflow, /tr -d '\\\\r\\\\n'/, "no workflow step may use the over-escaped token sanitizer");
 });
 
-test("restore workflows recognize the new EU Preview backup and never target Preview for restore", async () => {
-  const [restore, restoreV2, verify, verifyV2, productionRestore] = await Promise.all([
+test("restore workflows recognize the EU Preview backup and use a separately verified isolated target", async () => {
+  const [restore, legacyRestore, restoreV2, verify, verifyV2, productionRestore] = await Promise.all([
+    readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8"),
     readFile(new URL("../.github/workflows/restore-preview-d1-test.yml", import.meta.url), "utf8"),
     readFile(new URL("../.github/workflows/restore-preview-d1-test-v2.yml", import.meta.url), "utf8"),
     readFile(new URL("../.github/workflows/verify-restored-d1-test.yml", import.meta.url), "utf8"),
@@ -234,9 +235,16 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
   ]);
   const previewName = "prochelia-preview-eu-2026-11-17";
   const previewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
-  assert.ok(restore.includes(`database=${previewName}`));
+  assert.ok(restore.includes(`preview-d1/${previewName}/`), "isolated restore must read the canonical Preview backup prefix");
+  assert.ok(restore.includes("RESTORE_DB_NAME: ${{ inputs.restore_db_name }}"));
+  assert.ok(restore.includes("RESTORE_DB_ID: ${{ inputs.restore_db_id }}"));
+  assert.ok(restore.includes("RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY"));
+  assert.ok(restore.includes('result.jurisdiction == "eu"'));
+  assert.ok(restore.includes("Confirm isolated restore database is empty before any remote write"));
   assert.ok(restoreV2.includes(`database=${previewName}`));
+  assert.ok(legacyRestore.includes("ancien workflow de restauration retiré"));
+  assert.ok(!legacyRestore.includes("wrangler") && !legacyRestore.includes("aws s3"));
   for (const workflow of [restore, restoreV2, verify, verifyV2, productionRestore]) {
-    assert.ok(workflow.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
+    assert.ok(workflow.includes(previewId), "restore/verification target guard must forbid EU Preview D1 as a destination");
   }
 });

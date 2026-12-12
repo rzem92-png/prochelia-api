@@ -52,13 +52,26 @@ Set `NEXUS_CLOUDFLARE_READ_TOKEN` as a GitHub Actions Environment secret in the 
 
 If any connector secret is absent or rejected, its status remains `NOT_CONNECTED` or `DEGRADED`. Do not replace missing permissions with broad account-wide tokens.
 
+## Cloudflare Pages and API Preview integration audit — 10 December 2026
+The latest Cloudflare Pages Preview deployment for project `prochelia` is `1b055c3d`, built successfully from frontend commit `f19d4f02eba7fa231f81288fba1a7358c9fc8927`; its URL is `https://1b055c3d.prochelia.pages.dev` and it also has alias `https://belybuz-nexus-dashboard-tena.prochelia.pages.dev`. The Pages Preview environment currently has only the `PROCHELIA_API` Service Binding to `prochelia-api-preview`; no `NEXUS_SUPRA` Service Binding exists. Its `PROCHELIA_TRUSTED_API_ORIGIN` and `SUPRA_API_ORIGIN` variables are empty. The dedicated Worker `belybuz-nexus-supra-preview` returns Cloudflare 404 (not deployed).
+
+The existing `prochelia-api-preview` Worker has `APP_ENV=preview`, D1 bound to the expected EU Preview database, but its `BACKUP_BUCKET` binding still points to the historical `prochelia-preview-backups-eu-v2` rather than the canonical BELYBUZ bucket. Its `PROCHELIA_COMMIT_SHA` is stale (`a952796ad23fbc6adbe75392c3a7a10bbe3a71e5`). Its current CORS origin list does not include the latest Pages deployment URL or its alias. These are read-only observations; no Worker or Pages settings were changed.
+
+Release consequence: do not claim the NEXUS dashboard integration is complete. First complete and validate the Preview backup/restore prerequisite, deploy the dedicated NEXUS Preview Worker through the guarded workflow, then configure the Pages Preview `NEXUS_SUPRA` binding and exact required origins/variables. Re-run authenticated BFF-to-Worker tests for OWNER, non-OWNER, missing/revoked membership and cross-tenant access. Keep Production Pages and Production Workers untouched.
+
 ## Preview release sequence
 
 1. Review and integrate the clean dependency chain in order: #870 → #871 → #872 → #873 → #874 → #875 → #876 → #877 → #879 → #880 → #884 → #885 → #886 → #887. Do not merge a dependent branch independently. #878 is closed as a duplicate; its Origin guard is included in #876.
 2. Confirm exact-head V7, Worker build, NEXUS Agent unit tests, two-tenant Workers runtime acceptance, and the NEXUS Worker dry-run.
 3. Verify that the Preview backup/restore evidence is current and the D1 Preview still matches the expected ID and EU jurisdiction.
-4. Before deployment, the workflow requires `NEXUS_CLOUDFLARE_READ_TOKEN` and performs a read-only GET of the exact bucket `prochelia-preview-backups-eu-locked` with `cf-r2-jurisdiction: eu`; it refuses deployment unless Cloudflare returns that exact bucket with `jurisdiction=eu`. This check does not itself prove a backup/restore test. Record and review the separate encrypted Preview backup-and-restore evidence before authorizing deployment.
-5. Deploy only through `.github/workflows/deploy-nexus-supra-preview.yml`, from `main`, with the exact confirmation `DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY`. This workflow deploys only the dedicated Preview Worker and does not apply D1 SQL migrations.
+**Tenant bootstrap blocker verified read-only on 10 December 2026:** the live Preview D1 has 24 canonical migrations through `0023_organization_membership_foundation.sql`, but `users`, `organizations`, and `organization_memberships` each contain zero rows. The bootstrap routes are present in source and locally tested, but no real authenticated multi-tenant Preview E2E can pass until the one-time GERANTE bootstrap and first organization/OWNER membership are performed under the approved guarded Preview procedure. Do not create test users or customer records in Production.
+**Restore-target blocker verified read-only on 10 December 2026:** the configured isolated restore D1 `prochelia-r2-restore-validation-2026-11-18` (`6b9a2659-53b7-499a-a53c-eeae64166508`) is not empty: it currently has 93 tables, 23 migration records, and ends at `0022_supra_persisted_approvals.sql`. The current Preview D1 has 96 tables and 24 migration records, ending at `0023_organization_membership_foundation.sql`. Both returned zero foreign-key violations, but that does not make the older restore target current. The isolated-restore workflow correctly refuses a non-empty target, so it cannot complete against this existing database. Provision a new empty D1 database in the EU jurisdiction with a name matching `belybuz-restore-validation-YYYYMMDD`; record its UUID. The isolated-restore workflow now requires both values as explicit dispatch inputs, verifies the exact name/UUID/EU identity, refuses the Preview and Production database IDs, and checks that the target has no user tables before any remote write. Do not drop, clear, overwrite, or repurpose the existing validation database.
+**Second historical restore target also checked read-only on 10 December 2026:** `prochelia-r2-restore-validation-2026-11` (`3caebbc6-982a-4562-96a7-e509185e9e9a`) is also populated: 94 tables (including `d1_migrations`), 57 indexes, 12 triggers and 23 migration records through `0022_supra_persisted_approvals.sql`. Do not reuse, clear, overwrite or drop this database either. Cloudflare D1 list metadata reported `num_tables=0` for these resources, so the operational inventory must use read-only `sqlite_master` and `d1_migrations` queries rather than trusting that metadata field alone.
+
+4. Before deployment, the workflow requires `NEXUS_CLOUDFLARE_READ_TOKEN` and performs a read-only GET of the canonical bucket `belybuz-preview-backups-eu` with `cf-r2-jurisdiction: eu`; it refuses deployment unless Cloudflare returns that exact bucket with `jurisdiction=eu`. The 10 December 2026 read-only inventory confirmed that the bucket exists in `EEUR`, but its object listing was empty.
+
+**R2 jurisdiction-scoping note:** Cloudflare's R2 List Buckets API defaults to the `default` jurisdiction when the `cf-r2-jurisdiction` header is omitted. A default-scope list must never be used to claim that an EU bucket is absent. Verify the canonical bucket and its objects using explicit `cf-r2-jurisdiction: eu` requests; the EU-scoped bucket lookup and object inventory are separate checks. Therefore no encrypted backup or restore is currently evidenced by that inventory. A successful encrypted backup upload, checksum verification, download/decryption, and isolated D1 restore must be completed and reviewed before authorizing deployment.
+5. Deploy only through `.github/workflows/deploy-nexus-supra-preview.yml`, from `main`, with the exact confirmation `DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY` and the run ID of a successful manual `.github/workflows/restore-preview-r2-backup-isolated-test.yml` execution from `main` completed within the last 7 days. The deployment gate verifies the workflow path, manual event, successful conclusion, age, and exact `head_sha` equality with the deployment commit; restore evidence from an older code revision is rejected. It deploys only the dedicated Preview Worker and does not apply D1 SQL migrations.
 6. Run authenticated Preview smoke tests for OWNER, non-OWNER, missing membership, cross-tenant selector, revoked membership, status, evidence, and reasoning.
 7. Only after the deployed runtime acceptance is recorded may the tenant-isolation release gate be reconsidered. Do not declare the Agent healthy from CI alone.
 
@@ -71,3 +84,42 @@ If any connector secret is absent or rejected, its status remains `NOT_CONNECTED
 - No customer personal data in reasoning prompts or connector snapshots.
 
 Future write-capable tools must be separate, least-privilege capabilities with tenant-scoped authorization, a human approval ledger, immutable audit records, idempotency, rate limits, and a kill switch. They are not part of this Preview tranche.
+
+
+## BELYBUZ consolidated release status — 10 December 2026 (latest review)
+
+The current API review chain is now:
+- **#893** — canonical Preview R2 EU bucket, privacy gates, encrypted backup/isolated restore safeguards; Draft, unmerged.
+- **#895** — successor Cyber Shield integration on top of #893, using migration `0024_nexus_cyber_shield.sql`; Draft, unmerged.
+- Historical #889 (backup workflow) and #890 (initial Cyber Shield migration numbered 0023) are reference-only and must not be merged independently. Migration 0023 is already owned by the organization-membership foundation.
+
+The latest #895 exact HEAD reviewed on 10 December is `8b126765f869241c8b16bc00591f77ae4992433c`. V7 security, canonical Preview migration, tenant migration SQL, Worker build, tenant runtime isolation and NEXUS Preview validation all completed successfully on that HEAD. The NEXUS workflow's deployment job is skipped for PR validation by design. A later push-trigger correction ensures changes to `src/cyber-shield.js` and `migrations-preview-canonical/**` also trigger the main-branch V7 suite.
+
+Cyber Shield is an opt-in API capability only. `CYBER_SHIELD_ENABLED` remains unset, `CYBER_SHIELD_HASH_KEY` has not been installed, migration 0024 has not been applied remotely, and no block enforcement is active. Its management endpoint requires a platform GERANTE/ADMIN role and an active organization OWNER membership with `nexus:execute` for the NEXUS Agent; those are separate authorization gates. The implementation uses a temporary HMAC digest, never stores raw IPs, rejects spoofable `X-Forwarded-For`, limits temporary blocks to 5–1440 minutes, and batches block/audit writes atomically. Formal retention, purge, appeal, monitoring and legal review remain required before any activation.
+
+The canonical R2 bucket configuration is now aligned in the reviewed Preview deployment generator to `belybuz-preview-backups-eu` (EU). The Preview Worker build verifies this binding, and the guarded deployment workflow checks the bucket's EU jurisdiction and absence of public `r2.dev`/custom domains before a Worker deployment. This is a code/configuration validation only: the deployed `prochelia-api-preview` binding has not yet been changed, and no upload/restore has been run.
+
+### Exact next gates
+1. Provision a **new empty EU D1 restore target** with the required `belybuz-restore-validation-YYYYMMDD` name and record its UUID. Do not reuse the populated November restore database.
+2. Confirm the dedicated R2 S3 access key, secret key and backup encryption key are present in GitHub Actions secrets; do not expose them in logs or chat.
+3. Run the manually confirmed Preview-to-R2 backup workflow from `main`, then independently verify its encrypted object key, checksum and local round-trip checks.
+4. Run the isolated restore workflow against the newly created empty target; retain its successful Actions run ID and exact `main` SHA.
+5. Only then consider the separately confirmed NEXUS Preview deployment workflow, which requires a successful restore run on the exact same `main` commit within 7 days.
+6. After the dedicated Worker exists, configure the Pages Preview `NEXUS_SUPRA` Service Binding and run authenticated OWNER/non-OWNER, missing/revoked membership and cross-tenant acceptance tests.
+
+**No step above is authorized by CI success alone.** No branch has been merged, no D1 database has been created or modified, no R2 object has been uploaded, no migration has been run remotely, no Worker/Pages deployment has occurred, and Production/Stripe Live remain NO-GO.
+
+
+## Recontrôle direct D1 via API Cloudflare — 10 décembre 2026, 21:40 UTC
+
+Nouvelle lecture strictement en lecture seule du contenu SQL, car le champ `num_tables` renvoyé par la liste D1 indique `0` pour ces bases et ne reflète pas le contenu réel de `sqlite_master` :
+
+| Base | Région d'exécution | Tables utilisateur (sqlite_master) | Entrées d1_migrations | Dernière migration |
+|---|---:|---:|---:|---|
+| Preview `prochelia-preview-eu-2026-11-17` (`e3cf167c-37e1-4d72-9ac6-b3e27c14b97f`) | `EEUR` | 97 | 24 | `0023_organization_membership_foundation.sql` |
+| Ancienne cible `prochelia-r2-restore-validation-2026-11-18` (`6b9a2659-53b7-499a-a53c-eeae64166508`) | `EEUR` | 94 | 23 | `0022_supra_persisted_approvals.sql` |
+| Ancienne cible `prochelia-r2-restore-validation-2026-11` (`3caebbc6-982a-4562-96a7-e509185e9e9a`) | `EEUR` | 94 | 23 | `0022_supra_persisted_approvals.sql` |
+
+Le contrôle des tables d'initialisation sur Preview retourne `users=0`, `organizations=0` et `organization_memberships=0`. Le bootstrap initial GERANTE et la première organisation n'ont donc pas encore été réalisés. Toutes les requêtes ont retourné `changed_db=false` et `rows_written=0` ; aucune écriture distante n'a eu lieu.
+
+Conséquences : les deux anciennes cibles de restauration sont toujours non vides et ne doivent pas être réutilisées, vidées ou supprimées. Le champ `num_tables` de l'inventaire D1 ne doit pas servir de preuve de vacuité ; le workflow de restauration doit continuer à vérifier `sqlite_master` avant tout write. Les anciens totaux de tables de cet historique sont remplacés par les mesures ci-dessus pour ce contrôle du 10 décembre. Aucune sauvegarde, restauration, migration, création de base, modification Worker/Pages ou opération Production n'a été exécutée.

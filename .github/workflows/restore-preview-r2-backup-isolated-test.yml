@@ -4,7 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       backup_object_key:
-        description: "Clé exacte de l'objet .sql.gpg dans le bucket Preview EU verrouillé"
+        description: "Clé exacte de l'objet .sql.gpg dans le bucket BELYBUZ Preview EU dédié"
+        required: true
+        type: string
+      restore_db_name:
+        description: "Nom d'une nouvelle base D1 EU isolée et vide, par exemple belybuz-restore-validation-20261210"
+        required: true
+        type: string
+      restore_db_id:
+        description: "UUID de cette nouvelle base D1 EU isolée (ne jamais réutiliser une base existante)"
         required: true
         type: string
       confirm_restore:
@@ -33,11 +41,11 @@ jobs:
       AWS_DEFAULT_REGION: auto
       EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
-      RESTORE_DB_NAME: prochelia-r2-restore-validation-2026-11-18
-      RESTORE_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508
+      RESTORE_DB_NAME: ${{ inputs.restore_db_name }}
+      RESTORE_DB_ID: ${{ inputs.restore_db_id }}
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
-      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_BUCKET: belybuz-preview-backups-eu
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
     steps:
@@ -54,6 +62,10 @@ jobs:
             echo "::error::Object key does not match the exact generated Preview backup key format."
             exit 1
           fi
+          [[ "$RESTORE_DB_NAME" =~ ^belybuz-restore-validation-[0-9]{8}$ ]] || { echo "::error::Restore target name must be a dedicated dated BELYBUZ validation database."; exit 1; }
+          [[ "$RESTORE_DB_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "::error::Restore target must be a valid D1 UUID."; exit 1; }
+          test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
+          test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
 
       - name: Checkout pinned tooling context
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -76,7 +88,7 @@ jobs:
           jq -e '.success == true and .result.status == "active"' "$RUNNER_TEMP/token.json" >/dev/null
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
           test "$status" = "200" || { echo "::error::R2 EU bucket not found; restore refused."; exit 1; }
-          jq -e '.success == true and .result.name == "prochelia-preview-backups-eu-locked" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null
+          jq -e '.success == true and .result.name == "belybuz-preview-backups-eu" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null
 
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/source-d1.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID" -H "Authorization: Bearer $token")"
           test "$status" = "200" || { echo "::error::Source Preview D1 metadata lookup failed; restore refused."; exit 1; }
@@ -89,8 +101,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$RESTORE_DB_NAME" = "prochelia-r2-restore-validation-2026-11-18"
-          test "$RESTORE_DB_ID" = "6b9a2659-53b7-499a-a53c-eeae64166508"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
           token="${CLOUDFLARE_API_TOKEN#Bearer }"
@@ -103,19 +113,32 @@ jobs:
             echo "::error::Isolated restore D1 is not the exact EU target; restore refused."
             exit 1
           }
-          node --input-type=module <<'NODE'
+          RESTORE_DB_NAME="$RESTORE_DB_NAME" RESTORE_DB_ID="$RESTORE_DB_ID" node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const cfg = {
-            name: "prochelia-restore-validator",
+            name: "belybuz-restore-validator",
             compatibility_date: "2026-09-25",
             d1_databases: [{
               binding: "DB",
-              database_name: "prochelia-r2-restore-validation-2026-11-18",
-              database_id: "6b9a2659-53b7-499a-a53c-eeae64166508"
+              database_name: process.env.RESTORE_DB_NAME,
+              database_id: process.env.RESTORE_DB_ID
             }]
           };
           fs.writeFileSync(process.env.RUNNER_TEMP + "/wrangler.restore.json", JSON.stringify(cfg));
           NODE
+
+      - name: Verify R2 bucket remains private before downloading backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="${CLOUDFLARE_API_TOKEN#Bearer }"
+          base="https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-managed-domain.json" --write-out '%{http_code}' "$base/domains/managed" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify R2 public-domain state; restore refused."; exit 1; }
+          jq -e '.success == true and .result.enabled == false' "$RUNNER_TEMP/r2-managed-domain.json" >/dev/null || { echo "::error::R2 r2.dev public access must remain disabled; restore refused."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-custom-domains.json" --write-out '%{http_code}' "$base/domains/custom" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify R2 custom-domain state; restore refused."; exit 1; }
+          jq -e '.success == true and ((.result.domains // []) | length == 0)' "$RUNNER_TEMP/r2-custom-domains.json" >/dev/null || { echo "::error::R2 custom public domains must remain absent; restore refused."; exit 1; }
 
       - name: Download encrypted backup and checksum from R2 EU
         shell: bash
@@ -153,8 +176,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name;" --json > "$RUNNER_TEMP/pre-restore.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/pre-restore.json" >/dev/null || {
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT type, name FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY type, name;" --json > "$RUNNER_TEMP/pre-restore.json"
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 0)' "$RUNNER_TEMP/pre-restore.json" >/dev/null || {
             echo "::error::Isolated restore database is not empty. No remote write performed."
             exit 1
           }
@@ -165,11 +188,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          test "$RESTORE_DB_ID" = "6b9a2659-53b7-499a-a53c-eeae64166508"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
-          echo "SQL restored only to prochelia-r2-restore-validation-2026-11-18."
+          echo "SQL restored only to the explicitly selected isolated EU D1 target: $RESTORE_DB_NAME."
 
       - name: Verify restored D1 integrity, foreign keys, tables and migration inventory
         shell: bash
@@ -178,10 +200,10 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
-          jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed."; exit 1; }
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 1 and ($r[0].results[0].quick_check == "ok"))' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed or returned an unexpected result shape."; exit 1; }
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed."; exit 1; }
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 0)' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed or returned an unexpected result shape."; exit 1; }
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.table_count > 0 and .migration_count > 0)] | any' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty."; exit 1; }
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 1 and ($r[0].results[0].table_count > 0) and ($r[0].results[0].migration_count > 0))' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty or returned an unexpected result shape."; exit 1; }
           echo "SUCCESS: isolated D1 restore passed quick_check, foreign_key_check and non-empty schema/migration inventory."
           cat "$RUNNER_TEMP/inventory.json" >> "$GITHUB_STEP_SUMMARY"

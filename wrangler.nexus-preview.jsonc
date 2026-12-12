@@ -39,7 +39,7 @@
   "workers_dev": true,
   "vars": {
     "APP_ENV": "preview",
-    "CORS_ORIGIN": "https://belybuz-fail-closed-pages-se.prochelia.pages.dev,https://201fac7e.prochelia.pages.dev,https://belybuz-nexus-executive-dash.prochelia.pages.dev",
+    "CORS_ORIGIN": "https://belybuz-fail-closed-pages-se.prochelia.pages.dev,https://201fac7e.prochelia.pages.dev,https://belybuz-nexus-executive-dash.prochelia.pages.dev,https://belybuz-nexus-dashboard-tena.prochelia.pages.dev",
     "NEXUS_CLOUDFLARE_ACCOUNT_ID": "f2a79e9fa41566a8ec80fb24c02c60eb"
   },
   "observability": {
