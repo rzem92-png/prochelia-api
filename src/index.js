@@ -3393,7 +3393,7 @@ async function ensureProcheliaMasterComplementSchema(env){
     DELAY_LIGHT:{category:'DELAY',severity:'LOW',auto:1,manager:0,steps:['verify_mission','recalculate_eta','notify_client','journal','close_if_resolved']},
     NOTIFICATION_FAILED:{category:'TECHNICAL',severity:'LOW',auto:1,manager:0,steps:['retry_notification','verify_delivery','fallback_channel','journal','close_if_resolved']},
     DOCUMENT_REMINDER:{category:'DOCUMENT',severity:'LOW',auto:1,manager:0,steps:['identify_missing_document','notify_owner','create_follow_up','journal']},
-    SIMPLE_REFUND_CHECK:{category:'PAYMENT',severity:'LOW',auto:1,manager:0,steps:['reconcile_transaction','verify_refund_eligibility','prepare_or_execute_allowed_action','notify','journal']},
+    SIMPLE_REFUND_CHECK:{category:'PAYMENT',severity:'LOW',auto:0,manager:1,steps:['reconcile_transaction','verify_refund_eligibility','propose_resolution','manager_approval','notify','journal']},
     DUPLICATE_PAYMENT:{category:'PAYMENT',severity:'HIGH',auto:0,manager:1,steps:['freeze_duplicate_action','reconcile_psp','calculate_exposure','propose_resolution','manager_approval','notify','journal']},
     IDENTITY_SECURITY:{category:'SECURITY',severity:'CRITICAL',auto:0,manager:1,steps:['lock_sensitive_action','preserve_evidence','risk_assessment','manager_approval','notify_if_required','journal']},
     DATA_INCIDENT:{category:'RGPD_SECURITY',severity:'CRITICAL',auto:0,manager:1,steps:['contain','preserve_evidence','classify','compliance_review','manager_approval','journal']},
@@ -3405,6 +3405,13 @@ async function ensureProcheliaMasterComplementSchema(env){
     await env.DB.prepare(`INSERT OR IGNORE INTO copilot_resolution_rules(id,scenario_key,category,severity,auto_allowed,manager_approval_required,steps_json) VALUES(?,?,?,?,?,?,?)`)
       .bind(crypto.randomUUID(),k,v.category,v.severity,v.auto,v.manager,JSON.stringify(v.steps)).run();
   }
+  // Enforce the refund safety policy for both new and pre-existing seeded rows.
+  // INSERT OR IGNORE alone would leave an older permissive rule unchanged.
+  await env.DB.prepare(`UPDATE copilot_resolution_rules
+    SET category='PAYMENT', severity='LOW', auto_allowed=0, manager_approval_required=1,
+        steps_json=?, updated_at=CURRENT_TIMESTAMP
+    WHERE scenario_key='SIMPLE_REFUND_CHECK'`)
+    .bind(JSON.stringify(['reconcile_transaction','verify_refund_eligibility','propose_resolution','manager_approval','notify','journal'])).run();
 }
 
 function supportRoleAllowed(role){return ['CLIENT','SOCIETE','INTERVENANT','GERANTE','ADMIN'].includes(String(role||'').toUpperCase())}
@@ -3493,7 +3500,9 @@ async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context=
   // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
   // simplement parce qu'il a généré une proposition. Une résolution automatique
   // n'est clôturée que lorsqu'une action downstream vérifiable a confirmé son succès.
-  const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
+  // No request-body flag can prove a downstream action. This runtime has no trusted
+  // verifier here, so all proposed resolutions remain pending human/action verification.
+  const verified=false;
   const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
   if(!verified){
     await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
