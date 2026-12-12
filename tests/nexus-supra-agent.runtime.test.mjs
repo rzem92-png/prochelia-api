@@ -234,3 +234,47 @@ describe("NEXUS crisis planner in the real tenant-isolated Workers runtime", () 
     expect(crossTenant.status).toBe(403);
   });
 });
+
+
+describe("NEXUS finance scenario in the real tenant-isolated Workers runtime", () => {
+  let token;
+  beforeAll(async () => {
+    token = await seedMember({ userId: "runtime-finance-user", organizationId: "runtime-finance-org" });
+  });
+
+  it("calculates a bounded EUR cash-flow scenario without enabling financial execution", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-finance-org", path: "team/finance-scenario",
+      method: "POST",
+      body: {
+        currency: "EUR", opening_cash_minor: 1000000,
+        monthly_revenue_minor: 500000, monthly_fixed_costs_minor: 300000,
+        variable_cost_rate_bps: 2000, receivables_due_minor: 100000,
+        payables_due_minor: 50000, horizon_months: 6,
+        revenue_decline_bps: 2000, fixed_cost_increase_bps: 1000
+      }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_FINANCIAL_SCENARIO");
+    expect(payload.scenario.base_case.rows).toHaveLength(6);
+    expect(payload.scenario.stress_case.rows).toHaveLength(6);
+    expect(payload.scenario.stress_case.ending_cash_minor).toBeLessThan(payload.scenario.base_case.ending_cash_minor);
+    expect(payload.note).toContain("not a prediction");
+  });
+
+  it("rejects cross-tenant finance scenario access", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-unrelated-finance-org", path: "team/finance-scenario",
+      method: "POST",
+      body: {
+        currency: "EUR", opening_cash_minor: 1000,
+        monthly_revenue_minor: 1000, monthly_fixed_costs_minor: 1000,
+        variable_cost_rate_bps: 0, receivables_due_minor: 0,
+        payables_due_minor: 0, horizon_months: 1,
+        revenue_decline_bps: 0, fixed_cost_increase_bps: 0
+      }
+    });
+    expect(response.status).toBe(403);
+  });
+});
