@@ -1,4 +1,5 @@
 import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-registry.js";
+import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_OBJECTIVE_CHARS = 1200;
@@ -32,7 +33,7 @@ export function buildNexusCollaborationRound({ task_id, objective, domains, risk
   if (!ID.test(task_id || "") || !cleanText(objective, 12, MAX_OBJECTIVE_CHARS)) {
     return fail("INVALID_COLLABORATION_TASK");
   }
-  if (containsSensitiveText(objective)) return fail("SENSITIVE_COLLABORATION_INPUT");
+  if (containsSensitiveInput(objective)) return fail("SENSITIVE_COLLABORATION_INPUT");
   const delegation = buildNexusDelegationPlan({ domains, risk });
   if (!delegation.ok) return fail(delegation.code);
 
@@ -83,9 +84,6 @@ export function buildNexusCollaborationRound({ task_id, objective, domains, risk
   });
 }
 
-function containsSensitiveText(value) {
-  return /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+33|0033|0)[1-9](?:[\s.-]?\d{2}){4}|(?:sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9._~+\/-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value);
-}
 
 function validClaim(claim) {
   return claim && typeof claim === "object" && !Array.isArray(claim) &&
@@ -123,7 +121,7 @@ export function reconcileNexusCollaboration(round, reports) {
         !report.recommendations.every((item) => cleanText(item, 3, 300)) ||
         !["LOW", "MEDIUM", "HIGH"].includes(report.confidence) ||
         !safeJson(report)) return fail("INVALID_SPECIALIST_REPORT");
-    if (containsSensitiveText(JSON.stringify(report))) return fail("SENSITIVE_SPECIALIST_REPORT");
+    if (containsSensitiveInput(JSON.stringify(report))) return fail("SENSITIVE_SPECIALIST_REPORT");
     seen.add(report.agent_id);
     normalized.push(report);
   }
