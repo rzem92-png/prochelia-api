@@ -58,43 +58,39 @@ test("invokes one assigned specialist as a real bounded model call and returns a
   assert.equal(agent.state.reasoningCallsHour, 1);
 });
 
-test("requires the full specialist set before invoking the independent auditor", async () => {
-  const agent = makeAgent(auditorOutput);
-  const prior = {
-    agent_id: "cfo",
-    summary: "Financial review is provisional because no source statements were provided.",
-    claims: [],
-    assumptions: ["No statements supplied"],
-    risks: ["Liquidity cannot be measured"],
-    recommendations: ["Request verified statements"],
-    confidence: "LOW"
-  };
-  const response = await agent.invokeSpecialist(request({
-    task_id: "finance-task-2", objective, domains: ["FINANCE"], risk: "HIGH",
-    agent_id: "auditor", reports: [prior]
+test("requires tenant-stored specialist reports before invoking the independent auditor", async () => {
+  const agent = makeAgent();
+  const specialist = await agent.invokeSpecialist(request({
+    task_id: "finance-task-2", objective, domains: ["FINANCE"], risk: "HIGH", agent_id: "cfo"
   }));
-  assert.equal(response.status, 200);
-  const payload = await response.json();
+  assert.equal(specialist.status, 200);
+  assert.ok(agent.state.specialistReports["finance-task-2"].reports.cfo);
+  agent.env.AI.run = async () => ({ response: auditorOutput });
+  const audit = await agent.invokeSpecialist(request({
+    task_id: "finance-task-2", objective, domains: ["FINANCE"], risk: "HIGH", agent_id: "auditor"
+  }));
+  assert.equal(audit.status, 200);
+  const payload = await audit.json();
   assert.equal(payload.report.agent_id, "auditor");
   assert.equal(payload.report.review_status, "CHALLENGED");
   assert.equal(payload.authority.legal_commitments, false);
 });
 
-test("rejects unassigned specialists and duplicate or malformed audit reports before model invocation", async () => {
+test("rejects unassigned specialists, client-supplied reports and auditor calls without tenant-stored reports", async () => {
   const agent = makeAgent();
   const unassigned = await agent.invokeSpecialist(request({
     task_id: "finance-task-3", objective, domains: ["FINANCE"], agent_id: "legal"
   }));
   assert.equal(unassigned.status, 400);
-  const duplicate = {
-    agent_id: "cfo", summary: "A sufficiently long summary for this specialist report.",
-    claims: [], assumptions: [], risks: [], recommendations: [], confidence: "LOW"
-  };
-  const auditor = await agent.invokeSpecialist(request({
+  const spoofed = await agent.invokeSpecialist(request({
     task_id: "finance-task-4", objective, domains: ["FINANCE"], agent_id: "auditor",
-    reports: [duplicate, duplicate]
+    reports: [{ agent_id: "cfo" }]
   }));
-  assert.equal(auditor.status, 400);
+  assert.equal(spoofed.status, 400);
+  const missing = await agent.invokeSpecialist(request({
+    task_id: "finance-task-5", objective, domains: ["FINANCE"], agent_id: "auditor"
+  }));
+  assert.equal(missing.status, 409);
   assert.equal(agent.calls, 0);
 });
 
