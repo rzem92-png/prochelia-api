@@ -342,3 +342,29 @@ test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and
 });
 
 
+
+
+test("NEXUS exposes the governed specialist catalog and bounded advisory delegation endpoint", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /import \{ NEXUS_AGENT_CATALOG, buildNexusDelegationPlan \} from "\.\/nexus-agent-registry\.js"/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team"\)/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/plan"\)/);
+  assert.match(agent, /readRequestTextLimited\(request, 1024\)/);
+  assert.match(agent, /INVALID_DELEGATION_REQUEST/);
+  assert.match(agent, /buildNexusDelegationPlan\(payload\)/);
+  assert.match(agent, /mode: "ADVISORY_ONLY"/);
+  assert.match(agent, /This plan is a proposal only/);
+  assert.match(agent, /financial_execution: false/);
+  assert.match(agent, /legal_commitments: false/);
+  assert.match(agent, /production_actions: false/);
+});
+
+test("NEXUS specialist planning rejects unknown fields and does not accept caller-supplied authority", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const registry = await read("../src/belybuz/nexus-agent-registry.js");
+  assert.match(agent, /Object\.keys\(payload\)\.some\(\(key\) => !\["domains", "risk"\]\.includes\(key\)\)/);
+  assert.doesNotMatch(agent, /payload\.(permissions|tenant|actor|mandate|approval|tools|execute)/);
+  assert.match(registry, /tools_enabled: false/);
+  assert.match(registry, /writes_enabled: false/);
+  assert.match(registry, /financial_execution: false/);
+});
