@@ -74,6 +74,15 @@ test("requires tenant-stored specialist reports before invoking the independent 
   assert.equal(payload.report.agent_id, "auditor");
   assert.equal(payload.report.review_status, "CHALLENGED");
   assert.equal(payload.authority.legal_commitments, false);
+  const reconciled = await agent.onRequest(new Request("https://belybuz.test/agents/nexus-supra/executive/team/collaborate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ task_id: "finance-task-2", objective, domains: ["FINANCE"], risk: "HIGH" })
+  }));
+  assert.equal(reconciled.status, 200);
+  const result = await reconciled.json();
+  assert.equal(result.result.status, "BLOCKED_PENDING_REVIEW");
+  assert.equal(result.result.human_review_required, true);
 });
 
 test("rejects unassigned specialists, client-supplied reports and auditor calls without tenant-stored reports", async () => {
