@@ -1,6 +1,6 @@
 # NEXUS SUPRA — Specialist agent team (phase 1)
 
-**Status:** deterministic delegation registry, advisory only; not a deployed multi-model team.
+**Status:** deterministic delegation registry plus bounded, independently invoked Preview model reports; advisory only, not a deployed autonomous background team.
 **Scope:** BELYBUZ API only.
 
 ## Director and specialists
@@ -19,7 +19,7 @@ NEXUS SUPRA remains the single executive coordinator. The initial catalog define
 
 `src/belybuz/nexus-agent-registry.js` contains a pure deterministic catalog and delegation-plan builder. It accepts explicit domain identifiers and a bounded risk label; it does not infer permissions from natural-language content. Every plan includes the independent AUDITOR and provenance, tenant authorization, untrusted-input and review controls.
 
-The plan is advisory only. It has no model calls, tools, database access, tenant context, write authority, payment authority, legal signature authority or production access. It does not instantiate eight separate model agents. That requires a separately reviewed runtime, identity and cost design.
+The plan is advisory only. Specialist reports can now be generated through one separately budgeted Workers AI call per invocation. Calls are made sequentially by the authorized caller; no background queue, persistent agent memory or automatic eight-agent batch is enabled. The model has no tools, database access, external account access, write authority, payment authority, legal signature authority or production access.
 
 ## Mandatory gates before runtime activation
 
@@ -48,4 +48,4 @@ Le module `src/belybuz/nexus-collaboration.js` définit désormais le contrat co
 - Les rapports sont des données non fiables : aucun champ ne peut demander un outil, déclarer une permission ou déclencher une écriture.
 - Les tâches et sorties sont bornées en taille et le contenu sensible est refusé.
 
-L'endpoint Preview `POST /agents/nexus-supra/org-{tenant}/team/collaborate` peut préparer un tour de collaboration et, si des rapports de test sont fournis, appliquer le contrôle de cohérence. **Il ne lance pas encore huit appels autonomes à des modèles** : le contrat, l'ordonnancement logique et la barrière de consensus sont en place, mais l'exécution réelle des spécialistes reste une phase séparée, à budgéter, tester et autoriser. Aucun droit d'action n'est donné aux agents.
+L'endpoint Preview `POST /agents/nexus-supra/org-{tenant}/team/collaborate` prépare un tour et applique la réconciliation des rapports. `POST /agents/nexus-supra/org-{tenant}/team/collaborate/invoke` lance un seul appel de modèle pour le spécialiste explicitement désigné ; le demandeur collecte les rapports, puis appelle l'AUDITOR avec tous les rapports de spécialistes et soumet le lot complet à la réconciliation. Chaque appel partage le budget NEXUS par organisation : 3 appels par heure et 12 par jour, également partagé avec le raisonnement exécutif. Les sorties JSON non conformes, les rapports incomplets, les doublons et les contenus sensibles sont refusés. Cette étape active de vrais appels IA spécialisés en Preview, mais ne constitue pas encore une exécution autonome H24 : pas de file persistante, pas de mémoire inter-missions, pas d'appel groupé automatique, pas d'accès à des outils ou à des données client. Aucun droit d'action n'est donné aux agents.
