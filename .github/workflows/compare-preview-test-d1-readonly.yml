@@ -143,8 +143,6 @@ jobs:
             echo "### Restauration validée du 18 novembre"
             cat "$out/test-row-counts.csv"
             echo ""
-            echo "### Différences du registre de migrations"
-            if [[ -s "$out/migration-ledger-diff.txt" ]]; then cat "$out/migration-ledger-diff.txt"; else echo "Registres identiques."; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Comparer les écarts de tables et de volumes
@@ -158,10 +156,14 @@ jobs:
             echo "table,preview_rows,restore_v2_rows,difference"
             awk -F, 'NR==FNR {gsub(/"/,"",$1); a[$1]=$2; next} {gsub(/"/,"",$1); b[$1]=$2} END {for (t in a) {x=a[t]+0; y=(t in b)?b[t]+0:0; print t "," x "," y "," y-x} for (t in b) if (!(t in a)) print t ",0," b[t] "," b[t]}' "$out/preview-row-counts.csv" "$out/test-row-counts.csv" | sort
           } > "$out/row-count-diff.csv"
-          if cmp -s "$out/preview-tables.txt" "$out/test-tables.txt" && diff -u <(tail -n +2 "$out/preview-row-counts.csv" | sort) <(tail -n +2 "$out/test-row-counts.csv" | sort); then
+          {
+            echo "### Différences du registre de migrations"
+            if [[ -s "$out/migration-ledger-diff.txt" ]]; then cat "$out/migration-ledger-diff.txt"; else echo "Registres identiques."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if cmp -s "$out/preview-tables.txt" "$out/test-tables.txt" && diff -u <(tail -n +2 "$out/preview-row-counts.csv" | sort) <(tail -n +2 "$out/test-row-counts.csv" | sort) && [[ ! -s "$out/migration-ledger-diff.txt" ]]; then
             {
               echo "## Résultat comparaison"
-              echo "Tables et volumes de lignes identiques."
+              echo "Tables, volumes et registres de migrations identiques."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             {
@@ -178,6 +180,8 @@ jobs:
             ${{ runner.temp }}/d1-compare/preview-row-counts.csv
             ${{ runner.temp }}/d1-compare/test-row-counts.csv
             ${{ runner.temp }}/d1-compare/row-count-diff.csv
+            ${{ runner.temp }}/d1-compare/table-schema-diff.txt
+            ${{ runner.temp }}/d1-compare/migration-ledger-diff.txt
             ${{ runner.temp }}/d1-compare/table-schema-diff.txt
           if-no-files-found: error
           retention-days: 30
