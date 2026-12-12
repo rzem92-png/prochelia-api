@@ -431,3 +431,17 @@ test("NEXUS exposes one-at-a-time specialist model invocation behind the tenant 
   assert.match(agent, /legal_commitments: false/);
   assert.match(agent, /production_actions: false/);
 });
+
+
+test("NEXUS queues specialist work durably with stable ids, retries and inspectable status", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /url\\.pathname\\.endsWith\\("\\/team\\/collaborate\\/queue"\\)/);
+  assert.match(agent, /this\\.queue\\("runQueuedSpecialist"/);
+  assert.match(agent, /id: queueId/);
+  assert.match(agent, /retry: \\{ maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 \\}/);
+  assert.match(agent, /async runQueuedSpecialist\\(payload, queueItem\\)/);
+  assert.match(agent, /this\\.getQueue\\(queueId\\)/);
+  assert.match(agent, /status = "REQUIRES_REVIEW"/);
+  assert.match(agent, /SPECIALIST_REPORT_ALREADY_RECORDED/);
+  assert.match(agent, /slice\\(-100\\)/);
+});
