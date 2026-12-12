@@ -19,6 +19,7 @@ const MAX_EVIDENCE_CALLS_PER_HOUR = 6;
 const MAX_EVIDENCE_CALLS_PER_DAY = 120;
 const SPECIALIST_REPORT_TTL_MS = 30 * 60 * 1000;
 const MAX_SPECIALIST_TASKS = 20;
+const MAX_SPECIALIST_REPORT_BYTES = 6000;
 async function objectiveDigest(objective) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(objective));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -469,6 +470,9 @@ export class NexusSupraAgent extends Agent {
         throw new Error("INVALID_SPECIALIST_REPORT_SCHEMA");
       }
       const report = { agent_id: assignment.agent_id, ...output };
+      if (new TextEncoder().encode(JSON.stringify(report)).byteLength > MAX_SPECIALIST_REPORT_BYTES) {
+        throw new Error("SPECIALIST_REPORT_TOO_LARGE");
+      }
       if (containsSensitiveInput(JSON.stringify(report))) throw new Error("SENSITIVE_SPECIALIST_OUTPUT");
       const currentState = this.state || {};
       const currentTasks = { ...(currentState.specialistReports || {}) };
