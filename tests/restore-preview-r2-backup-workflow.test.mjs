@@ -35,6 +35,8 @@ test("Restore target is an explicit isolated EU D1 input with strict name and UU
   assert.match(workflow, /result\.jurisdiction == "eu"/);
   assert.match(workflow, /restore-d1\.json/);
   assert.match(workflow, /pre-restore\.json/);
+  assert.match(workflow, /type IN \\(\x27table\x27,\x27index\x27,\x27view\x27,\x27trigger\x27\\)/);
+  assert.doesNotMatch(workflow, /prochelia-r2-restore-validation-2026-11-18|6b9a2659-53b7-499a-a53c-eeae64166508/);
 });
 
 test("Restore validates encryption, checksum and SQLite integrity before remote writes", () => {
