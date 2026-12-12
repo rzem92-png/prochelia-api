@@ -12,6 +12,7 @@ on:
       - "src/belybuz/nexus-crisis-planner.js"
       - "src/belybuz/nexus-finance-scenario.js"
       - "src/belybuz/nexus-approval-service.js"
+      - "src/belybuz/nexus-collaboration.js"
       - "tests/nexus-supra-agent.test.mjs"
       - "tests/market-readiness.test.mjs"
       - "wrangler.nexus-preview.jsonc"
@@ -21,6 +22,7 @@ on:
       - "tests/nexus-crisis-planner.test.mjs"
       - "tests/nexus-finance-scenario.test.mjs"
       - "tests/nexus-approval-service.test.mjs"
+      - "tests/nexus-collaboration.test.mjs"
       - "vitest.nexus.config.mjs"
       - ".github/workflows/nexus-tenant-runtime-tests.yml"
 
