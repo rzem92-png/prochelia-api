@@ -203,10 +203,14 @@ export class NexusSupraAgent extends Agent {
         delete remaining[payload.task_id];
         this.setState({ ...this.state, specialistReports: remaining });
       }
+      const completedRound = {
+        ...collaboration.round,
+        execution: { ...collaboration.round.execution, model_invocations: expected.length }
+      };
       return response({
         ok: true,
         mode: "GOVERNED_MULTI_AGENT_ADVISORY",
-        round: collaboration.round,
+        round: completedRound,
         result: reconciled.result,
         note: "Reports were loaded from this tenant's isolated NEXUS runtime; client-supplied reports are never accepted as authenticated specialist output."
       });
