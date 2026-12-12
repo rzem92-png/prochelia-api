@@ -25,6 +25,7 @@ test("creates bounded collaboration tasks with an independent auditor and no too
 
 test("rejects malformed, oversized, sensitive or unknown task inputs", () => {
   assert.equal(buildNexusCollaborationRound({task_id:"bad id",objective:"A sufficiently long objective",domains:["LEGAL"]}).code,"INVALID_COLLABORATION_TASK");
+  assert.equal(buildNexusCollaborationRound({task_id:"__proto__",objective:"A sufficiently long objective",domains:["LEGAL"]}).code,"INVALID_COLLABORATION_TASK");
   assert.equal(buildNexusCollaborationRound({task_id:"task-1",objective:"Contact person@example.test for legal analysis",domains:["LEGAL"]}).code,"SENSITIVE_COLLABORATION_INPUT");
   assert.equal(buildNexusCollaborationRound({task_id:"task-1",objective:"Analyze legal exposure in detail",domains:["UNKNOWN"]}).code,"INVALID_DELEGATION_DOMAINS");
 });
