@@ -177,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT type, name FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY type, name;" --json > "$RUNNER_TEMP/pre-restore.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/pre-restore.json" >/dev/null || {
+          jq -e '([.. | objects | select(has("results"))] as $r | ($r | length) == 1 and $r[0].success == true and ($r[0].results | type) == "array" and ($r[0].results | length) == 0)' "$RUNNER_TEMP/pre-restore.json" >/dev/null || {
             echo "::error::Isolated restore database is not empty. No remote write performed."
             exit 1
           }
