@@ -456,7 +456,7 @@ export class NexusSupraAgent extends Agent {
             Object.keys(claim).some((key) => !["claim_id", "statement", "evidence_refs", "confidence"].includes(key)) ||
             typeof claim.claim_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(claim.claim_id) ||
             typeof claim.statement !== "string" || claim.statement.trim().length < 8 || claim.statement.length > 600 ||
-            !Array.isArray(claim.evidence_refs) || claim.evidence_refs.length > 10 ||
+            !Array.isArray(claim.evidence_refs) || claim.evidence_refs.length !== 0 ||
             !claim.evidence_refs.every((ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ref)) ||
             !["LOW", "MEDIUM", "HIGH"].includes(claim.confidence)))) {
         throw new Error("INVALID_SPECIALIST_REPORT_SCHEMA");
