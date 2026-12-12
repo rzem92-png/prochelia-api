@@ -278,3 +278,96 @@ describe("NEXUS finance scenario in the real tenant-isolated Workers runtime", (
     expect(response.status).toBe(403);
   });
 });
+
+
+describe("NEXUS persisted approval workflow in the authenticated tenant runtime", () => {
+  let requesterToken;
+  let approverToken;
+  let secondApproverToken;
+  beforeAll(async () => {
+    requesterToken = await seedMember({ userId: "runtime-approval-requester", organizationId: "runtime-approval-org" });
+    approverToken = await seedMember({ userId: "runtime-approval-approver", organizationId: "runtime-approval-org" });
+    secondApproverToken = await seedMember({ userId: "runtime-approval-approver-2", organizationId: "runtime-approval-org" });
+  });
+
+  it("creates a tenant-bound approval, blocks self-approval and requires two independent votes", async () => {
+    const createdResponse = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org", path: "approvals",
+      method: "POST",
+      body: {
+        action: "REFUND", resource_id: "mission-approval-1",
+        payload: { amount_cents: 2500, currency: "EUR", reason_code: "SERVICE_ISSUE" },
+        amount_cents: 2500, currency: "EUR", reason: "Refund after verified service incident",
+        risk: "HIGH", required_approvals: 2
+      }
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = await createdResponse.json();
+    expect(created.request.status).toBe("PENDING");
+
+    const selfVote = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "I reviewed the refund" }
+    });
+    expect(selfVote.status).toBe(403);
+    expect((await selfVote.json()).error).toBe("SELF_APPROVAL_FORBIDDEN");
+
+    const voteA = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "First independent review" }
+    });
+    expect(voteA.status).toBe(200);
+    expect((await voteA.json()).request.status).toBe("PENDING");
+
+    const voteB = await requestAgentRoute({
+      token: secondApproverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "Second independent review" }
+    });
+    expect(voteB.status).toBe(200);
+    expect((await voteB.json()).request.status).toBe("APPROVED");
+
+    const readBack = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}`
+    });
+    expect(readBack.status).toBe(200);
+    const details = await readBack.json();
+    expect(details.request.status).toBe("APPROVED");
+    expect(details.votes).toHaveLength(2);
+    expect(details.request).not.toHaveProperty("payload_json");
+  });
+
+  it("denies cross-tenant approval reads and duplicate votes", async () => {
+    const createdResponse = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org", path: "approvals",
+      method: "POST",
+      body: {
+        action: "CONTRACT", resource_id: "contract-approval-1",
+        payload: { version: 3 }, reason: "Review contract amendment before signature",
+        risk: "CRITICAL", required_approvals: 1
+      }
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = await createdResponse.json();
+    const vote = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "Reviewed terms and risk" }
+    });
+    expect(vote.status).toBe(200);
+    const duplicate = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "Duplicate vote attempt" }
+    });
+    expect(duplicate.status).toBe(409);
+    const foreign = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-other-approval-org",
+      path: `approvals/${created.request.id}`
+    });
+    expect(foreign.status).toBe(403);
+  });
+});
