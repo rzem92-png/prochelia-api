@@ -30,7 +30,7 @@ test("International readiness distinguishes France, EU and Algeria and requires 
 });
 
 test("Crisis and release gates prohibit unsupported guarantees and uncontrolled production actions", () => {
-  assert.match(constitution, /No promise of automatic legal protection or perfect prediction/);
+  assert.match(constitution, /no promise of automatic legal protection or perfect prediction/i);
   assert.match(constitution, /\*\*NO-GO\*\*/);
   assert.match(constitution, /PSP sandbox E2E/);
   assert.match(constitution, /rollback rehearsal/);
