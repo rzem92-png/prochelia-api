@@ -163,6 +163,7 @@ export async function voteNexusApproval(db, tenant, requestId, input, now = Date
         JSON.stringify({ decision: input.decision }), createdAt, requestId, tenant.user_id, voteId)
     ]);
     if (!results?.[0]?.success || !results?.[0]?.meta?.changes ||
+        !results?.[1]?.success ||
         !results?.[2]?.success || results[2]?.meta?.changes !== 1) {
       return fail("APPROVAL_VOTE_NOT_RECORDED", 409);
     }
