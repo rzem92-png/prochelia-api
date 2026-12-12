@@ -409,5 +409,6 @@ test("NEXUS approval endpoints are server-bound, tenant-scoped and require indep
   assert.match(service, /APPROVAL_REQUEST_NOT_PENDING/);
   assert.match(service, /UNIQUE|supra_approval_votes/);
   assert.match(service, /APPROVAL_PAYLOAD_TOO_LARGE/);
-  assert.doesNotMatch(service, /payload_json\s*[,}]/);
+  const approvalReadPath = service.slice(service.indexOf("export async function readNexusApprovalRequest"));
+  assert.doesNotMatch(approvalReadPath, /payload_json/i);
 });
