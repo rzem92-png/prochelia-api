@@ -98,7 +98,7 @@ test("approval rejects duplicate approvers, cross-tenant access, invalid decisio
   const { db }=fakeDb();
   const created=await createNexusApprovalRequest(db,tenant("maker"),{
     action:"CONTRACT",resource_id:"contract-1",payload:{version:2},reason:"Contract amendment approval",
-    risk:"CRITICAL",required_approvals:1
+    risk:"CRITICAL",required_approvals:2
   });
   const noPermission=await voteNexusApproval(db,{...tenant("x"),role:"MANAGER"},created.request.id,{decision:"APPROVE",reason:"Reviewed"});
   assert.equal(noPermission.code,"INDEPENDENT_APPROVER_CONTEXT_REQUIRED");
@@ -119,4 +119,16 @@ test("approval request rejects unexpected fields, malformed amounts and oversize
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,execute:true})).code,"INVALID_APPROVAL_REQUEST_SCHEMA");
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,amount_cents:-1,currency:"EUR"})).code,"INVALID_APPROVAL_AMOUNT");
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,payload:{text:"x".repeat(3000)}})).code,"APPROVAL_PAYLOAD_TOO_LARGE");
+});
+
+
+test("sensitive finance, refund, contract and high-risk requests require two independent approvals", async () => {
+  const { db } = fakeDb();
+  const base = { resource_id:"resource-guard", payload:{version:1}, reason:"Sensitive operation review", risk:"LOW", required_approvals:1 };
+  for (const action of ["REFUND", "CONTRACT", "LEGAL", "FINANCE", "MONEY_MOVEMENT"]) {
+    const result = await createNexusApprovalRequest(db, tenant("maker"), { ...base, action });
+    assert.equal(result.code, "TWO_PERSON_APPROVAL_REQUIRED");
+  }
+  const high = await createNexusApprovalRequest(db, tenant("maker"), { ...base, action:"REPORT", risk:"HIGH" });
+  assert.equal(high.code, "TWO_PERSON_APPROVAL_REQUIRED");
 });
