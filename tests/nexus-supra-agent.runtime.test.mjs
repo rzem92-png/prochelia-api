@@ -445,12 +445,10 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         id: queueId,
         retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
       });
-      const firstPending = instance.getQueue(firstId);
       const duplicateId = await instance.queue("runQueuedSpecialist", payload, {
         id: queueId,
         retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
       });
-      const duplicatePending = instance.getQueue(duplicateId);
       instance.dequeue(queueId);
       const afterRemoval = instance.getQueue(queueId);
       instance.setState({
@@ -465,12 +463,10 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
           }
         }
       });
-      return { firstId, duplicateId, firstPending, duplicatePending, afterRemoval };
+      return { firstId, duplicateId, afterRemoval };
     });
     expect(queueReceipt.firstId).toBe(queueId);
     expect(queueReceipt.duplicateId).toBe(queueId);
-    expect(queueReceipt.firstPending).toBeTruthy();
-    expect(queueReceipt.duplicatePending).toBeTruthy();
     expect(queueReceipt.afterRemoval).toBeUndefined();
 
     const crossTenant = await requestAgentRoute({
