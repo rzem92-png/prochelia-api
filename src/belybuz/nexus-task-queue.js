@@ -1,4 +1,4 @@
-import { NEXUS_DOMAINS } from "./nexus-agent-registry.js";
+import { NEXUS_DOMAINS, NEXUS_AGENT_CATALOG } from "./nexus-agent-registry.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const DOMAIN_SET = new Set(NEXUS_DOMAINS);
@@ -194,6 +194,16 @@ export function recordNexusTaskProgress(queue, taskId, agentId, report, nextAgen
     return result(false, "TASK_LEASE_NOT_HELD", current, task);
   }
   const reports = task.reports || {};
+  const assignedAgentIds = task.domains
+    .map((domain) => NEXUS_AGENT_CATALOG.find((agent) => agent.domain === domain)?.id)
+    .filter(Boolean);
+  if (agentId === "auditor") {
+    if (assignedAgentIds.some((assignedId) => !Object.hasOwn(reports, assignedId))) {
+      return result(false, "INDEPENDENT_AUDIT_NOT_READY", current, task);
+    }
+  } else if (!assignedAgentIds.includes(agentId)) {
+    return result(false, "SPECIALIST_NOT_ASSIGNED", current, task);
+  }
   if (Object.hasOwn(reports, agentId)) {
     return JSON.stringify(reports[agentId]) === serialized
       ? result(true, "TASK_PROGRESS_ALREADY_RECORDED", current, task)
