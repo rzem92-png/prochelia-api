@@ -95,3 +95,15 @@ test("persists bounded specialist progress idempotently under a live task lease"
   assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "legal", { summary: "Late" }, 2, 1001 + NEXUS_TASK_QUEUE_LIMITS.lease_ms + 1).code, "TASK_LEASE_NOT_HELD");
   assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "legal", { summary: "x".repeat(7000) }, 2, 1004).code, "TASK_PROGRESS_TOO_LARGE");
 });
+
+test("holds independent audit until every assigned specialist has reported", () => {
+  const multi = { ...input(), domains: ["OPERATIONS", "LEGAL"] };
+  const queued = enqueueNexusTask(createNexusTaskQueue(), multi, 1000);
+  const claimed = claimNextNexusTask(queued.queue, 1001);
+  const operations = recordNexusTaskProgress(claimed.queue, "task-1", "operations", { summary: "Operations review complete" }, 1, 1002);
+  assert.equal(operations.code, "TASK_PROGRESS_RECORDED");
+  assert.equal(recordNexusTaskProgress(operations.queue, "task-1", "auditor", { summary: "Premature audit" }, 2, 1003).code, "INDEPENDENT_AUDIT_NOT_READY");
+  const legal = recordNexusTaskProgress(operations.queue, "task-1", "legal", { summary: "Legal review complete" }, 2, 1004);
+  assert.equal(legal.code, "TASK_PROGRESS_RECORDED");
+  assert.equal(recordNexusTaskProgress(legal.queue, "task-1", "auditor", { summary: "Independent review complete" }, 3, 1005).code, "TASK_PROGRESS_RECORDED");
+});
