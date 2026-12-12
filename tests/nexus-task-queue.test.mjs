@@ -87,6 +87,8 @@ test("persists bounded specialist progress idempotently under a live task lease"
   assert.equal(saved.code, "TASK_PROGRESS_RECORDED");
   assert.deepEqual(saved.task.reports.operations, report);
   assert.equal(saved.task.next_agent_index, 1);
+  assert.equal(recordNexusTaskProgress(claimed.queue, "task-1", "operations", report, 2, 1002).code, "INVALID_TASK_PROGRESS_INDEX");
+  assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "operations", report, 2, 1003).code, "TASK_PROGRESS_CONFLICT");
   assert.equal(recordNexusTaskProgress(claimed.queue, "task-1", "legal", report, 1, 1002).code, "SPECIALIST_NOT_ASSIGNED");
   assert.equal(recordNexusTaskProgress(saved.queue, "task-1", "auditor", report, 2, 1003).code, "TASK_PROGRESS_RECORDED");
   const duplicate = recordNexusTaskProgress(saved.queue, "task-1", "operations", report, 1, 1003);
