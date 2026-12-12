@@ -70,7 +70,7 @@ test("approval request stores a canonical payload hash and append-only request e
   const result = await createNexusApprovalRequest(db, tenant("requester"), {
     action:"REFUND", resource_id:"mission-1", payload:{ amount:120, currency:"EUR" },
     amount_cents:12000, currency:"EUR", reason:"Customer refund request",
-    risk:"HIGH", required_approvals:1
+    risk:"HIGH", required_approvals:2
   }, Date.now());
   assert.equal(result.ok,true);
   assert.equal(requests.get(result.request.id).status,"PENDING");
@@ -114,8 +114,8 @@ test("approval rejects duplicate approvers, cross-tenant access, invalid decisio
 
 test("approval request rejects unexpected fields, malformed amounts and oversized payloads", async () => {
   const { db }=fakeDb();
-  const base={action:"REFUND",resource_id:"mission-3",payload:{ok:true},reason:"Refund requested",
-    risk:"HIGH",required_approvals:1};
+  const base={action:"REPORT",resource_id:"mission-3",payload:{ok:true},reason:"Scenario report request",
+    risk:"LOW",required_approvals:1};
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,execute:true})).code,"INVALID_APPROVAL_REQUEST_SCHEMA");
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,amount_cents:-1,currency:"EUR"})).code,"INVALID_APPROVAL_AMOUNT");
   assert.equal((await createNexusApprovalRequest(db,tenant("maker"),{...base,payload:{text:"x".repeat(3000)}})).code,"APPROVAL_PAYLOAD_TOO_LARGE");
