@@ -18,7 +18,7 @@ test("restore verification workflows target the populated EU restore-validation 
   for (const workflow of [restoreV2, restoreScheduled]) {
     assert.ok(workflow.includes(restoreName));
     assert.ok(workflow.includes(restoreId));
-    assert.ok(workflow.includes('jurisdiction == "eu"'));
+    assert.ok(workflow.includes('jurisdiction == "eu"') || workflow.includes('jurisdiction=="eu"'));
     assert.ok(workflow.includes("PRAGMA quick_check"));
     assert.ok(workflow.includes("PRAGMA foreign_key_check"));
   }
