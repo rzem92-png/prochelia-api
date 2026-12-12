@@ -412,3 +412,20 @@ test("NEXUS approval endpoints are server-bound, tenant-scoped and require indep
   const approvalReadPath = service.slice(service.indexOf("export async function readNexusApprovalRequest"));
   assert.doesNotMatch(approvalReadPath, /payload_json/i);
 });
+
+
+test("NEXUS exposes one-at-a-time specialist model invocation behind the tenant agent route", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const registry = await read("../src/belybuz/nexus-agent-registry.js");
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/collaborate\/invoke"\)/);
+  assert.match(agent, /return this\.invokeSpecialist\(request\)/);
+  assert.match(agent, /async invokeSpecialist\(request\)/);
+  assert.match(agent, /this\.env\.AI\.run\(REASONING_MODEL/);
+  assert.match(agent, /REASONING_BUDGET_EXHAUSTED/);
+  assert.match(agent, /SPECIALIST_MODEL_REQUEST_FAILED/);
+  assert.match(agent, /prior_specialist_reports/);
+  assert.match(registry, /may_execute: false/);
+  assert.match(agent, /financial_execution: false/);
+  assert.match(agent, /legal_commitments: false/);
+  assert.match(agent, /production_actions: false/);
+});
