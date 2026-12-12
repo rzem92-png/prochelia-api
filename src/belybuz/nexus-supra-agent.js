@@ -183,7 +183,7 @@ export class NexusSupraAgent extends Agent {
           ok: true,
           mode: "GOVERNED_MULTI_AGENT_ADVISORY",
           round: collaboration.round,
-          note: "The collaboration contract is prepared. Specialist model runs have not yet been invoked; no tools, writes or actions are enabled."
+          note: "Use /team/collaborate/invoke once per assigned specialist, then invoke the independent auditor with all validated specialist reports; submit the complete set here for reconciliation. Model calls are individually budgeted and advisory-only."
         });
       }
       const reconciled = reconcileNexusCollaboration(collaboration.round, payload.reports);
@@ -352,10 +352,34 @@ export class NexusSupraAgent extends Agent {
     }
     if (isAuditor) {
       const expectedSpecialists = collaboration.round.assignments.filter((item) => item.agent_id !== "auditor");
-      if (payload.reports.length !== expectedSpecialists.length ||
-          payload.reports.some((report) => !report || typeof report !== "object" ||
-            !expectedSpecialists.some((item) => item.agent_id === report.agent_id)) ||
-          containsSensitiveInput(JSON.stringify(payload.reports)) ||
+      const seenReports = new Set();
+      const validPriorReport = (report) => {
+        const keys = ["agent_id", "summary", "claims", "assumptions", "risks", "recommendations", "confidence"];
+        return report && typeof report === "object" && !Array.isArray(report) &&
+          Object.keys(report).every((key) => keys.includes(key)) &&
+          expectedSpecialists.some((item) => item.agent_id === report.agent_id) &&
+          !seenReports.has(report.agent_id) &&
+          typeof report.summary === "string" && report.summary.trim().length >= 8 && report.summary.length <= 1200 &&
+          Array.isArray(report.claims) && report.claims.length <= 20 &&
+          report.claims.every((claim) => claim && typeof claim === "object" && !Array.isArray(claim) &&
+            Object.keys(claim).every((key) => ["claim_id", "statement", "evidence_refs", "confidence"].includes(key)) &&
+            typeof claim.claim_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(claim.claim_id) &&
+            typeof claim.statement === "string" && claim.statement.trim().length >= 8 && claim.statement.length <= 600 &&
+            Array.isArray(claim.evidence_refs) && claim.evidence_refs.length <= 10 &&
+            claim.evidence_refs.every((item) => typeof item === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(item)) &&
+            ["LOW", "MEDIUM", "HIGH"].includes(claim.confidence)) &&
+          ["assumptions", "risks", "recommendations"].every((key) =>
+            Array.isArray(report[key]) && report[key].length <= 10 &&
+            report[key].every((item) => typeof item === "string" && item.length >= 3 && item.length <= 300)) &&
+          ["LOW", "MEDIUM", "HIGH"].includes(report.confidence);
+      };
+      const reportsValid = payload.reports.length === expectedSpecialists.length &&
+        payload.reports.every((report) => {
+          const valid = validPriorReport(report);
+          if (valid) seenReports.add(report.agent_id);
+          return valid;
+        }) && seenReports.size === expectedSpecialists.length;
+      if (!reportsValid || containsSensitiveInput(JSON.stringify(payload.reports)) ||
           new TextEncoder().encode(JSON.stringify(payload.reports)).byteLength > 12000) {
         return response({ ok: false, error: "INVALID_AUDIT_INPUT" }, 400);
       }
