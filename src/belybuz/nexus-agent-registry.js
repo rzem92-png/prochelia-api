@@ -20,7 +20,7 @@ export const NEXUS_AGENT_CATALOG = freeze([
 export const NEXUS_DOMAINS = freeze(NEXUS_AGENT_CATALOG.map((agent) => agent.domain).filter((domain) => domain !== "AUDIT"));
 
 const DOMAIN_SET = new Set(NEXUS_DOMAINS);
-const MAX_DOMAINS = 6;
+const MAX_DOMAINS = 7;
 
 function denied(code) {
   return Object.freeze({ ok: false, code, plan: null });
