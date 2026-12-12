@@ -6,6 +6,7 @@ on:
       - "src/belybuz/nexus-agent-registry.js"
       - "src/belybuz/nexus-approval-service.js"
       - "src/belybuz/nexus-collaboration.js"
+      - "src/belybuz/nexus-supra-input-guard.js"
       - "tests/nexus-collaboration.test.mjs"
       - "tests/nexus-approval-service.test.mjs"
       - "src/v7.js"
