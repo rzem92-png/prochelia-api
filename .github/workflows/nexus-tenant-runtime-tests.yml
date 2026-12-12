@@ -11,6 +11,7 @@ on:
       - "src/belybuz/nexus-agent-registry.js"
       - "src/belybuz/nexus-crisis-planner.js"
       - "src/belybuz/nexus-finance-scenario.js"
+      - "src/belybuz/nexus-approval-service.js"
       - "tests/nexus-supra-agent.test.mjs"
       - "tests/market-readiness.test.mjs"
       - "wrangler.nexus-preview.jsonc"
@@ -19,6 +20,7 @@ on:
       - "tests/nexus-agent-registry.test.mjs"
       - "tests/nexus-crisis-planner.test.mjs"
       - "tests/nexus-finance-scenario.test.mjs"
+      - "tests/nexus-approval-service.test.mjs"
       - "vitest.nexus.config.mjs"
       - ".github/workflows/nexus-tenant-runtime-tests.yml"
 
@@ -54,7 +56,7 @@ jobs:
       - name: Install pinned local Workers test runtime without changing project lockfile
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund agents@0.35.0 @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
       - name: Run NEXUS Agent security and behavior tests on exact PR HEAD
-        run: node --test tests/nexus-supra-agent.test.mjs tests/nexus-agent-registry.test.mjs tests/nexus-crisis-planner.test.mjs tests/nexus-finance-scenario.test.mjs
+        run: node --test tests/nexus-supra-agent.test.mjs tests/nexus-agent-registry.test.mjs tests/nexus-crisis-planner.test.mjs tests/nexus-finance-scenario.test.mjs tests/nexus-approval-service.test.mjs
       - name: Run NEXUS Cloudflare jurisdiction evidence tests on exact PR HEAD
         run: node --test tests/nexus-supra-evidence.test.mjs
       - name: Run real two-tenant Workers runtime acceptance on exact PR HEAD
