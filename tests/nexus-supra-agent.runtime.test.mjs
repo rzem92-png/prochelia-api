@@ -347,7 +347,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
       body: {
         action: "CONTRACT", resource_id: "contract-approval-1",
         payload: { version: 3 }, reason: "Review contract amendment before signature",
-        risk: "CRITICAL", required_approvals: 1
+        risk: "CRITICAL", required_approvals: 2
       }
     });
     expect(createdResponse.status).toBe(201);
