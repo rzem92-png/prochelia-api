@@ -1,32 +1,32 @@
 const EVENT_PLANS = Object.freeze({
   ECONOMIC_SHOCK: Object.freeze({
     signals: ["demand_drop", "late_payments", "provider_capacity_loss", "cash_runway_pressure"],
-    first_actions: ["freeze_nonessential_discretionary_spend_for_review", "reforecast_cash_and_unit_economics", "prioritize_critical_services", "review_supplier_and_provider_continuity"],
+    first_actions: ["freeze nonessential discretionary spend for review", "reforecast cash and unit economics", "prioritize critical services", "review supplier and provider continuity"],
     specialist: ["CFO", "OPERATIONS", "AUDITOR"]
   }),
   PAYMENT_OUTAGE: Object.freeze({
     signals: ["psp_unavailable", "webhook_backlog", "reconciliation_gap", "duplicate_payment_risk"],
-    first_actions: ["disable_unsafe_payment_retries", "preserve_idempotency_keys_and_event_evidence", "reconcile_provider_and_internal_ledger", "publish_payment_status_without_exposing_financial_data"],
+    first_actions: ["disable unsafe payment retries", "preserve idempotency keys and event evidence", "reconcile provider and internal ledger", "publish payment status without exposing financial data"],
     specialist: ["CFO", "CYBER", "OPERATIONS", "AUDITOR"]
   }),
   CYBER_INCIDENT: Object.freeze({
     signals: ["credential_compromise", "unauthorized_access", "data_integrity_alert", "service_exfiltration_signal"],
-    first_actions: ["activate_incident_commander", "contain_affected_identity_or_service", "preserve_forensic_evidence", "assess_data_and_service_scope", "evaluate_notification_obligations_with_privacy_counsel"],
+    first_actions: ["activate incident commander", "contain affected identity or service", "preserve forensic evidence", "assess data and service scope", "evaluate notification obligations with privacy counsel"],
     specialist: ["CYBER", "LEGAL", "OPERATIONS", "AUDITOR"]
   }),
   GEOPOLITICAL_DISRUPTION: Object.freeze({
     signals: ["border_or_transport_disruption", "sanctions_or_export_control_change", "regional_payment_restriction", "personnel_safety_alert"],
-    first_actions: ["prioritize_people_and_service_user_safety", "pause_affected_route_or_market_for_human_review", "check_current_sanctions_and_local_law", "protect_personal_data_and_financial_records", "assess_lawful_alternative_service_capacity"],
+    first_actions: ["prioritize people and service user safety", "pause affected route or market for human review", "check current sanctions and local law", "protect personal data and financial records", "assess lawful alternative service capacity"],
     specialist: ["LEGAL", "CRISIS", "OPERATIONS", "CFO", "AUDITOR"]
   }),
   REGULATORY_CHANGE: Object.freeze({
     signals: ["new_rule_published", "license_or_reporting_change", "cross_border_transfer_change", "contract_or_tax_obligation_change"],
-    first_actions: ["identify_affected_jurisdictions_and_effective_dates", "map_products_data_and_contracts_in_scope", "obtain_qualified_local_legal_and_tax_review", "prepare_controlled_change_plan"],
+    first_actions: ["identify affected jurisdictions and effective dates", "map products, data and contracts in scope", "obtain qualified local legal and tax review", "prepare controlled change plan"],
     specialist: ["LEGAL", "OPERATIONS", "AUDITOR"]
   }),
   REGIONAL_OUTAGE: Object.freeze({
     signals: ["cloud_region_unavailable", "database_degradation", "backup_restore_alert", "critical_dependency_failure"],
-    first_actions: ["declare_degraded_service_mode", "verify_backup_freshness_and_integrity", "measure_recovery_point_and_recovery_time", "restore_only_into_isolated_environment_first", "communicate_confirmed_service_impact"],
+    first_actions: ["declare degraded service mode", "verify backup freshness and integrity", "measure recovery point and recovery time", "restore only into an isolated environment first", "communicate confirmed service impact"],
     specialist: ["CYBER", "OPERATIONS", "CRISIS", "AUDITOR"]
   })
 });
