@@ -36,3 +36,16 @@ The plan is advisory only. It has no model calls, tools, database access, tenant
 ## Runtime direction
 
 Cloudflare Agents SDK can host durable agent processes on SQLite-backed Durable Objects. A future implementation must first inspect the existing per-organization NEXUS Durable Object and its tenant resolver. Do not create a shared global agent object or assume that Durable Object identity alone supplies application-level authorization.
+
+
+## Collaboration inter-agents — contrat de coordination
+
+Le module `src/belybuz/nexus-collaboration.js` définit désormais le contrat commun de collaboration :
+- NEXUS SUPRA prépare un dossier de mission borné et distribue une consigne à chaque spécialiste du domaine retenu.
+- Chaque spécialiste doit rendre un rapport structuré, avec revendications, références de preuve, hypothèses, risques, recommandations et niveau de confiance.
+- L'AUDITOR reçoit une mission indépendante de contradiction et doit déclarer `REVIEWED` ou `CHALLENGED`.
+- Une revendication contradictoire, un rapport manquant ou une revue indépendante absente bloque la synthèse.
+- Les rapports sont des données non fiables : aucun champ ne peut demander un outil, déclarer une permission ou déclencher une écriture.
+- Les tâches et sorties sont bornées en taille et le contenu sensible est refusé.
+
+L'endpoint Preview `POST /agents/nexus-supra/org-{tenant}/team/collaborate` peut préparer un tour de collaboration et, si des rapports de test sont fournis, appliquer le contrôle de cohérence. **Il ne lance pas encore huit appels autonomes à des modèles** : le contrat, l'ordonnancement logique et la barrière de consensus sont en place, mais l'exécution réelle des spécialistes reste une phase séparée, à budgéter, tester et autoriser. Aucun droit d'action n'est donné aux agents.
