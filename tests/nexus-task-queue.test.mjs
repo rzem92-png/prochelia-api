@@ -30,6 +30,8 @@ test("rejects conflicting task IDs, malformed inputs and prototype keys", () => 
   assert.equal(enqueueNexusTask(first.queue, { ...input(), objective: "A different sufficiently long objective" }, 1001).code, "TASK_ID_CONFLICT");
   assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), task_id: "__proto__" }, 1000).code, "INVALID_TASK");
   assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), objective: "short" }, 1000).code, "INVALID_TASK");
+  assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), domains: ["UNKNOWN"] }, 1000).code, "INVALID_TASK");
+  assert.equal(enqueueNexusTask(createNexusTaskQueue(), { ...input(), domains: ["OPERATIONS", "OPERATIONS"] }, 1000).code, "INVALID_TASK");
 });
 
 test("claims oldest ready work and requires a live lease to settle", () => {
