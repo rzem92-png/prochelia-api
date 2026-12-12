@@ -330,7 +330,7 @@ export class NexusSupraAgent extends Agent {
       return response({ ok: false, error: "NOT_FOUND" }, 404);
     }
     await this.heartbeat();
-    const { specialistReports: _privateSpecialistReports, ...publicAgentState } = this.state || {};
+    const { specialistReports: _privateSpecialistReports, queuedSpecialistJobs: _privateQueuedSpecialistJobs, ...publicAgentState } = this.state || {};
     return response({
       ok: true,
       agent: publicAgentState,
@@ -390,6 +390,13 @@ export class NexusSupraAgent extends Agent {
     const queueId = `nexus-specialist-${await objectiveDigest(`${payload.task_id}:${payload.agent_id}`)}`;
     const alreadyQueued = this.getQueue(queueId);
     if (alreadyQueued) {
+      const queuedPayload = alreadyQueued.payload || {};
+      const sameRequest = queuedPayload.task_id === payload.task_id &&
+        queuedPayload.agent_id === payload.agent_id &&
+        queuedPayload.objective === payload.objective &&
+        JSON.stringify(queuedPayload.domains) === JSON.stringify(payload.domains) &&
+        queuedPayload.risk === (payload.risk || "LOW");
+      if (!sameRequest) return response({ ok: false, error: "QUEUED_TASK_ID_CONFLICT" }, 409);
       return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: true }, 202);
     }
     await this.queue("runQueuedSpecialist", {
