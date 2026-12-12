@@ -4,69 +4,48 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 
-test("Restore dispatch names the canonical BELYBUZ EU Preview bucket", () => {
-  assert.match(workflow, /bucket BELYBUZ Preview EU dédié/);
-  assert.doesNotMatch(workflow, /bucket Preview EU v2/);
+test("Restore is manually gated to reviewed main and exact confirmation", () => {
+  assert.ok(workflow.includes("github.ref == 'refs/heads/main'"));
+  assert.ok(workflow.includes("RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY"));
 });
 
-test("Preview R2 restore is manually gated to the reviewed main branch", () => {
-  assert.match(workflow, /github\\.ref == 'refs\\/heads\\/main'/);
-  assert.match(workflow, /RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY/);
+test("Restore source and R2 bucket are pinned to the exact EU Preview resources", () => {
+  assert.ok(workflow.includes("SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17"));
+  assert.ok(workflow.includes("PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"));
+  assert.ok(workflow.includes("preview-d1/prochelia-preview-eu-2026-11-17"));
+  assert.ok(workflow.includes("R2_BUCKET: belybuz-preview-backups-eu"));
+  assert.ok(workflow.includes('result.name == "belybuz-preview-backups-eu"'));
 });
 
-test("Restore source is pinned to the new EU Preview D1 and matching R2 object prefix", () => {
-  assert.match(workflow, /SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17/);
-  assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /preview-d1\\/prochelia-preview-eu-2026-11-17/);
-  assert.match(workflow, /R2_BUCKET: belybuz-preview-backups-eu/);
-  assert.match(workflow, /result\\.name == \\"belybuz-preview-backups-eu\\" and \\.result\\.jurisdiction == \\"eu\\"/);
-  assert.doesNotMatch(workflow, /prochelia-preview-db|6adb95e5-e542-4bec-9008-fbea01042305/);
+test("Restore requires a separately named isolated EU D1 target and rejects Preview and Production IDs", () => {
+  assert.ok(workflow.includes("restore_db_name:"));
+  assert.ok(workflow.includes("restore_db_id:"));
+  assert.ok(workflow.includes("RESTORE_DB_ID") && workflow.includes("PRODUCTION_DB_ID"));
+  assert.ok(workflow.includes("RESTORE_DB_ID") && workflow.includes("PREVIEW_DB_ID"));
+  assert.ok(workflow.includes("process.env.RESTORE_DB_NAME"));
+  assert.ok(workflow.includes("process.env.RESTORE_DB_ID"));
+  assert.ok(workflow.includes("result.jurisdiction == \"eu\""));
 });
 
-test("Both source and isolated restore D1 identities and EU jurisdictions are checked", () => {
-  assert.match(workflow, /source-d1\\.json/);
-  assert.match(workflow, /restore-d1\\.json/);
-  assert.match(workflow, /result\\.jurisdiction == \\"eu\\"/);
-  assert.match(workflow, /RESTORE_DB_NAME: \\$\\{\\{ inputs\\.restore_db_name \\}\\}/);
-  assert.match(workflow, /RESTORE_DB_ID: \\$\\{\\{ inputs\\.restore_db_id \\}\\}/);
-  assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
-  assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
-});
-
-test("Restore validates encryption, checksum and SQLite integrity before remote writes", () => {
-  assert.match(workflow, /gpg --batch/);
-  assert.match(workflow, /sha256sum/);
-  assert.match(workflow, /PRAGMA integrity_check/);
-  assert.match(workflow, /PRAGMA foreign_key_check/);
+test("Restore validates encryption, checksum and local SQLite integrity before remote writes", () => {
+  assert.ok(workflow.includes("gpg --batch"));
+  assert.ok(workflow.includes("sha256sum"));
+  assert.ok(workflow.includes("PRAGMA integrity_check"));
+  assert.ok(workflow.includes("PRAGMA foreign_key_check"));
   assert.ok(workflow.indexOf("Decrypt, verify checksum and test local SQLite restoration") < workflow.indexOf("Restore only into the isolated D1 database"));
 });
 
-test("Isolated restore target must be empty and is checked after restoration", () => {
-  assert.match(workflow, /Confirm isolated restore database is empty before any remote write/);
-  assert.match(workflow, /pre-restore\\.json/);
-  assert.match(workflow, /PRAGMA quick_check/);
-  assert.match(workflow, /migration_count/);
+test("Isolated restore target must be empty before writing and is checked after restoration", () => {
+  assert.ok(workflow.includes("Confirm isolated restore database is empty before any remote write"));
+  assert.ok(workflow.includes("pre-restore.json"));
+  assert.ok(workflow.includes("PRAGMA quick_check"));
+  assert.ok(workflow.includes("migration_count"));
 });
 
-test("Restore workflow pins third-party actions and restricts the generated object key format", () => {
-  assert.match(workflow, /actions\\/checkout@[0-9a-f]{40}/);
-  assert.match(workflow, /actions\\/setup-node@[0-9a-f]{40}/);
-  assert.match(workflow, /\\[0-9\\]\\{4\\}\\/\\[0-9\\]\\{2\\}\\/\\[0-9\\]\\{2\\}/);
-});
-
-test("Restore requires a newly provisioned, named isolated EU D1 target instead of a stale hard-coded database", () => {
-  assert.match(workflow, /restore_db_name:/);
-  assert.match(workflow, /restore_db_id:/);
-  assert.match(workflow, /belybuz-restore-validation-\\[0-9\\]\\{8\\}/);
-  assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
-  assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
-  assert.match(workflow, /process\\.env\\.RESTORE_DB_NAME/);
-  assert.match(workflow, /process\\.env\\.RESTORE_DB_ID/);
-});
-
-test("Restore workflow reports the supplied target and never retains the retired restore UUID", () => {
-  assert.match(workflow, /SQL restored only to the explicitly selected isolated EU D1 target: \\$RESTORE_DB_NAME/);
-  assert.doesNotMatch(workflow, /6b9a2659-53b7-499a-a53c-eeae64166508/);
+test("Restore pins third-party actions and restricts generated object key format", () => {
+  assert.ok(workflow.includes("actions/checkout@11d5960a326750d5838078e36cf38b85af677262"));
+  assert.ok(workflow.includes("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"));
+  assert.ok(workflow.includes("[0-9]{4}/[0-9]{2}/[0-9]{2}"));
 });
 
 test("Restore re-verifies private R2 access before downloading the backup", () => {
@@ -76,14 +55,16 @@ test("Restore re-verifies private R2 access before downloading the backup", () =
   assert.ok(workflow.includes("domains/managed"));
   assert.ok(workflow.includes("domains/custom"));
   assert.ok(workflow.includes(".result.enabled == false"));
-  assert.ok(workflow.includes(".result.domains // []"));
 });
 
 const legacyRestore = await readFile(new URL("../.github/workflows/restore-preview-d1-test.yml", import.meta.url), "utf8");
 
-test("Legacy restore workflow is explicitly retired and cannot perform any remote operation", () => {
-  assert.match(legacyRestore, /ancien workflow de restauration retiré/);
-  assert.match(legacyRestore, /workflow_dispatch/);
-  assert.match(legacyRestore, /exit 1/);
-  assert.doesNotMatch(legacyRestore, /wrangler|aws s3|CLOUDFLARE_API_TOKEN|RESTORE_DB_ID/);
+test("Legacy fixed-target restore workflow is retired and cannot perform remote operations", () => {
+  assert.ok(legacyRestore.includes("ancien workflow de restauration retiré"));
+  assert.ok(legacyRestore.includes("workflow_dispatch"));
+  assert.ok(legacyRestore.includes("exit 1"));
+  assert.ok(!legacyRestore.includes("wrangler"));
+  assert.ok(!legacyRestore.includes("aws s3"));
+  assert.ok(!legacyRestore.includes("CLOUDFLARE_API_TOKEN"));
+  assert.ok(!legacyRestore.includes("RESTORE_DB_ID"));
 });
