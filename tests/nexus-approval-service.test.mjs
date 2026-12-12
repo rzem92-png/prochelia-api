@@ -18,6 +18,10 @@ function fakeDb() {
         values: [],
         bind(...values) { this.values = values; return this; },
         async first() {
+          if (this.sql.includes("FROM supra_approval_votes")) {
+            const vote = votes.find((v) => v.request_id === this.values[0] && v.approver_user_id === this.values[1]);
+            return vote ? { id: vote.id } : null;
+          }
           if (this.sql.includes("FROM supra_approval_requests")) {
             const row = requests.get(this.values[0]);
             if (!row || row.tenant_id !== this.values[1]) return null;
@@ -109,7 +113,7 @@ test("approval rejects duplicate approvers, cross-tenant access, invalid decisio
   const first=await voteNexusApproval(db,tenant("approver"),created.request.id,{decision:"APPROVE",reason:"Reviewed"});
   assert.equal(first.request.status,"PENDING");
   const duplicate=await voteNexusApproval(db,tenant("approver"),created.request.id,{decision:"APPROVE",reason:"Reviewed again"});
-  assert.equal(duplicate.ok,false);
+  assert.equal(duplicate.code,"APPROVAL_VOTE_ALREADY_RECORDED");
 });
 
 test("approval request rejects unexpected fields, malformed amounts and oversized payloads", async () => {
