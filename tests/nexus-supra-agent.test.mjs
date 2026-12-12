@@ -342,3 +342,92 @@ test("NEXUS manual, scheduled and evidence-backed reads share durable hourly and
 });
 
 
+
+
+test("NEXUS exposes the governed specialist catalog and bounded advisory delegation endpoint", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /import \{ NEXUS_AGENT_CATALOG, buildNexusDelegationPlan \} from "\.\/nexus-agent-registry\.js"/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team"\)/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/plan"\)/);
+  assert.match(agent, /readRequestTextLimited\(request, 1024\)/);
+  assert.match(agent, /INVALID_DELEGATION_REQUEST/);
+  assert.match(agent, /buildNexusDelegationPlan\(payload\)/);
+  assert.match(agent, /mode: "ADVISORY_ONLY"/);
+  assert.match(agent, /This plan is a proposal only/);
+  assert.match(agent, /financial_execution: false/);
+  assert.match(agent, /legal_commitments: false/);
+  assert.match(agent, /production_actions: false/);
+  assert.match(agent, /specialistReports: _privateSpecialistReports, \.\.\.publicAgentState/);
+  assert.match(agent, /agent: publicAgentState/);
+});
+
+test("NEXUS specialist planning rejects unknown fields and does not accept caller-supplied authority", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const registry = await read("../src/belybuz/nexus-agent-registry.js");
+  assert.match(agent, /Object\.keys\(payload\)\.some\(\(key\) => !\["domains", "risk"\]\.includes\(key\)\)/);
+  assert.doesNotMatch(agent, /payload\.(permissions|tenant|actor|mandate|approval|tools|execute)/);
+  assert.match(registry, /tools_enabled: false/);
+  assert.match(registry, /writes_enabled: false/);
+  assert.match(registry, /financial_execution: false/);
+});
+
+
+test("NEXUS crisis planning endpoint is bounded, strict and advisory-only", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /import \{ buildNexusCrisisPlan \} from "\.\/nexus-crisis-planner\.js"/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/crisis-plan"\)/);
+  assert.match(agent, /INVALID_CRISIS_REQUEST/);
+  assert.match(agent, /buildNexusCrisisPlan\(payload\)/);
+  assert.match(agent, /ADVISORY_CRISIS_RESPONSE/);
+  assert.match(agent, /not a live incident command/);
+});
+
+
+test("NEXUS finance scenario endpoint is bounded, deterministic and cannot move money", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /import \{ buildNexusFinanceScenario \} from "\.\/nexus-finance-scenario\.js"/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/finance-scenario"\)/);
+  assert.match(agent, /readRequestTextLimited\(request, 2048\)/);
+  assert.match(agent, /buildNexusFinanceScenario\(payload\)/);
+  assert.match(agent, /ADVISORY_FINANCIAL_SCENARIO/);
+  assert.match(agent, /not a prediction, accounting opinion, financing recommendation or authorization to move money/);
+});
+
+
+test("NEXUS approval endpoints are server-bound, tenant-scoped and require independent approval permission", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const entry = await read("../src/nexus-entry.js");
+  const tenant = await read("../src/tenant-context.js");
+  const service = await read("../src/belybuz/nexus-approval-service.js");
+  assert.match(agent, /url\.pathname\.endsWith\("\/approvals"\)/);
+  assert.match(agent, /approvalPath = url\.pathname\.match/);
+  assert.match(agent, /voteNexusApproval/);
+  assert.match(agent, /readNexusApprovalRequest/);
+  assert.match(entry, /trustedHeaders\.set\("x-nexus-tenant-id", tenant\.organization_id\)/);
+  assert.match(entry, /trustedHeaders\.set\("x-nexus-actor-id", tenant\.user_id\)/);
+  assert.match(entry, /trustedHeaders\.set\("x-nexus-membership-role", tenant\.role\)/);
+  assert.match(tenant, /"nexus:execute", "nexus:approve"/);
+  assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
+  assert.match(service, /APPROVAL_REQUEST_NOT_PENDING/);
+  assert.match(service, /UNIQUE|supra_approval_votes/);
+  assert.match(service, /APPROVAL_PAYLOAD_TOO_LARGE/);
+  const approvalReadPath = service.slice(service.indexOf("export async function readNexusApprovalRequest"));
+  assert.doesNotMatch(approvalReadPath, /payload_json/i);
+});
+
+
+test("NEXUS exposes one-at-a-time specialist model invocation behind the tenant agent route", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const registry = await read("../src/belybuz/nexus-agent-registry.js");
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/collaborate\/invoke"\)/);
+  assert.match(agent, /return this\.invokeSpecialist\(request\)/);
+  assert.match(agent, /async invokeSpecialist\(request\)/);
+  assert.match(agent, /this\.env\.AI\.run\(REASONING_MODEL/);
+  assert.match(agent, /REASONING_BUDGET_EXHAUSTED/);
+  assert.match(agent, /SPECIALIST_MODEL_REQUEST_FAILED/);
+  assert.match(agent, /prior_specialist_reports/);
+  assert.match(registry, /may_execute: false/);
+  assert.match(agent, /financial_execution: false/);
+  assert.match(agent, /legal_commitments: false/);
+  assert.match(agent, /production_actions: false/);
+});

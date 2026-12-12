@@ -27,26 +27,29 @@ async function seedMember({ userId, organizationId }) {
     "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
   ).bind(`session-${userId}`, userId, await hashToken(token)).run();
   await env.DB.prepare(
-    "INSERT INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
+    "INSERT OR IGNORE INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
   ).bind(organizationId, organizationId, userId).run();
   await env.DB.prepare(
     "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')"
-  ).bind(`membership-${organizationId}`, organizationId, userId).run();
+  ).bind(`membership-${organizationId}-${userId}`, organizationId, userId).run();
   return token;
 }
 
-async function requestAgent({ token, organizationId, origin = ORIGIN }) {
+async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path = "status", method = "GET", body }) {
+  const headers = {
+    cookie: `prochelia_session=${token}`,
+    origin,
+    "x-belybuz-organization-id": organizationId
+  };
+  if (body !== undefined) headers["content-type"] = "application/json";
   return worker.fetch(new Request(
-    "https://belybuz.test/agents/nexus-supra/executive/status",
-    {
-      method: "GET",
-      headers: {
-        cookie: `prochelia_session=${token}`,
-        origin,
-        "x-belybuz-organization-id": organizationId
-      }
-    }
+    `https://belybuz.test/agents/nexus-supra/executive/${path}`,
+    { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }
   ), env, { waitUntil() {} });
+}
+
+async function requestAgent({ token, organizationId, origin = ORIGIN }) {
+  return requestAgentRoute({ token, organizationId, origin });
 }
 
 async function heartbeatCount(organizationId) {
@@ -82,6 +85,49 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS organization_resource_links (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active')").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY, applied_at TEXT)").run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_requests (
+      id TEXT PRIMARY KEY NOT NULL, requester_user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+      action TEXT NOT NULL, resource_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
+      payload_json TEXT NOT NULL, amount_cents INTEGER, currency TEXT, reason TEXT NOT NULL,
+      risk TEXT NOT NULL, required_approvals INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING', expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, approved_at TEXT,
+      consumed_at TEXT, consumed_by TEXT
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_votes (
+      id TEXT PRIMARY KEY NOT NULL, request_id TEXT NOT NULL,
+      approver_user_id TEXT NOT NULL, approver_role TEXT NOT NULL,
+      decision TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (request_id) REFERENCES supra_approval_requests(id),
+      UNIQUE (request_id, approver_user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_events (
+      id TEXT PRIMARY KEY NOT NULL, request_id TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL, actor_role TEXT NOT NULL,
+      event_type TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (request_id) REFERENCES supra_approval_requests(id)
+    )`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_status_transitions
+      BEFORE UPDATE OF status ON supra_approval_requests
+      WHEN NOT (
+        (OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED','REVOKED','EXPIRED')) OR
+        (OLD.status = 'APPROVED' AND NEW.status IN ('CONSUMED','REVOKED'))
+      )
+      BEGIN SELECT RAISE(ABORT, 'INVALID_APPROVAL_STATUS_TRANSITION'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_status_evidence
+      BEFORE UPDATE OF status ON supra_approval_requests
+      WHEN (NEW.status IN ('APPROVED','CONSUMED') AND
+        (NEW.approved_at IS NULL OR
+         (SELECT COUNT(*) FROM supra_approval_votes WHERE request_id = NEW.id AND decision = 'APPROVE') < NEW.required_approvals))
+      OR (NEW.status = 'CONSUMED' AND (NEW.consumed_at IS NULL OR NEW.consumed_by IS NULL))
+      BEGIN SELECT RAISE(ABORT, 'APPROVAL_STATUS_EVIDENCE_MISSING'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_votes_no_update
+      BEFORE UPDATE ON supra_approval_votes
+      BEGIN SELECT RAISE(ABORT, 'APPROVAL_VOTES_ARE_APPEND_ONLY'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_events_no_update
+      BEFORE UPDATE ON supra_approval_events
+      BEGIN SELECT RAISE(ABORT, 'APPROVAL_EVENTS_ARE_APPEND_ONLY'); END`).run();
     await env.DB.prepare(
       "INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES ('runtime-fixture.sql', CURRENT_TIMESTAMP)"
     ).run();
@@ -140,5 +186,231 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     const unaffected = await requestAgent({ token: tokenB, organizationId: "runtime-org-b" });
     expect(unaffected.status, `org B after revoke response: ${await unaffected.clone().text()}`).toBe(200);
     expect((await unaffected.json()).agent.heartbeatCount).toBe(2);
+  });
+});
+
+
+describe("NEXUS specialist planning API in the real tenant-isolated Workers runtime", () => {
+  let token;
+  beforeAll(async () => {
+    token = await seedMember({ userId: "runtime-team-user", organizationId: "runtime-team-org" });
+  });
+
+  it("serves the specialist catalog with no execution privileges", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team"
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_ONLY");
+    expect(payload.director).toBe("NEXUS SUPRA");
+    expect(payload.agents).toHaveLength(8);
+    expect(payload.execution).toEqual({
+      tools_enabled: false,
+      writes_enabled: false,
+      financial_execution: false,
+      legal_commitments: false,
+      production_actions: false
+    });
+  });
+
+  it("builds a finance plan with an independent auditor and mandatory human review", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team/plan",
+      method: "POST", body: { domains: ["FINANCE"], risk: "LOW" }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.plan.agents.map((agent) => agent.id)).toEqual(["cfo", "auditor"]);
+    expect(payload.plan.required_controls).toContain("human_review_before_any_sensitive_action");
+    expect(payload.plan.execution.financial_execution).toBe(false);
+  });
+
+  it("rejects unknown planning fields and cross-tenant access", async () => {
+    const invalid = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team/plan",
+      method: "POST", body: { domains: ["FINANCE"], risk: "LOW", execute: true }
+    });
+    expect(invalid.status).toBe(400);
+    const crossTenant = await requestAgentRoute({
+      token, organizationId: "runtime-other-org", path: "team"
+    });
+    expect(crossTenant.status).toBe(403);
+  });
+});
+
+
+describe("NEXUS crisis planner in the real tenant-isolated Workers runtime", () => {
+  let token;
+  beforeAll(async () => {
+    token = await seedMember({ userId: "runtime-crisis-user", organizationId: "runtime-crisis-org" });
+  });
+
+  it("returns a multi-jurisdiction economic shock playbook without execution authority", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-crisis-org", path: "team/crisis-plan",
+      method: "POST",
+      body: { event_type: "ECONOMIC_SHOCK", severity: "HIGH", jurisdictions: ["FR", "EU"] }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_CRISIS_RESPONSE");
+    expect(payload.plan.escalation_required).toBe(true);
+    expect(payload.plan.specialist_team).toContain("CFO");
+    expect(payload.plan.execution.financial_actions).toBe(false);
+    expect(payload.plan.execution.legal_commitments).toBe(false);
+    expect(payload.plan.execution.production_changes).toBe(false);
+  });
+
+  it("rejects unknown crisis fields and cross-tenant access", async () => {
+    const invalid = await requestAgentRoute({
+      token, organizationId: "runtime-crisis-org", path: "team/crisis-plan",
+      method: "POST",
+      body: { event_type: "CYBER_INCIDENT", severity: "CRITICAL", jurisdictions: ["FR"], execute: true }
+    });
+    expect(invalid.status).toBe(400);
+    const crossTenant = await requestAgentRoute({
+      token, organizationId: "runtime-other-crisis-org", path: "team/crisis-plan",
+      method: "POST",
+      body: { event_type: "CYBER_INCIDENT", severity: "CRITICAL", jurisdictions: ["FR"] }
+    });
+    expect(crossTenant.status).toBe(403);
+  });
+});
+
+
+describe("NEXUS finance scenario in the real tenant-isolated Workers runtime", () => {
+  let token;
+  beforeAll(async () => {
+    token = await seedMember({ userId: "runtime-finance-user", organizationId: "runtime-finance-org" });
+  });
+
+  it("calculates a bounded EUR cash-flow scenario without enabling financial execution", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-finance-org", path: "team/finance-scenario",
+      method: "POST",
+      body: {
+        currency: "EUR", opening_cash_minor: 1000000,
+        monthly_revenue_minor: 500000, monthly_fixed_costs_minor: 300000,
+        variable_cost_rate_bps: 2000, receivables_due_minor: 100000,
+        payables_due_minor: 50000, horizon_months: 6,
+        revenue_decline_bps: 2000, fixed_cost_increase_bps: 1000
+      }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_FINANCIAL_SCENARIO");
+    expect(payload.scenario.base_case.rows).toHaveLength(6);
+    expect(payload.scenario.stress_case.rows).toHaveLength(6);
+    expect(payload.scenario.stress_case.ending_cash_minor).toBeLessThan(payload.scenario.base_case.ending_cash_minor);
+    expect(payload.note).toContain("not a prediction");
+  });
+
+  it("rejects cross-tenant finance scenario access", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-unrelated-finance-org", path: "team/finance-scenario",
+      method: "POST",
+      body: {
+        currency: "EUR", opening_cash_minor: 1000,
+        monthly_revenue_minor: 1000, monthly_fixed_costs_minor: 1000,
+        variable_cost_rate_bps: 0, receivables_due_minor: 0,
+        payables_due_minor: 0, horizon_months: 1,
+        revenue_decline_bps: 0, fixed_cost_increase_bps: 0
+      }
+    });
+    expect(response.status).toBe(403);
+  });
+});
+
+
+describe("NEXUS persisted approval workflow in the authenticated tenant runtime", () => {
+  let requesterToken;
+  let approverToken;
+  let secondApproverToken;
+  beforeAll(async () => {
+    requesterToken = await seedMember({ userId: "runtime-approval-requester", organizationId: "runtime-approval-org" });
+    approverToken = await seedMember({ userId: "runtime-approval-approver", organizationId: "runtime-approval-org" });
+    secondApproverToken = await seedMember({ userId: "runtime-approval-approver-2", organizationId: "runtime-approval-org" });
+  });
+
+  it("creates a tenant-bound approval, blocks self-approval and requires two independent votes", async () => {
+    const createdResponse = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org", path: "approvals",
+      method: "POST",
+      body: {
+        action: "REFUND", resource_id: "mission-approval-1",
+        payload: { amount_cents: 2500, currency: "EUR", reason_code: "SERVICE_ISSUE" },
+        amount_cents: 2500, currency: "EUR", reason: "Refund after verified service incident",
+        risk: "HIGH", required_approvals: 2
+      }
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = await createdResponse.json();
+    expect(created.request.status).toBe("PENDING");
+
+    const selfVote = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "I reviewed the refund" }
+    });
+    expect(selfVote.status).toBe(403);
+    expect((await selfVote.json()).error).toBe("SELF_APPROVAL_FORBIDDEN");
+
+    const voteA = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "First independent review" }
+    });
+    expect(voteA.status).toBe(200);
+    expect((await voteA.json()).request.status).toBe("PENDING");
+
+    const voteB = await requestAgentRoute({
+      token: secondApproverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "Second independent review" }
+    });
+    expect(voteB.status).toBe(200);
+    expect((await voteB.json()).request.status).toBe("APPROVED");
+
+    const readBack = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}`
+    });
+    expect(readBack.status).toBe(200);
+    const details = await readBack.json();
+    expect(details.request.status).toBe("APPROVED");
+    expect(details.votes).toHaveLength(2);
+    expect(details.request).not.toHaveProperty("payload_json");
+  });
+
+  it("denies cross-tenant approval reads and duplicate votes", async () => {
+    const createdResponse = await requestAgentRoute({
+      token: requesterToken, organizationId: "runtime-approval-org", path: "approvals",
+      method: "POST",
+      body: {
+        action: "CONTRACT", resource_id: "contract-approval-1",
+        payload: { version: 3 }, reason: "Review contract amendment before signature",
+        risk: "CRITICAL", required_approvals: 2
+      }
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = await createdResponse.json();
+    const vote = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "Reviewed terms and risk" }
+    });
+    expect(vote.status).toBe(200);
+    const duplicate = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}/vote`, method: "POST",
+      body: { decision: "APPROVE", reason: "Duplicate vote attempt" }
+    });
+    expect(duplicate.status).toBe(409);
+    const foreign = await requestAgentRoute({
+      token: approverToken, organizationId: "runtime-other-approval-org",
+      path: `approvals/${created.request.id}`
+    });
+    expect(foreign.status).toBe(403);
   });
 });

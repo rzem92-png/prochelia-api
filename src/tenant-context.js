@@ -5,7 +5,7 @@ const ROLE_PERMISSIONS = Object.freeze({
     "directory:read", "directory:write", "missions:read", "missions:write",
     "finance:read", "finance:export", "finance:manage", "support:read",
     "support:manage", "members:manage", "settings:manage", "audit:write",
-    "nexus:execute"
+    "nexus:execute", "nexus:approve"
   ]),
   MANAGER: Object.freeze([
     "directory:read", "directory:write", "missions:read", "missions:write",

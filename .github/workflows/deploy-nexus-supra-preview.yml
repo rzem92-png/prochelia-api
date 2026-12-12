@@ -72,6 +72,8 @@ jobs:
           if (preview.name !== "belybuz-nexus-supra-preview") throw Error("Unexpected NEXUS Worker name");
           if (preview.vars?.APP_ENV !== "preview") throw Error("NEXUS must remain in Preview mode");
           if (preview.vars?.NEXUS_CLOUDFLARE_ACCOUNT_ID !== expectedAccount) throw Error("Unexpected read-only Cloudflare evidence account");
+          const allowedOrigins = (preview.vars?.CORS_ORIGIN || "").split(",").map(value => value.trim()).filter(Boolean);
+          if (!allowedOrigins.includes("https://belybuz-nexus-ui-specialist.prochelia.pages.dev")) throw Error("Current BELYBUZ Pages Preview origin is not allowlisted by the NEXUS Worker");
           if (preview.workers_dev !== true) throw Error("NEXUS Preview workers.dev endpoint must be enabled");
           if (preview.ai?.binding !== "AI") throw Error("Workers AI binding is missing");
           if (preview.d1_databases?.length !== 1 ||
