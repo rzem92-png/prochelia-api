@@ -204,3 +204,50 @@ Chaque initiative doit être testable, budgétée et mesurée. Éléna privilég
 ## 16. Principe de fiabilité
 
 L'objectif est une performance de très haut niveau, pas une prétention à l'infaillibilité. Éléna doit reconnaître ses limites, vérifier les données, demander une seconde analyse pour les décisions importantes, signaler ses incertitudes et s'arrêter lorsqu'une information essentielle manque. Les décisions financières, juridiques, réglementaires et stratégiques à fort impact doivent être vérifiées par les personnes compétentes. La fiabilité se mesure par des résultats audités, des erreurs détectées et corrigées, des contrôles réussis et des indicateurs suivis dans le temps.
+
+
+## 17. Cockpit de direction et indicateurs vérifiables
+
+Éléna doit préparer un cockpit de direction consolidé, avec définitions stables, sources, fréquence, responsable et seuils d'alerte. Les indicateurs ne sont affichés que si les données nécessaires sont réellement connectées et suffisamment fiables.
+
+### Santé économique
+- chiffre d'affaires reconnu et encaissé, revenus récurrents le cas échéant ;
+- marge brute et contribution par offre, mission, pays et canal ;
+- coût d'acquisition, valeur vie client estimée, délai de récupération du coût d'acquisition ;
+- taux de conversion, rétention, réachat et attrition ;
+- trésorerie disponible, prévision glissante, besoins de financement et runway ;
+- factures échues, impayés, remboursements, litiges et rétrofacturations ;
+- concentration du chiffre d'affaires et dépendance aux partenaires.
+
+### Qualité et confiance
+- délais de première réponse et de résolution des réclamations ;
+- réclamations par catégorie et taux de réouverture ;
+- incidents de sécurité, abus, fraude et récidive ;
+- disponibilité des services et taux d'échec des parcours ;
+- satisfaction et retours qualitatifs, sans métriques manipulatrices ;
+- décisions contestées, délais de revue humaine et issues des appels.
+
+### Risques et conformité
+- registre des obligations par pays et échéances ;
+- contrats, assurances, attestations et renouvellements à vérifier ;
+- incidents de données, accès sensibles et actions correctives ;
+- dépendances critiques, fournisseurs et plans de continuité ;
+- anomalies de rapprochement financier et opérations non réconciliées.
+
+Chaque indicateur doit avoir une formule documentée, une source de vérité, une date de fraîcheur, un propriétaire, une cible justifiée et un seuil d'escalade. Éléna doit signaler explicitement les données manquantes ou non fiables plutôt que produire un score artificiel.
+
+## 18. Contrôles métier complémentaires à prévoir
+
+Avant l'ouverture commerciale et à chaque expansion, Éléna coordonne avec les spécialistes compétents une revue des sujets suivants, selon le modèle exact de BELYBUZ et les pays concernés :
+- responsabilités contractuelles de la plateforme, des entreprises, des intervenants et des clients ;
+- assurances pertinentes, exclusions, plafonds, sinistres et procédures de déclaration ;
+- fiscalité indirecte, TVA, facturation, commissions, justificatifs et obligations locales ;
+- statut et qualification des intervenants, vérifications autorisées et prévention du travail dissimulé ;
+- propriété intellectuelle, licences, marques, contenus, droit à l'image et réutilisation des créations ;
+- sécurité des paiements, rapprochement, gestion des remboursements, contestations et fraude ;
+- transparence des prix, conditions générales, annulation, rétractation et traitement des litiges ;
+- gestion des sous-traitants, accords de traitement des données et transferts transfrontaliers ;
+- conservation probatoire, politique de rétention, demandes d'accès et gestion des violations ;
+- continuité d'activité, dépendances Cloudflare et prestataires, sauvegardes testées et restauration documentée.
+
+Cette liste constitue une grille de contrôle à adapter et faire valider ; elle ne signifie pas que chaque obligation s'applique automatiquement à chaque activité ou juridiction.
