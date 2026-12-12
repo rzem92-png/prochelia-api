@@ -422,4 +422,47 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     });
     expect(foreign.status).toBe(403);
   });
+
+  it("keeps queued specialist status tenant-scoped and hides private queue receipts from public state", async () => {
+    const queueId = "nexus-specialist-" + "b".repeat(64);
+    const id = env.NexusSupra.idFromName("org-runtime-org-b");
+    const stub = env.NexusSupra.get(id);
+    await runInDurableObject(stub, (instance) => {
+      instance.setState({
+        ...instance.state,
+        queuedSpecialistJobs: {
+          [queueId]: {
+            task_id: "runtime-private-task",
+            agent_id: "operations",
+            status: "QUEUED",
+            created_at: new Date().toISOString(),
+            last_error: null
+          }
+        }
+      });
+    });
+
+    const crossTenant = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-org-a",
+      path: `team/collaborate/queue/${queueId}`
+    });
+    expect(crossTenant.status).toBe(404);
+
+    const sameTenant = await requestAgentRoute({
+      token: tokenB,
+      organizationId: "runtime-org-b",
+      path: `team/collaborate/queue/${queueId}`
+    });
+    expect(sameTenant.status).toBe(200);
+    expect((await sameTenant.json()).status).toBe("REQUIRES_REVIEW");
+
+    const publicStatus = await requestAgent({
+      token: tokenB,
+      organizationId: "runtime-org-b"
+    });
+    expect(publicStatus.status).toBe(200);
+    expect((await publicStatus.json()).agent).not.toHaveProperty("queuedSpecialistJobs");
+  });
+
 });
