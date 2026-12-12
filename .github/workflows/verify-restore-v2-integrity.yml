@@ -38,7 +38,7 @@ jobs:
           [[ "$status" == 200 && "$(jq -r '.success and .result.status == "active"' "$RUNNER_TEMP/token.json")" == true ]] || { echo "::error::Token invalide/inactif"; exit 1; }
           status="$(curl -sS -o "$RUNNER_TEMP/d1.json" -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$DB_NAME")"
           [[ "$status" == 200 ]] || { echo "::error::Impossible de vérifier D1"; exit 1; }
-          [[ "$(jq --arg n "$DB_NAME" --arg id "$DB_ID" '[.result[]? | select(.name==$n and .uuid==$id)] | length' "$RUNNER_TEMP/d1.json")" == 1 ]] || { echo "::error::Nom/UUID D1 inattendu"; exit 1; }
+          [[ "$(jq --arg n "$DB_NAME" --arg id "$DB_ID" '[.result[]? | select(.name==$n and .uuid==$id and .jurisdiction=="eu")] | length' "$RUNNER_TEMP/d1.json")" == 1 ]] || { echo "::error::Nom/UUID D1 inattendu"; exit 1; }
           [[ "$DB_ID" == "6b9a2659-53b7-499a-a53c-eeae64166508" ]] || { echo "::error::Production/preview interdit"; exit 1; }
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Cible confirmée : $DB_NAME / $DB_ID"
