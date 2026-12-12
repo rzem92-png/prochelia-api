@@ -30,6 +30,9 @@ on:
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
       - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/verify-restore-v2-integrity.yml"
+      - ".github/workflows/verify-restored-d1-test.yml"
+      - ".github/workflows/compare-preview-test-d1-readonly.yml"
 
 permissions:
   contents: read
