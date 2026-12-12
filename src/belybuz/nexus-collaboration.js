@@ -30,7 +30,7 @@ function safeJson(value) {
  * autonomous model invocation or a grant of permissions to specialist agents.
  */
 export function buildNexusCollaborationRound({ task_id, objective, domains, risk = "LOW" } = {}) {
-  if (!ID.test(task_id || "") || !cleanText(objective, 12, MAX_OBJECTIVE_CHARS)) {
+  if (!ID.test(task_id || "") || ["__proto__", "constructor", "prototype"].includes(task_id) || !cleanText(objective, 12, MAX_OBJECTIVE_CHARS)) {
     return fail("INVALID_COLLABORATION_TASK");
   }
   if (containsSensitiveInput(objective)) return fail("SENSITIVE_COLLABORATION_INPUT");
