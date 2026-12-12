@@ -45,7 +45,7 @@ jobs:
             if [[ "$target" == "preview" ]]; then name="$PREVIEW_DB_NAME"; id="$PREVIEW_DB_ID"; else name="$TEST_DB_NAME"; id="$TEST_DB_ID"; fi
             http="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-$target.json" --write-out '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$name")"
             [[ "$http" == "200" ]] || { echo "::error::Impossible de vérifier la base $target (HTTP $http)."; exit 1; }
-            matches="$(jq --arg n "$name" --arg id "$id" '[.result[]? | select(.name == $n and .uuid == $id)] | length' "$RUNNER_TEMP/d1-$target.json")"
+            matches="$(jq --arg n "$name" --arg id "$id" '[.result[]? | select(.name == $n and .uuid == $id and .jurisdiction == "eu")] | length' "$RUNNER_TEMP/d1-$target.json")"
             [[ "$matches" == "1" ]] || { echo "::error::Nom/UUID inattendu pour $target ; arrêt."; exit 1; }
           done
           [[ "$PREVIEW_DB_ID" != "$TEST_DB_ID" ]] || { echo "::error::Les deux UUID doivent être distincts."; exit 1; }
