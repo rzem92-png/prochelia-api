@@ -31,9 +31,12 @@ jobs:
           package-manager-cache: false
       - name: Syntax check Worker ES modules
         run: |
+          node --experimental-default-type=module --check src/belybuz/nexus-agent-registry.js
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+      - name: Run NEXUS specialist registry unit tests
+        run: node --experimental-default-type=module --test tests/nexus-agent-registry.test.mjs
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
