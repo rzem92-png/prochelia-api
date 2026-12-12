@@ -399,7 +399,12 @@ export class NexusSupraAgent extends Agent {
       if (!sameRequest) return response({ ok: false, error: "QUEUED_TASK_ID_CONFLICT" }, 409);
       return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: true }, 202);
     }
+    const pendingSpecialists = this.getQueues("queue_type", "NEXUS_SPECIALIST");
+    if (pendingSpecialists.length >= MAX_SPECIALIST_TASKS) {
+      return response({ ok: false, error: "SPECIALIST_QUEUE_FULL" }, 429);
+    }
     await this.queue("runQueuedSpecialist", {
+      queue_type: "NEXUS_SPECIALIST",
       task_id: payload.task_id,
       objective: payload.objective,
       domains: payload.domains,
@@ -451,6 +456,7 @@ export class NexusSupraAgent extends Agent {
 
   async runQueuedSpecialist(payload, queueItem) {
     if (!payload || typeof payload !== "object" ||
+        payload.queue_type !== "NEXUS_SPECIALIST" ||
         typeof payload.queue_id !== "string" ||
         typeof payload.task_id !== "string" ||
         typeof payload.agent_id !== "string") {
@@ -822,6 +828,26 @@ export class NexusSupraAgent extends Agent {
       });
       return response({ ok: false, error: "MODEL_REQUEST_FAILED" }, 502);
     }
+  }
+
+  onError(connectionOrError, error) {
+    const failure = error || connectionOrError;
+    const message = String(failure?.message || "");
+    const match = message.match(/^NEXUS_SPECIALIST_RETRY:(nexus-specialist-[a-f0-9]{64})$/);
+    if (match) {
+      const queueId = match[1];
+      const jobs = { ...(this.state?.queuedSpecialistJobs || {}) };
+      if (jobs[queueId]) {
+        jobs[queueId] = {
+          ...jobs[queueId],
+          status: "REQUIRES_REVIEW",
+          last_error: "RETRY_BUDGET_EXHAUSTED",
+          failed_at: new Date().toISOString()
+        };
+        this.setState({ ...this.state, queuedSpecialistJobs: jobs });
+      }
+    }
+    return super.onError(connectionOrError, error);
   }
 
   async heartbeat() {
