@@ -368,3 +368,14 @@ test("NEXUS specialist planning rejects unknown fields and does not accept calle
   assert.match(registry, /writes_enabled: false/);
   assert.match(registry, /financial_execution: false/);
 });
+
+
+test("NEXUS crisis planning endpoint is bounded, strict and advisory-only", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agent, /import \{ buildNexusCrisisPlan \} from "\.\/nexus-crisis-planner\.js"/);
+  assert.match(agent, /url\.pathname\.endsWith\("\/team\/crisis-plan"\)/);
+  assert.match(agent, /INVALID_CRISIS_REQUEST/);
+  assert.match(agent, /buildNexusCrisisPlan\(payload\)/);
+  assert.match(agent, /ADVISORY_CRISIS_RESPONSE/);
+  assert.match(agent, /not a live incident command/);
+});
