@@ -1,4 +1,5 @@
 import { NEXUS_DOMAINS, NEXUS_AGENT_CATALOG } from "./nexus-agent-registry.js";
+import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const DOMAIN_SET = new Set(NEXUS_DOMAINS);
@@ -51,6 +52,9 @@ export function enqueueNexusTask(queue, input, now = Date.now()) {
       new Set(input.domains).size !== input.domains.length ||
       !["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(input.risk || "LOW")) {
     return result(false, "INVALID_TASK");
+  }
+  if (containsSensitiveInput(input.objective)) {
+    return result(false, "SENSITIVE_TASK_INPUT");
   }
   const current = cleanQueue(queue, now);
   const existing = current.tasks[input.task_id];
