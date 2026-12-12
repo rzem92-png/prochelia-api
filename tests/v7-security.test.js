@@ -119,7 +119,7 @@ test("audit event is durably stored only after verifying active manager membersh
   assert.equal(body.audit.organizationId, "org-1");
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /organization_memberships/);
-  assert.deepEqual(calls[0].values, ["org-1", "manager-real"]);
+  assert.deepEqual(calls[0].values, ["manager-real", "org-1"]);
   assert.match(calls[1].sql, /INSERT INTO security_audit/);
   assert.equal(calls[1].values[1], "TEST_ACTION");
   assert.equal(calls[1].values[2], "manager-real");
