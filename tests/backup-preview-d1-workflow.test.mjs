@@ -9,11 +9,12 @@ test("scheduled Preview D1 backup checks out the exact workflow commit before us
   assert.notEqual(checkout, -1, "checkout step must exist");
   assert.notEqual(wrangler, -1, "remote D1 export must exist");
   assert.ok(checkout < wrangler, "checkout must precede remote D1 export");
-  assert.match(workflow, /uses: actions\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
-  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /uses: actions\\/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09/);
+  assert.match(workflow, /ref: \\$\\{\\{ github\\.sha \\}\\}/);
   assert.match(workflow, /persist-credentials: false/);
-  assert.match(workflow, /--config wrangler\.preview-migrations\.jsonc/);
-  assert.match(workflow, /database_id/);
+  assert.match(workflow, /--config wrangler\\.preview-migrations\\.jsonc/);
+  assert.match(workflow, /DB_ID:/);
+  assert.match(workflow, /\\$DB_ID/);
   assert.match(workflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.doesNotMatch(workflow, /wrangler\.jsonc/);
+  assert.doesNotMatch(workflow, /wrangler\\.jsonc/);
 });
