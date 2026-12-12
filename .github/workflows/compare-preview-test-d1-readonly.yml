@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   compare:
-    name: Comparer préproduction et restauration v2
+    name: Comparer préproduction et restauration validée du 18 novembre
     if: ${{ inputs.confirm_read_only == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,8 +25,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      TEST_DB_NAME: prochelia-restore-test-v2
-      TEST_DB_ID: a3526c2a-39cb-49ab-97c4-979138145f33
+      TEST_DB_NAME: prochelia-r2-restore-validation-2026-11-18
+      TEST_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508
     steps:
       - name: Vérifier le jeton et les deux cibles exactes
         shell: bash
@@ -127,7 +127,7 @@ jobs:
             echo "### Préproduction"
             cat "$out/preview-row-counts.csv"
             echo ""
-            echo "### Restauration v2"
+            echo "### Restauration validée du 18 novembre"
             cat "$out/test-row-counts.csv"
           } >> "$GITHUB_STEP_SUMMARY"
 
