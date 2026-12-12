@@ -390,3 +390,24 @@ test("NEXUS finance scenario endpoint is bounded, deterministic and cannot move 
   assert.match(agent, /ADVISORY_FINANCIAL_SCENARIO/);
   assert.match(agent, /not a prediction, accounting opinion, financing recommendation or authorization to move money/);
 });
+
+
+test("NEXUS approval endpoints are server-bound, tenant-scoped and require independent approval permission", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  const entry = await read("../src/nexus-entry.js");
+  const tenant = await read("../src/tenant-context.js");
+  const service = await read("../src/belybuz/nexus-approval-service.js");
+  assert.match(agent, /url\.pathname\.endsWith\("\/approvals"\)/);
+  assert.match(agent, /approvalPath = url\.pathname\.match/);
+  assert.match(agent, /voteNexusApproval/);
+  assert.match(agent, /readNexusApprovalRequest/);
+  assert.match(entry, /trustedHeaders\.set\("x-nexus-tenant-id", tenant\.organization_id\)/);
+  assert.match(entry, /trustedHeaders\.set\("x-nexus-actor-id", tenant\.user_id\)/);
+  assert.match(entry, /trustedHeaders\.set\("x-nexus-membership-role", tenant\.role\)/);
+  assert.match(tenant, /"nexus:execute", "nexus:approve"/);
+  assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
+  assert.match(service, /APPROVAL_REQUEST_NOT_PENDING/);
+  assert.match(service, /UNIQUE|supra_approval_votes/);
+  assert.match(service, /APPROVAL_PAYLOAD_TOO_LARGE/);
+  assert.doesNotMatch(service, /payload_json\s*[,}]/);
+});
