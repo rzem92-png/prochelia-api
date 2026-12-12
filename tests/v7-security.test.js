@@ -73,7 +73,7 @@ test("audit route requires an explicit organization scope", async () => {
     { user: { id: "manager-real", role: "gerante" } }
   );
   assert.equal(response.status, 400);
-  assert.equal((await response.json()).error, "ORGANIZATION_SCOPE_REQUIRED");
+  assert.equal((await response.json()).error, "ORGANIZATION_CONTEXT_REQUIRED");
 });
 
 test("audit event is durably stored only after verifying active manager membership", async () => {
@@ -86,7 +86,7 @@ test("audit event is durably stored only after verifying active manager membersh
             return {
               async first() {
                 calls.push({ type: "membership", sql, values });
-                return { id: "membership-1" };
+                return { membership_id: "membership-1", organization_id: "org-1", user_id: "manager-real", organization_role: "OWNER", organization_status: "active", membership_status: "active" };
               },
               async run() {
                 calls.push({ type: "insert", sql, values });
@@ -119,7 +119,7 @@ test("audit event is durably stored only after verifying active manager membersh
   assert.equal(body.audit.organizationId, "org-1");
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /organization_memberships/);
-  assert.deepEqual(calls[0].values, ["org-1", "manager-real"]);
+  assert.deepEqual(calls[0].values, ["manager-real", "org-1"]);
   assert.match(calls[1].sql, /INSERT INTO security_audit/);
   assert.equal(calls[1].values[1], "TEST_ACTION");
   assert.equal(calls[1].values[2], "manager-real");
@@ -145,7 +145,7 @@ test("audit route refuses membership failures and never reports persistence succ
     { user: { id: "manager-real", role: "gerante" } }
   );
   assert.equal(response.status, 403);
-  assert.equal((await response.json()).error, "ACTIVE_ORGANIZATION_MEMBERSHIP_REQUIRED");
+  assert.equal((await response.json()).error, "ORGANIZATION_MEMBERSHIP_REQUIRED");
 });
 
 test("audit route returns unavailable when durable insert fails", async () => {
@@ -155,7 +155,7 @@ test("audit route returns unavailable when durable insert fails", async () => {
         return {
           bind() {
             return {
-              async first() { return { id: "membership-1" }; },
+              async first() { return { membership_id: "membership-1", organization_id: "org-1", user_id: "manager-real", organization_role: "OWNER", organization_status: "active", membership_status: "active" }; },
               async run() { throw new Error("write failed"); }
             };
           }

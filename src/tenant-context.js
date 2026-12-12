@@ -36,12 +36,12 @@ function validOrganizationId(value) {
  */
 export async function resolveTenantContext(request, db, authenticatedUser, permission) {
   if (!authenticatedUser?.id) return failure(401, "UNAUTHENTICATED");
-  if (!db?.prepare) return failure(503, "TENANT_DATABASE_UNAVAILABLE");
 
   const organizationId = request?.headers?.get(ORGANIZATION_HEADER);
   if (!validOrganizationId(organizationId)) {
     return failure(400, "ORGANIZATION_CONTEXT_REQUIRED");
   }
+  if (!db?.prepare) return failure(503, "TENANT_DATABASE_UNAVAILABLE");
 
   let membership;
   try {

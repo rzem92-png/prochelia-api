@@ -13,6 +13,7 @@ function auditDb(membership) {
               calls.membershipReads += 1;
               calls.membershipSql = sql;
               assert.deepEqual(values, ["user-1", "org-1"]);
+              if (!membership || membership.membership_status !== "active" || membership.organization_status !== "active") return null;
               return membership;
             },
             async run() {
