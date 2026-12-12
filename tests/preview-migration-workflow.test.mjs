@@ -236,8 +236,8 @@ test("restore workflows recognize the EU Preview backup and use a separately ver
   const previewName = "prochelia-preview-eu-2026-11-17";
   const previewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
   assert.ok(restore.includes(`preview-d1/${previewName}/`), "isolated restore must read the canonical Preview backup prefix");
-  assert.match(restore, /RESTORE_DB_NAME: \\$\\{\\{ inputs\\.restore_db_name \\}\\}/);
-  assert.match(restore, /RESTORE_DB_ID: \\$\\{\\{ inputs\\.restore_db_id \\}\\}/);
+  assert.ok(restore.includes("RESTORE_DB_NAME: ${{ inputs.restore_db_name }}"));
+  assert.ok(restore.includes("RESTORE_DB_ID: ${{ inputs.restore_db_id }}"));
   assert.ok(restore.includes("RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY"));
   assert.ok(restore.includes('result.jurisdiction == "eu"'));
   assert.ok(restore.includes("Confirm isolated restore database is empty before any remote write"));
