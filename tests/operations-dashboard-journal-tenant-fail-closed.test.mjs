@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
-for (const name of ["getOperationsDashboard", "getJournal"]) {
-  test(`${name} authenticates then denies unscoped cross-tenant reads before database access`, () => {
+for (const name of ["getOperationsDashboard", "getJournal", "pricingQuote", "financeSummary", "setPhase"]) {
+  test(`${name} authenticates then denies unscoped cross-tenant reads or writes before database access`, () => {
     const start = source.indexOf(`async function ${name}(`);
     assert.notEqual(start, -1, `handler ${name} must exist`);
     const next = source.indexOf("\nasync function ", start + 1);
