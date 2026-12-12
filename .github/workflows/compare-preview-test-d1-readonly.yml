@@ -159,11 +159,15 @@ jobs:
             awk -F, 'NR==FNR {gsub(/"/,"",$1); a[$1]=$2; next} {gsub(/"/,"",$1); b[$1]=$2} END {for (t in a) {x=a[t]+0; y=(t in b)?b[t]+0:0; print t "," x "," y "," y-x} for (t in b) if (!(t in a)) print t ",0," b[t] "," b[t]}' "$out/preview-row-counts.csv" "$out/test-row-counts.csv" | sort
           } > "$out/row-count-diff.csv"
           if cmp -s "$out/preview-tables.txt" "$out/test-tables.txt" && diff -u <(tail -n +2 "$out/preview-row-counts.csv" | sort) <(tail -n +2 "$out/test-row-counts.csv" | sort); then
-            echo "## Résultat comparaison" >> "$GITHUB_STEP_SUMMARY"
-            echo "Tables et volumes de lignes identiques." >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "## Résultat comparaison"
+              echo "Tables et volumes de lignes identiques."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## Écarts détectés" >> "$GITHUB_STEP_SUMMARY"
-            echo "Les rapports d'écarts sont joints ; aucune écriture n'a été effectuée." >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "## Écarts détectés"
+              echo "Les rapports d'écarts sont joints ; aucune écriture n'a été effectuée."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Publier les rapports CSV sans données personnelles
