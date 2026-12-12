@@ -1820,6 +1820,7 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
 
 async function processActionOutbox(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   await ensureOperationalSchema(env);
   const rows=await env.DB.prepare(`SELECT * FROM action_outbox WHERE status='PENDING' ORDER BY created_at ASC LIMIT 50`).all();
   const processed=[];
@@ -2502,9 +2503,20 @@ async function executeQueuedAction(env, action) {
   }
 }
 
+function tenantScopeRequiredForOperationalRoute() {
+  return json({
+    ok: false,
+    error: 'TENANT_SCOPE_REQUIRED',
+    version: VERSION,
+    write_enabled: false,
+    message: 'Cette route opérationnelle reste suspendue jusqu’à la vérification du périmètre organisationnel et de la propriété de chaque ressource.'
+  }, 503, { 'cache-control': 'no-store' });
+}
+
 async function operationalExecute(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']);
   if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   if (!await consolidatedSchemaReady(env.DB)) return json({ok:false,error:'CONSOLIDATED_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); await ensureOperationalSchema(env);
   const b=await readJson(request)||{};
   if(!b.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
@@ -2527,6 +2539,7 @@ async function operationalExecute(request, env) {
 
 async function scoreClients(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   await ensureStrategicSchema(env); await ensureOperationalSchema(env);
   const rows=[];
   if(await tableExists(env,'payment_transactions')){
@@ -2548,6 +2561,7 @@ async function scoreClients(request, env) {
 
 async function loyaltyUpdate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   await ensureOperationalSchema(env);
   const b=await readJson(request)||{}; if(!b.client_id&&!b.company_id)return json({ok:false,error:'CLIENT_OR_COMPANY_REQUIRED',version:VERSION},400);
   const points=Math.max(-100000,Math.min(100000,Number(b.points||0)));
@@ -2565,6 +2579,7 @@ async function loyaltyUpdate(request, env) {
 
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   // Quality events contain mission and participant identifiers. Do not write
   // them until the mission and actor's organization/resource ownership are
   // checked by the tenant-aware quality workflow.
@@ -2587,6 +2602,7 @@ async function qualityCreate(request, env) {
 
 async function capacityDashboard(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   await ensureOperationalSchema(env);
   let missions=0, available=0;
   if(await tableExists(env,'missions')) { const r=await env.DB.prepare(`SELECT COUNT(*) n FROM missions WHERE date(created_at)>=date('now','-7 day')`).first(); missions=Number(r?.n||0); }
@@ -2600,6 +2616,7 @@ async function capacityDashboard(request, env) {
 
 async function financeForecast(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   const months=Math.max(1,Math.min(12,Number((await readJson(request)||{}).months||3)));
   const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions WHERE created_at>=datetime('now','-90 day')`).first();
   const base=Number(tx?.gross||0)/3;
@@ -2621,6 +2638,7 @@ async function financeForecast(request, env) {
 
 async function copilotBriefing(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   if (!await consolidatedSchemaReady(env.DB)) return json({ok:false,error:'CONSOLIDATED_SCHEMA_MIGRATION_REQUIRED',version:VERSION,write_enabled:false},503,{'cache-control':'no-store'}); await ensureStrategicSchema(env); await ensureOperationalSchema(env);
   const phase=await getSetting(env,'project_phase','TEST'); const items=[];
   const open=await env.DB.prepare(`SELECT * FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED') ORDER BY priority DESC,created_at ASC LIMIT 20`).all();
@@ -2636,6 +2654,7 @@ async function copilotBriefing(request, env) {
 
 async function systemAudit(request, env) {
   const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
+  return tenantScopeRequiredForOperationalRoute();
   await ensureOperationalSchema(env);
   const checks=[];
   const required=['users','sessions','payment_transactions','operational_cases','promotions','promotion_recommendations','accounting_ledger','notification_outbox','action_outbox'];
