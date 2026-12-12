@@ -2,49 +2,104 @@ import { NEXUS_DOMAINS, NEXUS_AGENT_CATALOG } from "./nexus-agent-registry.js";
 import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const AGENT_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 const DOMAIN_SET = new Set(NEXUS_DOMAINS);
 const MAX_TASKS = 20;
 const MAX_OBJECTIVE_CHARS = 1200;
+const MAX_REPORT_BYTES = 6000;
 const MAX_ATTEMPTS = 3;
 const TASK_TTL_MS = 60 * 60 * 1000;
 const LEASE_MS = 2 * 60 * 1000;
 const TERMINAL = new Set(["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"]);
+const STATUSES = new Set(["QUEUED", "RUNNING", ...TERMINAL]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function result(ok, code, queue = null, task = null) {
   return Object.freeze({ ok, code, queue, task });
 }
 
+function plainRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function safeTimestamp(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function validReport(report) {
+  if (!plainRecord(report)) return false;
+  let serialized;
+  try {
+    serialized = JSON.stringify(report);
+  } catch {
+    return false;
+  }
+  if (typeof serialized !== "string" ||
+      new TextEncoder().encode(serialized).byteLength > MAX_REPORT_BYTES ||
+      containsSensitiveInput(serialized)) return false;
+  return true;
+}
+
+function validTask(id, task) {
+  if (!ID.test(id) || FORBIDDEN_KEYS.has(id) || !plainRecord(task) ||
+      task.task_id !== id || typeof task.objective !== "string" ||
+      task.objective.trim().length < 12 || task.objective.length > MAX_OBJECTIVE_CHARS ||
+      containsSensitiveInput(task.objective) ||
+      !Array.isArray(task.domains) || task.domains.length < 1 || task.domains.length > 7 ||
+      task.domains.some((domain) => typeof domain !== "string" || !DOMAIN_SET.has(domain)) ||
+      new Set(task.domains).size !== task.domains.length ||
+      !["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(task.risk) ||
+      !STATUSES.has(task.status) || !Number.isInteger(task.attempts) ||
+      task.attempts < 0 || task.attempts > MAX_ATTEMPTS ||
+      !safeTimestamp(task.created_at) || !safeTimestamp(task.updated_at) ||
+      !safeTimestamp(task.expires_at) || task.expires_at <= task.created_at ||
+      !safeTimestamp(task.next_attempt_at) ||
+      !(task.lease_until === null || safeTimestamp(task.lease_until)) ||
+      !plainRecord(task.reports)) return false;
+
+  if (task.status === "RUNNING" && task.lease_until === null) return false;
+  if (task.status !== "RUNNING" && task.lease_until !== null) return false;
+
+  const assigned = new Set(task.domains
+    .map((domain) => NEXUS_AGENT_CATALOG.find((agent) => agent.domain === domain)?.id)
+    .filter(Boolean));
+  for (const [agentId, report] of Object.entries(task.reports)) {
+    if ((!assigned.has(agentId) && agentId !== "auditor") ||
+        FORBIDDEN_KEYS.has(agentId) || !validReport(report)) return false;
+  }
+  return true;
+}
+
 function validQueue(queue) {
-  return queue && typeof queue === "object" && !Array.isArray(queue) &&
-    queue.version === 1 && queue.tasks && typeof queue.tasks === "object" &&
-    !Array.isArray(queue.tasks);
+  if (!plainRecord(queue) || queue.version !== 1 || !plainRecord(queue.tasks)) return false;
+  return Object.entries(queue.tasks).every(([id, task]) => validTask(id, task));
 }
 
 function cleanQueue(queue, now) {
   const tasks = {};
-  for (const [id, task] of Object.entries(queue?.tasks || {})) {
-    if (!ID.test(id) || !task || typeof task !== "object") continue;
-    if (task.expires_at <= now && !TERMINAL.has(task.status)) {
-      tasks[id] = { ...task, status: "EXPIRED", lease_until: null, updated_at: now };
-    } else {
-      tasks[id] = task;
-    }
+  for (const [id, task] of Object.entries(queue.tasks)) {
+    tasks[id] = task.expires_at <= now && !TERMINAL.has(task.status)
+      ? { ...task, status: "EXPIRED", lease_until: null, updated_at: now }
+      : task;
   }
   return { version: 1, tasks };
 }
 
 /**
- * Pure state transition helpers for a tenant-scoped durable task queue.
- * Persist the returned queue in the owning tenant's Durable Object storage.
- * This module grants no external tools, write permissions or execution authority.
+ * Pure, fail-closed state transitions for a tenant-scoped task queue.
+ * The caller must persist each returned queue atomically in the owning tenant's
+ * Durable Object and must fence claims with a storage-backed lease generation.
+ * This module itself grants no tools, writes, payments or execution authority.
  */
 export function createNexusTaskQueue() {
   return Object.freeze({ version: 1, tasks: Object.freeze({}) });
 }
 
 export function enqueueNexusTask(queue, input, now = Date.now()) {
-  if (!validQueue(queue) || !input || typeof input !== "object" || Array.isArray(input) ||
-      !ID.test(input.task_id || "") || ["__proto__", "constructor", "prototype"].includes(input.task_id) ||
+  if (!validQueue(queue) || !safeTimestamp(now) || !plainRecord(input) ||
+      !ID.test(input.task_id || "") || FORBIDDEN_KEYS.has(input.task_id) ||
       typeof input.objective !== "string" || input.objective.trim().length < 12 ||
       input.objective.length > MAX_OBJECTIVE_CHARS ||
       !Array.isArray(input.domains) || input.domains.length < 1 || input.domains.length > 7 ||
@@ -59,7 +114,7 @@ export function enqueueNexusTask(queue, input, now = Date.now()) {
   const current = cleanQueue(queue, now);
   const existing = current.tasks[input.task_id];
   if (existing) {
-    return existing.objective === input.objective &&
+    return existing.objective === input.objective.trim() &&
       JSON.stringify(existing.domains) === JSON.stringify(input.domains) &&
       existing.risk === (input.risk || "LOW")
       ? result(true, "TASK_ALREADY_EXISTS", current, existing)
@@ -82,11 +137,14 @@ export function enqueueNexusTask(queue, input, now = Date.now()) {
     last_error: null,
     reports: Object.freeze({})
   });
-  return result(true, "TASK_ENQUEUED", { version: 1, tasks: { ...current.tasks, [input.task_id]: task } }, task);
+  return result(true, "TASK_ENQUEUED", {
+    version: 1,
+    tasks: { ...current.tasks, [input.task_id]: task }
+  }, task);
 }
 
 export function claimNextNexusTask(queue, now = Date.now()) {
-  if (!validQueue(queue)) return result(false, "INVALID_QUEUE");
+  if (!validQueue(queue) || !safeTimestamp(now)) return result(false, "INVALID_QUEUE");
   const current = cleanQueue(queue, now);
   const candidate = Object.values(current.tasks)
     .filter((task) => task.status === "QUEUED" && task.next_attempt_at <= now && task.expires_at > now)
@@ -106,14 +164,16 @@ export function claimNextNexusTask(queue, now = Date.now()) {
 }
 
 export function settleNexusTask(queue, taskId, outcome, now = Date.now()) {
-  if (!validQueue(queue) || !ID.test(taskId || "") || !outcome || typeof outcome !== "object") {
+  if (!validQueue(queue) || !safeTimestamp(now) || !ID.test(taskId || "") ||
+      FORBIDDEN_KEYS.has(taskId) || !plainRecord(outcome) ||
+      Object.keys(outcome).some((key) => !["ok", "retryable", "error", "result"].includes(key))) {
     return result(false, "INVALID_TASK_SETTLEMENT");
   }
   const current = cleanQueue(queue, now);
   const task = current.tasks[taskId];
   if (!task) return result(false, "TASK_NOT_FOUND", current);
   if (TERMINAL.has(task.status)) return result(false, "TASK_ALREADY_TERMINAL", current, task);
-  if (task.status !== "RUNNING" || task.lease_until < now) {
+  if (task.status !== "RUNNING" || task.lease_until <= now) {
     return result(false, "TASK_LEASE_NOT_HELD", current, task);
   }
   if (outcome.ok === true) {
@@ -127,7 +187,8 @@ export function settleNexusTask(queue, taskId, outcome, now = Date.now()) {
     });
     return result(true, "TASK_SUCCEEDED", { version: 1, tasks: { ...current.tasks, [taskId]: settled } }, settled);
   }
-  const retryable = outcome.retryable === true && task.attempts < MAX_ATTEMPTS && task.expires_at > now;
+  const retryable = outcome.ok === false && outcome.retryable === true &&
+    task.attempts < MAX_ATTEMPTS && task.expires_at > now;
   const failed = Object.freeze({
     ...task,
     status: retryable ? "QUEUED" : "FAILED",
@@ -143,7 +204,7 @@ export function settleNexusTask(queue, taskId, outcome, now = Date.now()) {
 }
 
 export function recoverExpiredNexusTaskLeases(queue, now = Date.now()) {
-  if (!validQueue(queue)) return result(false, "INVALID_QUEUE");
+  if (!validQueue(queue) || !safeTimestamp(now)) return result(false, "INVALID_QUEUE");
   const current = cleanQueue(queue, now);
   const tasks = { ...current.tasks };
   let recovered = 0;
@@ -167,19 +228,20 @@ export const NEXUS_TASK_QUEUE_LIMITS = Object.freeze({
   max_tasks: MAX_TASKS,
   max_attempts: MAX_ATTEMPTS,
   task_ttl_ms: TASK_TTL_MS,
-  lease_ms: LEASE_MS
+  lease_ms: LEASE_MS,
+  max_report_bytes: MAX_REPORT_BYTES
 });
 
-
 /**
- * Records one bounded specialist result while the caller still owns the task lease.
- * Progress is persisted with the queue; completion remains an explicit settlement.
+ * Records one bounded specialist result while the caller still owns the lease.
+ * Progress is a pure transition; durable persistence and lease fencing belong
+ * to the tenant-scoped Durable Object that consumes this result.
  */
 export function recordNexusTaskProgress(queue, taskId, agentId, report, nextAgentIndex, now = Date.now()) {
-  if (!validQueue(queue) || !ID.test(taskId || "") ||
-      !/^[a-z][a-z0-9_-]{0,63}$/.test(agentId || "") ||
-      !report || typeof report !== "object" || Array.isArray(report) ||
-      !Number.isInteger(nextAgentIndex) || nextAgentIndex < 0 || nextAgentIndex > 7) {
+  if (!validQueue(queue) || !safeTimestamp(now) || !ID.test(taskId || "") ||
+      FORBIDDEN_KEYS.has(taskId) || !AGENT_ID.test(agentId || "") ||
+      !plainRecord(report) || !Number.isInteger(nextAgentIndex) ||
+      nextAgentIndex < 0 || nextAgentIndex > 7) {
     return result(false, "INVALID_TASK_PROGRESS");
   }
   let serialized;
@@ -188,13 +250,16 @@ export function recordNexusTaskProgress(queue, taskId, agentId, report, nextAgen
   } catch {
     return result(false, "INVALID_TASK_PROGRESS");
   }
-  if (typeof serialized !== "string" || new TextEncoder().encode(serialized).byteLength > 6000) {
+  if (typeof serialized !== "string" ||
+      new TextEncoder().encode(serialized).byteLength > MAX_REPORT_BYTES) {
     return result(false, "TASK_PROGRESS_TOO_LARGE");
   }
+  if (containsSensitiveInput(serialized)) return result(false, "SENSITIVE_TASK_PROGRESS");
+
   const current = cleanQueue(queue, now);
   const task = current.tasks[taskId];
   if (!task) return result(false, "TASK_NOT_FOUND", current);
-  if (task.status !== "RUNNING" || task.lease_until < now) {
+  if (task.status !== "RUNNING" || task.lease_until <= now) {
     return result(false, "TASK_LEASE_NOT_HELD", current, task);
   }
   const reports = task.reports || {};
