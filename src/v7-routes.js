@@ -6,6 +6,7 @@
 // =====================================================
 
 import { procheliaV7 } from "./v7.js";
+import { resolveTenantContext } from "./tenant-context.js";
 
 export async function handleV7Route(
   request,
