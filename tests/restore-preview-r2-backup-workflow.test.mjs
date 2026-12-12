@@ -38,6 +38,10 @@ test("Restore validates encryption, checksum and local SQLite integrity before r
 test("Isolated restore target must be empty before writing and is checked after restoration", () => {
   assert.ok(workflow.includes("Confirm isolated restore database is empty before any remote write"));
   assert.ok(workflow.includes("pre-restore.json"));
+  assert.ok(workflow.includes("($r | length) == 1"));
+  assert.ok(workflow.includes("$r[0].success == true"));
+  assert.ok(workflow.includes('($r[0].results | type) == "array"'));
+  assert.ok(workflow.includes('($r[0].results | length) == 0'));
   assert.ok(workflow.includes("PRAGMA quick_check"));
   assert.ok(workflow.includes("migration_count"));
 });
