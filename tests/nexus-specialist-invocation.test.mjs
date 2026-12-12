@@ -129,3 +129,26 @@ test("fails closed when the model does not return the exact JSON report contract
   assert.equal((await response.json()).error, "SPECIALIST_MODEL_REQUEST_FAILED");
   assert.equal(agent.state.reasoningCallsHour, 1);
 });
+
+
+test("rejects oversized model reports before storing them in tenant state", async () => {
+  const oversized = JSON.stringify({
+    summary: "A sufficiently long specialist summary.",
+    claims: Array.from({ length: 20 }, (_, index) => ({
+      claim_id: `claim-${index}`,
+      statement: "x".repeat(600),
+      evidence_refs: [],
+      confidence: "LOW"
+    })),
+    assumptions: [],
+    risks: [],
+    recommendations: [],
+    confidence: "LOW"
+  });
+  const agent = makeAgent(oversized);
+  const response = await agent.invokeSpecialist(request({
+    task_id: "oversized-report-task", objective, domains: ["FINANCE"], agent_id: "cfo"
+  }));
+  assert.equal(response.status, 502);
+  assert.equal(agent.state.specialistReports, undefined);
+});
