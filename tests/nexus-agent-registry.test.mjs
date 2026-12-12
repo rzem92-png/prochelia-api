@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildNexusDelegationPlan, NEXUS_AGENT_CATALOG } from "../src/belybuz/nexus-agent-registry.js";
+
+test("catalog defines the specialist team with no execution authority", () => {
+  assert.equal(NEXUS_AGENT_CATALOG.length, 8);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 8);
+  assert.ok(NEXUS_AGENT_CATALOG.every((agent) => agent.tools.length === 0 && agent.may_execute === false));
+  assert.ok(Object.isFrozen(NEXUS_AGENT_CATALOG));
+});
+
+test("delegation routes only explicit known domains and always includes independent auditor", () => {
+  const result = buildNexusDelegationPlan({ domains: ["FINANCE", "OPERATIONS"] });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.plan.agents.map((agent) => agent.id), ["cfo", "operations", "auditor"]);
+  assert.equal(result.plan.agents.at(-1).independent_review, true);
+  assert.equal(result.plan.mode, "ADVISORY_ONLY");
+});
+
+test("sensitive domains and high risk require human review", () => {
+  for (const input of [
+    { domains: ["FINANCE"] },
+    { domains: ["LEGAL"] },
+    { domains: ["SECURITY"] },
+    { domains: ["OPERATIONS"], risk: "HIGH" },
+    { domains: ["CRISIS"], risk: "CRITICAL" }
+  ]) {
+    const result = buildNexusDelegationPlan(input);
+    assert.equal(result.ok, true);
+    assert.ok(result.plan.required_controls.includes("human_review_before_any_sensitive_action"));
+  }
+});
+
+test("unknown, duplicate, empty and oversized domain lists fail closed", () => {
+  for (const domains of [undefined, [], ["ROOT"], ["FINANCE", "FINANCE"], ["FINANCE", "LEGAL", "SECURITY", "NEGOTIATION", "CRISIS", "OPERATIONS", "INNOVATION"]]) {
+    assert.equal(buildNexusDelegationPlan({ domains }).code, "INVALID_DELEGATION_DOMAINS");
+  }
+  assert.equal(buildNexusDelegationPlan({ domains: ["FINANCE"], risk: "UNBOUNDED" }).code, "INVALID_DELEGATION_RISK");
+});
+
+test("plans never grant tools, writes, payments, legal commitments or production actions", () => {
+  const result = buildNexusDelegationPlan({ domains: ["FINANCE", "LEGAL", "NEGOTIATION"], risk: "CRITICAL" });
+  assert.deepEqual(result.plan.execution, {
+    tools_enabled: false,
+    writes_enabled: false,
+    financial_execution: false,
+    legal_commitments: false,
+    production_actions: false
+  });
+  assert.ok(Object.isFrozen(result.plan));
+  assert.ok(Object.isFrozen(result.plan.agents));
+});
