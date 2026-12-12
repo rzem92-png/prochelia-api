@@ -116,6 +116,10 @@ export async function voteNexusApproval(db, tenant, requestId, input, now = Date
     if (!existing) return fail("APPROVAL_REQUEST_NOT_FOUND", 404);
     if (existing.requester_user_id === tenant.user_id) return fail("SELF_APPROVAL_FORBIDDEN", 403);
     if (existing.status !== "PENDING" || Date.parse(existing.expires_at) <= now) return fail("APPROVAL_REQUEST_NOT_PENDING", 409);
+    const priorVote = await db.prepare(
+      "SELECT id FROM supra_approval_votes WHERE request_id = ? AND approver_user_id = ? LIMIT 1"
+    ).bind(requestId, tenant.user_id).first();
+    if (priorVote) return fail("APPROVAL_VOTE_ALREADY_RECORDED", 409);
 
     const createdAt = new Date(now).toISOString();
     const voteId = crypto.randomUUID();
