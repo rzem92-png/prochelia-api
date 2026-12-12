@@ -205,6 +205,15 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(payload.mode).toBe("ADVISORY_ONLY");
     expect(payload.director).toBe("NEXUS SUPRA");
     expect(payload.agents).toHaveLength(9);
+    const elena = payload.agents.find((agent) => agent.id === "elena");
+    expect(elena.domain).toBe("TRUST");
+    expect(elena.persona.identity).toContain("copilote stratégique");
+    expect(elena.persona.executive_scope).toContain("business_performance");
+    expect(elena.persona.escalation).toContain("CFO_for_financial_validation");
+    expect(elena.persona.escalation).toContain("LEGAL_for_jurisdictional_and_legal_validation");
+    expect(elena.persona.execution_policy).toBe("ADVISORY_ONLY_HUMAN_APPROVAL_FOR_SENSITIVE_ACTIONS");
+    expect(elena.tools).toEqual([]);
+    expect(elena.may_execute).toBe(false);
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
