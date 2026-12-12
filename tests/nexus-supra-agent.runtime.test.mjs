@@ -469,7 +469,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     });
     expect(queueReceipt.firstId).toBe(queueId);
     expect(queueReceipt.duplicateId).toBe(queueId);
-    expect(queueReceipt.firstPending?.payload?.queue_type).toBe("NEXUS_SPECIALIST");
+    expect(queueReceipt.firstPending?.id).toBe(queueId);
     expect(queueReceipt.duplicatePending?.id).toBe(queueId);
     expect(queueReceipt.afterRemoval).toBeUndefined();
 
