@@ -204,7 +204,7 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     const payload = await response.json();
     expect(payload.mode).toBe("ADVISORY_ONLY");
     expect(payload.director).toBe("NEXUS SUPRA");
-    expect(payload.agents).toHaveLength(8);
+    expect(payload.agents).toHaveLength(9);
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
