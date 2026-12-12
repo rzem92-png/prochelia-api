@@ -32,7 +32,7 @@ test("Disabled backup workflow loads no credentials and performs no remote or st
 test("Hard stop records stale source pin, snapshot consistency, bucket mismatch and reactivation gates", () => {
   for (const evidence of [
     "1fc258c9c8d25e5e7b89241504218bf102afbf27",
-    "37 SQL files",
+    "23 SQL files",
     "transactionally consistent point-in-time snapshot",
     "provisioning, backup, restore",
     "EU jurisdiction",
