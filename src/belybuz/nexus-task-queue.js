@@ -165,3 +165,48 @@ export const NEXUS_TASK_QUEUE_LIMITS = Object.freeze({
   task_ttl_ms: TASK_TTL_MS,
   lease_ms: LEASE_MS
 });
+
+
+/**
+ * Records one bounded specialist result while the caller still owns the task lease.
+ * Progress is persisted with the queue; completion remains an explicit settlement.
+ */
+export function recordNexusTaskProgress(queue, taskId, agentId, report, nextAgentIndex, now = Date.now()) {
+  if (!validQueue(queue) || !ID.test(taskId || "") ||
+      !/^[a-z][a-z0-9_-]{0,63}$/.test(agentId || "") ||
+      !report || typeof report !== "object" || Array.isArray(report) ||
+      !Number.isInteger(nextAgentIndex) || nextAgentIndex < 0 || nextAgentIndex > 7) {
+    return result(false, "INVALID_TASK_PROGRESS");
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(report);
+  } catch {
+    return result(false, "INVALID_TASK_PROGRESS");
+  }
+  if (typeof serialized !== "string" || new TextEncoder().encode(serialized).byteLength > 6000) {
+    return result(false, "TASK_PROGRESS_TOO_LARGE");
+  }
+  const current = cleanQueue(queue, now);
+  const task = current.tasks[taskId];
+  if (!task) return result(false, "TASK_NOT_FOUND", current);
+  if (task.status !== "RUNNING" || task.lease_until < now) {
+    return result(false, "TASK_LEASE_NOT_HELD", current, task);
+  }
+  const reports = task.reports || {};
+  if (Object.hasOwn(reports, agentId)) {
+    return JSON.stringify(reports[agentId]) === serialized
+      ? result(true, "TASK_PROGRESS_ALREADY_RECORDED", current, task)
+      : result(false, "TASK_PROGRESS_CONFLICT", current, task);
+  }
+  const updated = Object.freeze({
+    ...task,
+    reports: Object.freeze({ ...reports, [agentId]: JSON.parse(serialized) }),
+    next_agent_index: nextAgentIndex,
+    updated_at: now
+  });
+  return result(true, "TASK_PROGRESS_RECORDED", {
+    version: 1,
+    tasks: { ...current.tasks, [taskId]: updated }
+  }, updated);
+}
