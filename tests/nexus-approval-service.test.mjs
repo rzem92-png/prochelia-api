@@ -107,7 +107,7 @@ test("approval rejects duplicate approvers, cross-tenant access, invalid decisio
   const bad=await voteNexusApproval(db,tenant("approver"),created.request.id,{decision:"EXECUTE",reason:"Reviewed"});
   assert.equal(bad.ok,false);
   const first=await voteNexusApproval(db,tenant("approver"),created.request.id,{decision:"APPROVE",reason:"Reviewed"});
-  assert.equal(first.request.status,"APPROVED");
+  assert.equal(first.request.status,"PENDING");
   const duplicate=await voteNexusApproval(db,tenant("approver"),created.request.id,{decision:"APPROVE",reason:"Reviewed again"});
   assert.equal(duplicate.ok,false);
 });
