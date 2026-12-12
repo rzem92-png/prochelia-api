@@ -133,6 +133,15 @@ export function reconcileNexusCollaboration(round, reports) {
     return fail("INDEPENDENT_AUDIT_REQUIRED");
   }
 
+  const unreferencedClaims = normalized
+    .filter((item) => item.agent_id !== "auditor")
+    .flatMap((item) => item.claims)
+    .filter((claim) => claim.evidence_refs.length === 0);
+  if (unreferencedClaims.length > 0 &&
+      (auditor.review_status !== "CHALLENGED" || auditor.challenges.length === 0)) {
+    return fail("COLLABORATION_EVIDENCE_UNVERIFIED");
+  }
+
   const claimsById = new Map();
   for (const report of normalized.filter((item) => item.agent_id !== "auditor")) {
     for (const claim of report.claims) {
