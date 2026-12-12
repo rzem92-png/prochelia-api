@@ -336,10 +336,12 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
   let requesterToken;
   let approverToken;
   let secondApproverToken;
+  let foreignTenantToken;
   beforeAll(async () => {
     requesterToken = await seedMember({ userId: "runtime-approval-requester", organizationId: "runtime-approval-org" });
     approverToken = await seedMember({ userId: "runtime-approval-approver", organizationId: "runtime-approval-org" });
     secondApproverToken = await seedMember({ userId: "runtime-approval-approver-2", organizationId: "runtime-approval-org" });
+    foreignTenantToken = await seedMember({ userId: "runtime-approval-foreign", organizationId: "runtime-approval-other-org" });
   });
 
   it("creates a tenant-bound approval, blocks self-approval and requires two independent votes", async () => {
@@ -425,7 +427,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
 
   it("keeps queued specialist status tenant-scoped and hides private queue receipts from public state", async () => {
     const queueId = "nexus-specialist-" + "b".repeat(64);
-    const id = env.NexusSupra.idFromName("org-runtime-org-b");
+    const id = env.NexusSupra.idFromName("org-runtime-approval-org");
     const stub = env.NexusSupra.get(id);
     const queueReceipt = await runInDurableObject(stub, async (instance) => {
       const payload = {
@@ -470,15 +472,15 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     expect(queueReceipt.afterRemoval).toBeUndefined();
 
     const crossTenant = await requestAgentRoute({
-      token: tokenA,
-      organizationId: "runtime-org-a",
+      token: foreignTenantToken,
+      organizationId: "runtime-approval-other-org",
       path: `team/collaborate/queue/${queueId}`
     });
     expect(crossTenant.status).toBe(404);
 
     const sameTenant = await requestAgentRoute({
-      token: tokenB,
-      organizationId: "runtime-org-b",
+      token: requesterToken,
+      organizationId: "runtime-approval-org",
       path: `team/collaborate/queue/${queueId}`
     });
     expect(sameTenant.status).toBe(200);
