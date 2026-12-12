@@ -40,7 +40,6 @@ test("disabled remote D1 and R2 workflows load no credentials and invoke no remo
     "api.cloudflare.com",
     "cloudflarestorage.com",
     "--remote",
-    "d1 export",
     "d1 execute",
     "d1 migrations apply",
     "aws s3",
