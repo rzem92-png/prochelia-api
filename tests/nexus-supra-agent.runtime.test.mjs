@@ -195,3 +195,42 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(crossTenant.status).toBe(403);
   });
 });
+
+
+describe("NEXUS crisis planner in the real tenant-isolated Workers runtime", () => {
+  let token;
+  beforeAll(async () => {
+    token = await seedMember({ userId: "runtime-crisis-user", organizationId: "runtime-crisis-org" });
+  });
+
+  it("returns a multi-jurisdiction economic shock playbook without execution authority", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-crisis-org", path: "team/crisis-plan",
+      method: "POST",
+      body: { event_type: "ECONOMIC_SHOCK", severity: "HIGH", jurisdictions: ["FR", "EU"] }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_CRISIS_RESPONSE");
+    expect(payload.plan.escalation_required).toBe(true);
+    expect(payload.plan.specialist_team).toContain("CFO");
+    expect(payload.plan.execution.financial_actions).toBe(false);
+    expect(payload.plan.execution.legal_commitments).toBe(false);
+    expect(payload.plan.execution.production_changes).toBe(false);
+  });
+
+  it("rejects unknown crisis fields and cross-tenant access", async () => {
+    const invalid = await requestAgentRoute({
+      token, organizationId: "runtime-crisis-org", path: "team/crisis-plan",
+      method: "POST",
+      body: { event_type: "CYBER_INCIDENT", severity: "CRITICAL", jurisdictions: ["FR"], execute: true }
+    });
+    expect(invalid.status).toBe(400);
+    const crossTenant = await requestAgentRoute({
+      token, organizationId: "runtime-other-crisis-org", path: "team/crisis-plan",
+      method: "POST",
+      body: { event_type: "CYBER_INCIDENT", severity: "CRITICAL", jurisdictions: ["FR"] }
+    });
+    expect(crossTenant.status).toBe(403);
+  });
+});
