@@ -25,16 +25,16 @@ test("Restore source is pinned to the new EU Preview D1 and matching R2 object p
 test("Restore target is an explicit isolated EU D1 input with strict name and UUID validation", () => {
   assert.match(workflow, /restore_db_name:/);
   assert.match(workflow, /restore_db_id:/);
-  assert.match(workflow, /RESTORE_DB_NAME:.*inputs\\.restore_db_name/);
-  assert.match(workflow, /RESTORE_DB_ID:.*inputs\\.restore_db_id/);
-  assert.match(workflow, /belybuz-restore-validation-\\[0-9\\]\\{8\\}/);
+  assert.match(workflow, /RESTORE_DB_NAME:.*inputs\.restore_db_name/);
+  assert.match(workflow, /RESTORE_DB_ID:.*inputs\.restore_db_id/);
+  assert.match(workflow, /belybuz-restore-validation-\[0-9\]\{8\}/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
-  assert.match(workflow, /process\\.env\\.RESTORE_DB_NAME/);
-  assert.match(workflow, /process\\.env\\.RESTORE_DB_ID/);
-  assert.match(workflow, /result\\.jurisdiction == "eu"/);
-  assert.match(workflow, /restore-d1\\.json/);
-  assert.match(workflow, /pre-restore\\.json/);
+  assert.match(workflow, /process\.env\.RESTORE_DB_NAME/);
+  assert.match(workflow, /process\.env\.RESTORE_DB_ID/);
+  assert.match(workflow, /result\.jurisdiction == "eu"/);
+  assert.match(workflow, /restore-d1\.json/);
+  assert.match(workflow, /pre-restore\.json/);
 });
 
 test("Restore validates encryption, checksum and SQLite integrity before remote writes", () => {
