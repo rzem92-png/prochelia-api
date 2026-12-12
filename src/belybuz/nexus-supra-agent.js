@@ -3,6 +3,7 @@ import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "./nexus-supra-evidence.js";
 import { readRequestTextLimited } from "./nexus-supra-body.js";
 import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-registry.js";
+import { buildNexusCrisisPlan } from "./nexus-crisis-planner.js";
 
 const REQUIRED_TABLES = ["users", "sessions", "missions", "activity_journal", "business_profiles"];
 const REASONING_MODEL = "@cf/openai/gpt-oss-20b";
@@ -136,6 +137,31 @@ export class NexusSupraAgent extends Agent {
           legal_commitments: false,
           production_actions: false
         }
+      });
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/team/crisis-plan")) {
+      const declaredLength = Number(request.headers.get("content-length") || 0);
+      if (declaredLength > 1024) return response({ ok: false, error: "INPUT_TOO_LARGE" }, 413);
+      let payload;
+      try {
+        payload = JSON.parse(await readRequestTextLimited(request, 1024));
+      } catch (error) {
+        if (error instanceof RangeError && error.message === "REQUEST_BODY_TOO_LARGE") {
+          return response({ ok: false, error: "INPUT_TOO_LARGE" }, 413);
+        }
+        return response({ ok: false, error: "INVALID_JSON" }, 400);
+      }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+          Object.keys(payload).some((key) => !["event_type", "severity", "jurisdictions"].includes(key))) {
+        return response({ ok: false, error: "INVALID_CRISIS_REQUEST" }, 400);
+      }
+      const result = buildNexusCrisisPlan(payload);
+      if (!result.ok) return response({ ok: false, error: result.code }, 400);
+      return response({
+        ok: true,
+        mode: "ADVISORY_CRISIS_RESPONSE",
+        plan: result.plan,
+        note: "This is a continuity proposal, not a live incident command or authorization to change production, move funds or make legal commitments."
       });
     }
     if (request.method === "POST" && url.pathname.endsWith("/team/plan")) {
