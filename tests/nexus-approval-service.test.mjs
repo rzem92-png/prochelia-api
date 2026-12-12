@@ -20,7 +20,9 @@ function fakeDb() {
         async first() {
           if (this.sql.includes("FROM supra_approval_requests")) {
             const row = requests.get(this.values[0]);
-            return row && row.tenant_id === this.values[1] ? { ...row } : null;
+            if (!row || row.tenant_id !== this.values[1]) return null;
+            const { payload_json, ...safe } = row;
+            return { ...safe };
           }
           return null;
         },
