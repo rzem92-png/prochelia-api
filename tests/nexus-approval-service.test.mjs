@@ -54,7 +54,15 @@ function fakeDb() {
       if (!row || row.tenant_id !== v[7] || row.status !== "PENDING" ||
           Date.parse(row.expires_at) <= Date.parse(v[8]) || row.requester_user_id === v[9] ||
           votes.some((x) => x.request_id === row.id && x.approver_user_id === v[10])) {
-        return [{ success:true, meta:{changes:0} }, { success:true, meta:{changes:0} }, { success:true, meta:{changes:0} }];
+        const u = update.values;
+        const voteIdGuarded = update.sql.includes("AND EXISTS") &&
+          update.sql.includes("id = ?") && u.includes(v[0]);
+        if (row && u[0] === "REJECT" && !voteIdGuarded) row.status = "REJECTED";
+        return [
+          { success:true, meta:{changes:0} },
+          { success:true, meta:{changes:voteIdGuarded ? 0 : 1} },
+          { success:true, meta:{changes:0} }
+        ];
       }
       votes.push({ id:v[0], request_id:row.id, approver_user_id:v[1], approver_role:v[2], decision:v[3], reason:v[4], created_at:v[5] });
       const u=update.values;
@@ -147,4 +155,38 @@ test("approval requests reject personal data and credential-like payload content
   assert.equal(phone.code, "SENSITIVE_APPROVAL_PAYLOAD_NOT_ALLOWED");
   const reason = await createNexusApprovalRequest(db, tenant("maker"), { ...base, reason:"Send report to alice@gmail.com", payload:{ safe:true } });
   assert.equal(reason.code, "SENSITIVE_APPROVAL_REASON_NOT_ALLOWED");
+});
+
+
+test("a raced duplicate REJECT vote cannot change request status without its own durable vote and event", async () => {
+  const { db, requests, votes } = fakeDb();
+  const created = await createNexusApprovalRequest(db, tenant("maker"), {
+    action:"FINANCE", resource_id:"finance-race", payload:{version:1},
+    reason:"Review financial operation", risk:"LOW", required_approvals:2
+  });
+  const requestId = created.request.id;
+  const row = requests.get(requestId);
+  const priorVote = {
+    id:"existing-vote", request_id:requestId, approver_user_id:"approver",
+    approver_role:"OWNER", decision:"APPROVE", reason:"Prior vote",
+    created_at:new Date().toISOString()
+  };
+  votes.push(priorVote);
+
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    const statement = prepare(sql);
+    if (sql.startsWith("SELECT id FROM supra_approval_votes")) {
+      statement.first = async () => null;
+    }
+    return statement;
+  };
+
+  const result = await voteNexusApproval(db, tenant("approver"), requestId, {
+    decision:"REJECT", reason:"Reject after concurrent vote"
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "APPROVAL_VOTE_NOT_RECORDED");
+  assert.equal(row.status, "PENDING");
+  assert.equal(votes.length, 1);
 });
