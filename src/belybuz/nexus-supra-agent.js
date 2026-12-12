@@ -17,6 +17,12 @@ const MAX_REASONING_CALLS_PER_DAY = 12;
 const MAX_EVIDENCE_CALLS_PER_HOUR = 6;
 // Four scheduled refreshes per hour × 24 hours = 96; reserve 24 calls for bounded operator reads.
 const MAX_EVIDENCE_CALLS_PER_DAY = 120;
+const SPECIALIST_REPORT_TTL_MS = 30 * 60 * 1000;
+const MAX_SPECIALIST_TASKS = 20;
+async function objectiveDigest(objective) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(objective));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 function response(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -49,6 +55,7 @@ export class NexusSupraAgent extends Agent {
     reasoningCallsDay: 0,
     reasoningWindowStartedAt: null,
     reasoningDay: null,
+    specialistReports: {},
     lastReasoningAt: null,
     supervisorHeartbeatCount: 0,
     lastSupervisorTickAt: null,
@@ -173,22 +180,35 @@ export class NexusSupraAgent extends Agent {
       if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
       const payload = parsed.payload;
       if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
-          Object.keys(payload).some((key) => !["task_id", "objective", "domains", "risk", "reports"].includes(key))) {
+          Object.keys(payload).some((key) => !["task_id", "objective", "domains", "risk"].includes(key))) {
         return response({ ok: false, error: "INVALID_COLLABORATION_REQUEST" }, 400);
       }
       const collaboration = buildNexusCollaborationRound(payload);
       if (!collaboration.ok) return response({ ok: false, error: collaboration.code }, 400);
-      if (payload.reports === undefined) {
-        return response({
-          ok: true,
-          mode: "GOVERNED_MULTI_AGENT_ADVISORY",
-          round: collaboration.round,
-          note: "Use /team/collaborate/invoke once per assigned specialist, then invoke the independent auditor with all validated specialist reports; submit the complete set here for reconciliation. Model calls are individually budgeted and advisory-only."
-        });
+      const objectiveHash = await objectiveDigest(payload.objective);
+      const stored = this.state?.specialistReports?.[payload.task_id];
+      if (!stored || stored.expires_at <= Date.now() || stored.objective_hash !== objectiveHash) {
+        return response({ ok: false, error: "COLLABORATION_REPORT_SET_NOT_FOUND_OR_EXPIRED" }, 409);
       }
-      const reconciled = reconcileNexusCollaboration(collaboration.round, payload.reports);
+      const reports = stored.reports || {};
+      const expected = collaboration.round.assignments.map((item) => item.agent_id);
+      if (expected.some((agentId) => !reports[agentId]) || Object.keys(reports).length !== expected.length) {
+        return response({ ok: false, error: "COLLABORATION_REPORTS_INCOMPLETE" }, 409);
+      }
+      const reconciled = reconcileNexusCollaboration(collaboration.round, expected.map((agentId) => reports[agentId]));
       if (!reconciled.ok) return response({ ok: false, error: reconciled.code, round: collaboration.round }, 409);
-      return response({ ok: true, mode: "GOVERNED_MULTI_AGENT_ADVISORY", round: collaboration.round, result: reconciled.result });
+      if (reconciled.result.status === "ADVISORY_READY") {
+        const remaining = { ...(this.state?.specialistReports || {}) };
+        delete remaining[payload.task_id];
+        this.setState({ ...this.state, specialistReports: remaining });
+      }
+      return response({
+        ok: true,
+        mode: "GOVERNED_MULTI_AGENT_ADVISORY",
+        round: collaboration.round,
+        result: reconciled.result,
+        note: "Reports were loaded from this tenant's isolated NEXUS runtime; client-supplied reports are never accepted as authenticated specialist output."
+      });
     }
     if (request.method === "GET" && url.pathname.endsWith("/team")) {
       return response({
@@ -334,11 +354,11 @@ export class NexusSupraAgent extends Agent {
     if (!this.env?.AI || typeof this.env.AI.run !== "function") {
       return response({ ok: false, error: "AI_BINDING_NOT_CONFIGURED" }, 503);
     }
-    const parsed = await this.readBoundedJson(request, 4096);
+    const parsed = await this.readBoundedJson(request, 2048);
     if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
     const payload = parsed.payload;
     if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
-        Object.keys(payload).some((key) => !["task_id", "objective", "domains", "risk", "agent_id", "reports"].includes(key)) ||
+        Object.keys(payload).some((key) => !["task_id", "objective", "domains", "risk", "agent_id"].includes(key)) ||
         typeof payload.agent_id !== "string") {
       return response({ ok: false, error: "INVALID_SPECIALIST_INVOCATION" }, 400);
     }
@@ -346,51 +366,33 @@ export class NexusSupraAgent extends Agent {
     if (!collaboration.ok) return response({ ok: false, error: collaboration.code }, 400);
     const assignment = collaboration.round.assignments.find((item) => item.agent_id === payload.agent_id);
     if (!assignment) return response({ ok: false, error: "SPECIALIST_NOT_ASSIGNED" }, 400);
-    const isAuditor = assignment.agent_id === "auditor";
-    if (isAuditor !== Array.isArray(payload.reports)) {
-      return response({ ok: false, error: isAuditor ? "AUDIT_REPORTS_REQUIRED" : "UNEXPECTED_AUDIT_REPORTS" }, 400);
-    }
-    if (isAuditor) {
-      const expectedSpecialists = collaboration.round.assignments.filter((item) => item.agent_id !== "auditor");
-      const seenReports = new Set();
-      const validPriorReport = (report) => {
-        const keys = ["agent_id", "summary", "claims", "assumptions", "risks", "recommendations", "confidence"];
-        return report && typeof report === "object" && !Array.isArray(report) &&
-          Object.keys(report).every((key) => keys.includes(key)) &&
-          expectedSpecialists.some((item) => item.agent_id === report.agent_id) &&
-          !seenReports.has(report.agent_id) &&
-          typeof report.summary === "string" && report.summary.trim().length >= 8 && report.summary.length <= 1200 &&
-          Array.isArray(report.claims) && report.claims.length <= 20 &&
-          report.claims.every((claim) => claim && typeof claim === "object" && !Array.isArray(claim) &&
-            Object.keys(claim).every((key) => ["claim_id", "statement", "evidence_refs", "confidence"].includes(key)) &&
-            typeof claim.claim_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(claim.claim_id) &&
-            typeof claim.statement === "string" && claim.statement.trim().length >= 8 && claim.statement.length <= 600 &&
-            Array.isArray(claim.evidence_refs) && claim.evidence_refs.length <= 10 &&
-            claim.evidence_refs.every((item) => typeof item === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(item)) &&
-            ["LOW", "MEDIUM", "HIGH"].includes(claim.confidence)) &&
-          ["assumptions", "risks", "recommendations"].every((key) =>
-            Array.isArray(report[key]) && report[key].length <= 10 &&
-            report[key].every((item) => typeof item === "string" && item.length >= 3 && item.length <= 300)) &&
-          ["LOW", "MEDIUM", "HIGH"].includes(report.confidence);
-      };
-      const reportsValid = payload.reports.length === expectedSpecialists.length &&
-        payload.reports.every((report) => {
-          const valid = validPriorReport(report);
-          if (valid) seenReports.add(report.agent_id);
-          return valid;
-        }) && seenReports.size === expectedSpecialists.length;
-      if (!reportsValid || containsSensitiveInput(JSON.stringify(payload.reports)) ||
-          new TextEncoder().encode(JSON.stringify(payload.reports)).byteLength > 12000) {
-        return response({ ok: false, error: "INVALID_AUDIT_INPUT" }, 400);
-      }
-    }
     if (containsSensitiveInput(payload.objective)) {
       return response({ ok: false, error: "SENSITIVE_INPUT_NOT_ALLOWED" }, 400);
     }
 
+    const objectiveHash = await objectiveDigest(payload.objective);
+    const previous = this.state || {};
+    const allTasks = { ...(previous.specialistReports || {}) };
+    let taskRecord = allTasks[payload.task_id];
+    if (taskRecord && (taskRecord.expires_at <= Date.now() || taskRecord.objective_hash !== objectiveHash)) {
+      delete allTasks[payload.task_id];
+      taskRecord = null;
+    }
+    if (taskRecord?.reports?.[payload.agent_id]) {
+      return response({ ok: false, error: "SPECIALIST_REPORT_ALREADY_RECORDED" }, 409);
+    }
+    const isAuditor = assignment.agent_id === "auditor";
+    const specialistAssignments = collaboration.round.assignments.filter((item) => item.agent_id !== "auditor");
+    const priorReports = taskRecord?.reports || {};
+    if (isAuditor && specialistAssignments.some((item) => !priorReports[item.agent_id])) {
+      return response({ ok: false, error: "AUDIT_REPORTS_REQUIRED" }, 409);
+    }
+    if (!isAuditor && taskRecord?.reports?.auditor) {
+      return response({ ok: false, error: "SPECIALIST_ROUND_ALREADY_AUDITED" }, 409);
+    }
+
     const now = Date.now();
     const day = new Date(now).toISOString().slice(0, 10);
-    const previous = this.state || {};
     const hourWindow = Number(previous.reasoningWindowStartedAt || 0);
     const hourCalls = now - hourWindow >= 60 * 60 * 1000 ? 0 : Number(previous.reasoningCallsHour || 0);
     const dayCalls = previous.reasoningDay === day ? Number(previous.reasoningCallsDay || 0) : 0;
@@ -413,7 +415,7 @@ export class NexusSupraAgent extends Agent {
       "You have no tools, external access, credentials, memory, permissions, or authority. Never claim to have checked laws, markets, accounts, facts, or evidence that were not supplied.",
       "Return ONLY one valid JSON object, no Markdown and no surrounding prose.",
       "For a specialist report use exactly: summary (string), claims (array of {claim_id, statement, evidence_refs, confidence}), assumptions (string array), risks (string array), recommendations (string array), confidence (LOW|MEDIUM|HIGH).",
-      "Do not invent evidence references. Use an empty evidence_refs array when the supplied task contains no verifiable source. Clearly label assumptions and uncertainty. Keep every array to at most 10 entries and every text item concise.",
+      "Do not invent evidence references. Use an empty evidence_refs array because no independent source documents are supplied to this invocation. Clearly label assumptions and uncertainty. Keep every array to at most 10 entries and every text item concise.",
       "For the independent auditor use exactly: summary (string), claims (empty array), assumptions (string array), risks (string array), recommendations (string array), confidence (LOW|MEDIUM|HIGH), review_status (REVIEWED|CHALLENGED), challenges (string array). Challenge unsupported claims, contradictions, missing evidence and unsafe recommendations. Never rubber-stamp.",
       "Do not provide definitive legal opinions, promise liability protection, recommend unlawful conduct, predict economic or war events, or authorize money movement, contracts, account changes, deployments or other actions.",
       "All outputs are advisory and must be reviewed by NEXUS SUPRA and, when sensitive or high risk, a human."
@@ -423,7 +425,7 @@ export class NexusSupraAgent extends Agent {
       objective: payload.objective,
       risk: payload.risk || "LOW",
       specialist: { agent_id: assignment.agent_id, domain: assignment.domain, role: assignment.role, instruction: assignment.instruction },
-      prior_specialist_reports: isAuditor ? payload.reports : undefined
+      prior_specialist_reports: isAuditor ? specialistAssignments.map((item) => priorReports[item.agent_id]) : undefined
     });
     try {
       const result = await this.env.AI.run(REASONING_MODEL, {
@@ -457,16 +459,34 @@ export class NexusSupraAgent extends Agent {
             typeof claim.claim_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(claim.claim_id) ||
             typeof claim.statement !== "string" || claim.statement.trim().length < 8 || claim.statement.length > 600 ||
             !Array.isArray(claim.evidence_refs) || claim.evidence_refs.length !== 0 ||
-            !claim.evidence_refs.every((ref) => typeof ref === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ref)) ||
             !["LOW", "MEDIUM", "HIGH"].includes(claim.confidence)))) {
         throw new Error("INVALID_SPECIALIST_REPORT_SCHEMA");
       }
       const report = { agent_id: assignment.agent_id, ...output };
       if (containsSensitiveInput(JSON.stringify(report))) throw new Error("SENSITIVE_SPECIALIST_OUTPUT");
+      const currentState = this.state || {};
+      const currentTasks = { ...(currentState.specialistReports || {}) };
+      const currentTask = currentTasks[payload.task_id];
+      if (currentTask && currentTask.objective_hash !== objectiveHash) {
+        return response({ ok: false, error: "COLLABORATION_TASK_ID_CONFLICT" }, 409);
+      }
+      const reports = { ...(currentTask?.reports || {}), [assignment.agent_id]: report };
+      const nowIso = new Date().toISOString();
+      currentTasks[payload.task_id] = {
+        objective_hash: objectiveHash,
+        created_at: currentTask?.created_at || nowIso,
+        expires_at: currentTask?.expires_at || Date.now() + SPECIALIST_REPORT_TTL_MS,
+        reports
+      };
+      const activeTasks = Object.entries(currentTasks)
+        .filter(([, value]) => value.expires_at > Date.now())
+        .sort((a, b) => Date.parse(a[1].created_at) - Date.parse(b[1].created_at))
+        .slice(-MAX_SPECIALIST_TASKS);
       this.setState({
         ...this.state,
+        specialistReports: Object.fromEntries(activeTasks),
         reasoningModelStatus: "CONNECTED_PREVIEW",
-        lastReasoningAt: new Date().toISOString(),
+        lastReasoningAt: nowIso,
         lastReasoningError: null
       });
       return response({
@@ -474,9 +494,10 @@ export class NexusSupraAgent extends Agent {
         mode: "GOVERNED_SPECIALIST_REPORT",
         task_id: payload.task_id,
         report,
-        next_step: isAuditor ? "Submit all specialist reports and this independent audit report to /team/collaborate for reconciliation." : "Invoke the next assigned specialist separately; invoke auditor only after all specialist reports are collected.",
+        next_step: isAuditor ? "Call /team/collaborate to reconcile the tenant-stored reports." : "Invoke the next assigned specialist separately; invoke auditor only after all specialist reports are stored.",
         authority: { tools: false, writes: false, financial_execution: false, legal_commitments: false, production_actions: false },
-        usage_guard: { max_output_tokens: 384, max_calls_per_hour: MAX_REASONING_CALLS_PER_HOUR, max_calls_per_day: MAX_REASONING_CALLS_PER_DAY }
+        usage_guard: { max_output_tokens: 384, max_calls_per_hour: MAX_REASONING_CALLS_PER_HOUR, max_calls_per_day: MAX_REASONING_CALLS_PER_DAY },
+        report_retention_seconds: SPECIALIST_REPORT_TTL_MS / 1000
       });
     } catch {
       this.setState({ ...this.state, reasoningModelStatus: "ERROR", lastReasoningError: "SPECIALIST_MODEL_REQUEST_FAILED" });
