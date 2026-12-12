@@ -56,7 +56,7 @@ function fakeDb() {
       const u=update.values;
       if (u[0] === "REJECT") row.status="REJECTED";
       else if (votes.filter((x)=>x.request_id===row.id && x.decision==="APPROVE").length >= row.required_approvals) {
-        row.status="APPROVED"; row.approved_at=u[4];
+        row.status="APPROVED"; row.approved_at=u[2];
       }
       events.push({ id:event.values[0], request_id:row.id, event_type:"VOTE_RECORDED" });
       return [{ success:true, meta:{changes:1} }, { success:true, meta:{changes:1} }, { success:true, meta:{changes:1} }];
