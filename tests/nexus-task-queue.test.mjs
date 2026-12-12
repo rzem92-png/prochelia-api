@@ -111,3 +111,57 @@ test("holds independent audit until every assigned specialist has reported", () 
   assert.equal(legal.code, "TASK_PROGRESS_RECORDED");
   assert.equal(recordNexusTaskProgress(legal.queue, "task-1", "auditor", { summary: "Independent review complete" }, 3, 1005).code, "TASK_PROGRESS_RECORDED");
 });
+
+
+test("rejects malformed persisted queues instead of silently dropping corrupt task records", () => {
+  const malformed = {
+    version: 1,
+    tasks: {
+      "broken-task": {
+        task_id: "broken-task",
+        objective: "A valid objective for testing",
+        domains: ["OPERATIONS"],
+        risk: "LOW",
+        status: "RUNNING",
+        attempts: 1,
+        created_at: 1000,
+        updated_at: 1001,
+        expires_at: 2000,
+        lease_until: null,
+        next_attempt_at: 1000,
+        reports: {}
+      }
+    }
+  };
+  assert.equal(claimNextNexusTask(malformed, 1002).code, "INVALID_QUEUE");
+  assert.equal(enqueueNexusTask(malformed, input("new-task"), 1002).code, "INVALID_TASK");
+});
+
+test("lease expiry is exclusive: a worker cannot settle or append progress at the exact expiry instant", () => {
+  const queued = enqueueNexusTask(createNexusTaskQueue(), input(), 1000);
+  const claim = claimNextNexusTask(queued.queue, 1001);
+  const expiry = claim.task.lease_until;
+  assert.equal(settleNexusTask(claim.queue, "task-1", { ok: true }, expiry).code, "TASK_LEASE_NOT_HELD");
+  assert.equal(recordNexusTaskProgress(
+    claim.queue, "task-1", "operations", { summary: "Review complete" }, 1, expiry
+  ).code, "TASK_LEASE_NOT_HELD");
+  assert.equal(recoverExpiredNexusTaskLeases(claim.queue, expiry).queue.tasks["task-1"].status, "QUEUED");
+});
+
+test("rejects sensitive specialist reports and unexpected settlement fields", () => {
+  const queued = enqueueNexusTask(createNexusTaskQueue(), input(), 1000);
+  const claim = claimNextNexusTask(queued.queue, 1001);
+  assert.equal(recordNexusTaskProgress(
+    claim.queue, "task-1", "operations",
+    { summary: "Contact patient@example.com for the details" }, 1, 1002
+  ).code, "SENSITIVE_TASK_PROGRESS");
+  assert.equal(settleNexusTask(
+    claim.queue, "task-1", { ok: true, execute_payment: true }, 1002
+  ).code, "INVALID_TASK_SETTLEMENT");
+});
+
+test("rejects unsafe timestamps and malformed task identifiers in transition APIs", () => {
+  assert.equal(enqueueNexusTask(createNexusTaskQueue(), input(), -1).code, "INVALID_TASK");
+  assert.equal(claimNextNexusTask(createNexusTaskQueue(), Number.NaN).code, "INVALID_QUEUE");
+  assert.equal(settleNexusTask(createNexusTaskQueue(), "__proto__", { ok: true }, 1000).code, "INVALID_TASK_SETTLEMENT");
+});
