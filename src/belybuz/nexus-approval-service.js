@@ -142,9 +142,15 @@ export async function voteNexusApproval(db, tenant, requestId, input, now = Date
             SET status = CASE WHEN ? = 'REJECT' THEN 'REJECTED' ELSE 'APPROVED' END,
                 approved_at = CASE WHEN ? = 'APPROVE' THEN ? ELSE approved_at END
           WHERE id = ? AND tenant_id = ? AND status = 'PENDING'
+            AND EXISTS (
+              SELECT 1 FROM supra_approval_votes
+               WHERE request_id = ? AND approver_user_id = ? AND id = ?
+                 AND decision = ?
+            )
             AND (? = 'REJECT' OR
               (SELECT COUNT(*) FROM supra_approval_votes WHERE request_id = ? AND decision = 'APPROVE') >= required_approvals)`
-      ).bind(input.decision, input.decision, createdAt, requestId, tenant.organization_id, input.decision, requestId),
+      ).bind(input.decision, input.decision, createdAt, requestId, tenant.organization_id,
+        requestId, tenant.user_id, voteId, input.decision, input.decision, requestId),
       db.prepare(
         `INSERT INTO supra_approval_events
           (id, request_id, actor_user_id, actor_role, event_type, details_json, created_at)
@@ -156,7 +162,10 @@ export async function voteNexusApproval(db, tenant, requestId, input, now = Date
       ).bind(crypto.randomUUID(), requestId, tenant.user_id, tenant.role,
         JSON.stringify({ decision: input.decision }), createdAt, requestId, tenant.user_id, voteId)
     ]);
-    if (!results?.[0]?.meta?.changes) return fail("APPROVAL_VOTE_NOT_RECORDED", 409);
+    if (!results?.[0]?.success || !results?.[0]?.meta?.changes ||
+        !results?.[2]?.success || results[2]?.meta?.changes !== 1) {
+      return fail("APPROVAL_VOTE_NOT_RECORDED", 409);
+    }
     const updated = await db.prepare(
       "SELECT id, status, approved_at, expires_at, required_approvals FROM supra_approval_requests WHERE id = ? AND tenant_id = ? LIMIT 1"
     ).bind(requestId, tenant.organization_id).first();
