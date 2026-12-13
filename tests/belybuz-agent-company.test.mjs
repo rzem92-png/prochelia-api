@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS, listAgents, getAgent, validateAgentTask, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
+import { AGENTS, AGENT_CAPABILITIES, listAgents, getAgent, getAgentCapabilities, validateAgentTask, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
 
 test("roster contains the complete specialist company and one executive authority", () => {
   assert.equal(AGENTS.length, 22);
@@ -67,3 +67,17 @@ test("invalid or negative founder advance values cannot bypass the funding const
     assert.ok(result.blockers.includes("INVALID_FOUNDER_ADVANCE_AMOUNT"));
   }
 });
+
+test("every specialist has a non-empty domain capability contract", () => {
+  assert.deepEqual(Object.keys(AGENT_CAPABILITIES).sort(), AGENTS.map((agent) => agent.id).sort());
+  for (const agent of AGENTS) {
+    const capabilities = getAgentCapabilities(agent.id);
+    assert.ok(Array.isArray(capabilities) && capabilities.length > 0, agent.id);
+    assert.equal(new Set(capabilities).size, capabilities.length, agent.id);
+  }
+  assert.equal(getAgentCapabilities("UNKNOWN"), null);
+  assert.ok(getAgentCapabilities("ELENA").includes("coordinate_specialists"));
+  assert.ok(getAgentCapabilities("NEXUS_SUPRA").includes("block_unfunded_commitment"));
+  assert.ok(getAgentCapabilities("AUDITOR").includes("verify_release_evidence"));
+});
+
