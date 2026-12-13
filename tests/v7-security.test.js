@@ -500,7 +500,8 @@ test("tenant complaint intake creates complaint and linked case in the same orga
   const caseInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO operational_cases"));
   const copilotInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO copilot_log"));
   assert.equal(DB.batchCalls.length,1);
-  assert.equal(DB.batchCalls[0].length,3);\n  for (const insert of [complaintInsert,caseInsert,copilotInsert]) {
+  assert.equal(DB.batchCalls[0].length,3);
+  for (const insert of [complaintInsert,caseInsert,copilotInsert]) {
     assert.ok(insert);
     assert.match(insert.sql,/tenant_id/);
     assert.ok(insert.values.includes("org-a"));
