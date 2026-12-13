@@ -196,30 +196,69 @@ test("complaint creation fails closed for a company before any complaint insert"
 });
 
 
-test("tenant-scoped client directory fails closed before any unscoped database query", async () => {
-  let reads = 0;
-  const env = { DB: { prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; } } };
-  const request = new Request("https://example.test/api/clients", {
-    headers: { "x-belybuz-organization-id": "org-a" }
-  });
-  const response = await directoryList(request, env, "clients", async () => ({ user: { id: "manager", role: "gerante" } }));
-  assert.equal(response.status, 503);
-  assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE");
-  assert.equal(reads, 0);
+function tenantDirectoryDb(membershipRows, businessRows = []) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async all() {
+              calls.push({sql, values});
+              if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+              if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
+              if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i")) return {results:businessRows};
+              throw new Error("Unexpected tenant directory SQL: " + sql);
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("tenant-scoped client directory filters SQL by membership-derived tenant before returning rows", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],[{id:"client-a"}]);
+  const request = new Request("https://example.test/api/clients", {headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await directoryList(request,{DB},"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.items[0].id,"client-a");
+  const business = DB.calls.find(x=>x.sql.includes("FROM clients c"));
+  assert.match(business.sql,/WHERE c\.tenant_id = \?/);
+  assert.deepEqual(business.values,["org-a",101,0]);
 });
 
-test("tenant-scoped intervenant directory fails closed before any unscoped database query", async () => {
-  let reads = 0;
-  const env = { DB: { prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; } } };
-  const request = new Request("https://example.test/api/intervenants", {
-    headers: { "x-belybuz-organization-id": "org-a" }
-  });
-  const response = await directoryList(request, env, "intervenants", async () => ({ user: { id: "manager", role: "gerante" } }));
-  assert.equal(response.status, 503);
-  assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE");
-  assert.equal(reads, 0);
+test("tenant-scoped intervenant directory filters SQL by membership-derived tenant", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MANAGER"}],[{id:"provider-a"}]);
+  const request = new Request("https://example.test/api/intervenants", {headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await directoryList(request,{DB},"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).items[0].id,"provider-a");
+  const business = DB.calls.find(x=>x.sql.includes("FROM intervenants i"));
+  assert.match(business.sql,/WHERE i\.tenant_id = \?/);
+  assert.deepEqual(business.values,["org-a",101,0]);
 });
 
+test("tenant-scoped directory rejects a forged organization before querying business data", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]);
+  const request = new Request("https://example.test/api/clients", {headers:{"x-belybuz-organization-id":"org-b"}});
+  const response = await directoryList(request,{DB},"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"TENANT_ACCESS_DENIED");
+  assert.equal(DB.calls.some(x=>x.sql.includes("FROM clients c")),false);
+});
+
+test("tenant-scoped directory denies roles without directory permission", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"}]);
+  const request = new Request("https://example.test/api/clients", {headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await directoryList(request,{DB},"clients",async()=>({user:{id:"member",role:"client"}}));
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"ORGANIZATION_PERMISSION_DENIED");
+  assert.equal(DB.calls.some(x=>x.sql.includes("FROM clients c")),false);
+});
 
 test("tenant-scoped business API requests fail closed before rate limiting or any D1 access", async () => {
   for (const path of ["/api/nexus-supra/status", "/api/missions", "/api/finance/summary", "/api/ops/case/execute"]) {
