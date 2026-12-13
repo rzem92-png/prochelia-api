@@ -8,6 +8,7 @@ function mockD1() {
     calls,
     prepare(sql) {
       return {
+        async run() { calls.push({ kind: "run", sql, values: [] }); return { meta: { changes: 1 } }; },
         bind(...values) {
           return {
             async first() { calls.push({ kind: "first", sql, values }); return null; },
