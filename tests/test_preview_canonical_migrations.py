@@ -29,6 +29,7 @@ EXPECTED = [
     "0022_supra_persisted_approvals.sql",
     "0023_organization_tenant_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
+    "0025_payment_tenant_scope.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -59,7 +60,8 @@ TENANT_SCOPED_TABLES = [
     "copilot_briefings", "loyalty_events", "loyalty_balances", "quality_events",
     "b2b_leads", "capacity_snapshots", "finance_forecasts", "mission_security",
     "mission_security_attempts", "security_audit", "document_security_scans",
-    "supra_audit_events",
+    "supra_audit_events", "payment_transactions", "payout_requests",
+    "payment_disputes", "payment_reconciliation", "payment_audit",
 ]
 for table in TENANT_SCOPED_TABLES:
     columns = {row[1]: row for row in db.execute(f'PRAGMA table_info("{table}")')}
