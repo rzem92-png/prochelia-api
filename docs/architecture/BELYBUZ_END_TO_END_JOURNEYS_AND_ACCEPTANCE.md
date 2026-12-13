@@ -212,3 +212,43 @@ La capture fournie illustre un profil social avec identité, compteurs de commun
 
 ## 13. Mise à jour de la matrice de recette
 Ajouter J23–J26 à la matrice J01–J22. Ils restent NOT_STARTED jusqu'à preuve sur commit exact. Aucun parcours de monétisation LIVE ne doit être déclaré VERIFIED par la seule présence d'une maquette, d'un compteur de vues ou d'un revenu simulé.
+
+
+## 14. ÉLÉNA — disponibilité opérationnelle 7j/7, 24h/24
+
+### Ce que signifie H24/7 en pratique
+- Entrée des demandes disponible en continu, avec accusé de réception et identifiant de mission.
+- Missions persistées côté serveur, indépendantes de la durée de vie d'une requête HTTP ou d'une instance Worker.
+- Orchestration durable, délais, reprises bornées, backoff, idempotence, file d'échec et reprise après interruption.
+- État et historique consultables par le créateur; notifications selon ses préférences.
+- Surveillance technique, alertes et escalade humaine selon gravité et plages de support réellement couvertes.
+- Si modèle IA, fournisseur média, réseau ou stockage indisponible: réponse honnête, mode dégradé, mise en attente ou transfert humain; aucune fausse confirmation d'exécution.
+- Objectifs de disponibilité, délais de réponse et SLA publiés seulement après mesures réelles; « H24 » ne signifie pas présence humaine 24h/24 ni disponibilité absolue garantie.
+
+### Architecture d'exécution à livrer
+1. Authentifier l'acteur et construire le contexte tenant/workspace à partir des appartenances vérifiées côté serveur.
+2. Enregistrer mission, acteur, espace, permissions, contexte minimal, idempotency key, version de politique et budget.
+3. Placer les tâches asynchrones dans un moteur durable; utiliser Durable Objects/Agents SDK pour identité/état de l'agent et Workflows pour missions longues et approbations; Queues pour absorber les événements si nécessaire.
+4. Appeler les modèles via une passerelle avec secrets serveur, budget par mission/tenant, timeouts, filtrage et journalisation minimisée.
+5. N'autoriser que les outils présents dans un catalogue serveur, selon rôle, tenant, consentement et grant; aucun outil ajouté par prompt.
+6. Suspendre les actions sensibles jusqu'à confirmation humaine explicite; confirmation liée au détail exact de l'action, à l'expiration et à l'acteur.
+7. Vérifier l'état réel du système après chaque action; enregistrer preuve, résultat, coût, latence, version de modèle/politique et éventuel rollback.
+8. Mesurer disponibilité, erreurs, backlog, temps de reprise, coûts IA/média et taux de missions réussies; déclencher coupe-circuit si seuils dépassés.
+
+### Limites actuelles à ne pas masquer
+Le module src/belybuz/agent-company.js est un noyau de gouvernance déterministe et ne se connecte pas à un modèle. Le calculateur src/belybuz/video-monetization.js calcule des montants à partir de recettes nettes déjà encaissées et d'un contrat versionné; il ne collecte pas de recettes, ne vérifie pas les webhooks PSP, n'écrit pas dans le ledger et ne déclenche aucun versement. Les tests unitaires associés ne prouvent pas le parcours complet. Aucun runtime H24 durable ni SLA n'est considéré comme opérationnel tant que les bindings, les routes authentifiées, les modèles, les outils, les tests de reprise et la supervision n'ont pas été acceptés en environnement isolé.
+
+### Preuves H24 exigées
+- Test de mission acceptée pendant une interruption Worker puis reprise sans doublon.
+- Redémarrage/éviction Durable Object et reprise d'état.
+- Workflow bloqué sur approbation puis reprise après confirmation valide; refus/expiration testés.
+- Modèle indisponible, dépassement de budget, provider lent, queue saturée: mode dégradé et alertes vérifiés.
+- Test cross-tenant négatif pour chaque outil et chaque lecture de contexte.
+- Kill switch qui empêche tout nouvel appel outil et toute nouvelle action.
+- Tableau de bord d'uptime, backlog, taux d'échec, latence, coûts et alertes.
+- Simulation d'incident et restauration avec RPO/RTO mesurés.
+
+## 15. État de preuve des nouveaux éléments de code
+- src/belybuz/video-monetization.js: calculateur pur et déterministe de parts créateur sur recettes nettes déjà collectées, en unités monétaires mineures entières, par source et contrat versionné; les montants restent non payables tant que ledger, rapprochement et disponibilité des fonds ne sont pas prouvés.
+- tests/belybuz-video-monetization.test.mjs: tests unitaires pour répartition, réserve, source non éligible, doublons, dépassement d'allocation, devise, montants et taux invalides.
+- Ces fichiers sont une première brique testable, pas un service commercial branché. Les tests doivent être exécutés par CI sur le commit exact puis complétés par tests API, PSP Sandbox, ledger, navigateur et reprise.
