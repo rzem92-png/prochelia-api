@@ -50,3 +50,30 @@ test("legacy mission write flag cannot activate writes in the route implementati
   assert.match(body, /MISSION_API_NOT_ACTIVATED/);
   assert.doesNotMatch(body, /INSERT\s+INTO\s+missions/i);
 });
+
+
+test("Worker routes payment status through the authenticated payment handler", async () => {
+  const response = await worker.fetch(
+    new Request("https://worker.test/api/payments/status", { method: "GET" }),
+    {}
+  );
+
+  assert.equal(response.status, 401);
+  const body = await response.json();
+  assert.equal(body.error, "UNAUTHENTICATED");
+});
+
+test("Worker keeps payment webhook unavailable when persistent rate-limit storage is absent", async () => {
+  const response = await worker.fetch(
+    new Request("https://worker.test/api/payments/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "evt-test", type: "payment_succeeded" })
+    }),
+    {}
+  );
+
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.error, "DATABASE_UNAVAILABLE");
+});
