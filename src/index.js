@@ -3505,9 +3505,34 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+// Legacy workspace routes below still use user-level/global records and have not
+// been migrated to the verified tenant ownership model. Deny them before any
+// handler can create schemas, read rows, or perform writes. Re-enable only after
+// tenant_id scoping, membership/RBAC, parent checks and cross-tenant tests exist.
+const LEGACY_UNSCOPED_TENANT_ROUTES = new Map([
+  ['/api/finance/export', new Set(['GET'])],
+  ['/api/finance/entry', new Set(['POST'])],
+  ['/api/finance/problem', new Set(['POST'])],
+  ['/api/finance/problem/resolve', new Set(['POST'])],
+  ['/api/finance/forecast', new Set(['POST'])],
+  ['/api/copilot/commercial/prospect', new Set(['POST'])],
+  ['/api/copilot/commercial/prospect-sheet', new Set(['POST'])],
+  ['/api/copilot/commercial/playbook', new Set(['POST'])],
+  ['/api/copilot/recruitment/candidate', new Set(['POST'])],
+  ['/api/copilot/recruitment/sheet', new Set(['POST'])],
+  ['/api/copilot/growth-dashboard', new Set(['GET'])]
+]);
+
+function legacyTenantRouteBlocked(pathname, method) {
+  return LEGACY_UNSCOPED_TENANT_ROUTES.get(pathname)?.has(method) === true;
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    if (legacyTenantRouteBlocked(url.pathname, request.method)) {
+      return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
+    }
     const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
