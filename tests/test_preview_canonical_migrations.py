@@ -202,16 +202,16 @@ db.executemany(
     users,
 )
 db.executemany(
-    """INSERT INTO organizations (id, slug, name, created_by_user_id, creation_key)
-       VALUES (?, ?, ?, ?, ?)""",
+    """INSERT INTO organizations (id, display_name, country_code, status, created_by_user_id)
+       VALUES (?, ?, 'FR', 'active', ?)""",
     [
-        ("org-a", "org-a", "Organization A", "user-a", "create-a"),
-        ("org-b", "org-b", "Organization B", "user-b", "create-b"),
+        ("org-a", "Organization A", "user-a"),
+        ("org-b", "Organization B", "user-b"),
     ],
 )
 db.executemany(
     """INSERT INTO organization_memberships (id, organization_id, user_id, role, status)
-       VALUES (?, ?, ?, 'OWNER', 'ACTIVE')""",
+       VALUES (?, ?, ?, 'OWNER', 'active')""",
     [("membership-a", "org-a", "user-a"), ("membership-b", "org-b", "user-b")],
 )
 db.executemany(
