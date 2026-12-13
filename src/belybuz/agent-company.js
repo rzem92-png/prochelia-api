@@ -90,10 +90,73 @@ export function listAgents() {
   return AGENTS.map((agent) => ({ ...agent }));
 }
 
+/**
+ * Resolve tenant/workspace scope only from a trusted server-side membership
+ * lookup. Request-body tenant IDs and unverified session claims are never
+ * accepted as proof of membership. This is a fail-closed contract helper;
+ * the application still must provide and test the authoritative lookup.
+ */
+export async function resolveAuthorizedTenantContext({
+  sessionUserId,
+  requestedWorkspaceId = null,
+  lookupMemberships
+} = {}) {
+  if (typeof sessionUserId !== "string" || !sessionUserId ||
+      typeof lookupMemberships !== "function") {
+    return { ok: false, code: "AUTHENTICATED_MEMBERSHIP_LOOKUP_REQUIRED" };
+  }
+  let memberships;
+  try {
+    memberships = await lookupMemberships(sessionUserId);
+  } catch {
+    return { ok: false, code: "MEMBERSHIP_LOOKUP_FAILED" };
+  }
+  if (!Array.isArray(memberships)) return { ok: false, code: "MEMBERSHIP_LOOKUP_INVALID" };
+  const active = memberships.filter((item) =>
+    item && item.status === "ACTIVE" &&
+    typeof item.tenantId === "string" && item.tenantId &&
+    typeof item.workspaceId === "string" && item.workspaceId &&
+    typeof item.role === "string" && item.role
+  );
+  if (requestedWorkspaceId !== null) {
+    if (typeof requestedWorkspaceId !== "string" || !requestedWorkspaceId) {
+      return { ok: false, code: "WORKSPACE_SELECTION_INVALID" };
+    }
+    const matches = active.filter((item) => item.workspaceId === requestedWorkspaceId);
+    if (matches.length !== 1) return { ok: false, code: "WORKSPACE_MEMBERSHIP_NOT_AUTHORIZED" };
+    return {
+      ok: true,
+      context: {
+        userId: sessionUserId,
+        tenantId: matches[0].tenantId,
+        workspaceId: matches[0].workspaceId,
+        role: matches[0].role,
+        membershipVerified: true
+      }
+    };
+  }
+  if (active.length === 0) return { ok: false, code: "ACTIVE_MEMBERSHIP_REQUIRED" };
+  if (active.length !== 1) return { ok: false, code: "WORKSPACE_SELECTION_REQUIRED" };
+  return {
+    ok: true,
+    context: {
+      userId: sessionUserId,
+      tenantId: active[0].tenantId,
+      workspaceId: active[0].workspaceId,
+      role: active[0].role,
+      membershipVerified: true
+    }
+  };
+}
+
 export function validateAgentTask(input, actor) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, code: "INVALID_TASK" };
-  if (!actor || typeof actor.userId !== "string" || !actor.userId || typeof actor.tenantId !== "string" || !actor.tenantId) {
-    return { ok: false, code: "AUTHENTICATED_TENANT_REQUIRED" };
+  if (!actor || actor.membershipVerified !== true ||
+      typeof actor.userId !== "string" || !actor.userId ||
+      typeof actor.tenantId !== "string" || !actor.tenantId ||
+      typeof actor.workspaceId !== "string" || !actor.workspaceId ||
+      typeof actor.role !== "string" || !actor.role) {
+    return { ok: false, code: "AUTHENTICATED_TENANT_WORKSPACE_MEMBERSHIP_REQUIRED" };
   }
   const agentId = String(input.agent_id || "").toUpperCase();
   if (!validId(agentId) || agentId === "NEXUS_SUPRA" || agentId === "AUDITOR") {
@@ -113,6 +176,7 @@ export function validateAgentTask(input, actor) {
       title,
       objective,
       tenant_id: actor.tenantId,
+      workspace_id: actor.workspaceId,
       requester_id: actor.userId,
       status: "QUEUED",
       priority: "NORMAL",

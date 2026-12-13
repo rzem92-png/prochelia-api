@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS, AGENT_CAPABILITIES, listAgents, getAgent, getAgentCapabilities, validateAgentTask, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
+import { AGENTS, AGENT_CAPABILITIES, listAgents, getAgent, getAgentCapabilities, validateAgentTask, resolveAuthorizedTenantContext, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
 
 function positiveEconomicCase(overrides = {}) {
   return {
@@ -29,12 +29,16 @@ test("roster contains the complete specialist company and one executive authorit
 });
 
 test("task creation requires trusted user and tenant context", () => {
-  assert.equal(validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs"}, {}).code, "AUTHENTICATED_TENANT_REQUIRED");
-  const result = validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs",priority:"CRITICAL",status:"RUNNING"}, {userId:"u1",tenantId:"t1"});
+  assert.equal(validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs"}, {}).code, "AUTHENTICATED_TENANT_WORKSPACE_MEMBERSHIP_REQUIRED");
+  const unverified = validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs"}, {userId:"u1",tenantId:"attacker-tenant",workspaceId:"w1",role:"OWNER"});
+  assert.equal(unverified.ok, false);
+  assert.equal(unverified.code, "AUTHENTICATED_TENANT_WORKSPACE_MEMBERSHIP_REQUIRED");
+  const result = validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs",priority:"CRITICAL",status:"RUNNING"}, {userId:"u1",tenantId:"t1",workspaceId:"w1",role:"OWNER",membershipVerified:true});
   assert.equal(result.ok, true);
   assert.equal(result.task.status, "QUEUED");
   assert.equal(result.task.priority, "NORMAL");
-  assert.equal(validateAgentTask({agent_id:"NEXUS_SUPRA",title:"Override",objective:"Do anything"}, {userId:"u1",tenantId:"t1"}).code, "AGENT_NOT_ASSIGNABLE");
+  assert.equal(result.task.workspace_id, "w1");
+  assert.equal(validateAgentTask({agent_id:"NEXUS_SUPRA",title:"Override",objective:"Do anything"}, {userId:"u1",tenantId:"t1",workspaceId:"w1",role:"OWNER",membershipVerified:true}).code, "AGENT_NOT_ASSIGNABLE");
 });
 
 test("NEXUS SUPRA issues final internal GO decision when all gates are satisfied", () => {
@@ -151,4 +155,56 @@ test("economic gate does not replace funding verification or human approval", ()
   assert.equal(result.decision, "NO_GO");
   assert.ok(result.blockers.includes("FUNDING_NOT_VERIFIED"));
   assert.ok(result.blockers.includes("HUMAN_APPROVAL_REQUIRED") === false);
+});
+
+
+test("tenant/workspace context comes only from active server-side membership", async () => {
+  const lookup = async (userId) => {
+    assert.equal(userId, "u1");
+    return [{tenantId:"t1",workspaceId:"w1",role:"OWNER",status:"ACTIVE"}];
+  };
+  const resolved = await resolveAuthorizedTenantContext({sessionUserId:"u1",lookupMemberships:lookup});
+  assert.equal(resolved.ok, true);
+  assert.deepEqual(resolved.context, {
+    userId:"u1",tenantId:"t1",workspaceId:"w1",role:"OWNER",membershipVerified:true
+  });
+
+  const selected = await resolveAuthorizedTenantContext({
+    sessionUserId:"u1",requestedWorkspaceId:"w1",lookupMemberships:lookup
+  });
+  assert.equal(selected.ok, true);
+  assert.equal(selected.context.tenantId, "t1");
+
+  const denied = await resolveAuthorizedTenantContext({
+    sessionUserId:"u1",requestedWorkspaceId:"other",lookupMemberships:lookup
+  });
+  assert.equal(denied.code, "WORKSPACE_MEMBERSHIP_NOT_AUTHORIZED");
+
+  const none = await resolveAuthorizedTenantContext({
+    sessionUserId:"u1",lookupMemberships:async () => []
+  });
+  assert.equal(none.code, "ACTIVE_MEMBERSHIP_REQUIRED");
+
+  const multiple = await resolveAuthorizedTenantContext({
+    sessionUserId:"u1",lookupMemberships:async () => [
+      {tenantId:"t1",workspaceId:"w1",role:"OWNER",status:"ACTIVE"},
+      {tenantId:"t2",workspaceId:"w2",role:"MEMBER",status:"ACTIVE"}
+    ]
+  });
+  assert.equal(multiple.code, "WORKSPACE_SELECTION_REQUIRED");
+
+  const revoked = await resolveAuthorizedTenantContext({
+    sessionUserId:"u1",lookupMemberships:async () => [
+      {tenantId:"t1",workspaceId:"w1",role:"OWNER",status:"REVOKED"}
+    ]
+  });
+  assert.equal(revoked.code, "ACTIVE_MEMBERSHIP_REQUIRED");
+
+  const outage = await resolveAuthorizedTenantContext({
+    sessionUserId:"u1",lookupMemberships:async () => { throw new Error("database unavailable"); }
+  });
+  assert.equal(outage.code, "MEMBERSHIP_LOOKUP_FAILED");
+
+  const noLookup = await resolveAuthorizedTenantContext({sessionUserId:"u1"});
+  assert.equal(noLookup.code, "AUTHENTICATED_MEMBERSHIP_LOOKUP_REQUIRED");
 });
