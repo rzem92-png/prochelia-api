@@ -34,7 +34,7 @@ jobs:
       R2_BUCKET: prochelia-preview-backups-eu-locked
       R2_WORKER_BUCKET: prochelia-preview-backups-eu-v2
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
-      CANDIDATE_PARENT_SHA: 6f18c426faedb8d432667342750c8e035cc8d7ef
+      CANDIDATE_PARENT_SHA: 78b500d3889cca01eb8d72986b681e86b013be9b
 
     steps:
       - name: Checkout the reviewed candidate plus this workflow only
