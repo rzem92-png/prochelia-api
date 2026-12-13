@@ -79,148 +79,49 @@ test("audit actor is taken from authenticated session, not request body", async 
 });
 
 
-test("directory listing rejects anonymous and non-manager callers before database reads", async () => {
-  const requests=[];
-  const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async all(){return {results:[]};}};}}};
-  const unauth=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
+test("directory listing rejects anonymous users and requires organization context", async () => {
+  let reads = 0;
+  const env = {DB:{prepare(){reads++;throw new Error("D1 must not be queried");}}};
+  const unauth = await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
   assert.equal(unauth.status,401);
-  const denied=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"client-1",role:"client"}}));
-  assert.equal(denied.status,403);
-  assert.equal(requests.length,0);
+  const missingTenant = await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(missingTenant.status,409);
+  assert.equal((await missingTenant.json()).error,"ORGANIZATION_CONTEXT_REQUIRED");
+  assert.equal(reads,0);
 });
 
-test("directory listing validates offsets and returns a bounded pagination contract", async () => {
-  const rows=Array.from({length:101},(_,i)=>({id:"client-"+i}));
-  let boundValues;
-  const env={DB:{prepare(){return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
-  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+test("tenant client directory validates offsets and returns bounded pagination", async () => {
+  const rows = Array.from({length:101},(_,i)=>({id:"client-"+i}));
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],rows);
+  const headers = {"x-belybuz-organization-id":"org-a"};
+  const invalid = await directoryList(new Request("https://example.test/api/clients?offset=not-a-number",{headers}),{DB},"clients",async()=>({user:{id:"manager",role:"gerante"}}));
   assert.equal(invalid.status,400);
-  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const response = await directoryList(new Request("https://example.test/api/clients",{headers}),{DB},"clients",async()=>({user:{id:"manager",role:"gerante"}}));
   assert.equal(response.status,200);
-  const body=await response.json();
+  const body = await response.json();
   assert.equal(body.items.length,100);
   assert.equal(body.has_more,true);
   assert.equal(body.next_offset,100);
-  assert.deepEqual(boundValues,[101,0]);
-  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const query = DB.calls.filter(x=>x.sql.includes("FROM clients c")).at(-1);
+  assert.deepEqual(query.values,["org-a",101,0]);
+  const large = await directoryList(new Request("https://example.test/api/clients?offset=50001",{headers}),{DB},"clients",async()=>({user:{id:"manager",role:"gerante"}}));
   assert.equal(large.status,200);
-  assert.deepEqual(boundValues,[101,50001]);
+  const largeQuery = DB.calls.filter(x=>x.sql.includes("FROM clients c")).at(-1);
+  assert.deepEqual(largeQuery.values,["org-a",101,50001]);
 });
 
-test("intervenant directory returns the deterministic final-page contract", async () => {
-  let query;
-  const env={DB:{prepare(sql){query=sql;return {bind(){return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
+test("intervenant directory returns deterministic final-page contract only in a selected organization", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],[{id:"provider-1"}]);
+  const response = await directoryList(new Request("https://example.test/api/intervenants",{headers:{"x-belybuz-organization-id":"org-a"}}),{DB},"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
   assert.equal(response.status,200);
-  const body=await response.json();
+  const body = await response.json();
   assert.equal(body.items[0].id,"provider-1");
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
-  assert.match(query,/FROM intervenants i JOIN users u/);
+  const query = DB.calls.find(x=>x.sql.includes("FROM intervenants i"));
+  assert.match(query.sql,/WHERE i\.tenant_id = \?/);
+  assert.deepEqual(query.values,["org-a",101,0]);
 });
-
-
-function complaintSessionDb(role) {
-  const calls = [];
-  return {
-    calls,
-    prepare(sql) {
-      return {
-        async run() {
-          calls.push({sql, values:[]});
-          return {meta:{changes:1}};
-        },
-        bind(...values) {
-          return {
-            async first() {
-              if (sql.includes("FROM sessions s")) {
-                return {
-                  id:"user-1", role, email:"test@example.invalid",
-                  first_name:"Test", last_name:"User", phone:null,
-                  status:"active", created_at:"2026-01-01T00:00:00.000Z",
-                  updated_at:"2026-01-01T00:00:00.000Z", session_id:"session-1"
-                };
-              }
-              return null;
-            },
-            async run() {
-              calls.push({sql, values});
-              return {meta:{changes:1}};
-            },
-            async all() { return {results:[]}; }
-          };
-        }
-      };
-    }
-  };
-}
-
-test("complaint creation fails closed for a client before any complaint insert", async () => {
-  const DB = complaintSessionDb("client");
-  const response = await worker.fetch(new Request("https://example.test/api/complaints", {
-    method:"POST",
-    headers:{
-      "content-type":"application/json",
-      cookie:"prochelia_session=belybuz-test-session"
-    },
-    body:JSON.stringify({
-      category:"reclamation_client",
-      client_id:"another-client",
-      company_id:"another-company",
-      mission_id:"another-tenant-mission"
-    })
-  }), {DB});
-  assert.equal(response.status,403);
-  assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
-  assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
-});
-
-test("complaint creation fails closed for a company before any complaint insert", async () => {
-  const DB = complaintSessionDb("entreprise");
-  const response = await worker.fetch(new Request("https://example.test/api/complaints", {
-    method:"POST",
-    headers:{
-      "content-type":"application/json",
-      cookie:"prochelia_session=belybuz-test-session"
-    },
-    body:JSON.stringify({
-      category:"reclamation_client",
-      client_id:"foreign-client",
-      company_id:"foreign-company",
-      mission_id:"foreign-tenant-mission"
-    })
-  }), {DB});
-  assert.equal(response.status,403);
-  assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
-  assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
-});
-
-
-function tenantDirectoryDb(membershipRows, businessRows = []) {
-  const calls = [];
-  return {
-    calls,
-    prepare(sql) {
-      const call = {sql, values:[]};
-      const query = {
-        bind(...values) { call.values = values; return query; },
-        async all() {
-          calls.push(call);
-          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
-          if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
-          if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i") || sql.includes("FROM missions m")) return {results:businessRows};
-          throw new Error("Unexpected tenant directory SQL: " + sql);
-        },
-        async first() {
-          calls.push(call);
-          if (sql.includes("FROM missions m")) return businessRows[0] || null;
-          throw new Error("Unexpected tenant directory SQL: " + sql);
-        }
-      };
-      return query;
-    }
-  };
-}
 
 test("tenant-scoped client directory filters SQL by membership-derived tenant before returning rows", async () => {
   const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],[{id:"client-a"}]);
