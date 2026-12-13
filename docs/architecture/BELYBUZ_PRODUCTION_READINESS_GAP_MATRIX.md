@@ -242,3 +242,19 @@ A missing checkbox or unverified claim means **NO-GO** for the affected capabili
 9. Enable a limited, reversible production pilot only after all relevant gates pass and written approval is recorded.
 
 **Current decision remains NO-GO for public production.** This document authorizes no merge, deployment, live payment, remote data operation or secret change.
+
+
+## 16. Additional verified blocker — default API runtime boundary
+
+A read of `src/index.js` on API `main` (default branch SHA `44ec4433872be809174601416d86fd2a566f5270`) shows the deployed/default code is still labelled PROCHÉLIA V14.3.0 preproduction and contains the legacy service-management domain (missions, intervenants, pricing, payments and operational cases). It is not proof of the BELYBUZ creator-platform runtime described by the draft PRs.
+
+Consequences:
+- Do not point public traffic or production payments at this default runtime as if it were the BELYBUZ creator product.
+- Do not merge a stack of BELYBUZ draft PRs into `main` merely to make the code appear deployed. First define the intended product/runtime boundary, entry points, data ownership and coexistence/migration plan.
+- Preserve the existing PROCHÉLIA service-management functionality and data. Do not delete, rename or repurpose its tables or routes without a separate approved migration and rollback plan.
+- Before a BELYBUZ release candidate exists, produce a reviewed integration map: exact API branch/base chain, frontend branch/base chain, route ownership, Worker/Pages bindings, D1 schema lineage, environment variables, asset allowlist, and feature flags.
+- Prove the candidate through an isolated Preview/staging deployment and authenticated browser-to-API E2E tests before any production traffic is considered.
+
+This is a release-blocking architecture boundary, not a cosmetic naming issue. It prevents accidental exposure of the legacy service-management API as the new creator platform.
+
+**Status:** verified by source inspection of the default-branch API entry point; no runtime, Cloudflare or production resource was changed by this inspection.
