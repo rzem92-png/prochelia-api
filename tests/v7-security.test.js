@@ -506,6 +506,26 @@ test("tenant case intake stores tenant_id and never auto-executes a Copilot prop
   assert.equal(DB.batchCalls[0].length,2);
 });
 
+test("tenant case and complaint intake reject invalid risk values before writes", async () => {
+  const caseDB=tenantWriteDb();
+  const caseResponse=await tenantCreateCase(new Request("https://example.test/api/cases",{
+    method:"POST",headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({case_type:"litige",impact_level:"EXTREME"})
+  }),{DB:caseDB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(caseResponse.status,400);
+  assert.equal((await caseResponse.json()).error,"INVALID_IMPACT_LEVEL");
+  assert.equal(caseDB.batchCalls.length,0);
+
+  const complaintDB=tenantWriteDb();
+  const complaintResponse=await tenantComplaintCreate(new Request("https://example.test/api/complaints",{
+    method:"POST",headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({category:"litige",severity:"EXTREME"})
+  }),{DB:complaintDB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(complaintResponse.status,400);
+  assert.equal((await complaintResponse.json()).error,"INVALID_SEVERITY");
+  assert.equal(complaintDB.batchCalls.length,0);
+});
+
 test("tenant case intake rejects cross-tenant resource references before any write", async () => {
   const DB = tenantWriteDb({referenceExists:false});
   const request = new Request("https://example.test/api/cases",{
