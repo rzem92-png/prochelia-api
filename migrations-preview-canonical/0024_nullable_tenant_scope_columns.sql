@@ -109,3 +109,46 @@ CREATE INDEX idx_mission_security_attempts_tenant_id ON mission_security_attempt
 CREATE INDEX idx_security_audit_tenant_id ON security_audit(tenant_id);
 CREATE INDEX idx_document_security_scans_tenant_id ON document_security_scans(tenant_id);
 CREATE INDEX idx_supra_audit_events_tenant_id ON supra_audit_events(tenant_id);
+ALTER TABLE tarifs ADD COLUMN tenant_id TEXT REFERENCES organizations(id) ON DELETE RESTRICT;
+CREATE INDEX idx_tarifs_tenant_id ON tarifs(tenant_id);
+ALTER TABLE trust_verifications ADD COLUMN tenant_id TEXT REFERENCES organizations(id) ON DELETE RESTRICT;
+CREATE INDEX idx_trust_verifications_tenant_id ON trust_verifications(tenant_id);
+ALTER TABLE copilot_growth_actions ADD COLUMN tenant_id TEXT REFERENCES organizations(id) ON DELETE RESTRICT;
+CREATE INDEX idx_copilot_growth_actions_tenant_id ON copilot_growth_actions(tenant_id);
+ALTER TABLE identity_verifications ADD COLUMN tenant_id TEXT REFERENCES organizations(id) ON DELETE RESTRICT;
+CREATE INDEX idx_identity_verifications_tenant_id ON identity_verifications(tenant_id);
+
+CREATE TABLE IF NOT EXISTS tenant_backfill_reviews (
+  id TEXT PRIMARY KEY NOT NULL,
+  source_table TEXT NOT NULL CHECK (source_table IN ('clients','intervenants','missions','paiements','disponibilites','evaluations','documents','conflits','journal','business_profiles','pricing_route_estimates','pricing_quotes','wallets','payment_wallet_ledger','copilot_interactions','copilot_action_plans','commercial_prospects','recruitment_candidates','sales_results','finance_workspace_entries','finance_export_log','finance_resolution_cases','promotions','promotion_recommendations','commercial_events','client_value_scores','strategic_alerts','operational_cases','case_actions','copilot_log','activity_journal','commercial_tasks','recruitment_tasks','complaints','accounting_ledger','business_expenses','notification_outbox','compliance_events','support_cases','support_case_events','action_outbox','copilot_briefings','loyalty_events','loyalty_balances','quality_events','b2b_leads','capacity_snapshots','finance_forecasts','mission_security','mission_security_attempts','security_audit','document_security_scans','supra_audit_events','tarifs','trust_verifications','copilot_growth_actions','identity_verifications','payment_transactions','payout_requests','payment_disputes','payment_reconciliation','payment_audit'),
+  source_row_id TEXT NOT NULL,
+  candidate_organization_id TEXT,
+  decision_status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (decision_status IN ('PENDING','APPROVED','REJECTED','NEEDS_EVIDENCE')),
+  evidence_ref TEXT,
+  reviewed_by_user_id TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (candidate_organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (source_table, source_row_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_backfill_reviews_status
+  ON tenant_backfill_reviews(decision_status, source_table, created_at);
+CREATE INDEX IF NOT EXISTS idx_tenant_backfill_reviews_org
+  ON tenant_backfill_reviews(candidate_organization_id, decision_status);
+
+CREATE TABLE IF NOT EXISTS organization_creation_requests (
+  id TEXT PRIMARY KEY NOT NULL,
+  created_by_user_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_fingerprint TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  UNIQUE (created_by_user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_organization_creation_requests_org
+  ON organization_creation_requests(organization_id, created_at);
