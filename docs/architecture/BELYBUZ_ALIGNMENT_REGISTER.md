@@ -233,3 +233,29 @@ L'index `index.html` du candidat #158 se termine proprement par `</body></html>`
 - La PR frontend #160 limite désormais le BFF Organisations à GET (POST -> 405) et vérifie la transmission du 503 backend. SHA `b323829078964b3f479e42a5814e1c5b33164387` : 122/122 tests, build Pages et syntaxe Worker réussis.
 - API PR #969 SHA testé `7a686d3e15a541cf778cd7d697b95f60e2ccc606` : run `49130320882` SUCCESS, 80/80 tests (dont les 4 nouveaux tests organisations) ; run `49130320870` Worker build SUCCESS, syntaxe, lint workflow Preview, config Preview isolée et bundle Wrangler validés sans déploiement.
 - Blocage restant : concevoir et faire approuver le vrai modèle organisations/membres/roles/invitations, les migrations additives, la résolution tenant côté serveur, les contrôles IDOR et les tests runtime d'isolation. Tant que ce travail n'est pas livré, le dashboard authentifié reste sans répertoire d'organisations et les parcours métier tenant restent indisponibles.
+
+
+## 16. Fondation multi-tenant et alignement BFF — état vérifié (13 décembre 2026, 16:05 UTC)
+
+### API — PR #970, SHA testé `2869d7e61cbf16b7b2ff3df6c89e2ac0adc63e9d`
+- PR Draft empilée sur #969, elle-même empilée sur #968 ; aucune fusion.
+- Migration additive `0023_organization_tenant_foundation.sql` : tables `organizations` et `organization_memberships`, clés étrangères vers `users`, rôles bornés (OWNER, ADMIN, MANAGER, MEMBER, FINANCE, READ_ONLY, CLIENT, INTERVENANT, ENTREPRISE), états et index.
+- Création d'organisation réservée au rôle plateforme `gerante`, avec création atomique de l'organisation et de l'adhésion OWNER, clé d'idempotence, validation du nom, du slug et du pays.
+- `GET /api/organizations` renvoie uniquement les adhésions actives de l'utilisateur authentifié.
+- `GET /api/tenant/context` résout le tenant par jointure D1 entre adhésion active et organisation active. L'en-tête `x-belybuz-organization-id` est seulement un sélecteur : il ne confère aucun droit. Un utilisateur multi-organisation doit sélectionner explicitement ; un ID non membre est refusé 403.
+- CI sur le SHA exact : run 49131619888 V7 security SUCCESS, 90/90 tests, 0 échec ; run 49131619839 migration SQL SUCCESS ; test canonique : 24 migrations appliquées depuis une D1 SQLite vide, `foreign_key_check=0`. Run 49131619887 Worker build SUCCESS, syntaxe, lint, configuration Preview isolée et bundle Wrangler validés sans déploiement.
+
+### Frontend — PR #161, SHA testé `8183eeca755916e51f45ad621d2c932bbc1a8d96`
+- PR Draft empilée sur #160, lui-même empilé sur #158 ; aucune fusion.
+- BFF autorise `POST /api/organizations` uniquement après validation same-origin et `GET /api/tenant/context` en lecture seule. Cookie et sélecteur tenant transmis via Service Binding uniquement ; aucun fallback réseau global.
+- UI envoie une clé d'idempotence lors de la création d'organisation et vérifie le contexte tenant serveur avant de charger les données du nouvel espace.
+- Run 49131633355 : structural-smoke et exact-pr-head SUCCESS ; 124/124 tests, 0 échec ; build strict Pages et syntaxe Worker V14 réussis.
+
+### Limites critiques — multi-tenant non encore complet
+- La migration 0023 ne rattache aucune ligne métier existante à une organisation et n'ajoute pas encore `tenant_id` aux tables `clients`, `intervenants`, `missions`, dossiers, réclamations ou données financières.
+- Les handlers historiques clients/intervenants/missions, réclamations, tarification et finance ne sont donc pas encore démontrés comme isolés par tenant. Le contexte tenant est maintenant résolu, mais il n'est pas encore appliqué à tous les handlers métier.
+- Pas encore d'invitations, de gestion de membres/permissions, de journal d'administration tenant complet, de backfill historique, ni d'E2E D1 multi-utilisateurs sur deux organisations.
+- La migration 0023 n'a été exécutée que dans le test SQLite local du CI ; aucune D1 Preview ou Production distante n'a été modifiée.
+
+### Décision
+Le socle d'identité organisationnelle et la sélection tenant sont implémentés et testés au niveau CI. **Le site n'est pas encore déclaré opérationnel de bout en bout** : l'étape P0 suivante est la migration des tables métier avec rattachement contrôlé, filtrage serveur systématique et tests IDOR A↔B sur chaque parcours. Jusqu'à cette clôture, garder les parcours métier tenant non activés, aucun paiement réel et NO-GO Production.
