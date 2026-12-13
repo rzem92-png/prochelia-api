@@ -4,7 +4,7 @@ Status: repository inspection record. This is not a certification, penetration t
 
 ## Executive finding
 
-The latest reviewed pull request is open and remains a draft. The latest inspected commit is `1b942ba448b6a15aa7d78d956289b7ddfa2bc99b`. Three GitHub Actions checks for that exact commit completed successfully:
+The latest reviewed pull request is open and remains a draft. The latest inspected commit is `1f61181743d39c0e8a0d8a6f51ce9ab6f5bcb02a`. Three GitHub Actions checks for that exact commit completed successfully:
 - BELYBUZ deterministic unit tests: success.
 - V7 security regression tests: success.
 - PROCHÉLIA Worker build validation: success; Wrangler bundle validation was dry-run only and did not deploy.
@@ -100,7 +100,7 @@ Added `tests/belybuz-mission-api-write-gate.integration.test.mjs` and included i
 1. the legacy environment flag cannot activate mission writes; and
 2. mission validation remains blocked before D1 is touched.
 
-The first run exposed an incomplete D1 mock in the new test (the schema bootstrap uses unbound `prepare().run()`). The mock was corrected in commit `2ad1d08d5002f4f5fcd638a0599ffac63f3332be`. The corrected commit's CI result has not yet been observed at the time of this addendum. Do not treat this regression as passed until the run is complete and its logs show success.
+The first run exposed an incomplete D1 mock in the new test (the schema bootstrap uses unbound `prepare().run()`). The mock was corrected in commit `2ad1d08d5002f4f5fcd638a0599ffac63f3332be`. The later exact-head BELYBUZ unit/Worker integration run `49111671021` on commit `1f61181743d39c0e8a0d8a6f51ce9ab6f5bcb02a` completed successfully: 61 tests passed, 0 failed. This confirms the regression test passes in that suite; it does not upgrade the underlying mission API to an operational write flow or prove live Preview/Production integration.
 
 ### Integration decision
 
