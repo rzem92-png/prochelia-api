@@ -204,3 +204,13 @@ La correction du helper SHA-256 dans PR #967 et le durcissement de la source d'i
 Le BFF Pages candidat #158 autorise actuellement uniquement un ensemble limité de routes (auth, organisations, clients, intervenants, missions en lecture, readiness, health et NEXUS via binding séparé). Il n'expose pas les routes de paiement, devis ou réclamations. Ce choix doit être conservé tant que l'API correspondante et ses contrôles ne sont pas prouvés côté serveur. Les écritures de mission restent explicitement désactivées côté API (`write_enabled:false`, réponse 503) et la configuration PSP reste désactivée. Les routes backend présentes ne doivent pas être considérées comme prêtes à exposer simplement parce qu'elles existent.
 
 Le frontend #158 reste un prototype candidat de studio adaptatif : ses offres, états de publication et estimations de revenus sont des simulations locales non persistées. Avant activation, il faut définir les contrats API, l'autorisation par ressource/tenant, la persistance, l'idempotence, l'audit et les tests E2E.
+
+
+### Résultat final CI du candidat #968 (13 décembre 2026, 15:35 UTC)
+- SHA exact testé : `e2696e17893bfcab8edaa9c6b3f77b400c4c9b2c`.
+- Run 49128519202 `V7 security regression tests` : SUCCESS ; 76 tests passés, 0 échec, 0 ignoré. Le nouveau test `production rate-limit identity trusts only the Cloudflare edge client-IP header` apparaît comme test réussi.
+- Run 49128519124 `PROCHÉLIA Worker build validation` : SUCCESS ; vérification syntaxique ES modules, lint du workflow Preview, génération de configuration Preview isolée et validation du bundle Wrangler sans déploiement.
+- La PR #968 reste ouverte, Draft, non fusionnée. Le candidat combiné est CI-vert pour ces contrôles ciblés ; aucune validation E2E transactionnelle, migration distante, sauvegarde/restauration ou exploitation Production n'en découle.
+
+### Précision frontend #158 / #159
+L'index `index.html` du candidat #158 se termine proprement par `</body></html>` ; le correctif HTML de #159 n'est donc pas à appliquer aveuglément sur la branche #158. La branche #159 reste un historique séparé et obsolète par rapport au candidat #158 ; conserver #158 comme base de travail et éviter toute fusion isolée de #159.
