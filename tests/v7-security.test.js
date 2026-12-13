@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal, tenantCreateCase, tenantComplaintCreate } from "../src/index.js";
+import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal, tenantCreateCase, tenantComplaintCreate, tenantCaseList, tenantComplaintList } from "../src/index.js";
 import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -446,6 +446,41 @@ function tenantWriteDb(options = {}) {
     }
   };
 }
+
+test("tenant case and complaint lists filter every query by the verified organization", async () => {
+  const calls=[];
+  const DB={
+    prepare(sql) {
+      const call={sql,values:[]};
+      const q={
+        bind(...values){call.values=values;return q;},
+        async all(){
+          calls.push(call);
+          if(sql.includes("sqlite_master"))return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if(sql.includes("FROM organization_memberships"))return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MANAGER"}]};
+          if(sql.includes("FROM operational_cases"))return {results:[{id:"case-a"}]};
+          if(sql.includes("FROM complaints"))return {results:[{id:"complaint-a"}]};
+          throw new Error("Unexpected tenant list query: "+sql);
+        }
+      };
+      return q;
+    }
+  };
+  const headers={"x-belybuz-organization-id":"org-a"};
+  const auth=async()=>({user:{id:"manager",role:"gerante"}});
+  const cases=await tenantCaseList(new Request("https://example.test/api/cases?offset=0",{headers}),{DB},auth);
+  const complaints=await tenantComplaintList(new Request("https://example.test/api/complaints?offset=0",{headers}),{DB},auth);
+  assert.equal(cases.status,200);
+  assert.equal(complaints.status,200);
+  assert.equal((await cases.json()).items[0].id,"case-a");
+  assert.equal((await complaints.json()).items[0].id,"complaint-a");
+  const queries=calls.filter(x=>x.sql.includes("FROM operational_cases")||x.sql.includes("FROM complaints"));
+  assert.equal(queries.length,2);
+  for(const query of queries){
+    assert.match(query.sql,/WHERE tenant_id = \?/);
+    assert.deepEqual(query.values,["org-a",101,0]);
+  }
+});
 
 test("tenant case intake stores tenant_id and never auto-executes a Copilot proposal", async () => {
   const DB = tenantWriteDb();
