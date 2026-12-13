@@ -102,12 +102,13 @@ SELECT 'conflits', d.id, mm.mapping_status, mm.candidate_tenant_id
   FROM conflits d LEFT JOIN mission_map mm ON mm.id=d.mission_id
 UNION ALL
 SELECT 'disponibilites', a.id,
-       CASE WHEN iu.org_count=1 THEN 'UNIQUE_CANDIDATE_REQUIRES_REVIEW'
+       CASE WHEN i.id IS NULL THEN 'ORPHAN_INTERVENANT_REFERENCE'
+            WHEN iu.org_count=1 THEN 'UNIQUE_CANDIDATE_REQUIRES_REVIEW'
             WHEN COALESCE(iu.org_count,0)=0 THEN 'NO_ACTIVE_MEMBERSHIP'
             ELSE 'AMBIGUOUS_MULTIPLE_ORGANIZATIONS' END,
-       CASE WHEN iu.org_count=1 THEN iu.only_org_id ELSE NULL END
+       CASE WHEN i.id IS NOT NULL AND iu.org_count=1 THEN iu.only_org_id ELSE NULL END
   FROM disponibilites a
-  JOIN intervenants i ON i.id=a.intervenant_id
+  LEFT JOIN intervenants i ON i.id=a.intervenant_id
   LEFT JOIN active_user_orgs iu ON iu.user_id=i.user_id
 ORDER BY source_table, record_id;
 
@@ -171,17 +172,28 @@ SELECT 'payment_disputes', d.id,
   FROM payment_disputes d LEFT JOIN mission_map mm ON mm.id=d.mission_id
 UNION ALL
 SELECT 'payment_reconciliation', r.id,
-       CASE WHEN p.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
+       CASE WHEN p.id IS NULL THEN 'ORPHAN_TRANSACTION_REFERENCE'
+            WHEN r.tenant_id IS NOT NULL AND p.tenant_id IS NOT NULL AND r.tenant_id<>p.tenant_id
+              THEN 'RECONCILIATION_TRANSACTION_TENANT_MISMATCH'
+            WHEN r.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
+            WHEN p.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
             ELSE 'AMBIGUOUS_OR_UNMAPPED_FINANCIAL_RECORD' END,
-       p.tenant_id
+       CASE WHEN r.tenant_id IS NOT NULL AND p.tenant_id IS NOT NULL AND r.tenant_id<>p.tenant_id
+              THEN NULL ELSE COALESCE(r.tenant_id,p.tenant_id) END
   FROM payment_reconciliation r
   LEFT JOIN payment_transactions p ON p.id=r.internal_transaction_id
 UNION ALL
 SELECT 'payment_audit', a.id,
-       CASE WHEN p.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
+       CASE WHEN p.id IS NOT NULL AND p.tenant_id IS NOT NULL
+                  AND mm.candidate_tenant_id IS NOT NULL AND p.tenant_id<>mm.candidate_tenant_id
+              THEN 'TRANSACTION_MISSION_TENANT_MISMATCH'
+            WHEN p.id IS NULL AND a.transaction_id IS NOT NULL THEN 'ORPHAN_TRANSACTION_REFERENCE'
+            WHEN p.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
             WHEN mm.candidate_tenant_id IS NOT NULL THEN 'UNIQUE_MISSION_CANDIDATE_REQUIRES_REVIEW'
             ELSE 'AMBIGUOUS_OR_UNMAPPED_FINANCIAL_RECORD' END,
-       COALESCE(p.tenant_id,mm.candidate_tenant_id)
+       CASE WHEN p.id IS NOT NULL AND p.tenant_id IS NOT NULL
+                  AND mm.candidate_tenant_id IS NOT NULL AND p.tenant_id<>mm.candidate_tenant_id
+              THEN NULL ELSE COALESCE(p.tenant_id,mm.candidate_tenant_id) END
   FROM payment_audit a
   LEFT JOIN payment_transactions p ON p.id=a.transaction_id
   LEFT JOIN mission_map mm ON mm.id=a.mission_id
