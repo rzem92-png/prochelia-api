@@ -464,3 +464,47 @@ Any processing of identity documents, biometric data or persistent deduplication
 - H10: all enforcement, access to evidence, appeals, retention and deletion actions are auditable.
 
 These are product-policy and architecture requirements only until the relevant classifiers, moderation services, TRUST queues, identity-provider integration, legal reviews, staffing, tests and operational monitoring are implemented and independently verified. No moderation or identity feature may be represented as active or fail-safe before that evidence exists. Production remains NO-GO until the complete release evidence is approved.
+
+
+## 20. Favorite creators — LIVE presence and availability
+
+### User need
+A signed-in member wants to know whether a creator they follow or have saved as a favorite is currently LIVE, and may want to join that LIVE immediately. This is a first-class discovery and return-to-content journey, not a requirement to send gifts or purchase anything.
+
+### Member experience
+- A dedicated "Mes favoris" area lists followed/saved creators and clearly shows their availability: "En LIVE", "Hors ligne", or "Statut indisponible".
+- Creators who are currently broadcasting appear in a distinct "En LIVE maintenant" group, with a clear "Rejoindre le LIVE" action.
+- Favorite creators who are offline remain visible with their next public scheduled LIVE when the creator has chosen to publish a schedule.
+- A member can choose whether to receive a single start notification when a favorite creator begins a public LIVE, and can disable or pause those alerts at any time.
+- Notification preferences are per creator and channel; no repeated nudges, artificial urgency, streak pressure or unsolicited marketing.
+- A member can unfollow, remove a favorite, mute alerts or block a creator at any time. Favorites and viewing activity are private by default and are not exposed as public endorsement lists.
+- LIVE status must be accurate enough to avoid misleading "live now" labels; show a neutral unavailable state during service degradation or when presence cannot be confirmed.
+
+### Creator control and safety
+- Presence is shared only while the creator has intentionally started a public LIVE and the stream is actually available to viewers.
+- Creators can choose whether their LIVE presence is discoverable to followers/favorites, subject to safety and legal requirements. Do not expose private, draft, scheduled-only or restricted broadcasts as currently LIVE.
+- A creator's blocked users, age restrictions, geographic restrictions, moderation restrictions and event access rules take precedence over a favorite relationship. Favoriting never bypasses access control.
+- Do not expose private location, device status, personal activity or whether the creator is merely online outside a public LIVE.
+- Moderation, safety holds, account suspension, creator privacy settings and stream availability can suppress the presence indicator.
+- No presence or notification feature may encourage stalking, harassment, doxxing or repeated unwanted contact. Provide block/report controls at the profile and LIVE entry points.
+
+### Service and data contract
+- Presence must be derived from authoritative server-side LIVE session state, not from a browser tab, client heartbeat alone or a fabricated local demo.
+- Model a private member-to-creator favorite/follow relation with authorization checks, idempotent add/remove operations and user-controlled notification preferences.
+- Use short-lived presence records with expiry/heartbeat and explicit LIVE lifecycle transitions; handle disconnects, crashed broadcasters, delayed events and provider outages without leaving a creator falsely marked LIVE.
+- Notify followers only after the server confirms the LIVE is publicly joinable and eligible for that member. Deduplicate start events so reconnects do not send repeated notifications.
+- Apply per-user and per-creator notification limits, abuse prevention, consent records, unsubscribe controls and delivery audit.
+- Keep presence queries privacy-safe and rate-limited; never provide an unrestricted endpoint for enumerating all online users.
+- Define retention and deletion for favorites, notification preferences, presence events and delivery records. Do not use favorite lists for unrelated advertising or sensitive profiling.
+
+### Acceptance journeys
+- F01: a member saves a creator; the creator starts a public LIVE; the member sees "En LIVE" in favorites and can join if eligible.
+- F02: a favorite creator ends the LIVE; the status changes to "Hors ligne" after authoritative end/expiry, not indefinitely.
+- F03: the member enables one start alert and receives at most one notification for that LIVE session; reconnects do not duplicate it.
+- F04: the member disables alerts or removes the favorite; subsequent notifications stop.
+- F05: creator privacy settings, member block, age/access restrictions or moderation hold prevent presence disclosure or entry as appropriate.
+- F06: a presence service outage displays "Statut indisponible" rather than a false LIVE or offline claim.
+- F07: an unauthorized user cannot enumerate another member's favorites or infer private online activity.
+- F08: a favorite relationship never creates payment, gift, subscription or purchase pressure.
+
+This section is a product and technical contract, not proof that favorites, LIVE presence, notifications or real-time delivery are implemented. The current adaptive studio preview is local-only; production requires authenticated API routes, durable favorite storage, authoritative LIVE session state, realtime delivery, privacy controls, accessibility, abuse prevention, notification preferences and end-to-end staging tests. Production remains NO-GO until those controls are demonstrated.
