@@ -131,4 +131,76 @@ required = {
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database; {len(TENANT_SCOPED_TABLES)} nullable tenant FKs/indexes verified; foreign_key_check=0.")
+
+
+# Synthetic two-tenant isolation exercise on this disposable in-memory SQLite DB.
+# This is a local SQL/ownership regression test, NOT a live Cloudflare D1 E2E proof.
+users = [
+    ("user-a", "OWNER", "a@example.invalid", "Tenant", "A", "x"),
+    ("user-b", "OWNER", "b@example.invalid", "Tenant", "B", "x"),
+]
+db.executemany(
+    "INSERT INTO users (id, role, email, first_name, last_name, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
+    users,
+)
+db.executemany(
+    """INSERT INTO organizations (id, slug, name, created_by_user_id, creation_key)
+       VALUES (?, ?, ?, ?, ?)""",
+    [
+        ("org-a", "org-a", "Organization A", "user-a", "create-a"),
+        ("org-b", "org-b", "Organization B", "user-b", "create-b"),
+    ],
+)
+db.executemany(
+    """INSERT INTO organization_memberships (id, organization_id, user_id, role, status)
+       VALUES (?, ?, ?, 'OWNER', 'ACTIVE')""",
+    [("membership-a", "org-a", "user-a"), ("membership-b", "org-b", "user-b")],
+)
+db.executemany(
+    "INSERT INTO clients (id, user_id, tenant_id) VALUES (?, ?, ?)",
+    [("client-a", "user-a", "org-a"), ("client-b", "user-b", "org-b")],
+)
+db.execute("INSERT INTO prestations (id, name) VALUES ('service-1', 'Service test')")
+db.executemany(
+    """INSERT INTO missions (id, client_id, prestation_id, start_at, tenant_id)
+       VALUES (?, ?, 'service-1', '2026-12-13T10:00:00Z', ?)""",
+    [("mission-a", "client-a", "org-a"), ("mission-b", "client-b", "org-b")],
+)
+db.executemany(
+    """INSERT INTO payment_transactions
+       (id, idempotency_key, type, status, gross_cents, tenant_id)
+       VALUES (?, ?, 'CHARGE', 'PENDING', 1000, ?)""",
+    [("payment-a", "idem-a", "org-a"), ("payment-b", "idem-b", "org-b")],
+)
+# An old/unassigned record must remain invisible to both tenants.
+db.execute(
+    "INSERT INTO clients (id, user_id, tenant_id) VALUES ('client-unassigned', 'user-a', NULL)"
+)
+
+def tenant_rows(sql, tenant_id, *params):
+    return db.execute(sql, (tenant_id, *params)).fetchall()
+
+assert [row[0] for row in tenant_rows(
+    "SELECT id FROM clients WHERE tenant_id = ? ORDER BY id", "org-a"
+)] == ["client-a"]
+assert [row[0] for row in tenant_rows(
+    "SELECT id FROM clients WHERE tenant_id = ? ORDER BY id", "org-b"
+)] == ["client-b"]
+assert tenant_rows(
+    "SELECT id FROM missions WHERE tenant_id = ? AND id = ?", "org-a", "mission-b"
+) == [], "Tenant A must not read Tenant B mission by direct identifier"
+assert tenant_rows(
+    "SELECT id FROM payment_transactions WHERE tenant_id = ? AND id = ?", "org-a", "payment-b"
+) == [], "Tenant A must not read Tenant B payment by direct identifier"
+changed = db.execute(
+    "UPDATE missions SET status = 'cancelled' WHERE id = ? AND tenant_id = ?",
+    ("mission-b", "org-a"),
+).rowcount
+assert changed == 0, "Tenant A must not mutate Tenant B mission by direct identifier"
+assert db.execute("SELECT status FROM missions WHERE id='mission-b'").fetchone()[0] == "requested"
+assert tenant_rows(
+    "SELECT id FROM clients WHERE tenant_id = ?", "org-a"
+) == [("client-a",)], "Unassigned historical rows must not leak into a tenant"
+assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database; {len(TENANT_SCOPED_TABLES)} nullable tenant FKs/indexes verified; synthetic A/B read/write isolation + foreign_key_check=0.")
