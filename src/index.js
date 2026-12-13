@@ -1635,7 +1635,7 @@ export async function tenantCreateCase(request, env, resolveSession = getSession
   const priority = CASE_PRIORITIES[impact]||10;
   const recommendation = await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
   const id = crypto.randomUUID();
-  const result = await env.DB.prepare(`INSERT INTO operational_cases
+  await env.DB.prepare(`INSERT INTO operational_cases
     (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
     VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
     .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)).run();
