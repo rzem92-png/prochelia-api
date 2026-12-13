@@ -158,3 +158,46 @@ Agent messages, documents and creator-supplied content are untrusted inputs. Too
 This is an architecture contract, not evidence that NEXUS SUPRA or ÉLÉNA currently operates as a connected autonomous directorate. Existing finance/accounting modules must not be reused until dispatcher integration, tenant context, schema lineage, balanced-ledger semantics and migration readiness are proven. No production payments, remote D1/R2 changes, migrations, secrets or deployments are authorized by this document.
 
 Production remains NO-GO until all applicable gates are independently verified and separately approved.
+
+
+## 12. Business resilience — build for failure, recover deliberately
+
+“Business without weaknesses” is treated as a continuous risk-reduction objective, never as a claim of zero risk or guaranteed success. NEXUS SUPRA and ÉLÉNA must jointly challenge the business model before launch and throughout operation.
+
+### Business model and market
+- Validate a real customer/creator problem, willingness to pay, competitor alternatives and measurable differentiation before major spend.
+- Avoid dependence on one revenue source, one creator, one sponsor, one PSP, one cloud provider or one acquisition channel where practical.
+- Test pricing, conversion, retention, creator earnings and support burden with bounded pilots before scaling.
+- Maintain explicit assumptions, evidence quality, owners, review dates and stop/continue thresholds.
+- Never confuse registrations, views, virtual engagement or gross sales with retained users, cleared cash or profit.
+
+### Financial resilience
+- Maintain rolling cash forecasts, downside scenarios, liquidity and restricted-funds visibility.
+- Stress-test low sales, delayed sponsor funds, refund waves, chargebacks, fraud, currency moves, provider outages, AI/media cost spikes and unexpected legal/support costs.
+- Cap exposure by campaign, creator, event, provider and time period; pause automatically when a threshold is breached.
+- Keep creator funds, tax liabilities, refunds, reserves and operating cash distinct in the authoritative accounting model.
+- No single dashboard estimate may authorize spending or payouts; authoritative ledger/provider settlement and approvals control.
+
+### Legal, rights and trust
+- Complete jurisdiction-specific review for consumer terms, creator contracts, privacy, minors, content rights, advertising, tax, payment services and cross-border operations before relevant launch.
+- Require rights/consent clearance for music, film, games, images, performances, recordings and co-created content.
+- Provide transparent terms, clear cancellation/refund routes, complaint handling, appeals and accessible user controls.
+- Treat moderation, age-related safeguards, fraud prevention and safety incidents as operational systems with accountable human escalation, not as AI promises.
+
+### Technical and operational resilience
+- Design for least privilege, tenant isolation, secure sessions, secrets management, encryption, rate limits, abuse controls, audit trails and tested recovery.
+- Separate live media delivery from chat/signaling and financial settlement; define service dependencies and safe degraded modes.
+- Test backup restoration, incident response, provider failover, data export, disaster recovery, load, soak and cost ceilings before scaling.
+- Define service objectives, monitoring, on-call ownership, incident severity, communication and post-incident corrective actions.
+- Preserve manual controls and safe shutdown paths if AI, network, payment, moderation or media services fail.
+
+### Joint ÉLÉNA / NEXUS challenge review
+For every material launch or change:
+1. ÉLÉNA documents the user value, creator workflow, accessibility, trust impact and adoption evidence.
+2. NEXUS challenges the price, unit economics, cash timing, downside exposure, cost-to-serve and founder capital risk.
+3. Security, legal, operations and product owners review their respective risks.
+4. The proposal receives GO, CONDITIONAL GO with named controls, or NO-GO.
+5. A bounded pilot measures creator net outcomes, user value, reliability, safety, support load and contribution margin.
+6. Scale only after evidence meets pre-agreed thresholds; otherwise revise, pause or retire the feature.
+
+No checklist can make a business literally flawless. The required standard is that weaknesses are actively sought, measurable, owned, mitigated, monitored and recoverable — and that unresolved critical risks block launch.
