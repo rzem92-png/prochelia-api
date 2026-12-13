@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/provision-preview-r2-eu.yml", import.meta.url), "utf8");
+const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 
 test("R2 provisioning is manually gated to its dedicated branch and exact Preview-only confirmation", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -11,12 +12,18 @@ test("R2 provisioning is manually gated to its dedicated branch and exact Previe
   assert.match(workflow, /permissions:\s*\n\s+contents:\s+read/);
 });
 
-test("R2 provisioning creates a new bucket with explicit EU jurisdiction and verifies Cloudflare response", () => {
-  assert.match(workflow, /prochelia-preview-backups-eu-locked/);
-  assert.match(workflow, /r2 bucket create "\$BUCKET" --jurisdiction eu(?! --location)/);
+test("R2 provisioning and generated Preview Worker use only the canonical BELYBUZ EU bucket", () => {
+  for (const source of [workflow, generator]) {
+    assert.match(source, /belybuz-preview-backups-eu/);
+    assert.doesNotMatch(source, /prochelia-preview-backups-eu-v2/);
+    assert.doesNotMatch(source, /prochelia-preview-backups-eu-locked/);
+  }
+  assert.match(generator, /binding: "BACKUP_BUCKET"/);
+  assert.match(generator, /jurisdiction: "eu"/);
+  assert.match(workflow, /r2 bucket create "\$BUCKET" --jurisdiction eu/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
-  assert.match(workflow, /The dedicated EU bucket already exists/);
+  assert.match(workflow, /The canonical BELYBUZ EU bucket already exists/);
 });
 
 test("R2 provisioning never deploys, migrates, or changes Production", () => {
