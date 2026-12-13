@@ -91,3 +91,14 @@ if (url.pathname.startsWith('/api/v7/')) {
 This means the dispatcher attempts session resolution, but deliberately converts any resolver error into `null` and still invokes the V7 handler. Consequently, the public helper routes listed above are reachable without a valid session unless another upstream guard, not established by this call-site, blocks them. The two locally authenticated routes must reject null auth themselves, as they currently do.
 
 This confirms the review's concern: **session lookup is not equivalent to route authentication**. The safe fix is not to blindly require authentication on every V7 helper (some may be intentionally public), but to classify each route, enforce an explicit policy, bound and rate-limit public validators, and test unauthenticated requests through the real Worker entry point. Do not silently convert resolver failures to public access for routes intended to be private.
+
+
+## Remediation increment — generic V7 500 response
+
+On 2026-12-13, the V7 handler catch block was changed to return the stable code `INTERNAL_SERVER_ERROR` instead of reflecting `error.message` to the caller. A regression test was added to `tests/v7-security.test.js` using malformed JSON and asserting that parser details are not disclosed.
+
+Commits:
+- `686bb182b78738382dd545dc1eb615d96ddae2ba` — runtime response hardening.
+- `e852b1ed774449dd5c77557c2c0f4a17c5f968e8` — regression test.
+
+Validation status: the exact latest PR head has no associated GitHub Actions pull-request run yet. Treat this as an implemented source change with an unverified test until CI executes. This change does not resolve the public-route policy, rate limiting, body-size limits, tenant membership or dispatcher-level integration gaps.
