@@ -111,3 +111,64 @@ Continuous operation means durable mission intake, queueing, retries, status tra
 This document defines the target operating model. It does not establish that NEXUS SUPRA or ÉLÉNA currently run as connected autonomous agents, that all external accounts are connected, or that H24/7 execution is operational. Those capabilities require implemented runtime, authenticated tenant/workspace resolution, tool adapters, durable orchestration, scoped grants, audit, monitoring, integration tests and staged acceptance.
 
 Production remains NO-GO until the relevant technical, security, legal, economic and operational release gates have been independently demonstrated and explicitly approved.
+
+
+## 10. Originality, intellectual property and zero-plagiarism standard
+
+BELYBUZ must be conceived, designed, written and implemented as an original product from end to end. The objective is not to reproduce another platform's identity or trade dress. The product may learn from general market needs and publicly observable product categories, but must not copy protected expression or distinctive implementation.
+
+Mandatory rules:
+- No copying of competitor source code, proprietary designs, screens, animations, text, icons, brand assets, sounds, creator formats, recommendation logic, ranking formulas, private APIs or confidential documentation.
+- No tracing or near-duplicate reproduction of a competitor's distinctive screen composition, visual identity, naming, onboarding, LIVE overlays, gift effects, shop presentation or monetization mechanics.
+- No use of third-party trademarks, logos, music, images, videos, likenesses, datasets, models or other protected assets without a documented legal basis and required licence/consent.
+- Every original BELYBUZ feature must have its own product brief, user problem, interaction design, visual language, technical specification and acceptance tests.
+- Maintain provenance for design references, code dependencies, datasets, media assets, AI model providers and generated content. Record licences, attribution obligations, usage scope, expiry and restrictions.
+- Run dependency and licence scans; review copied snippets and generated code for licence, security and provenance concerns before merge.
+- Use clean-room implementation where a feature is inspired by general functionality: document the abstract user need, then design a distinct BELYBUZ solution without copying competitor expression or confidential material.
+- Keep a dated originality register for major features, including author, design rationale, source references, asset provenance and reviewer sign-off.
+- Escalate similarity concerns to RIGHTS and LEGAL. Block publication when ownership, licence or consent is unclear.
+- AI-generated work is not automatically original, exclusive or free of third-party rights. Review outputs and training/data provenance where relevant.
+- Never claim "zero plagiarism" as a legally guaranteed fact without a defined audit. The operational target is zero intentional copying, documented provenance, systematic similarity/IP review and prompt remediation of credible claims.
+
+## 11. Real, sustainable earning opportunities for creators and BELYBUZ
+
+BELYBUZ must create genuine economic value for both creators/intervenants and the platform. "Real income" means traceable revenue from a real buyer, subscriber, advertiser, sponsor or licensed commercial partner—not simulated balances, inflated engagement, gifts with unclear value or unfunded promises.
+
+Creator revenue pathways may include, when each is legally cleared and technically operational:
+- Direct sales of physical or digital products and services.
+- Ticketed performances, classes, workshops and events.
+- Paid replays, catalogues and licensed content.
+- Memberships and subscriptions with clear recurring terms.
+- Sponsorships and brand campaigns with disclosed deliverables.
+- Advertising revenue share where inventory, measurement and advertiser settlement are verified.
+- Courses, training, commissions and creator services.
+- Preorders and reservations with explicit delivery, cancellation and refund conditions.
+- Rights/licensing revenue where ownership and licence scope are verified.
+
+Platform revenue may include transparent transaction/service fees, subscription plans, advertising services, sponsorship services, ticketing/commerce fees and optional creator tools. Every fee and revenue share must be disclosed before commitment.
+
+Required financial controls:
+- Distinguish gross order value, collected cash, restricted/refundable funds, taxes, PSP fees, reserves, refunds, chargebacks, creator payable balance and BELYBUZ net revenue.
+- Creator balances must derive from verified ledger events and cleared funds; a UI estimate is not a payable balance.
+- Reconcile PSP settlement, orders, refunds, chargebacks and creator ledger independently.
+- Publish payout eligibility, timing, thresholds, fees, reserves and dispute handling in clear terms.
+- No fake earnings, guaranteed income, artificial scarcity, undisclosed fees, misleading rankings or pressure to stream excessively.
+- Compare creator outcomes against alternatives using actual net earnings and effective effort under comparable conditions; do not claim superior earnings without evidence.
+- Model low-sales, cancellation, refund, fraud, chargeback, sponsor default, provider outage and cost-spike scenarios before launch.
+- A commercial feature must show positive contribution economics or be a finite, pre-funded and explicitly approved pilot with a stop-loss. The founder must never be required to advance personal funds.
+- If funds are not verified or obligations cannot be met, NEXUS SUPRA must return NO_GO and the offer must not be published or scaled.
+
+## 12. New mandatory acceptance gates
+
+Before a major feature is released:
+1. Originality/IP provenance record completed and reviewed by RIGHTS/LEGAL.
+2. Third-party asset, code, model and data licences documented.
+3. No unresolved high-confidence copying or ownership concern.
+4. Creator and platform revenue model independently calculated and reconciled in sandbox.
+5. Creator net earnings and effective effort transparently displayed.
+6. No unfunded creator, buyer, sponsor, prize or supplier obligation.
+7. Refund, dispute, cancellation, chargeback and provider-failure paths tested.
+8. User demand and quality outcomes measured after a controlled release.
+9. Independent audit evidence attached to the release record.
+
+Failure of an applicable gate means pause, redesign or NO_GO. These controls apply across frontend, backend, media, AI agents, marketing, documentation and all future BELYBUZ experiences.
