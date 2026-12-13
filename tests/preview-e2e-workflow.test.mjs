@@ -14,7 +14,7 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
 
 test("Preview E2E pins its own D1, Worker and Pages deployment", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /PAGES_DEPLOYMENT_ID: 6dcf993a-4880-4417-a684-f9247e42debf/);
+  assert.match(workflow, /PAGES_DEPLOYMENT_ID: 6dcf993a-4b84-47f2-918a-3c8b6cdde0da/);
   assert.match(workflow, /PAGES_PREVIEW_URL: https:\/\/6dcf993a\.prochelia\.pages\.dev/);
   assert.match(workflow, /prochelia-api-preview/);
   assert.match(workflow, /60e6ce442a6b75423618f782f8fc3535355feb5a/);
