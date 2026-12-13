@@ -1930,7 +1930,7 @@ async function handleConsolidated(request, env) {
   if(url.pathname==='/api/metiers' && request.method==='GET') return metiers(request,env);
   if(url.pathname==='/api/metiers/suggest' && request.method==='POST') return suggestMetier(request,env);
   if(url.pathname==='/api/pricing/quote' && request.method==='POST') return pricingQuote(request,env);
-  if(url.pathname==='/api/finance/summary' && request.method==='GET') return financeSummary(request,env);
+  if(url.pathname==='/api/finance/summary' && request.method==='GET') return tenantFinanceSummary(request,env);
   if(url.pathname==='/api/complaints' && request.method==='POST') return complaintCreate(request,env);
   if(url.pathname==='/api/settings/phase' && request.method==='POST') return setPhase(request,env);
   return handleBase(request,env);
@@ -3130,6 +3130,59 @@ function financeSummaryFromRows(rows,user) {
   };
 }
 
+async function tenantFinanceRows(env, tenantId) {
+  const [paymentRows, ledgerRows, payoutRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
+              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
+              provider_payment_id,provider_payout_id,reason,created_at,updated_at
+         FROM payment_transactions WHERE tenant_id = ?
+        ORDER BY created_at DESC LIMIT 5000`
+    ).bind(tenantId).all(),
+    env.DB.prepare(
+      `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries WHERE tenant_id = ?
+        ORDER BY created_at DESC LIMIT 5000`
+    ).bind(tenantId).all(),
+    env.DB.prepare(
+      `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
+         FROM payout_requests WHERE tenant_id = ?
+        ORDER BY requested_at DESC LIMIT 5000`
+    ).bind(tenantId).all()
+  ]);
+  return {payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[]};
+}
+
+async function tenantFinanceDashboard(request, env) {
+  const auth = await getSessionUser(request,env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  const context = await resolveTenantContext(request,env,auth);
+  if (!context.ok) return context.response;
+  if (!['OWNER','ADMIN','MANAGER','FINANCE'].includes(context.tenant.role)) {
+    return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+  }
+  if (!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  try {
+    const rows = await tenantFinanceRows(env,context.tenant.id);
+    const summary = financeSummaryFromRows(rows,auth.user);
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,workspace:{
+      owner:{id:auth.user.id,role:context.tenant.role,email:auth.user.email},
+      summary,payments:rows.payments,payouts:rows.payouts,ledger:rows.ledger,
+      exports:['CSV','JSON','HTML/PDF'],
+      support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
+    }});
+  } catch {
+    return json({ok:false,error:'TENANT_FINANCE_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
+  }
+}
+
+async function tenantFinanceSummary(request, env) {
+  const response = await tenantFinanceDashboard(request,env);
+  if (!response.ok) return response;
+  const payload = await response.json();
+  return json({ok:true,version:VERSION,tenant_id:payload.tenant_id,finance:payload.workspace.summary});
+}
+
 function financeProblemSolution(issueType) {
   const k=String(issueType||'').toUpperCase();
   const map={
@@ -3238,7 +3291,7 @@ async function financeProblemResolve(request,env) {
 
 async function handleFinanceWorkspace(request,env) {
   const u=new URL(request.url);
-  if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return financeDashboard(request,env);
+  if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return tenantFinanceDashboard(request,env);
   if(u.pathname==='/api/finance/export'&&request.method==='GET')return financeExport(request,env);
   if(u.pathname==='/api/finance/entry'&&request.method==='POST')return financeEntryCreate(request,env);
   if(u.pathname==='/api/finance/problem'&&request.method==='POST')return financeProblemCreate(request,env);
@@ -3786,6 +3839,9 @@ handle = async function(request,env){
        (new RegExp("^/api/missions/[A-Za-z0-9_-]{1,128}$").test(preflightPath) &&
         preflightPath !== '/api/missions/schema' &&
         preflightPath !== '/api/missions/validate'));
+    const tenantScopedFinanceRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/finance/summary' || preflightPath === '/api/finance/dashboard');
     const tenantBusinessPrefixes = [
       '/api/ops','/api/journal','/api/cases','/api/pricing','/api/finance',
       '/api/complaints','/api/strategic','/api/copilot','/api/clients/',
