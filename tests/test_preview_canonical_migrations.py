@@ -47,6 +47,10 @@ for name in EXPECTED:
 
 TENANT_SCOPED_TABLES = [
     "clients", "intervenants", "missions", "paiements", "disponibilites",
+    "tarifs",
+    "trust_verifications",
+    "copilot_growth_actions",
+    "identity_verifications",
     "evaluations", "documents", "conflits", "journal", "business_profiles",
     "pricing_route_estimates", "pricing_quotes", "wallets", "payment_wallet_ledger",
     "copilot_interactions", "copilot_action_plans", "commercial_prospects",
@@ -119,6 +123,7 @@ assert not violations, f"Canonical migration chain creates foreign-key violation
 
 tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 required = {
+    "tenant_backfill_reviews", "organization_creation_requests",
     "users", "sessions", "clients", "intervenants", "missions",
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
