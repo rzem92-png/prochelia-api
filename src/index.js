@@ -1670,13 +1670,16 @@ export async function tenantCreateCase(request, env, resolveSession = getSession
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
   const body = await readJson(request) || {};
-  const caseType = clean(body.case_type);
+  const caseType = clean(body.case_type).toLowerCase();
   if (!caseType) return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
+  if (!/^[a-z0-9_]{2,64}$/.test(caseType)) return json({ok:false,error:'INVALID_CASE_TYPE',version:VERSION},400);
+  const impact = String(body.impact_level||'LOW').toUpperCase();
+  if (!Object.hasOwn(CASE_PRIORITIES,impact)) return json({ok:false,error:'INVALID_IMPACT_LEVEL',version:VERSION},400);
+  if (String(body.description||'').length > 4000) return json({ok:false,error:'DESCRIPTION_TOO_LONG',version:VERSION},400);
   const refs = await validateTenantReferences(env,context.tenant.id,body);
   if (!refs.ok) return json({ok:false,error:refs.unsupported?'TENANT_REFERENCE_TYPE_UNSUPPORTED':'TENANT_REFERENCE_NOT_FOUND',field:refs.field,version:VERSION},refs.unsupported?400:404);
   const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
-  const impact = String(body.impact_level||'LOW').toUpperCase();
-  const priority = CASE_PRIORITIES[impact]||10;
+  const priority = CASE_PRIORITIES[impact];
   const recommendation = await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
   const id = crypto.randomUUID();
   try {
@@ -1699,26 +1702,30 @@ export async function tenantComplaintCreate(request, env, resolveSession = getSe
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
   const body = await readJson(request) || {};
-  if (!body.category) return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  const category = clean(body.category).toLowerCase();
+  if (!category) return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  if (!/^[a-z0-9_]{2,64}$/.test(category)) return json({ok:false,error:'INVALID_COMPLAINT_CATEGORY',version:VERSION},400);
+  const severity = String(body.severity||'LOW').toUpperCase();
+  if (!Object.hasOwn(CASE_PRIORITIES,severity)) return json({ok:false,error:'INVALID_SEVERITY',version:VERSION},400);
+  if (String(body.description||'').length > 4000) return json({ok:false,error:'DESCRIPTION_TOO_LONG',version:VERSION},400);
   const refs = await validateTenantReferences(env,context.tenant.id,body);
   if (!refs.ok) return json({ok:false,error:refs.unsupported?'TENANT_REFERENCE_TYPE_UNSUPPORTED':'TENANT_REFERENCE_NOT_FOUND',field:refs.field,version:VERSION},refs.unsupported?400:404);
-  const caseType = SIMPLE_CASES.has(body.category)?body.category:'reclamation_client';
+  const caseType = SIMPLE_CASES.has(category)?category:'reclamation_client';
   const recommendation = await copilotRecommend(env,{
-    caseType,impact:String(body.severity||'LOW').toUpperCase(),
+    caseType,impact:severity,
     phase:String(await getSetting(env,'project_phase','TEST')).toUpperCase(),
     context:{complaint_category:body.category}
   });
   const complaintId = crypto.randomUUID();
   const caseId = crypto.randomUUID();
-  const severity = String(body.severity||'LOW').toUpperCase();
   const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
-  const priority = CASE_PRIORITIES[severity]||10;
+  const priority = CASE_PRIORITIES[severity];
   try {
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO complaints
         (id,tenant_id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id)
         VALUES(?,?,?,?,?,?,?,?,?,?)`)
-        .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.company_id)||null,clean(body.mission_id)||null,body.category,severity,clean(body.description)||null,caseId),
+        .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.company_id)||null,clean(body.mission_id)||null,category,severity,clean(body.description)||null,caseId),
       env.DB.prepare(`INSERT INTO operational_cases
         (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
         VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
