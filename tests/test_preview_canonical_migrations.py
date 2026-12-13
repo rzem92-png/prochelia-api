@@ -92,6 +92,63 @@ for keyword in ("INSERT", "UPDATE", "DELETE", "REPLACE", "ALTER", "DROP", "CREAT
     )
 db.executescript(audit_sql)
 
+# Existing Preview compatibility exercise: this mirrors the already-applied
+# 0023 schema (display_name, lowercase status, MANAGER/PROVIDER roles), then
+# applies only the pending 0024/0025 migrations. Fictitious accounts use .invalid
+# emails and non-authenticatable test hashes; no credentials or real payments.
+preview_upgrade_db = sqlite3.connect(":memory:")
+preview_upgrade_db.execute("PRAGMA foreign_keys = ON")
+for name in EXPECTED[:23]:
+    preview_upgrade_db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+preview_upgrade_db.executescript((MIGRATIONS / "0023_organization_membership_foundation.sql").read_text(encoding="utf-8"))
+preview_upgrade_db.executemany(
+    """INSERT INTO users (id, role, email, first_name, last_name, password_hash)
+       VALUES (?, ?, ?, ?, ?, ?)""",
+    [
+        ("test-manager-001", "gerante", "gerante.belybuz@example.invalid", "Demo", "Gerante", "TEST_ONLY_NOT_AUTHENTICATABLE"),
+        ("test-provider-001", "intervenant", "intervenant.belybuz@example.invalid", "Demo", "Intervenant", "TEST_ONLY_NOT_AUTHENTICATABLE"),
+        ("test-manager-b", "gerante", "gerante-b@example.invalid", "Other", "Gerante", "TEST_ONLY_NOT_AUTHENTICATABLE"),
+    ],
+)
+preview_upgrade_db.executemany(
+    """INSERT INTO organizations (id, display_name, country_code, status, created_by_user_id)
+       VALUES (?, ?, 'FR', 'active', ?)""",
+    [
+        ("test-org-a", "BELYBUZ Démo A", "test-manager-001"),
+        ("test-org-b", "BELYBUZ Démo B", "test-manager-b"),
+    ],
+)
+preview_upgrade_db.executemany(
+    """INSERT INTO organization_memberships
+       (id, organization_id, user_id, role, status, invited_by_user_id, activated_at)
+       VALUES (?, ?, ?, ?, 'active', ?, CURRENT_TIMESTAMP)""",
+    [
+        ("test-membership-manager", "test-org-a", "test-manager-001", "MANAGER", "test-manager-001"),
+        ("test-membership-provider", "test-org-a", "test-provider-001", "PROVIDER", "test-manager-001"),
+        ("test-membership-manager-b", "test-org-b", "test-manager-b", "MANAGER", "test-manager-b"),
+    ],
+)
+for name in EXPECTED[24:]:
+    preview_upgrade_db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+
+def active_orgs_for(user_id):
+    return preview_upgrade_db.execute(
+        """SELECT o.id, m.role FROM organization_memberships m
+           JOIN organizations o ON o.id = m.organization_id
+           WHERE m.user_id = ? AND UPPER(m.status) = 'ACTIVE'
+             AND UPPER(o.status) = 'ACTIVE' ORDER BY o.id""",
+        (user_id,),
+    ).fetchall()
+
+assert active_orgs_for("test-manager-001") == [("test-org-a", "MANAGER")]
+assert active_orgs_for("test-provider-001") == [("test-org-a", "PROVIDER")]
+assert active_orgs_for("test-manager-b") == [("test-org-b", "MANAGER")]
+assert preview_upgrade_db.execute(
+    "SELECT id FROM organizations WHERE id='test-org-b' AND created_by_user_id='test-manager-001'"
+).fetchall() == [], "Demo manager A must not claim organization B."
+assert not preview_upgrade_db.execute("PRAGMA foreign_key_check").fetchall()
+assert preview_upgrade_db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
 # Upgrade compatibility: the runtime payment schema may pre-exist the canonical
 # tenant migration on an older Preview database. Verify 0025 adds the columns
 # rather than assuming all payment tables were newly created by this chain.
