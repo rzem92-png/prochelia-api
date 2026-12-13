@@ -298,8 +298,8 @@ test("tenant finance dashboard scopes payments, ledger and payouts to the verifi
   assert.equal(body.workspace.payments[0].id,"tx-a");
   assert.equal(body.workspace.payouts[0].id,"payout-a");
   assert.equal(body.workspace.summary.transactions,1);
-  assert.equal(body.workspace.data_scope.completeness,"SCOPED");
-  assert.deepEqual(body.workspace.data_scope.historical_unassigned_counts,{payment_transactions:0,finance_workspace_entries:0,payout_requests:0});
+  assert.equal(body.workspace.data_scope.completeness,"TENANT_SCOPED_ROWS_ONLY");
+  assert.equal(body.workspace.data_scope.legacy_unassigned_included,false);
   const scoped = calls.filter(x=>!x.sql.includes("COUNT(*)") && (x.sql.includes("FROM payment_transactions") || x.sql.includes("FROM finance_workspace_entries") || x.sql.includes("FROM payout_requests")));
   assert.equal(scoped.length,3);
   for (const query of scoped) {
