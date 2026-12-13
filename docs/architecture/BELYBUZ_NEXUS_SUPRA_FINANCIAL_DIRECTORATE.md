@@ -252,3 +252,49 @@ Neither half may be pursued by sacrificing the other.
 5. actual outcomes versus forecast, with corrective actions.
 
 This double commitment is a mandatory design and release gate for every relevant BELYBUZ business line, campaign, event, LIVE monetization path and creator programme. It is an objective to be demonstrated with evidence, not a guarantee of individual income or perpetual company profit.
+
+
+## 15. Autonomous agent company — complete operating model (24/7 target)
+
+BELYBUZ is designed as a real agent-operated company, not as two isolated chat assistants. The target operating cadence is 7 days a week, 24 hours a day, through coordinated specialist agents, durable work queues, monitoring, handovers, audit records and human escalation. This is a target architecture; it is not evidence that these agents or an on-call service are currently deployed.
+
+### Executive command and coordination
+- **NEXUS SUPRA — General Directorate & Chief Orchestrator:** maintains the company-wide priorities, coordinates specialist agents, arbitrates cross-domain trade-offs, tracks risks and blockers, convenes GO / CONDITIONAL GO / NO-GO reviews, and reports to the founder. It must not bypass domain controls or human reserved powers.
+- **NEXUS FINANCE — Financial Analysis Specialist:** builds and challenges budgets, cash-flow forecasts, unit economics, pricing, margins, liquidity, creator net outcomes, cost-to-serve, funding verification and downside scenarios. It supplies evidence and recommendations to NEXUS SUPRA; authoritative financial records remain deterministic ledger/provider data.
+- **ÉLÉNA — Creator, Product Experience & Trust Directorate:** owns creator outcomes, creator workflows, creation assistance, audience and partnership strategy, discovery quality, LIVE experience, moderation triage, abuse/minor-safety escalation, fraud signals and user feedback. ÉLÉNA coordinates specialist reviews and reports material risks to NEXUS SUPRA.
+
+### Specialist NEXUS teams
+These are distinct accountable workstreams under the coordinated operating model. They may be implemented as separate agents, supervised agent groups or human/agent hybrid teams; do not imply that a named autonomous service exists until deployed and tested.
+
+1. **NEXUS ENGINEERING / ARCHITECTURE** — system design, frontend/backend implementation, API contracts, integrations, data models, migrations planning, technical debt and architecture decisions.
+2. **NEXUS QA / RELEASE** — test strategy, regression, end-to-end acceptance, accessibility checks, exact-commit CI evidence, release checklists, rollback readiness and defect triage.
+3. **NEXUS CYBERSECURITY / DEFENCE** — threat modelling, secure coding, identity and tenant isolation, vulnerability/dependency review, secrets hygiene, abuse resistance, incident detection and containment recommendations.
+4. **NEXUS SRE / INFRASTRUCTURE** — Cloudflare/runtime operations, capacity, observability, backup/restore, disaster recovery, service health, cost attribution, provider outages and continuity.
+5. **NEXUS LEGAL / COMPLIANCE & RIGHTS** — jurisdictional issue spotting, privacy, consumer/platform duties, minors, IP/licensing, contracts, advertising and regulatory change monitoring. It prepares evidence and questions for qualified counsel; it never presents an AI conclusion as legal advice or signs commitments.
+6. **NEXUS TRUST / SAFETY OPERATIONS** — works with ÉLÉNA on reports, abuse/fraud signals, appeals, escalation queues, policy consistency and user protection. Severe or permanent sanctions remain subject to accountable human review.
+7. **NEXUS GROWTH / MARKET INTELLIGENCE** — market and competitor research, creator acquisition, partnerships, positioning, experiments and measured growth proposals. No deceptive claims, undisclosed sponsorship or manipulation.
+8. **NEXUS DATA / INTELLIGENCE** — event taxonomy, data quality, lineage, analytics, anomaly detection, forecasting inputs, privacy-preserving metrics and evidence dashboards.
+9. **NEXUS OPERATIONS / CUSTOMER SUCCESS** — support workflows, incident communications, onboarding, knowledge base, partner coordination and service-level reporting.
+10. **NEXUS LOCALIZATION / ACCESSIBILITY** — localization, right-to-left support, captions/translation quality, inclusive design and accessibility validation.
+
+### Continuous operating loop
+- Intake: every task enters a durable queue with source, owner, priority, scope, deadline, dependencies and sensitivity.
+- Triage: ÉLÉNA identifies creator/user impact; NEXUS SUPRA assigns coordination; specialists assess their domains.
+- Plan: produce a bounded plan, acceptance criteria, risk register, cost estimate and rollback/stop condition.
+- Execute: agents act only through allowlisted tools and least-privilege service identities; changes are isolated, idempotent and attributable.
+- Verify: QA and the relevant domain specialist independently test the result against authoritative state and exact commit/environment.
+- Review: NEXUS FINANCE challenges economics; cybersecurity, legal/rights, Trust and operations sign off where relevant.
+- Decide: NEXUS SUPRA records GO / CONDITIONAL GO / NO-GO with evidence. Human approval remains mandatory for reserved decisions.
+- Handover: every shift/window records completed work, open incidents, pending approvals, risks, next actions and evidence links. No task is considered complete merely because an agent says it is.
+- Learn: post-incident and post-release reviews update controls, tests and documentation; no silent policy or production change.
+
+### 24/7 reliability, safeguards and human authority
+- The 24/7 target requires monitored workers, queue retry/dead-letter handling, idempotency, rate and budget limits, health checks, audit logs, alert routing, backup operators and tested recovery. If these are unavailable, agents must report degraded coverage rather than claim continuous service.
+- AI agents do not supervise themselves as the sole control. Independent policy checks, deterministic validators and human escalation are required.
+- Agents may research, analyze, draft, code in isolated branches, test, prepare pull requests, monitor approved signals and perform reversible scoped actions where explicitly authorized.
+- Human approval is required for production deployment, production data changes, migrations, secrets/infrastructure changes, money movement, refunds, payout changes, binding contracts, legal commitments, severe sanctions, sensitive-data access and policy overrides.
+- No agent may make the founder personally finance operations, bypass the no-advance rule, conceal a risk, fabricate a test result or mark an unverified task complete.
+- Emergency stop: a human owner can suspend an agent, tool, queue, integration or workflow; preserve audit evidence; and revert through a tested rollback process.
+
+### Current implementation truth
+The above is the agreed organizational target and responsibility map. The repositories currently contain architecture contracts and prototypes, not proof of a deployed autonomous company, independent 24/7 coverage, or production-ready agent fleet. Each workstream must be implemented and evidenced separately before being described as operational.
