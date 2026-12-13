@@ -136,3 +136,25 @@ Un statut CI SUCCESS n'est pas une preuve de disponibilité, de migration distan
 Ce registre n'autorise ni merge, ni déploiement, ni migration distante, ni changement de secret, ni activation PSP Live, ni paiement/versement/remboursement réel, ni modification/suppression de données Production. Le NO-GO Production reste en vigueur jusqu'à la clôture vérifiée de chaque gate et approbation humaine explicite.
 
 **Définition de terminé :** chaque parcours annoncé est relié à un endpoint réel et autorisé ; chaque mutation est persistée, idempotente et auditée ; les accès croisés échouent ; les tests E2E passent sur les environnements isolés ; la sauvegarde se restaure ; les contrôles financiers et humains sont démontrés ; le déploiement Production est documenté, réversible et formellement autorisé.
+
+
+## 11. Audit complémentaire des handlers API (13 décembre 2026)
+
+Relecture ciblée de `src/index.js` sur `main` (SHA `44ec4433872be809174601416d86fd2a566f5270`) après création du registre :
+
+### P0 — liaison des réclamations à l'acteur et aux ressources
+Le handler `complaintCreate` vérifie un rôle global (`gerante`, `client`, `entreprise`) puis consomme directement `client_id`, `company_id` et `mission_id` fournis dans le JSON. Dans le handler consulté, aucune vérification explicite ne relie ces identifiants à l'utilisateur authentifié, à son organisation ou à sa participation à la mission avant insertion dans `complaints`. Il faut donc conserver cette route en NO-GO pour les rôles non gestionnaires jusqu'à l'ajout d'une autorisation ressource/tenant côté serveur et de tests IDOR (client A tentant de signaler la mission de B, société A vers société B, identifiants inexistants ou croisés). Un contrôle de rôle seul ne suffit pas.
+
+### P1 — devis persistés et données tarifaires fournies par le client
+Le handler `pricingQuote` est accessible aux rôles globaux autorisés et persiste un devis. Plusieurs paramètres du calcul proviennent du corps de requête (phase, base, distance, client_type, remises, coûts PSP, plafond et paramètres de marge), avec certaines politiques chargées depuis D1. Avant de traiter ce devis comme engagement commercial, il faut définir les champs exclusivement serveur, contrôler les bornes/unités/devise, fixer la source de vérité des politiques, journaliser les hypothèses et tester les tentatives de manipulation. Le devis n'est pas une transaction ni une preuve de prix accepté.
+
+### P1 — lecture finance agrégée
+Le handler `financeSummary` exige le rôle global `gerante` et agrège plusieurs tables financières sans filtre tenant visible dans la requête examinée. Tant que le modèle organisationnel et les habilitations finance multi-tenant ne sont pas actifs, cette route doit rester strictement réservée à un opérateur global explicitement autorisé ; ne pas la réutiliser pour un espace entreprise ou intervenant.
+
+### Garde-fous confirmés
+- `POST /api/missions` renvoie un refus fail-closed (`MISSION_API_NOT_ACTIVATED` ou `WRITE_GATE_NOT_ACTIVATED`) et `write_enabled:false` sur le code main consulté.
+- `POST /api/missions/validate` refuse avec `AUTHENTICATED_VALIDATION_REQUIRED` ; ce refus ne remplace pas l'autorisation ressource qui devra exister dans la future implémentation.
+- `paymentsConfigured()` reste désactivé tant qu'un adaptateur PSP complet n'est pas implémenté et vérifié.
+- Le test de migration canonical vérifie 23 fichiers Preview appliqués sur une base SQLite vide et `foreign_key_check=0`. Il ne vérifie pas la migration d'une copie du schéma Production historique de 37 tables.
+
+Ces constats sont des revues statiques de handlers et de tests. Ils ne constituent pas une exploitation en runtime, un test d'intrusion, ni une preuve que les routes sont publiquement joignables. Les corrections doivent être apportées dans des branches isolées, avec tests d'autorisation avant toute activation.
