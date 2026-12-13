@@ -318,7 +318,7 @@ legacy_preview_db.execute(
 )
 # This migration is intentionally exercised against the already-existing legacy
 # tables. CREATE TABLE IF NOT EXISTS must preserve their schema and rows.
-legacy_preview_db.executescript((MIGRATIONS / "0023_organization_tenant_foundation.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0023_organization_membership_foundation.sql").read_text(encoding="utf-8"))
 legacy_org_columns = {row[1] for row in legacy_preview_db.execute('PRAGMA table_info("organizations")')}
 legacy_membership_columns = {row[1] for row in legacy_preview_db.execute('PRAGMA table_info("organization_memberships")')}
 assert "display_name" in legacy_org_columns and "name" not in legacy_org_columns
