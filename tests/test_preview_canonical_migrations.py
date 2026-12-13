@@ -80,10 +80,10 @@ for table in TENANT_SCOPED_TABLES:
 # not the truth of any historical ownership mapping.
 audit_path = ROOT / "scripts" / "tenant-backfill-audit.sql"
 audit_sql = audit_path.read_text(encoding="utf-8")
-audit_executable = "\\n".join(line for line in audit_sql.splitlines() if not line.lstrip().startswith("--"))
+audit_executable = "\n".join(line for line in audit_sql.splitlines() if not line.lstrip().startswith("--"))
 for keyword in ("INSERT", "UPDATE", "DELETE", "REPLACE", "ALTER", "DROP", "CREATE", "ATTACH", "DETACH"):
     import re
-    assert not re.search(r"\\b" + keyword + r"\\b", audit_executable, re.IGNORECASE), (
+    assert not re.search(r"\b" + keyword + r"\b", audit_executable, re.IGNORECASE), (
         f"Tenant backfill audit must be read-only; found {keyword}"
     )
 db.executescript(audit_sql)
