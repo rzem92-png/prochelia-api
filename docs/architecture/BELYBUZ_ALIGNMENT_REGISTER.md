@@ -347,3 +347,30 @@ Le socle multi-tenant et ses garde-fous passent les contrôles automatisés cibl
 - Les tests CI de structure et runtime local sont verts, mais aucune preuve de deux organisations sur D1 distante, de sauvegarde/restauration R2 exécutée, de transaction PSP E2E ou de runtime NEXUS déployé n'est acquise.
 - Conserver les PR en Draft/non fusionnées. Pas de workflow_dispatch disponible dans les outils GitHub connectés ; aucun déclenchement de backup/restore ou de déploiement n'a été réalisé.
 - Production reste NO-GO. Aucune migration distante, aucun backfill, aucun changement de binding/secret, aucune opération financière et aucun déploiement n'ont été exécutés.
+
+
+## 20. Routes historiques financières — audit et fermeture fail-closed (13 décembre 2026)
+
+### Constat source
+La revue du routeur API a identifié des endpoints hérités qui manipulaient des enregistrements financiers à l'échelle utilisateur ou plateforme, sans vérification complète du tenant :
+- `GET /api/finance/export` lisait les lignes via `financeRowsForUser` ; les rôles globaux GERANTE/ADMIN/FINANCE pouvaient sélectionner toutes les transactions, écritures et demandes de payout.
+- `POST /api/finance/entry` créait une écriture dans `finance_workspace_entries` sans `tenant_id`.
+- `POST /api/finance/problem` et `POST /api/finance/problem/resolve` créaient/résolvaient des dossiers sans membership tenant ni filtre parent.
+- `POST /api/finance/forecast` et plusieurs routes commerciales/recrutement héritées étaient également user/global-scoped.
+
+### Correctif candidat
+- Les routes historiques non conformes sont bloquées avant l'appel des handlers, tout accès D1 ou toute écriture, via `LEGACY_UNSCOPED_TENANT_ROUTES` et `legacyTenantRouteBlocked`.
+- Les endpoints financiers concernés retournent un refus 503 fail-closed avec `read_enabled:false` et `write_enabled:false`.
+- La lecture `GET /api/finance/dashboard` et `GET /api/finance/summary` demeure limitée au tenant dérivé de la session et de l'adhésion active.
+- La réactivation d'une route historique exige son remplacement par une implémentation tenant-scoped, contrôles membership/RBAC, égalité tenant des relations parent-enfant et tests IDOR A/B en lecture/écriture.
+
+### Preuve CI
+Sur le head API #976 `b780b571577b547d2efe78de8c4b7de02f429d8e) :
+- Worker build run `49152869502` : SUCCESS.
+- V7 security run `49152869499` : SUCCESS.
+- Migration SQL run `49152869579` : SUCCESS.
+
+Ces contrôles confirment le bundle et les régressions locales. Ils ne remplacent pas une recette sur D1 distante ni un test transactionnel PSP.
+
+### Décision
+Maintenir les routes historiques désactivées. Ne pas rétablir les exports ou écritures financiers avant le remplacement tenant-scoped et la validation complète. PR #976 reste Draft/non fusionnée ; aucune écriture distante, migration, opération PSP ou action Production n'a été exécutée. Production NO-GO.
