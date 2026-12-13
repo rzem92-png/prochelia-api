@@ -15,7 +15,7 @@ test("allows a neutral, behavior-based decision with appeal", () => {
   assert.equal(evaluateFairTreatmentDecision(valid).allowedByPolicy, true);
 });
 
-test("blocks protected traits and proxies as decision signals", () => {
+test("blocks direct protected-trait signals and namespaced variants", () => {
   for (const signal of ["gender_identity", "race:derived", "pronouns.custom", "intersex"]) {
     const result = evaluateFairTreatmentDecision({ ...valid, featureSignals: [signal] });
     assert.equal(result.allowedByPolicy, false);
