@@ -117,7 +117,7 @@ test("paid commercial commitments require a reconciled positive contribution mar
     gross_collected_minor:80000,
     contribution_margin_minor:0
   });
-  assert.equal(validateCommercialEconomicCase(negativeMargin).code, "CONTRIBUTION_MARGIN_NOT_RECONCILED");
+  assert.equal(validateCommercialEconomicCase(negativeMargin).code, "CONTRIBUTION_MARGIN_NOT_POSITIVE");
 
   const inconsistent = positiveEconomicCase({contribution_margin_minor:19999});
   assert.equal(validateCommercialEconomicCase(inconsistent).code, "CONTRIBUTION_MARGIN_NOT_RECONCILED");
@@ -139,7 +139,7 @@ test("economic gate blocks a paid commitment with non-positive reconciled margin
     })
   });
   assert.equal(result.decision, "NO_GO");
-  assert.ok(result.blockers.includes("CONTRIBUTION_MARGIN_NOT_RECONCILED"));
+  assert.ok(result.blockers.includes("CONTRIBUTION_MARGIN_NOT_POSITIVE"));
 });
 
 test("economic gate does not replace funding verification or human approval", () => {
