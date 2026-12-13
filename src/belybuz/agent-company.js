@@ -16,6 +16,18 @@ export const AGENTS = Object.freeze([
   { id: "OPERATIONS", title: "Operations director", domain: "operations", authority: "execute_runbooks_within_grants" },
   { id: "ELENA", title: "Creator and participant success", domain: "creator_experience", authority: "creator_workflows_within_grants" },
   { id: "INNOVATION", title: "Innovation director", domain: "research_innovation", authority: "propose_and_run_approved_experiments" },
+  { id: "TRUST", title: "Trust and safety director", domain: "trust_safety", authority: "triage_and_escalate_within_grants" },
+  { id: "PARTNERSHIPS", title: "Partnerships director", domain: "sponsorships_partnerships", authority: "prepare_and_negotiate_nonbinding" },
+  { id: "PRODUCT", title: "Product and experience director", domain: "product_experience", authority: "analyse_and_specify" },
+  { id: "ENGINEERING", title: "Engineering director", domain: "software_architecture", authority: "build_and_test_within_reviewed_scope" },
+  { id: "DATA", title: "Data and analytics director", domain: "data_analytics", authority: "analyse_authorized_data" },
+  { id: "MEDIA", title: "Media infrastructure director", domain: "media_delivery", authority: "operate_media_tools_within_grants" },
+  { id: "RIGHTS", title: "Rights and licensing analyst", domain: "intellectual_property", authority: "verify_evidence_and_escalate" },
+  { id: "LOCALIZATION", title: "Localization director", domain: "localization", authority: "prepare_and_review_translations" },
+  { id: "ACCESSIBILITY", title: "Accessibility director", domain: "accessibility", authority: "audit_and_recommend" },
+  { id: "GROWTH", title: "Creator growth director", domain: "creator_growth", authority: "recommend_and_run_approved_experiments" },
+  { id: "SUPPORT", title: "Customer support director", domain: "customer_support", authority: "resolve_within_grants_and_escalate" },
+  { id: "RISK_FRAUD", title: "Risk and fraud director", domain: "risk_fraud", authority: "detect_and_escalate" },
   { id: "AUDITOR", title: "Independent auditor", domain: "independent_assurance", authority: "read_and_report_independently" }
 ]);
 
