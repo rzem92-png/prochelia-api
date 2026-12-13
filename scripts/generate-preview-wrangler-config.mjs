@@ -18,6 +18,7 @@ const preview = {
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
+    BELYBUZ_DEMO_PROVISIONING: "true",
     CORS_ORIGIN: [
       "https://83a36d32.prochelia.pages.dev",
       "https://c3ceec86.prochelia.pages.dev",
