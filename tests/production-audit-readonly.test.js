@@ -18,7 +18,7 @@ test("productionConfigCheck is non-mutating unless persist=true is explicitly re
 
 test("GET production audit handlers do not journal or insert check records", () => {
   const start = source.indexOf("async function finalProductionAudit");
-  const end = source.indexOf("const __procheliaProductionSafetyHandle", start);
+  const end = source.indexOf("\nasync function strictProductionAudit", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
@@ -29,7 +29,7 @@ test("GET production audit handlers do not journal or insert check records", () 
 
 test("production traffic gate requires independent release evidence and a real PSP adapter", () => {
   const start = source.indexOf("async function strictProductionAudit");
-  const end = source.indexOf("\\nconst __procheliaProductionSafetyHandle", start);
+  const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
@@ -62,7 +62,7 @@ test("production traffic gate requires independent release evidence and a real P
 
 test("BELYBUZ integration, TRUST and equal-treatment evidence are explicit production blockers", () => {
   const start = source.indexOf("async function strictProductionAudit");
-  const end = source.indexOf("\\nconst __procheliaProductionSafetyHandle", start);
+  const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
   const body = source.slice(start, end);
   for (const code of [
     "BELYBUZ_API_UI_E2E",
@@ -80,7 +80,7 @@ test("BELYBUZ integration, TRUST and equal-treatment evidence are explicit produ
 
 test("commerce payment E2E evidence remains explicitly blocked until independently verified", () => {
   const start = source.indexOf("async function strictProductionAudit");
-  const end = source.indexOf("\\nconst __procheliaProductionSafetyHandle", start);
+  const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
   const body = source.slice(start, end);
   for (const code of [
     "LIVE_GIFT_E2E",
