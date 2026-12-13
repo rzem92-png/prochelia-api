@@ -681,13 +681,8 @@ export async function handleV7Route(
 
       {
         ok: false,
-
-        version:
-          procheliaV7.version,
-
-        error:
-          error?.message ||
-          "Erreur V7"
+        version: procheliaV7.version,
+        error: "INTERNAL_SERVER_ERROR"
       },
 
       {
