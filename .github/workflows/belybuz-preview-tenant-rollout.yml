@@ -53,9 +53,9 @@ jobs:
             exit 1
           }
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
-          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/v7-security-tests.yml' '.github/workflows/worker-build-validation.yml' 'migrations-preview-canonical/0023_organization_membership_foundation.sql' 'migrations-preview-canonical/0023_organization_tenant_foundation.sql' 'scripts/generate-preview-wrangler-config.mjs' 'tests/tenant-context.test.mjs' 'tests/test_preview_canonical_migrations.py')"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' 'tests/test_preview_canonical_migrations.py')"
           test "$changed" = "$expected" || {
-            echo "::error::Only the reviewed Preview rollout workflow, its lint wiring, the BFF origin config, and the legacy-schema regression test may differ from the reviewed candidate. Changed paths: $changed"
+            echo "::error::Only the reviewed rollout workflow and its migration-ledger regression test may differ from the pinned candidate parent. Changed paths: $changed"
             exit 1
           }
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
