@@ -3486,10 +3486,26 @@ async function financeProblemResolve(request,env) {
 async function handleFinanceWorkspace(request,env) {
   const u=new URL(request.url);
   if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return tenantFinanceDashboard(request,env);
-  if(u.pathname==='/api/finance/export'&&request.method==='GET')return financeExport(request,env);
-  if(u.pathname==='/api/finance/entry'&&request.method==='POST')return financeEntryCreate(request,env);
-  if(u.pathname==='/api/finance/problem'&&request.method==='POST')return financeProblemCreate(request,env);
-  if(u.pathname==='/api/finance/problem/resolve'&&request.method==='POST')return financeProblemResolve(request,env);
+
+  // Legacy finance endpoints are user-scoped, not tenant-scoped. Do not expose
+  // exports or writes until they are rebuilt around verified membership,
+  // tenant_id filters, parent-tenant checks and audited authorization.
+  const legacyFinanceRoutes = new Set([
+    '/api/finance/export',
+    '/api/finance/entry',
+    '/api/finance/problem',
+    '/api/finance/problem/resolve'
+  ]);
+  if (legacyFinanceRoutes.has(u.pathname)) {
+    return json({
+      ok:false,
+      error:'TENANT_FINANCE_ROUTE_DISABLED',
+      message:'Cette route financière historique reste désactivée jusqu’à son intégration complète au périmètre de l’organisation authentifiée.',
+      version:VERSION,
+      read_enabled:false,
+      write_enabled:false
+    },503);
+  }
   return null;
 }
 /* ==================== FIN — COMPTABILITÉ MULTI-ESPACE ==================== */
