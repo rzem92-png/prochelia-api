@@ -80,3 +80,70 @@ export function evaluateLiveAdmission(config, attempt = {}) {
     }
   };
 }
+
+/**
+ * Optional self-description vocabulary for profile presentation only.
+ * These values are sensitive personal data in many jurisdictions. This helper
+ * validates a user-selected display preference; it does not persist it or make
+ * it available for admission, ranking, targeting, recommendations or sanctions.
+ */
+export const PRONOUN_OPTIONS = Object.freeze([
+  "ELLE", "IL", "IEL", "THEY", "SHE", "HE", "ZE", "CUSTOM", "NONE"
+]);
+export const GENDER_IDENTITY_OPTIONS = Object.freeze([
+  "WOMAN", "MAN", "NON_BINARY", "AGENDER", "GENDERFLUID", "BIGENDER",
+  "PANGENDER", "GENDERQUEER", "QUESTIONING", "SELF_DESCRIBED", "NOT_DISCLOSED"
+]);
+export const GENDER_EXPRESSION_OPTIONS = Object.freeze([
+  "FEMININE", "MASCULINE", "ANDROGYNOUS", "NEUTRAL", "FLUID",
+  "VARIABLE", "SELF_DESCRIBED", "NOT_DISCLOSED"
+]);
+export const PROFILE_VISIBILITY_OPTIONS = Object.freeze(["PUBLIC", "COMMUNITY", "PRIVATE"]);
+
+/**
+ * Validate optional, user-authored display settings.
+ * Null means the member has chosen not to provide a description.
+ * Custom text is length-limited and must be rendered as plain text by callers.
+ */
+export function validateOptionalIdentityDisplay(input) {
+  if (input === null || input === undefined) return { ok: true, value: null };
+  if (!isPlainObject(input)) return { ok: false, errors: ["DISPLAY_SETTINGS_OBJECT_REQUIRED"] };
+  const errors = [];
+  const output = {};
+  if (input.pronouns !== undefined) {
+    if (!Array.isArray(input.pronouns) || input.pronouns.length > 4 ||
+        input.pronouns.some(value => !PRONOUN_OPTIONS.includes(value))) {
+      errors.push("PRONOUNS_INVALID");
+    } else output.pronouns = [...new Set(input.pronouns)];
+  }
+  if (input.customPronouns !== undefined) {
+    if (typeof input.customPronouns !== "string" || input.customPronouns.trim().length > 40) {
+      errors.push("CUSTOM_PRONOUNS_INVALID");
+    } else output.customPronouns = input.customPronouns.trim();
+  }
+  if (input.genderIdentity !== undefined) {
+    if (!GENDER_IDENTITY_OPTIONS.includes(input.genderIdentity)) errors.push("GENDER_IDENTITY_INVALID");
+    else output.genderIdentity = input.genderIdentity;
+  }
+  if (input.customGenderIdentity !== undefined) {
+    if (typeof input.customGenderIdentity !== "string" || input.customGenderIdentity.trim().length > 80) {
+      errors.push("CUSTOM_GENDER_IDENTITY_INVALID");
+    } else output.customGenderIdentity = input.customGenderIdentity.trim();
+  }
+  if (input.genderExpression !== undefined) {
+    if (!GENDER_EXPRESSION_OPTIONS.includes(input.genderExpression)) errors.push("GENDER_EXPRESSION_INVALID");
+    else output.genderExpression = input.genderExpression;
+  }
+  if (input.visibility !== undefined) {
+    if (!PROFILE_VISIBILITY_OPTIONS.includes(input.visibility)) errors.push("PROFILE_VISIBILITY_INVALID");
+    else output.visibility = input.visibility;
+  }
+  if (input.visibility === undefined) output.visibility = "PRIVATE";
+  if (input.intersex !== undefined) errors.push("INTERSEX_IS_NOT_A_GENDER_IDENTITY_FIELD");
+  const allowed = new Set([
+    "pronouns", "customPronouns", "genderIdentity", "customGenderIdentity",
+    "genderExpression", "visibility"
+  ]);
+  if (Object.keys(input).some(key => !allowed.has(key))) errors.push("UNSUPPORTED_DISPLAY_FIELD");
+  return errors.length ? { ok: false, errors: [...new Set(errors)] } : { ok: true, value: output };
+}
