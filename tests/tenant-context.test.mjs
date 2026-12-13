@@ -32,6 +32,8 @@ function fakeDb(rows = [], options = {}) {
       const call = { sql, values: [] };
       calls.push(call);
       return {
+        get sql() { return call.sql; },
+        get values() { return call.values; },
         bind(...values) { call.values = values; return this; },
         async all() {
           if (sql.includes("sqlite_master")) return { results: tables.map(name => ({ name })) };
