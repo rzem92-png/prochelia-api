@@ -3526,6 +3526,11 @@ async function handleCommercialRecruitment(request,env){
 // handler can create schemas, read rows, or perform writes. Re-enable only after
 // tenant_id scoping, membership/RBAC, parent checks and cross-tenant tests exist.
 const LEGACY_UNSCOPED_TENANT_ROUTES = new Map([
+  // Approval and pricing still use legacy user/platform-level records. Keep them
+  // unavailable until every operation is tenant-derived and parent-checked.
+  ['/api/cases/approve', new Set(['POST'])],
+  ['/api/pricing/quote', new Set(['POST'])],
+  ['/api/metiers/suggest', new Set(['POST'])],
   ['/api/finance/export', new Set(['GET'])],
   ['/api/finance/entry', new Set(['POST'])],
   ['/api/finance/problem', new Set(['POST'])],
