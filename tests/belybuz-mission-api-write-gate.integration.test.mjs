@@ -77,3 +77,75 @@ test("Worker keeps payment webhook unavailable when persistent rate-limit storag
   const body = await response.json();
   assert.equal(body.error, "DATABASE_UNAVAILABLE");
 });
+
+
+function createRateLimitOnlyDb() {
+  const statements = [];
+  return {
+    statements,
+    prepare(sql) {
+      statements.push(String(sql));
+      return {
+        bind() { return this; },
+        async first() { return null; },
+        async run() { return { meta: { changes: 1 } }; },
+        async all() { return { results: [] }; }
+      };
+    }
+  };
+}
+
+async function signWebhookBody(body, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return Buffer.from(signature).toString("base64url");
+}
+
+test("Worker verifies signed payment webhook but refuses settlement until atomic ledger exists", async () => {
+  const db = createRateLimitOnlyDb();
+  const secret = "test-webhook-secret-only-for-unit-test";
+  const body = JSON.stringify({ id: "evt-paid-1", type: "payment_succeeded", provider: "test" });
+  const signature = await signWebhookBody(body, secret);
+
+  const response = await worker.fetch(
+    new Request("https://worker.test/api/payments/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-prochelia-signature": signature
+      },
+      body
+    }),
+    { DB: db, PAYMENT_WEBHOOK_SECRET: secret }
+  );
+
+  assert.equal(response.status, 503);
+  const result = await response.json();
+  assert.equal(result.error, "ATOMIC_SETTLEMENT_LEDGER_REQUIRED");
+  assert.equal(result.retryable, true);
+  assert.equal(db.statements.some(sql => /CREATE TABLE IF NOT EXISTS payment_transactions/i.test(sql)), false);
+  assert.equal(db.statements.some(sql => /INSERT INTO payment_webhook_events/i.test(sql)), false);
+});
+
+test("Worker rejects an invalid payment webhook signature before payment schema access", async () => {
+  const db = createRateLimitOnlyDb();
+  const response = await worker.fetch(
+    new Request("https://worker.test/api/payments/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-prochelia-signature": "invalid"
+      },
+      body: JSON.stringify({ id: "evt-forged", type: "payment_succeeded" })
+    }),
+    { DB: db, PAYMENT_WEBHOOK_SECRET: "test-webhook-secret-only-for-unit-test" }
+  );
+
+  assert.equal(response.status, 401);
+  const result = await response.json();
+  assert.equal(result.error, "INVALID_WEBHOOK_SIGNATURE");
+  assert.equal(db.statements.some(sql => /CREATE TABLE IF NOT EXISTS payment_transactions/i.test(sql)), false);
+});
