@@ -71,11 +71,11 @@ test("organization directory does not expose memberships before tenant schema is
   assert.equal(DB.calls.length, 1);
 });
 
-test("organization directory requires the canonical schema and scopes listings to the authenticated user", async () => {
+test("organization directory introspects schema variants and scopes listings to the authenticated user", async () => {
   const fs = await import("node:fs/promises");
   const source = await fs.readFile(new URL("../src/tenant-context.js", import.meta.url), "utf8");
   assert.match(source, /ORGANIZATION_SCHEMA_UNAVAILABLE/);
-  assert.match(source, /if \(!\(await schemaReady\(env\)\)\)/);
+  assert.match(source, /const schema = await organizationSchema\(env\)/);
   assert.match(source, /WHERE m\.user_id = \?/);
-  assert.match(source, /m\.status = 'ACTIVE' AND o\.status = 'ACTIVE'/);
+  assert.match(source, /UPPER\(m\.status\) = 'ACTIVE' AND UPPER\(o\.status\) = 'ACTIVE'/);
 });
