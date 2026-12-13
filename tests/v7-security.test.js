@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
+import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -116,4 +117,60 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+function complaintSessionDb(role) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        async run() {
+          calls.push({sql, values:[]});
+          return {meta:{changes:1}};
+        },
+        bind(...values) {
+          return {
+            async first() {
+              if (sql.includes("FROM sessions s")) {
+                return {
+                  id:"user-1", role, email:"test@example.invalid",
+                  first_name:"Test", last_name:"User", phone:null,
+                  status:"active", created_at:"2026-01-01T00:00:00.000Z",
+                  updated_at:"2026-01-01T00:00:00.000Z", session_id:"session-1"
+                };
+              }
+              return null;
+            },
+            async run() {
+              calls.push({sql, values});
+              return {meta:{changes:1}};
+            },
+            async all() { return {results:[]}; }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("complaint creation fails closed for a client before any complaint insert", async () => {
+  const DB = complaintSessionDb("client");
+  const response = await worker.fetch(new Request("https://example.test/api/complaints", {
+    method:"POST",
+    headers:{
+      "content-type":"application/json",
+      cookie:"prochelia_session=belybuz-test-session"
+    },
+    body:JSON.stringify({
+      category:"reclamation_client",
+      client_id:"another-client",
+      company_id:"another-company",
+      mission_id:"another-tenant-mission"
+    })
+  }), {DB});
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
+  assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
 });
