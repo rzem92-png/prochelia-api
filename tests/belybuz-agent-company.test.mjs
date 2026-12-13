@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { AGENTS, listAgents, getAgent, validateAgentTask, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
 
 test("roster contains the complete specialist company and one executive authority", () => {
-  assert.equal(AGENTS.length, 23);
+  assert.equal(AGENTS.length, 22);
   assert.deepEqual(listAgents().map((a) => a.id), ["NEXUS_SUPRA","CFO","LEGAL","CYBER","NEGOTIATOR","CRISIS","OPERATIONS","ELENA","INNOVATION","TRUST","PARTNERSHIPS","PRODUCT","ENGINEERING","DATA","MEDIA","RIGHTS","LOCALIZATION","ACCESSIBILITY","GROWTH","SUPPORT","RISK_FRAUD","AUDITOR"]);
   assert.equal(getAgent("CFO").domain, "finance");
   assert.equal(getAgent("TRUST").domain, "trust_safety");
