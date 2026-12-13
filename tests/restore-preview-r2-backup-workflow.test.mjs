@@ -54,8 +54,8 @@ test("Restore workflow pins third-party actions and restricts the generated obje
 });
 
 test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () => {
-  assert.match(workflow, /quick_check is not proven healthy/);
-  assert.match(workflow, /foreign_key_check is not proven clean/);
-  assert.match(workflow, /len\\(valid\\) != 1/);
-  assert.doesNotMatch(workflow, /jq -e '\\[\\.\\. \\| objects \\| select\\(has\\(\\"results\\"\\)\\)/);
+  assert.ok(workflow.includes("quick_check is not proven healthy"));
+  assert.ok(workflow.includes("foreign_key_check is not proven clean"));
+  assert.ok(workflow.includes("len(valid) != 1"));
+  assert.ok(!workflow.includes("select(has("));
 });
