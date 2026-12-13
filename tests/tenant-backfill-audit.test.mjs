@@ -14,3 +14,16 @@ test("tenant backfill candidate audit is read-only", () => {
   assert.match(executable, /PARTY_TENANT_MISMATCH/);
   assert.match(executable, /candidate_tenant_id/);
 });
+
+
+test("tenant backfill audit retains orphan availability rows instead of silently dropping them", () => {
+  assert.match(sql, /LEFT JOIN intervenants i ON i\.id=a\.intervenant_id/);
+  assert.match(sql, /ORPHAN_INTERVENANT_REFERENCE/);
+});
+
+test("financial audit marks tenant mismatches and orphan transaction references without proposing a tenant", () => {
+  assert.match(sql, /RECONCILIATION_TRANSACTION_TENANT_MISMATCH/);
+  assert.match(sql, /TRANSACTION_MISSION_TENANT_MISMATCH/);
+  assert.match(sql, /ORPHAN_TRANSACTION_REFERENCE/);
+  assert.match(sql, /THEN NULL ELSE COALESCE\(r\.tenant_id,p\.tenant_id\) END/);
+});
