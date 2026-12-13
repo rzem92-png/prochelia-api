@@ -219,3 +219,36 @@ This promise is about rewarding value and contribution, not imposing longer hour
 The signature is fulfilled only when the participant's additional effort has a clear, measurable path to additional net value, while BELYBUZ remains financially sustainable and the founder is not required to advance personal funds.
 
 ÉLÉNA and NEXUS SUPRA jointly review this promise using creator net earnings, effective hourly return, repeat purchase/retention, quality, participant satisfaction, platform contribution margin and complaint/refund rates.
+
+
+## 14. Double commitment — better participant earnings and sustainable BELYBUZ profitability
+
+This is a central, inseparable commitment of BELYBUZ:
+
+**Participants must be able to earn more through a genuinely more advantageous compensation model, while BELYBUZ must generate sustainable profitability without the founder having to advance personal money.**
+
+Neither half may be pursued by sacrificing the other.
+
+### Participant advantage must be real and measurable
+- Compare actual participant net earnings with relevant competing platforms using recent, like-for-like evidence.
+- Include all platform and payment fees, deductions, payout thresholds and delays, reserves, refunds, chargebacks, taxes where applicable, rights granted, workload and services received.
+- Measure both net amount earned and effective hourly return; distinguish incremental effort from incremental net value.
+- Design diversified earning paths so participants can earn from creations, events, tickets, replay/catalogue, licences, memberships, learning, products, commissions, sponsorships and services — not only gifts or longer LIVE sessions.
+- If the claimed advantage is not demonstrated, do not advertise it as fact. Improve the offer, reduce avoidable costs or disclose the comparison honestly.
+
+### BELYBUZ profitability must be sustainable and pre-funded
+- NEXUS SUPRA must calculate the complete contribution margin and cash-flow effect before each material commercial launch or scale-up.
+- Include direct and indirect costs, PSP fees, taxes, refunds, chargebacks, fraud, reserves, rights, fulfilment, media delivery, AI, security, support, acquisition and operational overhead.
+- Every obligation must be covered by cleared, verified funds or a separately approved and fully funded BELYBUZ budget.
+- The founder's personal funds are never a financing source, fallback, guarantee or hidden liquidity buffer.
+- If the model cannot both deliver a defensible participant advantage and preserve sustainable BELYBUZ economics, ÉLÉNA and NEXUS SUPRA must redesign it or return NO-GO. They must not disguise the conflict with gross-revenue figures, optimistic forecasts, hidden fees or unfunded promises.
+
+### Joint accountability
+ÉLÉNA owns the participant value proposition, experience, opportunity design and creator outcomes. NEXUS SUPRA owns the independent financial model, cost controls, funding verification, margin and downside analysis. They jointly report:
+1. participant net earnings and effective hourly return;
+2. evidence of advantage against comparable alternatives;
+3. BELYBUZ contribution margin and cash impact;
+4. funding status and confirmation that no founder personal advance is required;
+5. actual outcomes versus forecast, with corrective actions.
+
+This double commitment is a mandatory design and release gate for every relevant BELYBUZ business line, campaign, event, LIVE monetization path and creator programme. It is an objective to be demonstrated with evidence, not a guarantee of individual income or perpetual company profit.
