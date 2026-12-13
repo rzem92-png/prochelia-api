@@ -84,6 +84,9 @@ for table in tenant_tables:
 assert db.execute(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenant_backfill_reviews'"
 ).fetchone(), "Tenant backfill review table is missing"
+assert db.execute(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_creation_requests'"
+).fetchone(), "Organization creation idempotency table is missing"
 
 # The new tenant_id foreign key must reject an organization that does not exist.
 try:
