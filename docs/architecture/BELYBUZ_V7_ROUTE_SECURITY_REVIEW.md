@@ -1,0 +1,76 @@
+# BELYBUZ — V7 route security review
+
+Status: static source review only. No runtime, D1, deployment or production verification is implied.
+Reviewed ref: `belybuz/adaptive-ecosystem-contracts-20261213`, source snapshot 2026-12-13.
+
+## Scope and method
+
+Reviewed `src/v7-routes.js` on the PR branch. This review classifies route-level checks visible in that file. It does not claim that the Worker dispatcher, middleware, rate limits, CORS, or Cloudflare perimeter add protections unless separately verified.
+
+## Observed route classes
+
+### Public utility/validation routes (no local session check in this handler)
+
+The following paths parse caller-supplied JSON and invoke helper functions without checking `auth.user` in the visible route handler:
+
+- `GET /api/v7/status`
+- `POST /api/v7/check/email`
+- `POST /api/v7/check/account`
+- `POST /api/v7/check/intervenant`
+- `POST /api/v7/check/document`
+- `POST /api/v7/check/expiration`
+- `POST /api/v7/check/transport`
+- `POST /api/v7/check/mission`
+- `POST /api/v7/check/mission-transition`
+- `POST /api/v7/check/availability`
+- `POST /api/v7/check/conflict`
+- `POST /api/v7/check/pricing`
+- `POST /api/v7/check/qr`
+- `POST /api/v7/check/payment`
+- `POST /api/v7/finance/calculate`
+- `POST /api/v7/check/pre-mission`
+- `POST /api/v7/security/idempotency`
+- `POST /api/v7/strategy/indicators`
+
+These appear to be validation/calculation helpers based on request payloads, not proof of authorization or durable business operations. Their names must not be interpreted as executing a mission, authorizing a payment, checking a real QR against a persisted record, or reserving capacity. Confirm helper purity and input-size bounds in tests before treating them as safe public endpoints. Add rate limiting, strict body-size limits, schema validation and generic error responses at the Worker boundary.
+
+### Locally authenticated route
+
+- `POST /api/v7/check/permissions`: requires `auth.user` and global role `gerante`; it does not establish tenant/workspace scope in this handler.
+- `POST /api/v7/security/audit`: requires `auth.user` and global role `gerante`; actor ID and role are overwritten from the authenticated session before the helper call. This handler returns an audit-shaped result, but persistence must not be assumed without inspecting the helper and runtime schema.
+
+These checks are positive controls but are not tenant authorization. A global role cannot replace membership and permission checks scoped to a workspace.
+
+## Findings and risk boundaries
+
+1. **Naming ambiguity:** public helper routes with names such as payment, QR, mission, availability and idempotency can be mistaken by clients for authoritative operations. API documentation and response contracts must clearly label them as stateless validation only unless backed by persisted state and authorization.
+2. **Abuse surface:** public POST helper endpoints need bounded JSON size, strict schemas, request-rate controls and tests for malformed/deep/oversized payloads.
+3. **Error leakage:** the catch block returns `error.message` in a 500 response. Replace with a stable generic error code and server-side correlation logging before exposing this handler to untrusted production traffic.
+4. **No tenant boundary:** locally authenticated checks use a global user role, not an authenticated workspace membership. Do not use these checks to authorize creator, team, event, order, rights or finance data.
+5. **Dispatcher still matters:** this file alone does not establish whether the Worker calls it before/after session resolution, whether a global middleware protects all routes, or whether rate limits are applied. Verify the complete dispatch path and test it at the Worker boundary.
+
+## Required tests before exposure
+
+- Unauthenticated request behavior for each route, including the global middleware path.
+- Public helper purity: no D1/R2 writes, no external fetch, no state mutation.
+- Oversized, malformed, deeply nested and unexpected-property JSON bodies.
+- Rate-limit behavior and stable 429 response.
+- Generic 500 response without stack/message disclosure.
+- Authenticated global-role checks for permissions and audit.
+- Forged role, user ID, tenant ID, workspace ID in headers/body/query must never change the principal.
+- Cross-workspace negative tests once a canonical membership resolver exists.
+- Integration tests against the actual Worker entry point, not only direct helper invocation.
+
+## Safe implementation order
+
+1. Map every route at the actual Worker dispatcher and record inherited middleware.
+2. Decide explicitly which helper routes are intentionally public; rename/document them as stateless validators if appropriate.
+3. Add common body limits, schema validation, rate limiting and generic error handling.
+4. Establish a canonical tenant/workspace membership resolver from server-side records only.
+5. Add route-level policy checks using the resolved workspace principal.
+6. Only then add creator workspace, commerce, rights and finance read/write routes.
+7. Prove tenant isolation, idempotency, ledger invariants and PSP webhook verification in tests before enabling any money movement.
+
+## Explicit non-actions
+
+This review adds no route, middleware, migration, SQL, auth behavior, payment behavior, D1/R2 operation, secret, deployment or production change. Production remains NO-GO pending the gates above.
