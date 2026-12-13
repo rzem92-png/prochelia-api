@@ -1162,6 +1162,56 @@ async function resolveDirectoryTenant(request, env, resolveSession = getSessionU
   return {ok:true,tenant:context.tenant};
 }
 
+export async function tenantOperationsDashboard(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  try {
+    const queries = {
+      open_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id = ? AND status NOT IN ('RESOLVED','CLOSED')",
+      auto_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id = ? AND status='RESOLVED' AND auto_mode='AUTO'",
+      complaints:"SELECT COUNT(*) AS n FROM complaints WHERE tenant_id = ? AND status NOT IN ('RESOLVED','CLOSED')",
+      commercial:"SELECT COUNT(*) AS n FROM commercial_tasks WHERE tenant_id = ? AND status='OPEN'",
+      recruitment:"SELECT COUNT(*) AS n FROM recruitment_tasks WHERE tenant_id = ? AND status='OPEN'",
+      notifications:"SELECT COUNT(*) AS n FROM notification_outbox WHERE tenant_id = ? AND status='PENDING'",
+      ledger:"SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger WHERE tenant_id = ?"
+    };
+    const entries = await Promise.all(Object.entries(queries).map(async ([key,sql]) => {
+      const row = await env.DB.prepare(sql).bind(context.tenant.id).first();
+      return [key,Number(row?.n||0)];
+    }));
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,scope:'TENANT',dashboard:Object.fromEntries(entries)});
+  } catch {
+    return json({ok:false,error:'TENANT_OPERATIONS_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantJournal(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const type = new URL(request.url).searchParams.get('type');
+  const tables = {
+    copilot_log:'SELECT * FROM copilot_log WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    activity_journal:'SELECT * FROM activity_journal WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    commercial_tasks:'SELECT * FROM commercial_tasks WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    recruitment_tasks:'SELECT * FROM recruitment_tasks WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    operational_cases:'SELECT * FROM operational_cases WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200'
+  };
+  if (type && !tables[type]) return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
+  try {
+    if (type) {
+      const result = await env.DB.prepare(tables[type]).bind(context.tenant.id).all();
+      return json({ok:true,version:VERSION,tenant_id:context.tenant.id,type,rows:result.results||[]});
+    }
+    const entries = await Promise.all(Object.entries(tables).map(async ([key,sql]) => {
+      const result = await env.DB.prepare(sql).bind(context.tenant.id).all();
+      return [key,result.results||[]];
+    }));
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,journals:Object.fromEntries(entries)});
+  } catch {
+    return json({ok:false,error:'TENANT_JOURNAL_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
 export async function tenantMissionList(request, env, resolveSession = getSessionUser) {
   const context = await resolveDirectoryTenant(request, env, resolveSession);
   if (!context.ok) return context.response;
@@ -1918,13 +1968,13 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
+  const consolidatedPath = ['/api/consolidated/info','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
-  if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
-  if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
+  if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return tenantOperationsDashboard(request,env);
+  if(url.pathname==='/api/journal' && request.method==='GET') return tenantJournal(request,env);
   if(url.pathname==='/api/cases' && request.method==='POST') return createOperationalCase(request,env);
   if(url.pathname==='/api/cases/approve' && request.method==='POST') return approveOperationalCase(request,env);
   if(url.pathname==='/api/metiers' && request.method==='GET') return metiers(request,env);
@@ -3853,6 +3903,9 @@ handle = async function(request,env){
     const tenantScopedFinanceRead =
       preflightMethod === 'GET' &&
       (preflightPath === '/api/finance/summary' || preflightPath === '/api/finance/dashboard');
+    const tenantScopedOperationsRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/ops/dashboard' || preflightPath === '/api/journal');
     const tenantBusinessPrefixes = [
       '/api/ops','/api/journal','/api/cases','/api/pricing','/api/finance',
       '/api/complaints','/api/strategic','/api/copilot','/api/clients/',
@@ -3889,7 +3942,8 @@ handle = async function(request,env){
       preflightPath !== '/api/organizations' &&
       !tenantScopedDirectoryRead &&
       !tenantScopedMissionRead &&
-      !tenantScopedFinanceRead
+      !tenantScopedFinanceRead &&
+      !tenantScopedOperationsRead
     ) {
       return json({
         ok:false,
