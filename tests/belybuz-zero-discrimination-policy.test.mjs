@@ -47,3 +47,17 @@ test("does not return protected trait values", () => {
   assert.equal(result.protectedTraitValuesReturned, false);
   assert.equal(Object.hasOwn(result, "protectedTraits"), false);
 });
+
+test("fails closed on unreviewed or malformed feature signals", () => {
+  const unknown = evaluateFairTreatmentDecision({ ...valid, featureSignals: ["creator_popularity"] });
+  assert.ok(unknown.errors.includes("UNREVIEWED_FEATURE_SIGNAL_FORBIDDEN"));
+  const malformed = evaluateFairTreatmentDecision({ ...valid, featureSignals: ["content_quality", 7] });
+  assert.ok(malformed.errors.includes("INVALID_FEATURE_SIGNALS"));
+});
+
+test("blocks protected traits embedded inside composite feature names", () => {
+  const result = evaluateFairTreatmentDecision({
+    ...valid, featureSignals: ["profile_gender_identity_score"]
+  });
+  assert.ok(result.errors.includes("PROTECTED_TRAIT_SIGNAL_FORBIDDEN"));
+});
