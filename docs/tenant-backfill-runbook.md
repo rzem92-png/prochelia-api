@@ -2,7 +2,7 @@
 
 ## Status
 
-Design only. This document does not authorize a Preview or Production migration, data update, or tenant activation. The canonical migration `0024_tenant_business_scope.sql` adds nullable `tenant_id` columns and a review register. Existing rows must remain unassigned until evidence is reviewed.
+Design only. This document does not authorize a Preview or Production migration, data update, or tenant activation. The consolidated canonical migration `0024_nullable_tenant_scope_columns.sql` adds nullable `tenant_id` columns to 57 business/transverse tables and a review register. Migration `0025_payment_tenant_scope.sql` adds tenant scope to five payment tables. Both are additive; existing rows remain unassigned. Existing rows must remain unassigned until evidence is reviewed.
 
 ## Non-negotiable rules
 
@@ -44,7 +44,7 @@ The legacy `organization_resource_links` table is an explicit ownership-evidence
 ### Finance and operational records
 
 - `accounting_ledger`, `finance_workspace_entries`, `finance_resolution_cases`, `commercial_events`, `loyalty_events`, `loyalty_balances`, `quality_events`, `complaints`, `support_cases`, `operational_cases`, and outbox rows: derive scope only when all relevant non-null parent references agree on exactly one approved tenant. Conflicts and orphan rows stay unassigned.
-- Payment tables created dynamically by the Worker (including payment transactions, payout requests, wallets and payment accounts) are not covered by migration 0024. Their ownership model must be designed separately. Wallets currently have a user-level uniqueness constraint; adding a tenant identifier without redesigning that invariant could corrupt accounting semantics. Keep financial routes closed until this model and its reconciliation tests are approved.
+- The consolidated migration 0024 adds nullable tenant scope to `wallets` and `payment_wallet_ledger`; migration 0025 adds `payment_transactions`, `payout_requests`, `payment_disputes`, `payment_reconciliation` and `payment_audit`. These additions do not assign existing rows. Wallets currently have a user-level uniqueness constraint; a tenant identifier alone does not change that invariant. Keep financial routes closed until ownership semantics, reconciliation and cross-tenant finance tests are explicitly approved.
 - Platform-wide catalogs, market signals, shared security controls, system configuration, and global audit infrastructure remain platform-scoped unless a separate explicit product decision makes them tenant-owned.
 
 ## Review and application sequence
