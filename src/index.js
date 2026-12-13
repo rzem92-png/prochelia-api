@@ -1613,7 +1613,12 @@ async function validateTenantReferences(env, tenantId, body) {
       .bind(value,tenantId).first();
     if (!row) return {ok:false,field};
   }
-  if (clean(body.company_id)) return {ok:false,field:'company_id',unsupported:true};
+  const companyId = clean(body.company_id);
+  if (companyId) {
+    const company = await env.DB.prepare('SELECT id FROM business_profiles WHERE id = ? AND tenant_id = ? LIMIT 1')
+      .bind(companyId,tenantId).first();
+    if (!company) return {ok:false,field:'company_id'};
+  }
   return {ok:true};
 }
 
@@ -1632,8 +1637,8 @@ export async function tenantCreateCase(request, env, resolveSession = getSession
   const id = crypto.randomUUID();
   const result = await env.DB.prepare(`INSERT INTO operational_cases
     (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
-    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,NULL,?,?,?,?,?,?,1)`)
-    .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)).run();
+    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
+    .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
     VALUES(?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),context.tenant.id,id,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL').run();
@@ -1660,12 +1665,12 @@ export async function tenantComplaintCreate(request, env, resolveSession = getSe
   const priority = CASE_PRIORITIES[severity]||10;
   await env.DB.prepare(`INSERT INTO complaints
     (id,tenant_id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id)
-    VALUES(?,?,?, ?,NULL,?,?,?, ?,?)`)
-    .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.mission_id)||null,body.category,severity,clean(body.description)||null,caseId).run();
+    VALUES(?,?,?,?,?,?,?,?,?,?)`)
+    .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.company_id)||null,clean(body.mission_id)||null,body.category,severity,clean(body.description)||null,caseId).run();
   await env.DB.prepare(`INSERT INTO operational_cases
     (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
-    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,NULL,?,?,?, ?,?,?,1)`)
-    .bind(caseId,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,severity,clean(body.description)||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(recommendation)).run();
+    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
+    .bind(caseId,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,severity,clean(body.description)||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(recommendation)).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
     VALUES(?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),context.tenant.id,caseId,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL').run();
