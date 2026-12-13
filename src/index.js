@@ -3145,6 +3145,18 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+async function handlePaymentRoutes(request, env) {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+  if (url.pathname === '/api/payments/status' && method === 'GET') return paymentStatus(request, env);
+  if (url.pathname === '/api/payments/onboard' && method === 'POST') return paymentOnboard(request, env);
+  if (url.pathname === '/api/payments/mission/create' && method === 'POST') return createMissionPayment(request, env);
+  if (url.pathname === '/api/payments/mission/finalize' && method === 'POST') return finalizeMissionPayment(request, env);
+  if (url.pathname === '/api/payments/payout' && method === 'POST') return payoutRequest(request, env);
+  if (url.pathname === '/api/payments/webhook' && method === 'POST') return paymentWebhook(request, env);
+  return null;
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
@@ -3160,6 +3172,7 @@ async function handle(request,env){
       const v7Response = await handleV7Route(request, env, url.pathname, v7Auth);
       if (v7Response) return v7Response;
     }
+    const paymentResponse=await handlePaymentRoutes(request,env); if(paymentResponse) return paymentResponse;
     const fw=await handleFinanceWorkspace(request,env); if(fw) return fw;
     const cr=await handleCommercialRecruitment(request,env); if(cr) return cr;
     if(url.pathname==='/api/system/final-audit' && request.method==='GET') return finalProductionAudit(request,env);
