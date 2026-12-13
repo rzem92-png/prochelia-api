@@ -3786,6 +3786,34 @@ handle = async function(request,env){
        (new RegExp("^/api/missions/[A-Za-z0-9_-]{1,128}$").test(preflightPath) &&
         preflightPath !== '/api/missions/schema' &&
         preflightPath !== '/api/missions/validate'));
+    const tenantBusinessPrefixes = [
+      '/api/ops','/api/journal','/api/cases','/api/pricing','/api/finance',
+      '/api/complaints','/api/strategic','/api/copilot','/api/clients/',
+      '/api/intervenants/','/api/loyalty','/api/quality','/api/capacity',
+      '/api/commercial','/api/recruitment','/api/nexus-supra','/api/support',
+      '/api/security/mission'
+    ];
+    const tenantBusinessExact = new Set([
+      '/api/clients','/api/intervenants','/api/missions',
+      '/api/missions/validate'
+    ]);
+    const requiresTenantContext =
+      tenantBusinessExact.has(preflightPath) ||
+      tenantBusinessPrefixes.some(prefix => preflightPath === prefix || preflightPath.startsWith(prefix + '/'));
+    if (
+      requiresTenantContext &&
+      !request.headers.has('x-belybuz-organization-id') &&
+      preflightPath !== '/api/tenant/context' &&
+      preflightPath !== '/api/organizations'
+    ) {
+      return json({
+        ok:false,
+        error:'ORGANIZATION_CONTEXT_REQUIRED',
+        version:VERSION,
+        read_enabled:false,
+        write_enabled:false
+      },409);
+    }
     if (
       request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
