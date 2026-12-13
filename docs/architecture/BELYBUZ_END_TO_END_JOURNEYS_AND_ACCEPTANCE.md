@@ -130,59 +130,85 @@ Chaque J01–J22 doit posséder: owner; lien écran; endpoints; schéma/migratio
 Un statut VERIFIED requiert des preuves attachées au commit exact. Documentation, mock, test structurel ou simulation locale ne suffisent pas.
 
 
-## 11. Filière LIVRES — auteurs, éditeurs, créateurs vidéo et LIVE (nouveau parcours stratégique)
+## 11. Monétisation des VIDÉOS publiées sur les comptes des créateurs LIVE — parcours stratégique
 
-Objectif: permettre à un auteur/éditeur de vendre et faire découvrir ses livres grâce aux vidéos publiées sur les comptes des créateurs/LIVE hosts, avec rémunération traçable et potentiellement supérieure aux offres concurrentes lorsque les résultats nets le démontrent. La rémunération ne repose pas sur une promesse de revenus ni sur les vues brutes seules.
+**Correction de vocabulaire validée : il s'agit bien des LIVES / créateurs LIVE et des vidéos publiées sur leur compte, et non d'une filière de livres.** Les sections J23–J26 ci-dessous remplacent intégralement l'ancienne interprétation « livres ». La capture fournie sert de référence fonctionnelle pour un profil créateur avec grille vidéo, compteurs de vues, abonnés et interactions. BELYBUZ doit enrichir cette expérience sans copier l'identité visuelle ni les contenus d'une autre plateforme.
 
-### J23 — Auteur/éditeur : inscription et mise en catalogue
-Auteur, agent ou éditeur crée un espace professionnel → vérification identité/entreprise et mandat → ajoute livre (ISBN si applicable, formats papier/ebook/audio, langues, prix, territoires, disponibilité, stock ou livraison numérique) → renseigne ayants droit, licences, métadonnées, couverture, description, extraits autorisés, durée et territoires → définit prix de gros/net, commission disponible, règles promotionnelles → soumet à vérification → publication dans le catalogue.
-Critères: mandat et chaîne des droits vérifiés; droits distincts par format/territoire/langue; contrôle ISBN sans rendre l'ISBN obligatoire pour tous les ouvrages; preuve des droits sur couverture, extraits, illustrations, traduction et audio; conformité prix, taxes, TVA/livraison, droit de rétractation et règles de contenu; aucun livre mis en vente avant validation; versionnement des conditions et disponibilité réelle.
+Objectif produit : rémunérer les créateurs pour la valeur réelle et durable de leurs vidéos publiées sur leur compte LIVE, y compris les extraits de LIVE, replays, formats courts, tutoriels, performances, créations et contenus originaux. Ne pas limiter les revenus aux cadeaux reçus pendant une diffusion en direct ni obliger les créateurs à rester connectés des heures. La vidéo continue de créer de la valeur après le LIVE.
 
-### J24 — Créateur/LIVE host : sélectionner et promouvoir un livre dans son compte
-Créateur ouvre le catalogue livres → filtre par thème/langue/territoire/public → consulte fiche, commission nette estimée, conditions et droits promotionnels → demande accès à une campagne ou choisit une offre ouverte → accepte conditions → ajoute une fiche produit/lien/code/CTA dans son profil ou une vidéo → produit une vidéo originale, un LIVE ou une critique → associe le livre via balise produit → publie après contrôle des droits et mention publicitaire/affiliation → consulte les clics, commandes validées, retours, ventes nettes et rémunérations en attente.
-Critères: le créateur n'est rémunéré que pour des actions attribuables et éligibles; les liens et codes sont signés, non falsifiables et révocables; la divulgation de la relation commerciale est visible; le créateur ne peut pas utiliser un extrait, une couverture, une musique ou une séquence protégée hors licence; les mentions « partenariat », « publicité » ou affiliation sont rendues selon les règles du pays; les avis doivent rester authentiques et ne peuvent être conditionnés à une note positive.
+### J23 — Créateur LIVE : activer la monétisation vidéo
+Créateur crée/valide son compte → complète profil et pays → accepte les conditions de monétisation et de droits → vérifie identité/âge/coordonnées fiscales ou professionnelles selon pays et activité → connecte le compte de versement via PSP → choisit les catégories de contenu et les formats éligibles → consulte les règles, seuils et exemples de calcul → active la monétisation → publie une vidéo ou transforme un LIVE en replay/extraits → associe la vidéo à une catégorie et à des droits → suit son statut (en examen, éligible, limité, refusé, monétisé).
+Critères: conditions compréhensibles avant activation; aucune monétisation automatique d'un contenu litigieux; contrôles droits d'auteur, musique, image et consentement; règles par pays et âge; statut et motif consultables; appel possible; aucune promesse de revenu garanti.
 
-### J25 — Spectateur : découverte, achat et attribution à la vidéo
-Spectateur regarde vidéo/profil/LIVE → ouvre la fiche livre associée → consulte formats, prix, livraison, disponibilité, auteur et conditions → achète dans BELYBUZ ou suit un lien partenaire identifié → paiement PSP confirmé → commande attribuée selon règle publiée → livraison → délai de retour/rétractation et litige éventuel → vente devient éligible au calcul de commission après déduction des annulations/retours/chargebacks et coûts applicables.
-Critères: attribution first-party avec consentement lorsque requis; pas de fingerprinting caché; fenêtre d'attribution annoncée; règle de priorité entre code créateur, clic, dernier clic ou partage multi-touch versionnée; commandes test, auto-achats et trafic frauduleux exclus; statut de commande autoritatif côté serveur; remboursement annule ou ajuste la commission liée.
+### J24 — Vidéo publiée : calcul de la valeur monétisable
+Vidéo éligible → collecte de métriques fiables → détection vues invalides/bots/rejeu → mesure de la consommation qualifiée et de la valeur commerciale réellement financée → attribution des recettes publicitaires/sponsoring/abonnements/achats liés → calcul de la part créateur selon barème versionné → estimation visible → période de validation contre fraude, annulations et litiges → montant confirmé.
+Critères: distinguer vues brutes, vues qualifiées, durée regardée, complétion, engagement authentique, conversions et recettes effectivement encaissées; pas de paiement fondé sur likes seuls; pas de tarif universel par vue annoncé avant financement et données de marché; calcul reproductible, explicable et auditable; les métriques peuvent être corrigées avec historique en cas de fraude détectée.
 
-### J26 — Calcul et versement des rémunérations livres
-Commande nette confirmée → calcul déterministe de la recette distribuable → ventilation selon contrat entre auteur/éditeur, créateur apporteur, droits/licences, coûts de vente/PSP, taxes et part plateforme → période de réserve retours → validation des fonds compensés → relevés détaillés → versement via PSP éligible → rapprochement et traitement des écarts.
-Critères: aucune rémunération calculée sur le nombre brut de vues comme si celles-ci étaient des ventes; pas de double rémunération d'une même vente; calcul en unités mineures entières et devise; contrat et version du barème attachés à chaque commande; transparence du brut, remises, taxes, frais, retours, réserves, base commissionnable et net versé; aucun payout avant fonds disponibles et vérifications KYC/éligibilité; litige et correction auditables.
+### J25 — Plusieurs sources de revenus attachées à une vidéo ou à un compte LIVE
+Une vidéo peut activer, si le créateur le souhaite et si les droits/territoires le permettent :
+1. **Partage de recettes publicitaires** : part contractuelle des recettes publicitaires réellement encaissées et attribuables à la vidéo, après déductions clairement annoncées.
+2. **Pool de rémunération vidéo financé** : enveloppe de campagne plafonnée, alimentée par des budgets BELYBUZ approuvés et préfinancés ou par des partenaires; répartition selon une formule publiée mêlant consommation qualifiée, qualité/intégrité, audience utile et contribution à la plateforme.
+3. **Sponsoring vidéo/LIVE** : brief, livrables, durée, mentions commerciales et budget sponsor confirmé avant engagement.
+4. **Conversions et commerce** : commission sur commandes réellement payées et non annulées provenant des produits/services associés à la vidéo.
+5. **Abonnements et accès premium** : part des revenus d'adhésion attribuée selon consommation réelle et règles de répartition explicites.
+6. **Replay, extraits et catalogue** : vente ou accès payant à des replays, séries, packs ou contenus premium, avec répartition selon droits et contribution.
+7. **Licences et réutilisation** : rémunération distincte si une marque ou un tiers obtient le droit de réutiliser une vidéo, un extrait, une performance ou une création.
+8. **Bonus de performance** : paliers plafonnés sur résultats qualifiés et financés (rétention réelle, conversions, ventes nettes, satisfaction vérifiée), jamais sur des vues artificielles.
+9. **Programme de fidélité créateur** : avantages non financiers ou primes financées, attribués selon règles publiques, sans mécanisme assimilable à une loterie ou à un investissement.
+Les sources peuvent se cumuler uniquement si les contrats, budgets, droits et règles d'attribution évitent les doubles paiements.
 
-### Modèle de rémunération stratégique « Livre x Vidéo x Créateur »
-BELYBUZ doit proposer plusieurs modèles combinables, choisis et acceptés par l'auteur/éditeur et le créateur avant publication:
-1. **Commission de vente attribuée**: pourcentage ou montant fixe de la base nette définie au contrat, payé au créateur pour une vente éligible attribuée à sa vidéo/LIVE.
-2. **Prime de campagne préfinancée**: budget plafonné versé pour livrables convenus (vidéo, LIVE, démonstration, entretien), financé à l'avance par l'éditeur ou par un budget promotionnel BELYBUZ explicitement approuvé; aucun engagement sans fonds disponibles.
-3. **Bonus de performance plafonné**: palier supplémentaire selon ventes nettes, conversions qualifiées ou nouveaux lecteurs, jamais selon les seules vues; réserve et fenêtre de retours appliquées.
-4. **Licence d'extrait / lecture / adaptation**: rémunération distincte si le créateur lit, affiche, narre, adapte ou utilise des passages, illustrations ou couvertures au-delà d'un usage autorisé; périmètre, durée, territoire, supports et droit de retrait définis.
-5. **Co-création et affiliation récurrente**: pour séries, clubs de lecture, rencontres d'auteur, événements et ventes d'audiobooks, avec attribution et durée contractuelles.
-6. **Répartition multi-créateurs**: si plusieurs vidéos/partages contribuent à une vente, répartition selon une règle de contribution annoncée, testée et non modifiable rétroactivement.
+### J26 — Relevé, confirmation et versement des revenus vidéo
+Métriques et recettes clôturées → contrôle anti-fraude → calcul selon version de barème applicable à la période → relevé par vidéo et par source → déductions (taxes, frais, remboursements, réserves et chargebacks selon contrat) → montant confirmé → disponibilité des fonds compensés → demande/planification de payout → PSP → rapprochement comptable → contestation/rectification.
+Critères: séparer estimation, montant en attente, montant confirmé et montant payable; aucune somme payable sur recette non encaissée ou budget non financé; ledger immuable et équilibré; devise et unités mineures entières; versement via PSP autorisé; relevé exportable; correction traçable; aucune avance personnelle de la fondatrice.
 
-La base de commission doit être explicitée (ex. montant HT effectivement encaissé, après remises et remboursements, et selon traitement contractuel des taxes, frais et livraison). Ne jamais afficher une commission « jusqu'à X % » sans barème, conditions, exemples nets et plafond si applicable. Comparer les gains créateur aux plateformes concurrentes uniquement avec des données comparables, documentées et datées; viser une meilleure rémunération nette et un paiement plus transparent, sans affirmer être supérieur avant preuve.
+### Stratégie de différenciation : « une vidéo, plusieurs revenus, même après le LIVE »
+- Le créateur peut gagner sur la vidéo elle-même, son replay, ses extraits, ses ventes liées, ses abonnements, ses sponsors et ses licences, sans dépendre uniquement des cadeaux en direct.
+- Une vidéo de niche à audience plus petite mais fidèle peut être valorisée via la consommation qualifiée, la rétention, les ventes nettes, les abonnements et la satisfaction; les vues brutes ne doivent pas être le seul critère.
+- Le créateur dispose d'un tableau de bord par vidéo : vues brutes/qualifiées, durée regardée, taux de complétion, audience récurrente, conversions, recettes par source, frais/déductions, montant net estimé, confirmé et payable.
+- Le créateur choisit les sources activées, les partenariats acceptés et les droits concédés; aucune exclusivité cachée ni réutilisation sans licence.
+- BELYBUZ vise une rémunération nette compétitive et transparente, potentiellement supérieure aux alternatives lorsque les chiffres comparables le prouvent. Aucune affirmation « meilleure plateforme » ou « meilleur taux » ne sera publiée sans benchmarks indépendants, datés et comparables.
+- Le slogan « Travailler plus pour gagner plus » signifie valoriser davantage les compétences, la qualité, les créations et les résultats; il ne doit jamais pousser à diffuser sans limite ni à sacrifier le sommeil/la santé.
 
-### Anti-fraude, qualité et protection des auteurs/créateurs
-- Détection des achats personnels, boucles de clics, bots, vues achetées, comptes liés, remboursements abusifs, auto-parrainage et trafic incité non divulgué.
-- Les vues, likes et commentaires peuvent servir à analyser la qualité et découvrir des contenus, mais ne déclenchent pas seuls une dette de rémunération.
-- Contrôles de similarité et de provenance médias; procédure de réclamation et contre-notification; blocage monétisation pendant litige de droits sérieux.
-- Les recommandations ne doivent pas favoriser automatiquement les livres avec la plus forte commission; séparer pertinence éditoriale et taux commercial.
-- Aucun paiement pour avis positif; interdiction de faux avis et de présentation trompeuse.
-- Pour les mineurs, restrictions spécifiques sur publicité, profilage, achats et collecte de données; application du droit local.
-- Les avances ou garanties de revenus sont interdites sauf budget préfinancé, plafonné, contractualisé et approuvé; aucune avance personnelle de la fondatrice.
+### Formule de rémunération — principes obligatoires
+Pour chaque source, la base distribuable est définie contractuellement et calculée séparément. Exemple de principe (pas un tarif fixé) :
+- recettes publicitaires nettes effectivement encaissées et attribuables;
+- recettes sponsor réellement reçues, moins coûts expressément convenus;
+- ventes nettes payées moins annulations/retours/chargebacks, avec frais et taxes traités selon contrat;
+- pool vidéo = budget plafonné et préfinancé, réparti selon formule publiée, éligibilité et garde-fous anti-fraude.
+Le pourcentage créateur, la période, le seuil, les réserves, les frais, les taxes, la fenêtre d'attribution et les cas d'exclusion sont visibles avant activation et versionnés. Aucun changement rétroactif. Les fonds réservés à une campagne ne financent pas une autre obligation.
 
-### Éléments d'interface à intégrer dans le profil créateur
-En plus des onglets vidéos et statistiques: vitrine « Mes livres recommandés », étagères thématiques, fiches livre attachées à chaque vidéo, bouton « Découvrir/acheter », indicateur partenariat/affiliation, page de transparence des revenus par campagne, historique des commandes attribuées et revenus confirmés/en attente. Côté auteur/éditeur: bibliothèque de campagnes, choix des créateurs, barèmes, licences, statistiques ventes/retours et relevés de paiements.
+### Anti-fraude, droits et équité
+- Détection vues achetées, bots, boucles, farms d'engagement, clics invalides, faux comptes, auto-visionnage abusif, collusion et achats remboursés.
+- Ne pas pénaliser mécaniquement une vidéo éducative, culturelle, accessible ou de niche parce que sa durée/son engagement diffère d'un divertissement court.
+- Ne pas favoriser automatiquement le contenu le plus controversé ou le plus rémunérateur; expliquer les critères de distribution.
+- Vérification des droits musique, images, films, extraits, marques, voix, personnes représentées et contenus tiers; l'upload ou la présence sur une autre plateforme ne confère aucun droit.
+- Signalement, contre-notification, appel et réexamen humain pour restrictions de monétisation; pas de sanction globale automatisée.
+- Protection renforcée des mineurs et restrictions publicitaires/transactionnelles selon les pays.
+- Aucun paiement pour avis positif, faux engagement, contenu trompeur ou publicité non divulguée.
+- Pas de programme d'investissement, de rendement garanti, de crédit ou d'avance non financée.
+
+### Écrans à livrer
+**Profil public LIVE** : identité, bio, abonnés, suivre/message, onglets vidéos/LIVE/replays/séries, grille vidéo, vues et interactions, vitrine de contenus premium/produits si activée.
+**Studio créateur** : bibliothèque vidéo, calendrier, droits et licences, statut de monétisation, sources de revenus activées, campagnes, partenariats, paramètres d'audience.
+**Analytics par vidéo** : vues brutes et qualifiées, durée, complétion, rétention, audience, conversion, revenus par source, déductions et historique de correction.
+**Wallet créateur** : estimé/en attente/confirmé/payable, relevés, historique, seuils, statut PSP, réserves, litiges et exports.
+**Espace partenaire/annonceur** : campagne, ciblage autorisé, budget préfinancé, livrables, preuve de diffusion, résultats agrégés et facture.
+**Console Trust/Admin** : fraude, droits, réclamations, décisions, appels, rapprochements et audit à accès restreint.
 
 ### Tests de démonstration obligatoires pour J23–J26
-- Parcours heureux complet auteur → catalogue → sélection créateur → vidéo balisée → achat réel en Sandbox → webhook → attribution → commission → remboursement partiel/total → ajustement du ledger → relevé → payout Sandbox → rapprochement.
-- Deux créateurs touchent le même acheteur: vérifier règle de priorité/partage et absence de double commission.
-- Vente sans clic traçable, achat après expiration fenêtre, code partagé, auto-achat et commande annulée: résultat conforme aux règles publiées.
-- Droits expirés/territoire interdit/extrait non autorisé: publication ou monétisation bloquée.
-- Panne PSP/webhook dupliqué, retard livraison, retour, chargeback et indisponibilité D1: pas de double paiement; reprise idempotente et audit complet.
-- Vérifier affichage de la rémunération estimée versus confirmée, sans présenter une estimation comme un solde payable.
+- Créateur s'inscrit, active la monétisation, valide les droits, publie une vidéo, vérifie les métriques et consulte l'estimation.
+- Recette publicitaire Sandbox ou campagne sponsor test financée → attribution vidéo → calcul de part → confirmation → relevé → payout Sandbox → rapprochement.
+- LIVE terminé → replay et extraits publiés → revenus séparés par source, sans double comptage.
+- Vente issue d'une vidéo → commande payée → commission → remboursement total/partiel → correction du montant et du ledger.
+- Vues artificielles/bots/auto-visionnage → exclusion motivée, procédure d'appel et journal d'audit.
+- Droits expirés, musique non licenciée, territoire interdit ou retrait de consentement → monétisation suspendue selon politique et contestation possible.
+- Deux vidéos/créateurs contribuent à une conversion → attribution selon règle publiée, aucune double rémunération non financée.
+- Webhook PSP dupliqué, retard, chargeback, panne provider/D1 → aucune double écriture ni payout; reprise idempotente.
+- Affichage distinct du revenu estimé, en attente, confirmé et payable.
+- Test de cohérence des montants en devise, taxes, frais, réserves et clôture comptable.
 
 ## 12. Référence visuelle de profil créateur
-La capture fournie illustre un profil social avec identité, compteurs de communauté, actions suivre/message, onglets de contenu et grille vidéo avec vues par publication. BELYBUZ peut reprendre les fonctions générales de navigation de profil, mais doit les dépasser par une vitrine commerciale intégrée: livres et autres produits liés à chaque vidéo, campagnes, rendez-vous LIVE, communauté, statistiques de conversion et tableau de rémunération net. Ne pas copier l'identité graphique ou les contenus d'un tiers. Les images de films, célébrités, musiques, couvertures et extraits visibles dans des vidéos ne sont monétisables que si les droits nécessaires sont détenus ou licenciés; le simple fait qu'un contenu soit visible sur une autre plateforme ne donne aucun droit de le réutiliser.
+La capture fournie illustre un profil social avec identité, compteurs de communauté, actions suivre/message, onglets de contenu et grille vidéo avec vues par publication. BELYBUZ doit enrichir cette expérience avec des replays et séries, la monétisation de chaque vidéo, des sources de revenus détaillées, des partenariats, des contenus premium et un tableau de rémunération nette. Ne pas copier l'identité graphique ou les contenus d'un tiers. Les images de films, célébrités, musiques et extraits visibles dans des vidéos ne sont monétisables que si les droits nécessaires sont détenus ou licenciés.
 
 ## 13. Mise à jour de la matrice de recette
-Ajouter J23–J26 à la matrice J01–J22. Ils restent NOT_STARTED jusqu'à preuve sur commit exact. Aucun parcours Livres ne doit être déclaré VERIFIED par la seule présence d'une maquette, d'une fiche produit ou d'un lien affilié simulé.
+Ajouter J23–J26 à la matrice J01–J22. Ils restent NOT_STARTED jusqu'à preuve sur commit exact. Aucun parcours de monétisation LIVE ne doit être déclaré VERIFIED par la seule présence d'une maquette, d'un compteur de vues ou d'un revenu simulé.
