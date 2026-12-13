@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard } from "../src/index.js";
+import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal } from "../src/index.js";
 import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -328,6 +328,65 @@ test("tenant finance dashboard denies a non-finance organization member before f
   assert.equal(response.status,403);
   assert.equal((await response.json()).error,"ORGANIZATION_PERMISSION_DENIED");
   assert.equal(calls.some(sql=>sql.includes("FROM payment_transactions")),false);
+});
+
+test("tenant operations dashboard scopes every aggregate to the verified organization", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const call = {sql,values:[]};
+      const q = {
+        bind(...values) { call.values=values; return q; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MANAGER"}]};
+          throw new Error("Unexpected operations list query: "+sql);
+        },
+        async first() { calls.push(call); return {n:4}; }
+      };
+      return q;
+    }
+  };
+  const request = new Request("https://example.test/api/ops/dashboard",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantOperationsDashboard(request,{DB},async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.scope,"TENANT");
+  assert.equal(body.dashboard.open_cases,4);
+  const queries = calls.filter(x=>x.sql.includes("tenant_id = ?"));
+  assert.equal(queries.length,7);
+  for (const query of queries) assert.deepEqual(query.values,["org-a"]);
+});
+
+test("tenant journal filters its requested table by the verified organization", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const call = {sql,values:[]};
+      const q = {
+        bind(...values) { call.values=values; return q; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]};
+          if (sql.includes("FROM operational_cases")) return {results:[{id:"case-a"}]};
+          throw new Error("Unexpected journal query: "+sql);
+        }
+      };
+      return q;
+    }
+  };
+  const request = new Request("https://example.test/api/journal?type=operational_cases",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantJournal(request,{DB},async()=>({user:{id:"owner",role:"gerante"}}));
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.rows[0].id,"case-a");
+  const query = calls.find(x=>x.sql.includes("FROM operational_cases"));
+  assert.match(query.sql,/WHERE tenant_id = \?/);
+  assert.deepEqual(query.values,["org-a"]);
 });
 
 test("tenant context endpoint is exempt from the business-data tenant gate", async () => {
