@@ -3674,6 +3674,23 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
+    // Until business tables and every handler are tenant-scoped, reject all
+    // organization-scoped business/API requests before rate limiting or D1.
+    // Only the membership-derived tenant context and organization directory
+    // endpoints may receive this header during the foundation phase.
+    if (
+      request.headers.has('x-belybuz-organization-id') &&
+      preflightPath !== '/api/tenant/context' &&
+      preflightPath !== '/api/organizations'
+    ) {
+      return json({
+        ok:false,
+        error:'TENANT_DATA_SCOPE_UNAVAILABLE',
+        version:VERSION,
+        read_enabled:false,
+        write_enabled:false
+      },503);
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
