@@ -133,19 +133,14 @@ jobs:
           assert body.get("success") is True, "D1 migration ledger query failed"
           rows=body["result"][0]["results"]
           actual=[r["name"] for r in rows]
-          expected=[f"{i:04d}_{name}.sql" for i,name in enumerate([
-              "auth_foundation", "core_business_schema", "server_pricing",
-              "route_address_provenance", "atomic_wallet_ledger", "security_rate_limits",
-              "copilot_schema", "trust_passport_schema", "commercial_recruitment_schema",
-              "finance_workspace_schema", "strategic_schema", "final_hardening_schema",
-              "national_continuity_schema", "master_complement_schema", "operational_schema",
-              "production_security_events", "security_identity_schema", "document_security_scans",
-              "consolidated_business_schema", "backup_verifications", "auth_login_rate_limits",
-              "supra_audit_events", "supra_persisted_approvals",
-              "organization_tenant_foundation"
-          ])]
-          assert actual == expected, f"Preview migration ledger is not exactly at 0023; refusing migration: {actual}"
-          print("PASS: Preview ledger is exactly 0000–0023; only 0024 and 0025 are pending.")
+          local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
+          assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
+          assert actual == local[:24], (
+              "Preview migration history differs from the candidate's first 24 canonical files; "
+              "migration 0023 must be reconciled before any migration or deployment. "
+              f"Preview={actual[-3:]}, candidate={local[21:24]}"
+          )
+          print("PASS: Preview ledger exactly matches the candidate's first 24 migrations; only 0024 and 0025 are pending.")
           PY
 
       - name: Export Preview D1 and verify local restore
@@ -228,19 +223,10 @@ jobs:
           body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-after.json")))
           assert body.get("success") is True, "D1 migration ledger query failed"
           actual=[r["name"] for r in body["result"][0]["results"]]
-          expected=[f"{i:04d}_{name}.sql" for i,name in enumerate([
-              "auth_foundation", "core_business_schema", "server_pricing",
-              "route_address_provenance", "atomic_wallet_ledger", "security_rate_limits",
-              "copilot_schema", "trust_passport_schema", "commercial_recruitment_schema",
-              "finance_workspace_schema", "strategic_schema", "final_hardening_schema",
-              "national_continuity_schema", "master_complement_schema", "operational_schema",
-              "production_security_events", "security_identity_schema", "document_security_scans",
-              "consolidated_business_schema", "backup_verifications", "auth_login_rate_limits",
-              "supra_audit_events", "supra_persisted_approvals",
-              "organization_tenant_foundation", "nullable_tenant_scope_columns", "payment_tenant_scope"
-          ])]
-          assert actual == expected, f"Unexpected Preview migration ledger after apply: {actual}"
-          print("PASS: Preview migration ledger contains exactly 26 canonical migrations.")
+          local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
+          assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
+          assert actual == local, f"Unexpected Preview migration ledger after apply: {actual}; expected {local}"
+          print("PASS: Preview migration ledger contains exactly the candidate's 26 canonical migrations.")
           PY
           curl --fail --silent --show-error -X POST \
             "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" \
