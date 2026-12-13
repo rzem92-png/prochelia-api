@@ -254,6 +254,21 @@ test("business APIs reject missing organization context before rate limiting or 
   }
 });
 
+test("case and complaint writes reject missing tenant context before rate limiting or D1", async () => {
+  for (const path of ["/api/cases","/api/complaints"]) {
+    let reads=0;
+    const DB={prepare(){reads++;throw new Error("D1 must not be touched without organization context");}};
+    const response=await worker.fetch(new Request("https://example.test"+path,{
+      method:"POST",
+      headers:{"content-type":"application/json","origin":"https://example.test"},
+      body:JSON.stringify({case_type:"litige",category:"litige"})
+    }),{DB});
+    assert.equal(response.status,409,path);
+    assert.equal((await response.json()).error,"ORGANIZATION_CONTEXT_REQUIRED",path);
+    assert.equal(reads,0,path);
+  }
+});
+
 test("legacy unscoped directory requests are rejected even for platform managers", async () => {
   let reads = 0;
   const DB = {prepare(){reads++;throw new Error("unscoped directory query forbidden");}};
