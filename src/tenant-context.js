@@ -1,4 +1,4 @@
-const ORG_ROLES = new Set(["OWNER","ADMIN","MANAGER","FINANCE","READ_ONLY","CLIENT","INTERVENANT","ENTREPRISE"]);
+const ORG_ROLES = new Set(["OWNER","ADMIN","MANAGER","MEMBER","FINANCE","READ_ONLY","CLIENT","INTERVENANT","ENTREPRISE"]);
 const ORG_SLUG = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/;
 
 function reply(body, status = 200, headers = {}) {
@@ -32,7 +32,7 @@ async function schemaReady(env) {
 export async function resolveTenantContext(request, env, auth) {
   if (!auth?.user?.id) return { ok: false, response: reply({ ok: false, error: "UNAUTHENTICATED" }, 401) };
   if (!(await schemaReady(env))) {
-    return { ok: false, response: reply({ ok: false, error: "TENANT_SCHEMA_UNAVAILABLE", tenant_enabled: false }, 503) };
+    return { ok: false, response: reply({ ok: false, error: "ORGANIZATION_SCHEMA_UNAVAILABLE", write_enabled: false }, 503) };
   }
 
   let rows;
@@ -69,7 +69,7 @@ export async function handleOrganizationRoute(request, env, resolveSession) {
   }
   const auth = await resolveSession(request, env);
   if (!auth?.user?.id) return reply({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  if (!(await schemaReady(env))) return reply({ ok: false, error: "TENANT_SCHEMA_UNAVAILABLE", tenant_enabled: false }, 503);
+  if (!(await schemaReady(env))) return reply({ ok: false, error: "ORGANIZATION_SCHEMA_UNAVAILABLE", write_enabled: false }, 503);
 
   if (url.pathname === "/api/tenant/context") {
     const result = await resolveTenantContext(request, env, auth);
