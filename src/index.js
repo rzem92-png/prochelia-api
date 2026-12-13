@@ -3529,11 +3529,11 @@ function legacyTenantRouteBlocked(pathname, method) {
 
 async function handle(request,env){
   try {
+    const url=new URL(request.url);
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     if (legacyTenantRouteBlocked(url.pathname, request.method)) {
       return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
     }
-    const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
