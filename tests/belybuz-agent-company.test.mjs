@@ -49,3 +49,21 @@ test("missing legal, security and cost reviews produce CONDITIONAL_GO", () => {
   assert.equal(result.decision, "CONDITIONAL_GO");
   assert.deepEqual(result.conditions, ["LEGAL_REVIEW_REQUIRED","SECURITY_REVIEW_REQUIRED","COST_REVIEW_REQUIRED"]);
 });
+
+test("paid commitments require explicitly verified funding before GO", () => {
+  for (const action of ["creator_payout","launch_paid_campaign","sponsor_commitment","publish_paid_offer","fund_prize_pool","publish_ticketed_event","paid_live_event","creator_performance_bonus","purchase_inventory"]) {
+    const unknown = evaluateExecutiveDecision({action});
+    assert.equal(unknown.decision, "NO_GO", action);
+    assert.ok(unknown.blockers.includes("FUNDING_NOT_VERIFIED"), action);
+    const funded = evaluateExecutiveDecision({action,verified_funding:true,audit_evidence:true,rollback_plan:true});
+    assert.equal(funded.decision, "GO", action);
+  }
+});
+
+test("invalid or negative founder advance values cannot bypass the funding constitution", () => {
+  for (const value of [-1, "not-a-number", Infinity, NaN]) {
+    const result = evaluateExecutiveDecision({founder_personal_advance_eur:value});
+    assert.equal(result.decision, "NO_GO");
+    assert.ok(result.blockers.includes("INVALID_FOUNDER_ADVANCE_AMOUNT"));
+  }
+});
