@@ -22,7 +22,7 @@ function assertBasisPoints(value, field) {
 function allocateBasisPoints(amountMinor, basisPoints) {
   // Floor is deliberate: no allocation can exceed the funded distributable
   // amount. The remainder stays undistributed until the contract says otherwise.
-  return Math.floor((amountMinor * basisPoints) / 10000);
+  return Number((BigInt(amountMinor) * BigInt(basisPoints)) / 10000n);
 }
 
 /**
