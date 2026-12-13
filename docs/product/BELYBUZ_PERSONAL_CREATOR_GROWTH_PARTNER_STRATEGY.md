@@ -196,3 +196,68 @@ No opportunity launches with unfunded obligations, unverified sponsor promises, 
 
 ## Explicit non-claims
 This is a product specification. It does not mean ÉLÉNA or NEXUS SUPRA is currently connected as an autonomous adviser, that earnings are guaranteed, that all recommendations are correct, or that BELYBUZ is already processing real creator payouts.
+
+
+## 11. No-experience and no-obvious-talent pathway
+BELYBUZ must not assume that a person needs an already visible talent, audience, qualification or business idea to get started. ÉLÉNA helps the person discover practical starting points without labelling, shaming or making unsupported judgments about their abilities.
+
+### Guided discovery
+- Offer a friendly conversation about interests, everyday know-how, previous tasks, availability, preferred working style, accessibility needs and what the person would like to learn.
+- Recognize that reliability, organization, listening, practical problem-solving, language skills, care, patience, craft, local knowledge and willingness to learn can be useful capabilities; do not infer qualifications or legal authorization from them.
+- Use small optional exercises and examples to help the person discover what they enjoy and can do.
+- Allow "I don't know yet" as a valid answer. Offer a low-risk exploration plan rather than inventing a talent profile.
+
+### Beginner-friendly routes
+ÉLÉNA can suggest realistic pathways such as:
+- Learn a practical digital or creative skill through short guided lessons and portfolio exercises.
+- Help with accessibility checks, caption review, transcription quality, translation review where language competence is established, cataloguing, product photography or simple content preparation.
+- Join a collective project with a defined role, training, supervision and disclosed compensation where the work is genuinely paid.
+- Explore artisan, resale, digital-product or service ideas after checking demand, costs, rights, safety and applicable rules.
+- Develop an event, workshop, local service or small business concept with a staged validation plan.
+- Start with a no-cost simulation, mock listing or sample project before spending money or making commitments.
+
+Tasks that are actually employment or regulated professional activity must be classified and handled lawfully; they must not be relabelled as casual microtasks to avoid obligations. Never imply that unqualified participants can provide regulated services.
+
+### Business creation coach
+For a participant interested in self-employment or a business, ÉLÉNA can help:
+1. Identify a problem or customer need worth investigating.
+2. Generate several feasible ideas matched to skills, constraints and local demand.
+3. Test demand with interviews, surveys or a small lawful pilot before buying stock or equipment.
+4. Define customer, offer, price, costs, time, delivery and after-sales responsibilities.
+5. Build a simple business plan, cash-flow forecast, break-even estimate and risk register.
+6. Check business-name, intellectual-property, insurance, consumer, tax, licensing and professional-qualification questions with official sources or qualified advisers.
+7. Prepare a launch checklist and a staged decision: explore, test, launch, pause or abandon.
+8. Track real sales, expenses, taxes, customer satisfaction and actual net income after launch.
+
+NEXUS SUPRA reviews the economics and funding plan. It must recommend "do not launch yet" when demand, legal status, financing, cash-flow or downside protection is inadequate. No agent should encourage debt, stock purchases, paid courses or equipment purchases without a reasoned affordability and risk assessment.
+
+## 12. Social inclusion, income transition and public-benefit safeguards
+BELYBUZ may help people explore lawful income-generating activity and self-employment, including people who are unemployed or currently receiving public benefits. The service must be supportive and non-stigmatizing.
+
+- Never describe social-benefit recipients as unwilling to work, never shame them, and never present benefits as a failure.
+- Never promise that BELYBUZ income will replace the RSA, unemployment benefits or any other public support.
+- Do not encourage anyone to give up benefits, resign from employment, register a business, take debt or make a financial commitment based solely on an AI recommendation.
+- Before a person starts paid activity, ÉLÉNA should prompt them to check current declaration, eligibility, income-reporting, contribution and benefit-calculation rules with the competent official bodies (for example CAF, France Travail, URSSAF or the relevant authority, depending on status and activity).
+- Provide a neutral checklist of questions and documents to prepare for those bodies; do not calculate entitlement as an authoritative decision or give legal/tax determinations.
+- Help the person model scenarios: no sales, irregular sales, low income, growing income, costs, contributions, taxes, benefit changes and cash-flow timing. Mark estimates as estimates and use current official rules when available.
+- Distinguish turnover, profit, taxable income, cash received, money reserved for tax/contributions and money actually available to spend.
+- Encourage a small, reversible validation stage and a personal safety buffer where possible; do not recommend abandoning stable support before actual activity, obligations and transition consequences are understood.
+- Offer non-business routes too: training, volunteering where lawful and genuinely voluntary, paid employment, apprenticeship, collective work, or skills discovery. Do not frame entrepreneurship as the only respectable route.
+- If the user appears financially vulnerable, prioritize no-cost exploration, scam prevention, avoidance of upfront fees and access to qualified human support.
+
+## 13. Ethical opportunity and earnings communication
+- Use "potential", "scenario" and "estimate" rather than guaranteed income or "real source of income" claims until repeated, verified results exist.
+- Show the evidence behind any earnings example, including period, sample size, expenses, hours, refunds, taxes and selection bias.
+- Never advertise exceptional creator earnings as typical.
+- Do not use urgency, fear of poverty, shame or pressure about benefits to recruit participants.
+- Clearly separate training, unpaid voluntary activity, paid tasks, employment, self-employment and commercial sales.
+- No participant pays to access a job, task, customer lead or opportunity; no deposits, recruitment fees or purchase-to-unlock.
+- A paid opportunity must identify the payer, deliverable, compensation, estimated time, eligibility, acceptance criteria, data use, dispute route and payout timing before acceptance.
+
+## Additional acceptance tests
+- A person who says "I have no talent and no idea" receives respectful discovery prompts and several low-risk options, not a negative score or fabricated skill.
+- The agent offers at least one path that requires no camera, no LIVE and no upfront spending.
+- Business coaching includes demand validation, costs, cash flow, legal/qualification checks and a stop/pause option.
+- Benefit-related guidance never promises continued entitlement or replacement income and directs the person to the competent official authority for current rules.
+- No recommendation encourages a person to resign, abandon benefits, borrow money or buy equipment without human/official checks.
+- Every earning claim is labelled with its evidence and limitations; no exceptional case is represented as typical.
