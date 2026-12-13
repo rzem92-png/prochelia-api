@@ -39,7 +39,7 @@ test("production traffic gate requires independent release evidence and a real P
     "LIVE_GIFT_E2E", "PRODUCT_CHECKOUT_E2E", "SERVICE_PAYMENT_E2E",
     "REFUND_DISPUTE_E2E", "WEBHOOK_LEDGER_RECONCILIATION", "SELLER_PAYOUT_E2E",
     "SECURITY_LEGAL_REVIEW", "LOAD_RECOVERY", "HUMAN_RELEASE_APPROVAL"
-  ]) assert.ok(body.includes(code), "missing production blocker: " + code);
+  ]) assert.ok(body.includes(code), 'missing production blocker: ' + code);
   assert.match(body, /paymentsConfigured\(env\)/);
   assert.match(body, /releaseEvidence\.every\(x=>x\.status==='OK'\)/);
   assert.match(body, /ready_for_real_traffic:overall/);
