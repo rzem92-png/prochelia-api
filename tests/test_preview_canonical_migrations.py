@@ -88,6 +88,32 @@ for keyword in ("INSERT", "UPDATE", "DELETE", "REPLACE", "ALTER", "DROP", "CREAT
     )
 db.executescript(audit_sql)
 
+# Upgrade compatibility: the runtime payment schema may pre-exist the canonical
+# tenant migration on an older Preview database. Verify 0025 adds the columns
+# rather than assuming all payment tables were newly created by this chain.
+legacy_payment_db = sqlite3.connect(":memory:")
+legacy_payment_db.execute("PRAGMA foreign_keys = ON")
+legacy_payment_db.execute("""
+CREATE TABLE organizations (
+  id TEXT PRIMARY KEY NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  created_by_user_id TEXT NOT NULL,
+  creation_key TEXT NOT NULL
+)
+""")
+legacy_payment_db.executescript((ROOT / "migrations" / "0005_payment_runtime_schema.sql").read_text(encoding="utf-8"))
+legacy_payment_db.executescript((MIGRATIONS / "0025_payment_tenant_scope.sql").read_text(encoding="utf-8"))
+for table in ("payment_transactions", "payout_requests", "payment_disputes", "payment_reconciliation", "payment_audit"):
+    columns = {row[1]: row for row in legacy_payment_db.execute(f'PRAGMA table_info("{table}")')}
+    assert "tenant_id" in columns, f"legacy {table} did not receive tenant_id"
+    assert columns["tenant_id"][3] == 0, f"legacy {table}.tenant_id must remain nullable"
+    foreign_keys = legacy_payment_db.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    assert any(row[2] == "organizations" and row[3] == "tenant_id" for row in foreign_keys), (
+        f"legacy {table}.tenant_id must reference organizations(id)"
+    )
+assert not legacy_payment_db.execute("PRAGMA foreign_key_check").fetchall()
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Canonical migration chain creates foreign-key violations: {violations[:10]}"
 
