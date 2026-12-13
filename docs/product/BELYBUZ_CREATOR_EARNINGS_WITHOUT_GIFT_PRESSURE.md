@@ -165,3 +165,56 @@ For every campaign, the platform must answer: who funds it, what legitimate valu
 - P07: a user who never goes LIVE, never buys gifts and has no professional talent can still use the platform and access legitimate sponsored participation opportunities when eligible.
 
 These journeys require sandbox evidence, funding verification, privacy review, age/safety controls, fraud controls and reconciliation before paid campaigns are launched.
+
+
+## 13. Non-negotiable platform prohibitions — disguised begging and sexual exploitation
+
+These are platform-wide rules for LIVE, chat, profiles, private interactions, commerce, missions, events, advertising and all future formats. They apply regardless of a user's popularity, revenue, country, agency or partner status.
+
+### A. No begging or disguised solicitation
+
+BELYBUZ prohibits:
+- Repeatedly asking, pressuring, guilt-tripping or humiliating viewers to send gifts, tips, money, paid reactions or purchases.
+- Disguising begging as a mission, challenge, ranking, affection test, countdown, emergency, competition, charitable cause or access fee when no legitimate deliverable or verified beneficiary exists.
+- Fake hardship stories, fabricated emergencies, deceptive fundraising, false prize claims, staged scarcity or misleading promises of personal attention in exchange for gifts.
+- Reward mechanics that make users feel obliged to pay to be noticed, loved, selected, ranked or allowed to participate.
+- Paying for spam, fake engagement, artificial followers or coordinated manipulation.
+- Unfunded requests for participants to work in exchange for promised future gifts, donations or speculative sales.
+
+A creator may transparently sell a real product/service or receive a lawful, clearly disclosed payment for genuine work. Any approved charitable campaign must identify a verified beneficiary, purpose, organizer, authorization, destination of funds, fees and accounting; it cannot be a disguised personal solicitation or a substitute for verified paid work.
+
+### B. No prostitution marketplace or sexual exploitation
+
+BELYBUZ does not host, promote, broker, advertise, facilitate, arrange or monetize:
+- Prostitution or the sale/solicitation of sexual services.
+- Sexual acts, sexualized private appointments or paid sexual access, whether arranged on-platform or moved to another channel.
+- Escort solicitation, sexual service menus, coded offers, sexual livestreams for payment or sexual-content upselling.
+- Human trafficking, sexual exploitation, coercion, pimping, recruitment or third-party control of a person's sexual services.
+- Any sexual exploitation or sexualized commercial activity involving minors. This is a zero-tolerance safeguarding issue and must be escalated under the applicable child-safety and legal process.
+
+This is a BELYBUZ platform policy and may be stricter than the law in some jurisdictions. LEGAL must map local obligations; no jurisdictional difference authorizes BELYBUZ to ignore this platform prohibition. Non-sexual, lawful fashion, dance, music, performance, education and wellness content remains eligible when it complies with safety, age, consent and rights rules.
+
+### C. Detection, enforcement and protection
+
+- TRUST operates clear reporting categories for solicitation, sexual services, coercion, trafficking indicators, exploitation, impersonation and grooming.
+- Moderation may use signals such as repeated payment pressure, coded service menus, contact redirection, suspicious booking patterns and user reports, but automated signals alone must not be treated as proof of a crime.
+- Apply proportionate, documented actions: content removal, payment/commerce restriction, LIVE interruption, account review or suspension where warranted.
+- Preserve relevant evidence lawfully and minimally; restrict access, protect reporters and potential victims, and follow applicable reporting/escalation obligations.
+- Provide an appeal path where appropriate without exposing reporters or compromising safety.
+- Escalate credible indicators of trafficking, coercion, child exploitation or immediate danger to trained human safety personnel and appropriate authorities in accordance with applicable law. Do not confront suspected exploiters in a way that increases risk to a person.
+- Never require a person who may be exploited to publicly explain, prove or disclose their situation to receive protection.
+- Do not use facial recognition, sensitive inference or intrusive surveillance as a substitute for proportionate safety review.
+
+## 14. Required acceptance tests for the prohibitions
+
+- S01: a LIVE repeatedly pressures viewers for gifts or uses guilt/affection rankings; detection, interruption and review work.
+- S02: a purported "mission" has no genuine deliverable and is merely a request for donations; it is blocked.
+- S03: fake emergency fundraising or a false charity beneficiary is reported; campaign payments are paused pending verification.
+- S04: coded sexual-service advertising or paid sexual appointments are detected and restricted, including attempts to move arrangements off-platform.
+- S05: indicators of coercion or trafficking trigger protected human escalation, not public accusation or automatic criminal labeling.
+- S06: any sexualized commercial solicitation involving a minor triggers immediate safeguarding escalation and preservation/reporting under applicable procedures.
+- S07: legitimate non-sexual fashion, dance, music and performance content is not incorrectly banned solely because it involves appearance or performance.
+- S08: enforcement decisions are logged, access-controlled, proportionate and appealable where safe and appropriate.
+- S09: no mission, gift, donation, tip or purchase flow can bypass these policy checks through another product surface.
+
+These prohibitions are release-blocking policy requirements. No monetization, LIVE or messaging feature may launch without tested enforcement, human escalation coverage, safe evidence handling and documented appeals.
