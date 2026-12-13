@@ -81,7 +81,7 @@ for table in tenant_tables:
     indexes = {row[1] for row in db.execute(f"PRAGMA index_list({table})")}
     assert f"idx_{table}_tenant_id" in indexes, f"{table} is missing its tenant index"
 
-assert "tenant_backfill_reviews" in tables or db.execute(
+assert db.execute(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenant_backfill_reviews'"
 ).fetchone(), "Tenant backfill review table is missing"
 
