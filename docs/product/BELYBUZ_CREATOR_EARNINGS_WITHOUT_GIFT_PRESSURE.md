@@ -218,3 +218,38 @@ This is a BELYBUZ platform policy and may be stricter than the law in some juris
 - S09: no mission, gift, donation, tip or purchase flow can bypass these policy checks through another product surface.
 
 These prohibitions are release-blocking policy requirements. No monetization, LIVE or messaging feature may launch without tested enforcement, human escalation coverage, safe evidence handling and documented appeals.
+
+
+## 13. Non-negotiable platform rule: no disguised begging and no sexual exploitation
+
+BELYBUZ prohibits disguised begging, coercive solicitation and prostitution/sexual services as monetization or participation models. This rule applies to LIVE, chat, profiles, private messaging, events, missions, gifts, subscriptions, commerce, recommendations, advertising and all future features.
+
+### Disguised begging and coercive solicitation — prohibited
+- No repeated requests for gifts, donations, tips or money disguised as games, missions, rankings, challenges, emotional pressure or compulsory audience goals.
+- No staged hardship, humiliation, fabricated emergencies, deceptive fundraising or pressure to pay for attention, affection, access or basic interaction.
+- No engagement loops designed to make creators or viewers stay online for hours solely to solicit gifts.
+- No missions that merely rename begging or require spam, fake engagement, recruitment, deposits or purchases.
+- No misleading gift-value displays, fake earnings, hidden conversion rates or undisclosed payment conditions.
+
+Legitimate fundraising, where legally permitted, must be distinct from creator earnings, identify the beneficiary and purpose, verify the organizer, disclose fees and use of funds, provide transparent accounting and prohibit coercion or fabricated claims. It must not be disguised as a paid job or entertainment reward.
+
+### Prostitution and sexual exploitation — prohibited
+- No offering, advertising, brokering, arranging, facilitating or monetizing prostitution, sexual services, paid sexual access, sexualized private sessions or sexual transactions.
+- No solicitation, matching, referral, booking, payment processing, commissions, gifts or subscriptions tied to sexual services or sexual access.
+- No use of LIVE, private chat, profiles, creator missions, events, virtual gifts or AI agents to evade this prohibition through coded language, euphemisms, off-platform referrals or concealed links.
+- No sexual exploitation, coercion, trafficking, grooming, blackmail, non-consensual intimate imagery or sexual extortion.
+- No sexual content involving minors under any circumstances; suspected child sexual exploitation must trigger immediate safeguarding escalation and legally required reporting processes.
+- No agent may negotiate, promote, recommend or execute a prohibited sexual-service transaction.
+
+This prohibition does not prevent lawful, non-sexual fashion, beauty, dance, music, fitness, acting, education or other ordinary creator activity. Moderation must assess context and evidence rather than automatically treating ordinary clothing, performance or artistic expression as prostitution.
+
+### Enforcement and due process
+- Provide clear rules, in-product reporting, evidence preservation with privacy safeguards, trained human review and appeals.
+- Use risk-based detection for coded solicitation, repeated coercive gifting, trafficking indicators and attempts to move prohibited transactions off-platform.
+- Apply proportionate measures: content restriction, LIVE interruption, payment/transaction block, account review or suspension where warranted.
+- Escalate credible exploitation or imminent danger to trained human safety staff and competent authorities where legally required.
+- Do not rely solely on automated inference for severe sanctions; preserve human review and appeal, except immediate temporary protective actions needed to prevent imminent harm.
+- Minimize sensitive data, restrict access, document decisions and protect reporters and potential victims from retaliation.
+
+### Release gate
+No feature may launch until its product, trust-and-safety, legal and payment reviews demonstrate that it cannot be used as a disguised begging funnel or a prostitution/sexual-services marketplace without effective prevention, detection, reporting and enforcement controls. If controls are insufficient, the feature is NO-GO.
