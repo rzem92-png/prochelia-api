@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal } from "../src/index.js";
+import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal, tenantCreateCase, tenantComplaintCreate } from "../src/index.js";
 import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -387,6 +387,100 @@ test("tenant journal filters its requested table by the verified organization", 
   const query = calls.find(x=>x.sql.includes("FROM operational_cases"));
   assert.match(query.sql,/WHERE tenant_id = \?/);
   assert.deepEqual(query.values,["org-a"]);
+});
+
+function tenantWriteDb(options = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      const call = {sql,values:[]};
+      const q = {
+        bind(...values) { call.values=values; return q; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:[{
+            id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:options.role||"MANAGER",
+            organization_status:"ACTIVE",membership_status:"ACTIVE"
+          }]};
+          throw new Error("Unexpected tenant write list query: "+sql);
+        },
+        async first() {
+          calls.push(call);
+          if (sql.includes("FROM platform_settings")) return null;
+          if (/SELECT id FROM (clients|intervenants|missions)/.test(sql)) {
+            return options.referenceExists === false ? null : {id:call.values[0]};
+          }
+          throw new Error("Unexpected tenant write scalar query: "+sql);
+        },
+        async run() {
+          calls.push(call);
+          const placeholders = (sql.match(/\?/g)||[]).length;
+          assert.equal(call.values.length,placeholders,"SQL binding count must match placeholders: "+sql);
+          return {meta:{changes:1}};
+        }
+      };
+      return q;
+    }
+  };
+}
+
+test("tenant case intake stores tenant_id and never auto-executes a Copilot proposal", async () => {
+  const DB = tenantWriteDb();
+  const request = new Request("https://example.test/api/cases",{
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({case_type:"litige",impact_level:"HIGH",description:"Dispute to review"})
+  });
+  const response = await tenantCreateCase(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,201);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.status,"WAITING_MANAGER");
+  assert.equal(body.requires_manager,true);
+  const caseInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO operational_cases"));
+  const copilotInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO copilot_log"));
+  assert.match(caseInsert.sql,/\(id,tenant_id,/);
+  assert.equal(caseInsert.values[1],"org-a");
+  assert.match(copilotInsert.sql,/\(id,tenant_id,/);
+  assert.equal(copilotInsert.values[1],"org-a");
+  assert.equal(DB.calls.some(x=>x.sql.includes("UPDATE missions")||x.sql.includes("INSERT INTO action_outbox")),false);
+});
+
+test("tenant case intake rejects cross-tenant resource references before any write", async () => {
+  const DB = tenantWriteDb({referenceExists:false});
+  const request = new Request("https://example.test/api/cases",{
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({case_type:"litige",mission_id:"mission-from-org-b"})
+  });
+  const response = await tenantCreateCase(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,404);
+  assert.equal((await response.json()).error,"TENANT_REFERENCE_NOT_FOUND");
+  assert.equal(DB.calls.some(x=>x.sql.startsWith("INSERT")),false);
+});
+
+test("tenant complaint intake creates complaint and linked case in the same organization", async () => {
+  const DB = tenantWriteDb();
+  const request = new Request("https://example.test/api/complaints",{
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({category:"litige",severity:"HIGH",description:"Complaint for review"})
+  });
+  const response = await tenantComplaintCreate(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,201);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.status,"WAITING_MANAGER");
+  const complaintInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO complaints"));
+  const caseInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO operational_cases"));
+  const copilotInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO copilot_log"));
+  for (const insert of [complaintInsert,caseInsert,copilotInsert]) {
+    assert.ok(insert);
+    assert.match(insert.sql,/tenant_id/);
+    assert.ok(insert.values.includes("org-a"));
+  }
 });
 
 test("tenant context endpoint is exempt from the business-data tenant gate", async () => {
