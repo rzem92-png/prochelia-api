@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/belybuz/preview-tenant-rollout-workflow-20261214"
+          test "$GITHUB_REF" = "refs/heads/belybuz/tenant-nullable-schema-20261213"
           git merge-base --is-ancestor "$CANDIDATE_PARENT_SHA" HEAD || {
             echo "::error::The reviewed candidate is not an ancestor of this rollout branch."
             exit 1
@@ -55,7 +55,7 @@ jobs:
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
           expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/v7-security-tests.yml' '.github/workflows/worker-build-validation.yml' 'scripts/generate-preview-wrangler-config.mjs' 'tests/test_preview_canonical_migrations.py')"
           test "$changed" = "$expected" || {
-            echo "::error::Only the guarded rollout workflow and legacy-schema regression test may differ from the reviewed candidate. Changed paths: $changed"
+            echo "::error::Only the reviewed Preview rollout workflow, its lint wiring, the BFF origin config, and the legacy-schema regression test may differ from the reviewed candidate. Changed paths: $changed"
             exit 1
           }
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
