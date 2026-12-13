@@ -31,6 +31,40 @@ export const AGENTS = Object.freeze([
   { id: "AUDITOR", title: "Independent auditor", domain: "independent_assurance", authority: "read_and_report_independently" }
 ]);
 
+
+/**
+ * Domain capability catalogue. These are policy identifiers, not connected
+ * tools. Runtime adapters must enforce grants server-side before execution.
+ */
+export const AGENT_CAPABILITIES = Object.freeze({
+  NEXUS_SUPRA: ["review_economic_case", "issue_internal_decision", "block_unfunded_commitment", "review_risk_limits"],
+  CFO: ["prepare_budget", "forecast_cashflow", "calculate_unit_economics", "reconcile_readonly", "calculate_creator_net", "flag_liquidity_risk"],
+  LEGAL: ["map_jurisdiction_requirements", "draft_nonbinding_terms", "review_consumer_disclosures", "track_regulatory_sources", "flag_legal_escalation"],
+  CYBER: ["model_threats", "review_security_findings", "triage_alerts", "contain_with_scoped_grant", "prepare_incident_report"],
+  NEGOTIATOR: ["prepare_negotiation_brief", "compare_nonbinding_offers", "draft_nonbinding_counteroffer", "record_negotiation_outcome"],
+  CRISIS: ["classify_incident", "coordinate_incident_runbook", "prepare_status_update", "prepare_postmortem"],
+  OPERATIONS: ["inspect_service_health", "coordinate_runbook", "review_queue_backlog", "prepare_capacity_report", "escalate_sla_breach"],
+  ELENA: ["prepare_creator_onboarding", "plan_content_calendar", "prepare_live_runbook", "coordinate_specialists", "prepare_creator_offer", "summarize_verified_mission"],
+  INNOVATION: ["research_technology", "draft_experiment", "run_approved_sandbox_experiment", "compare_benchmarks"],
+  TRUST: ["triage_user_report", "classify_safety_risk", "prepare_moderation_recommendation", "prepare_appeal_packet"],
+  PARTNERSHIPS: ["qualify_partner", "prepare_sponsor_brief", "track_partner_deliverables", "draft_nonbinding_partnership_terms"],
+  PRODUCT: ["map_user_journey", "draft_product_requirements", "define_acceptance_criteria", "review_product_metrics"],
+  ENGINEERING: ["inspect_code", "propose_patch", "run_scoped_tests", "review_architecture", "prepare_rollback_plan"],
+  DATA: ["query_authorized_aggregates", "validate_data_quality", "analyze_product_metrics", "detect_metric_anomaly"],
+  MEDIA: ["inspect_media_pipeline", "prepare_transcode_job", "measure_delivery_quality", "report_media_cost"],
+  RIGHTS: ["check_rights_evidence", "track_license_scope", "flag_expiring_license", "prepare_rights_review"],
+  LOCALIZATION: ["draft_translation", "prepare_subtitles", "review_locale_glossary", "flag_translation_uncertainty"],
+  ACCESSIBILITY: ["audit_accessibility", "check_keyboard_paths", "review_caption_coverage", "prepare_remediation_report"],
+  GROWTH: ["analyze_creator_cohorts", "prepare_growth_experiment", "measure_campaign_attribution", "recommend_discovery_strategy"],
+  SUPPORT: ["lookup_authorized_case", "draft_support_response", "classify_support_issue", "escalate_unresolved_case"],
+  RISK_FRAUD: ["analyze_fraud_signals", "flag_velocity_anomaly", "prepare_risk_case", "recommend_manual_review"],
+  AUDITOR: ["read_audit_trail", "sample_control_evidence", "report_control_gap", "verify_release_evidence"]
+});
+
+export function getAgentCapabilities(agentId) {
+  return validId(agentId) ? [...AGENT_CAPABILITIES[agentId]] : null;
+}
+
 export const DECISIONS = Object.freeze(["GO", "CONDITIONAL_GO", "NO_GO"]);
 export const RESERVED_HUMAN_ACTIONS = Object.freeze([
   "production_deploy", "destructive_data_change", "secret_or_access_change",
