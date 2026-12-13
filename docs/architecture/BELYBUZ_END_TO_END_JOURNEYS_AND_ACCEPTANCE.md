@@ -252,3 +252,11 @@ Le module src/belybuz/agent-company.js est un noyau de gouvernance déterministe
 - src/belybuz/video-monetization.js: calculateur pur et déterministe de parts créateur sur recettes nettes déjà collectées, en unités monétaires mineures entières, par source et contrat versionné; les montants restent non payables tant que ledger, rapprochement et disponibilité des fonds ne sont pas prouvés.
 - tests/belybuz-video-monetization.test.mjs: tests unitaires pour répartition, réserve, source non éligible, doublons, dépassement d'allocation, devise, montants et taux invalides.
 - Ces fichiers sont une première brique testable, pas un service commercial branché. Les tests doivent être exécutés par CI sur le commit exact puis complétés par tests API, PSP Sandbox, ledger, navigateur et reprise.
+
+
+## 16. Première brique de cycle de vie des missions ÉLÉNA — code ajouté
+Les modules `src/belybuz/mission-lifecycle.js` et `tests/belybuz-mission-lifecycle.test.mjs` ajoutent une politique pure de cycle de vie : vérification du contexte utilisateur/espace, transitions autorisées, approbation explicite avant attente, résultat vérifié avant succès, reprise après échec uniquement avec autorisation et grants d'action limités par tenant/utilisateur/mission/action/expiration. Les actions réservées restent interdites aux agents.
+
+Cette brique n'est pas le runtime H24 persistant : elle n'écrit pas en D1/DO, n'ordonnance pas les missions, ne fait aucun appel modèle ou outil et n'expose aucune route. L'adaptateur durable devra effectuer les vérifications atomiquement et fournir le contexte authentifié depuis le serveur.
+
+Le workflow `.github/workflows/belybuz-unit-tests.yml` inclut désormais les tests agent, rémunération vidéo et cycle de vie des missions. Le résultat CI doit être vérifié sur le commit exact avant d'accepter cette brique.
