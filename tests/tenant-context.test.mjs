@@ -117,6 +117,52 @@ test("legacy organization schema resolves lowercase active memberships and deriv
   assert.match(query.sql, /UPPER\(o\.status\) = 'ACTIVE'/);
 });
 
+test("fictitious Preview manager account resolves the legacy organization membership", async () => {
+  const DB = fakeDb([{
+    id: "demo-org-a", slug: "org-demoorga", name: "BELYBUZ Démo",
+    country_code: "FR", role: "MANAGER"
+  }], { legacy: true });
+  const managerAuth = { user: { id: "demo-manager-001", role: "gerante" } };
+  const result = await resolveTenantContext(
+    new Request("https://api.test/api/tenant/context"),
+    { DB },
+    managerAuth
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.tenant.id, "demo-org-a");
+  assert.equal(result.tenant.role, "MANAGER");
+  assert.deepEqual(
+    DB.calls.find(call => call.sql.includes("FROM organization_memberships")).values,
+    ["demo-manager-001"]
+  );
+});
+
+test("fictitious intervenant account resolves PROVIDER membership but cannot select another tenant", async () => {
+  const DB = fakeDb([{
+    id: "demo-org-a", slug: "org-demoorga", name: "BELYBUZ Démo",
+    country_code: "FR", role: "PROVIDER"
+  }], { legacy: true });
+  const providerAuth = { user: { id: "demo-provider-001", role: "intervenant" } };
+  const allowed = await resolveTenantContext(
+    new Request("https://api.test/api/tenant/context"),
+    { DB },
+    providerAuth
+  );
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.tenant.role, "PROVIDER");
+
+  const denied = await resolveTenantContext(
+    new Request("https://api.test/api/tenant/context", {
+      headers: { "x-belybuz-organization-id": "demo-org-b" }
+    }),
+    { DB },
+    providerAuth
+  );
+  assert.equal(denied.ok, false);
+  assert.equal(denied.response.status, 403);
+  assert.equal((await denied.response.json()).error, "TENANT_ACCESS_DENIED");
+});
+
 test("organization directory rejects anonymous users before querying membership data", async () => {
   const DB = fakeDb();
   const response = await handleOrganizationRoute(new Request("https://api.test/api/organizations"), { DB }, async () => null);
