@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "src/belybuz/**"
+      - "src/index.js"
       - "tests/belybuz-*.test.mjs"
       - ".github/workflows/belybuz-unit-tests.yml"
   push:
@@ -11,6 +12,7 @@ on:
       - main
     paths:
       - "src/belybuz/**"
+      - "src/index.js"
       - "tests/belybuz-*.test.mjs"
       - ".github/workflows/belybuz-unit-tests.yml"
 
@@ -32,5 +34,5 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - name: Run BELYBUZ deterministic unit tests
-        run: node --test tests/belybuz-agent-company.test.mjs tests/belybuz-video-monetization.test.mjs tests/belybuz-mission-lifecycle.test.mjs
+      - name: Run BELYBUZ deterministic unit and Worker integration tests
+        run: node --test tests/belybuz-agent-company.test.mjs tests/belybuz-video-monetization.test.mjs tests/belybuz-mission-lifecycle.test.mjs tests/belybuz-community-live-policy.test.mjs tests/belybuz-zero-discrimination-policy.test.mjs tests/belybuz-mission-api-write-gate.integration.test.mjs tests/belybuz-commerce-payment-policy.test.mjs tests/belybuz-reality-integrity-publication-policy.test.mjs

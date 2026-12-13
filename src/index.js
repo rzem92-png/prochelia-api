@@ -3145,6 +3145,18 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+async function handlePaymentRoutes(request, env) {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+  if (url.pathname === '/api/payments/status' && method === 'GET') return paymentStatus(request, env);
+  if (url.pathname === '/api/payments/onboard' && method === 'POST') return paymentOnboard(request, env);
+  if (url.pathname === '/api/payments/mission/create' && method === 'POST') return createMissionPayment(request, env);
+  if (url.pathname === '/api/payments/mission/finalize' && method === 'POST') return finalizeMissionPayment(request, env);
+  if (url.pathname === '/api/payments/payout' && method === 'POST') return payoutRequest(request, env);
+  if (url.pathname === '/api/payments/webhook' && method === 'POST') return paymentWebhook(request, env);
+  return null;
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
@@ -3160,6 +3172,7 @@ async function handle(request,env){
       const v7Response = await handleV7Route(request, env, url.pathname, v7Auth);
       if (v7Response) return v7Response;
     }
+    const paymentResponse=await handlePaymentRoutes(request,env); if(paymentResponse) return paymentResponse;
     const fw=await handleFinanceWorkspace(request,env); if(fw) return fw;
     const cr=await handleCommercialRecruitment(request,env); if(cr) return cr;
     if(url.pathname==='/api/system/final-audit' && request.method==='GET') return finalProductionAudit(request,env);
@@ -3582,7 +3595,7 @@ async function productionSafetySchema(env){
 
 async function productionSubjectHash(request, route){
   const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
+  return sha256Base64url(`${ip}|${route}`);
 }
 
 async function productionRateLimit(request,env){
@@ -3638,12 +3651,24 @@ async function strictProductionAudit(request,env){
     {code:'PSP_SANDBOX_E2E',status:'NOT_VERIFIED'},
     {code:'BACKUP_RESTORE_E2E',status:'NOT_VERIFIED'},
     {code:'TENANT_ISOLATION',status:'NOT_VERIFIED'},
+    {code:'BELYBUZ_API_UI_E2E',status:'NOT_VERIFIED'},
+    {code:'TRUST_MODERATION_E2E',status:'NOT_VERIFIED'},
+    {code:'CHILD_SAFETY_E2E',status:'NOT_VERIFIED'},
+    {code:'ZERO_DISCRIMINATION_E2E',status:'NOT_VERIFIED'},
+    {code:'ACCESSIBILITY_E2E',status:'NOT_VERIFIED'},
+    {code:'CONTENT_INTEGRITY_E2E',status:'NOT_VERIFIED'},
+    {code:'LIVE_GIFT_E2E',status:'NOT_VERIFIED'},
+    {code:'PRODUCT_CHECKOUT_E2E',status:'NOT_VERIFIED'},
+    {code:'SERVICE_PAYMENT_E2E',status:'NOT_VERIFIED'},
+    {code:'REFUND_DISPUTE_E2E',status:'NOT_VERIFIED'},
+    {code:'WEBHOOK_LEDGER_RECONCILIATION',status:'NOT_VERIFIED'},
+    {code:'SELLER_PAYOUT_E2E',status:'NOT_VERIFIED'},
     {code:'SECURITY_LEGAL_REVIEW',status:'NOT_VERIFIED'},
     {code:'LOAD_RECOVERY',status:'NOT_VERIFIED'},
     {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'}
   ];
   checks.push(...releaseEvidence);
-  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
+  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','BELYBUZ_API_UI_E2E','TRUST_MODERATION_E2E','CHILD_SAFETY_E2E','ZERO_DISCRIMINATION_E2E','ACCESSIBILITY_E2E','CONTENT_INTEGRITY_E2E','LIVE_GIFT_E2E','PRODUCT_CHECKOUT_E2E','SERVICE_PAYMENT_E2E','REFUND_DISPUTE_E2E','WEBHOOK_LEDGER_RECONCILIATION','SELLER_PAYOUT_E2E','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
   const blocking=checks.filter(x=>blockingCodes.has(x.code)&&x.status!=='OK');
   const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2'].includes(x.code)).every(x=>x.status==='OK');
   const overall=configurationReady && releaseEvidence.every(x=>x.status==='OK');
