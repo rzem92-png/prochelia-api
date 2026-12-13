@@ -214,3 +214,12 @@ Le frontend #158 reste un prototype candidat de studio adaptatif : ses offres, �
 
 ### Précision frontend #158 / #159
 L'index `index.html` du candidat #158 se termine proprement par `</body></html>` ; le correctif HTML de #159 n'est donc pas à appliquer aveuglément sur la branche #158. La branche #159 reste un historique séparé et obsolète par rapport au candidat #158 ; conserver #158 comme base de travail et éviter toute fusion isolée de #159.
+
+
+## 14. Contrôle défensif Pages BFF — PR frontend #160 (13 décembre 2026, 15:42 UTC)
+
+- PR #160, branche `belybuz/bff-transactional-routes-closed-20261213`, SHA final testé `7b6b5a11509de100f26b528a3a3686ca01d8527e`.
+- Ajout d'une régression vérifiant que le BFF Pages ne route pas les paiements, versements, devis, réclamations, synthèse financière, validation/écriture des missions et suggestions métiers avant validation des parcours backend. La route `POST /api/missions` répond explicitement 405 avec `Allow: GET`, tandis que les routes non allowlistées répondent 404 `API_ROUTE_NOT_ALLOWED`.
+- Run PR 49129294139 : SUCCESS ; jobs `structural-smoke` et `exact-pr-head` réussis ; 121 tests passés, 0 échec, 0 ignoré ; build Pages allowlist réussi ; syntaxe Worker V14 validée.
+- Run push 49129289427 : SUCCESS ; suite complète, build Pages et syntaxe Worker réussis.
+- PR #160 reste Draft et non fusionnée. Ce contrôle empêche l'exposition prématurée d'actions transactionnelles mais ne rend pas les transactions disponibles.
