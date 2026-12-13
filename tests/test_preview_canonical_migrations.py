@@ -72,6 +72,20 @@ for table in TENANT_SCOPED_TABLES:
     indexes = {row[1] for row in db.execute(f'PRAGMA index_list("{table}")')}
     assert f"idx_{table}_tenant_id" in indexes, f"{table} missing tenant index"
 
+
+# The historical mapping report must be executable against the canonical schema
+# and remains read-only. Empty database is intentional: this checks SQL shape,
+# not the truth of any historical ownership mapping.
+audit_path = ROOT / "scripts" / "tenant-backfill-audit.sql"
+audit_sql = audit_path.read_text(encoding="utf-8")
+audit_executable = "\\n".join(line for line in audit_sql.splitlines() if not line.lstrip().startswith("--"))
+for keyword in ("INSERT", "UPDATE", "DELETE", "REPLACE", "ALTER", "DROP", "CREATE", "ATTACH", "DETACH"):
+    import re
+    assert not re.search(r"\\b" + keyword + r"\\b", audit_executable, re.IGNORECASE), (
+        f"Tenant backfill audit must be read-only; found {keyword}"
+    )
+db.executescript(audit_sql)
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Canonical migration chain creates foreign-key violations: {violations[:10]}"
 
