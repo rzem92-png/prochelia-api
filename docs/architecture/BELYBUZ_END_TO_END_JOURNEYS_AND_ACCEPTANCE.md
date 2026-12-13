@@ -128,3 +128,61 @@ Interdictions jusqu'à approbation explicite: merge des PR draft, production dep
 ## 10. Matrice de preuve exigée pour chaque parcours
 Chaque J01–J22 doit posséder: owner; lien écran; endpoints; schéma/migrations; permission; tests unitaires; tests API; tests navigateur; tests sécurité; tests accessibilité; tests résilience; preuve Preview/staging; métriques; statut (NOT_STARTED / IN_PROGRESS / BLOCKED / VERIFIED); date et commit.
 Un statut VERIFIED requiert des preuves attachées au commit exact. Documentation, mock, test structurel ou simulation locale ne suffisent pas.
+
+
+## 11. Filière LIVRES — auteurs, éditeurs, créateurs vidéo et LIVE (nouveau parcours stratégique)
+
+Objectif: permettre à un auteur/éditeur de vendre et faire découvrir ses livres grâce aux vidéos publiées sur les comptes des créateurs/LIVE hosts, avec rémunération traçable et potentiellement supérieure aux offres concurrentes lorsque les résultats nets le démontrent. La rémunération ne repose pas sur une promesse de revenus ni sur les vues brutes seules.
+
+### J23 — Auteur/éditeur : inscription et mise en catalogue
+Auteur, agent ou éditeur crée un espace professionnel → vérification identité/entreprise et mandat → ajoute livre (ISBN si applicable, formats papier/ebook/audio, langues, prix, territoires, disponibilité, stock ou livraison numérique) → renseigne ayants droit, licences, métadonnées, couverture, description, extraits autorisés, durée et territoires → définit prix de gros/net, commission disponible, règles promotionnelles → soumet à vérification → publication dans le catalogue.
+Critères: mandat et chaîne des droits vérifiés; droits distincts par format/territoire/langue; contrôle ISBN sans rendre l'ISBN obligatoire pour tous les ouvrages; preuve des droits sur couverture, extraits, illustrations, traduction et audio; conformité prix, taxes, TVA/livraison, droit de rétractation et règles de contenu; aucun livre mis en vente avant validation; versionnement des conditions et disponibilité réelle.
+
+### J24 — Créateur/LIVE host : sélectionner et promouvoir un livre dans son compte
+Créateur ouvre le catalogue livres → filtre par thème/langue/territoire/public → consulte fiche, commission nette estimée, conditions et droits promotionnels → demande accès à une campagne ou choisit une offre ouverte → accepte conditions → ajoute une fiche produit/lien/code/CTA dans son profil ou une vidéo → produit une vidéo originale, un LIVE ou une critique → associe le livre via balise produit → publie après contrôle des droits et mention publicitaire/affiliation → consulte les clics, commandes validées, retours, ventes nettes et rémunérations en attente.
+Critères: le créateur n'est rémunéré que pour des actions attribuables et éligibles; les liens et codes sont signés, non falsifiables et révocables; la divulgation de la relation commerciale est visible; le créateur ne peut pas utiliser un extrait, une couverture, une musique ou une séquence protégée hors licence; les mentions « partenariat », « publicité » ou affiliation sont rendues selon les règles du pays; les avis doivent rester authentiques et ne peuvent être conditionnés à une note positive.
+
+### J25 — Spectateur : découverte, achat et attribution à la vidéo
+Spectateur regarde vidéo/profil/LIVE → ouvre la fiche livre associée → consulte formats, prix, livraison, disponibilité, auteur et conditions → achète dans BELYBUZ ou suit un lien partenaire identifié → paiement PSP confirmé → commande attribuée selon règle publiée → livraison → délai de retour/rétractation et litige éventuel → vente devient éligible au calcul de commission après déduction des annulations/retours/chargebacks et coûts applicables.
+Critères: attribution first-party avec consentement lorsque requis; pas de fingerprinting caché; fenêtre d'attribution annoncée; règle de priorité entre code créateur, clic, dernier clic ou partage multi-touch versionnée; commandes test, auto-achats et trafic frauduleux exclus; statut de commande autoritatif côté serveur; remboursement annule ou ajuste la commission liée.
+
+### J26 — Calcul et versement des rémunérations livres
+Commande nette confirmée → calcul déterministe de la recette distribuable → ventilation selon contrat entre auteur/éditeur, créateur apporteur, droits/licences, coûts de vente/PSP, taxes et part plateforme → période de réserve retours → validation des fonds compensés → relevés détaillés → versement via PSP éligible → rapprochement et traitement des écarts.
+Critères: aucune rémunération calculée sur le nombre brut de vues comme si celles-ci étaient des ventes; pas de double rémunération d'une même vente; calcul en unités mineures entières et devise; contrat et version du barème attachés à chaque commande; transparence du brut, remises, taxes, frais, retours, réserves, base commissionnable et net versé; aucun payout avant fonds disponibles et vérifications KYC/éligibilité; litige et correction auditables.
+
+### Modèle de rémunération stratégique « Livre x Vidéo x Créateur »
+BELYBUZ doit proposer plusieurs modèles combinables, choisis et acceptés par l'auteur/éditeur et le créateur avant publication:
+1. **Commission de vente attribuée**: pourcentage ou montant fixe de la base nette définie au contrat, payé au créateur pour une vente éligible attribuée à sa vidéo/LIVE.
+2. **Prime de campagne préfinancée**: budget plafonné versé pour livrables convenus (vidéo, LIVE, démonstration, entretien), financé à l'avance par l'éditeur ou par un budget promotionnel BELYBUZ explicitement approuvé; aucun engagement sans fonds disponibles.
+3. **Bonus de performance plafonné**: palier supplémentaire selon ventes nettes, conversions qualifiées ou nouveaux lecteurs, jamais selon les seules vues; réserve et fenêtre de retours appliquées.
+4. **Licence d'extrait / lecture / adaptation**: rémunération distincte si le créateur lit, affiche, narre, adapte ou utilise des passages, illustrations ou couvertures au-delà d'un usage autorisé; périmètre, durée, territoire, supports et droit de retrait définis.
+5. **Co-création et affiliation récurrente**: pour séries, clubs de lecture, rencontres d'auteur, événements et ventes d'audiobooks, avec attribution et durée contractuelles.
+6. **Répartition multi-créateurs**: si plusieurs vidéos/partages contribuent à une vente, répartition selon une règle de contribution annoncée, testée et non modifiable rétroactivement.
+
+La base de commission doit être explicitée (ex. montant HT effectivement encaissé, après remises et remboursements, et selon traitement contractuel des taxes, frais et livraison). Ne jamais afficher une commission « jusqu'à X % » sans barème, conditions, exemples nets et plafond si applicable. Comparer les gains créateur aux plateformes concurrentes uniquement avec des données comparables, documentées et datées; viser une meilleure rémunération nette et un paiement plus transparent, sans affirmer être supérieur avant preuve.
+
+### Anti-fraude, qualité et protection des auteurs/créateurs
+- Détection des achats personnels, boucles de clics, bots, vues achetées, comptes liés, remboursements abusifs, auto-parrainage et trafic incité non divulgué.
+- Les vues, likes et commentaires peuvent servir à analyser la qualité et découvrir des contenus, mais ne déclenchent pas seuls une dette de rémunération.
+- Contrôles de similarité et de provenance médias; procédure de réclamation et contre-notification; blocage monétisation pendant litige de droits sérieux.
+- Les recommandations ne doivent pas favoriser automatiquement les livres avec la plus forte commission; séparer pertinence éditoriale et taux commercial.
+- Aucun paiement pour avis positif; interdiction de faux avis et de présentation trompeuse.
+- Pour les mineurs, restrictions spécifiques sur publicité, profilage, achats et collecte de données; application du droit local.
+- Les avances ou garanties de revenus sont interdites sauf budget préfinancé, plafonné, contractualisé et approuvé; aucune avance personnelle de la fondatrice.
+
+### Éléments d'interface à intégrer dans le profil créateur
+En plus des onglets vidéos et statistiques: vitrine « Mes livres recommandés », étagères thématiques, fiches livre attachées à chaque vidéo, bouton « Découvrir/acheter », indicateur partenariat/affiliation, page de transparence des revenus par campagne, historique des commandes attribuées et revenus confirmés/en attente. Côté auteur/éditeur: bibliothèque de campagnes, choix des créateurs, barèmes, licences, statistiques ventes/retours et relevés de paiements.
+
+### Tests de démonstration obligatoires pour J23–J26
+- Parcours heureux complet auteur → catalogue → sélection créateur → vidéo balisée → achat réel en Sandbox → webhook → attribution → commission → remboursement partiel/total → ajustement du ledger → relevé → payout Sandbox → rapprochement.
+- Deux créateurs touchent le même acheteur: vérifier règle de priorité/partage et absence de double commission.
+- Vente sans clic traçable, achat après expiration fenêtre, code partagé, auto-achat et commande annulée: résultat conforme aux règles publiées.
+- Droits expirés/territoire interdit/extrait non autorisé: publication ou monétisation bloquée.
+- Panne PSP/webhook dupliqué, retard livraison, retour, chargeback et indisponibilité D1: pas de double paiement; reprise idempotente et audit complet.
+- Vérifier affichage de la rémunération estimée versus confirmée, sans présenter une estimation comme un solde payable.
+
+## 12. Référence visuelle de profil créateur
+La capture fournie illustre un profil social avec identité, compteurs de communauté, actions suivre/message, onglets de contenu et grille vidéo avec vues par publication. BELYBUZ peut reprendre les fonctions générales de navigation de profil, mais doit les dépasser par une vitrine commerciale intégrée: livres et autres produits liés à chaque vidéo, campagnes, rendez-vous LIVE, communauté, statistiques de conversion et tableau de rémunération net. Ne pas copier l'identité graphique ou les contenus d'un tiers. Les images de films, célébrités, musiques, couvertures et extraits visibles dans des vidéos ne sont monétisables que si les droits nécessaires sont détenus ou licenciés; le simple fait qu'un contenu soit visible sur une autre plateforme ne donne aucun droit de le réutiliser.
+
+## 13. Mise à jour de la matrice de recette
+Ajouter J23–J26 à la matrice J01–J22. Ils restent NOT_STARTED jusqu'à preuve sur commit exact. Aucun parcours Livres ne doit être déclaré VERIFIED par la seule présence d'une maquette, d'une fiche produit ou d'un lien affilié simulé.
