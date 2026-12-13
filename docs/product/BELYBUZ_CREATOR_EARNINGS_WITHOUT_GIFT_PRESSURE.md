@@ -253,3 +253,86 @@ This prohibition does not prevent lawful, non-sexual fashion, beauty, dance, mus
 
 ### Release gate
 No feature may launch until its product, trust-and-safety, legal and payment reviews demonstrate that it cannot be used as a disguised begging funnel or a prostitution/sexual-services marketplace without effective prevention, detection, reporting and enforcement controls. If controls are insufficient, the feature is NO-GO.
+
+
+## 14. Visionary group earning model — BELYBUZ COLLECTIVES
+
+### Core idea
+Replace passive gift-waiting with small, voluntary, funded group projects that create measurable value for a real customer, sponsor, community organization or BELYBUZ-approved programme. A participant does not need to be talented, famous, professionally trained or comfortable on camera. People can join a team in a role that matches their availability and preferences.
+
+The product must not disguise unpaid labour as community participation. Every paid task has a named payer or a clearly identified, pre-funded social-purpose budget, a defined outcome, a time estimate, compensation and acceptance rules.
+
+### A. Collective missions
+ÉLÉNA can assemble opt-in teams for projects such as:
+- Local discovery: document accessible public places, community activities or local services using approved, non-sensitive checklists and original material.
+- Product experience panels: test a new product or app and submit independent feedback; positive reviews are never required.
+- Event teams: welcome guests, assist with accessibility, coordinate schedules, moderate discussion or support production under a clear role and contract.
+- Community research: answer surveys or join moderated research sessions with transparent data use and compensation.
+- Creative production support: caption review, translation review by qualified participants, content tagging, transcription with consent, simple design or editing tasks.
+- Group challenges: solve a sponsor's defined problem, create a community guide, develop a prototype or produce a themed event.
+- Skills exchange: participants teach or learn practical skills; paid instructors and funded sessions are distinguished from free peer exchange.
+- Social-impact projects: support a verified organization with an identified budget, beneficiary, purpose and transparent reporting.
+
+### B. Team formation and allocation
+- Each project has a project owner, sponsor/payer, budget, deliverables, deadline, task roles, accessibility options and quality criteria.
+- ÉLÉNA proposes a team based on participant opt-in, stated interests, availability, language and verified relevant qualifications only where necessary.
+- Participants can choose camera-off, voice-off, asynchronous or short-session tasks.
+- The system shows each person their exact task, estimated time, gross compensation, deductions where applicable, acceptance rules and payment timing before they accept.
+- Team shares or fixed fees are visible before work starts. No leader may secretly reallocate another participant's share.
+- A project can split into small independent tasks so people do not need to stay connected for hours.
+- Participants may leave future tasks without forfeiting already earned, accepted compensation.
+
+### C. Value and payment model
+- Sponsors or customers fund the full project budget before paid work is offered.
+- Budget is allocated across participant compensation, platform fee, payment fees, taxes where applicable, delivery costs, support and contingency.
+- Each task has a minimum disclosed compensation and a realistic time estimate; show an indicative effective hourly rate, clearly labelled as an estimate and never as a guaranteed income.
+- Payment is based on agreed deliverables or time where legally appropriate, not on popularity, gifts, follower count, positive opinions or arbitrary audience votes.
+- If the buyer rejects work, reasons must map to pre-disclosed acceptance criteria and participants have a dispute/appeal route.
+- The platform never withholds unrelated earned compensation because a participant declines another task.
+- Where a task legally constitutes employment or regulated work, the platform must use an appropriate compliant model rather than labelling it a casual microtask.
+
+### D. New experience: the BELYBUZ Opportunity Board
+A personalized board shows:
+1. Quick tasks — short, optional, low-complexity participation.
+2. Team projects — group missions with defined roles and shared goals.
+3. Paid research — surveys, interviews and usability tests with clear data consent.
+4. Events and shifts — scheduled, paid roles with duration and conditions.
+5. Learn-and-earn — training with a sponsor-funded practical project; no guaranteed job or income.
+6. Creator commerce — optional sales, services, performances and licensing.
+7. Community contribution — unpaid voluntary activity clearly separated from paid work.
+
+Each card displays payer, purpose, compensation, estimated time, eligibility, required data, rights, deadlines, funding status and payout conditions. Never show a task as funded until the funds are verified.
+
+### E. ÉLÉNA's proactive group-coordination workflow
+1. ÉLÉNA detects a recurring unmet need from consented requests, support trends, creator feedback and verified partner demand.
+2. She proposes a project brief and asks participants to opt in; she never assigns work without consent.
+3. PRODUCT and DATA assess demand and measurable outcomes.
+4. TRUST, LEGAL, RIGHTS, ACCESSIBILITY and CYBER review safety, rights, data and fairness.
+5. PARTNERSHIPS / NEGOTIATOR qualify the payer and prepare non-binding terms.
+6. CFO calculates total budget, compensation, costs and platform contribution margin.
+7. NEXUS SUPRA blocks the proposal unless funding, net compensation, legal/safety conditions and stop-loss are evidenced.
+8. The accountable human approves any binding partner agreement or reserved action.
+9. ÉLÉNA forms the team, schedules short sessions and tracks progress.
+10. The platform verifies deliverables, resolves disputes and reconciles payments.
+11. AUDITOR samples the evidence; ÉLÉNA reports results and improvements.
+
+### F. Anti-exploitation rules
+- No endless online presence, gift begging, forced referrals, deposits, purchases or pay-to-unlock work.
+- No task whose only value is likes, follows, spam, fake reviews, artificial traffic or platform manipulation.
+- No unpaid trial work for a paid role; any sample exercise must be short, optional and not used commercially without consent and compensation.
+- No opaque piece-rate work, hidden deductions, arbitrary rejection or misleading income projections.
+- No coercive competition, humiliation, public ranking of low earners or exposure of personal hardship.
+- No use of vulnerable people as cheap labour; apply fair eligibility, safeguarding, privacy and human review.
+- Do not let AI make final decisions on a person's livelihood, eligibility or severe sanctions without meaningful human review and appeal.
+
+### G. Acceptance journeys
+- C01: a person with no professional skill, no followers and no LIVE presence joins free, browses opportunities and opts into a short sponsor-funded usability test.
+- C02: a group of participants completes a local accessibility guide with explicit roles, pre-funded compensation, consented photos and a clear acceptance process.
+- C03: a sponsor funds an event crew; participants choose short shifts, camera-off roles and published compensation; settlement reconciles.
+- C04: a participant submits honest negative product feedback and remains eligible for payment under the stated criteria.
+- C05: a project with an unverified sponsor, insufficient funds or unclear deliverables is blocked before recruitment.
+- C06: duplicate work, poor quality, buyer dispute, participant withdrawal, sponsor cancellation and payment-provider failure follow transparent rules and idempotent accounting.
+- C07: the user can remain a free social member indefinitely without being pressured to earn, pay, stream or solicit gifts.
+
+### H. Release gates
+Launch Collectives only after verified payer/funding, fair compensation review, legal worker-classification review, privacy and data consent, rights clearance, safeguarding, moderation, dispute resolution, ledger reconciliation, payout controls and full sandbox journeys are independently demonstrated.
