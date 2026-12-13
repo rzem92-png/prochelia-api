@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList } from "../src/index.js";
+import { directoryList, tenantMissionList, tenantMissionDetail } from "../src/index.js";
 import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -208,7 +208,12 @@ function tenantDirectoryDb(membershipRows, businessRows = []) {
           calls.push(call);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
           if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
-          if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i")) return {results:businessRows};
+          if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i") || sql.includes("FROM missions m")) return {results:businessRows};
+          throw new Error("Unexpected tenant directory SQL: " + sql);
+        },
+        async first() {
+          calls.push(call);
+          if (sql.includes("FROM missions m")) return businessRows[0] || null;
           throw new Error("Unexpected tenant directory SQL: " + sql);
         }
       };
@@ -259,12 +264,44 @@ test("tenant-scoped directory denies roles without directory permission", async 
   assert.equal(DB.calls.some(x=>x.sql.includes("FROM clients c")),false);
 });
 
+test("tenant mission list filters every row by the verified organization", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],[{id:"mission-a",prestation_name:"Aide"}]);
+  const request = new Request("https://example.test/api/missions?offset=0",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantMissionList(request,{DB},async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.items[0].id,"mission-a");
+  const query = DB.calls.find(x=>x.sql.includes("FROM missions m"));
+  assert.match(query.sql,/WHERE m\.tenant_id = \?/);
+  assert.deepEqual(query.values,["org-a",101,0]);
+});
+
+test("tenant mission detail filters by both verified organization and mission id", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MANAGER"}],[{id:"mission-a"}]);
+  const request = new Request("https://example.test/api/missions/mission-a",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantMissionDetail(request,{DB},"mission-a",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).item.id,"mission-a");
+  const query = DB.calls.find(x=>x.sql.includes("FROM missions m"));
+  assert.match(query.sql,/WHERE m\.tenant_id = \? AND m\.id = \?/);
+  assert.deepEqual(query.values,["org-a","mission-a"]);
+});
+
+test("tenant mission detail hides a foreign organization mission as not found", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],[]);
+  const request = new Request("https://example.test/api/missions/mission-b",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantMissionDetail(request,{DB},"mission-b",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.equal(response.status,404);
+  assert.equal((await response.json()).error,"MISSION_NOT_FOUND");
+});
+
 test("tenant-scoped business API requests fail closed before rate limiting or any D1 access", async () => {
   for (const path of ["/api/nexus-supra/status", "/api/missions", "/api/finance/summary", "/api/ops/case/execute"]) {
     let reads = 0;
     const DB = { prepare() { reads += 1; throw new Error("D1 must not be touched"); } };
     const response = await worker.fetch(new Request("https://example.test" + path, {
-      method: "GET",
+      method: path === "/api/missions" ? "POST" : "GET",
       headers: { "x-belybuz-organization-id": "org-a" }
     }), { DB });
     assert.equal(response.status, 503, path);
