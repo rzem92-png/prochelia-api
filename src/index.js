@@ -1195,6 +1195,24 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
+  if (url.pathname === '/api/organizations') {
+    if (request.method !== 'GET') {
+      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    }
+    const auth = await getSessionUser(request, env);
+    if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+    if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+    // The current schema has no organization or membership tables. Never synthesize
+    // tenant memberships or return a successful empty list that could look authoritative.
+    return json({
+      ok:false,
+      error:'ORGANIZATION_SCHEMA_UNAVAILABLE',
+      version:VERSION,
+      write_enabled:false,
+      reason:'Le modèle organisations/membres et ses migrations ne sont pas encore validés.'
+    },503);
+  }
+
 
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
