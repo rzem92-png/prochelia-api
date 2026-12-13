@@ -199,7 +199,7 @@ jobs:
       - name: Run candidate security, tenant and payment regression tests
         run: |
           set -euo pipefail
-          node --experimental-default-type=module --test \
+          node --test \
             tests/v7-security.test.js \
             tests/tenant-context.test.mjs \
             tests/organization-directory-fail-closed.test.mjs \
