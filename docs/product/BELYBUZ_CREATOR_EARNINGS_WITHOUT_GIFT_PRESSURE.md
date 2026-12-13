@@ -389,3 +389,78 @@ No agent may make a final legal determination, expose a source, contact an alleg
 - S08: country launch is blocked until jurisdiction mapping, authority contacts, child safety, data protection, notice-and-action, crisis playbooks and human review are evidenced.
 
 These are mandatory release gates. A written policy is not proof of implementation: each journey requires tested workflows, trained staffing, secure tooling, escalation coverage and independent audit.
+
+
+## 19. Anti-harassment, threats, violence, hate and anti-evasion enforcement
+
+This policy applies across public posts, comments, replies, LIVE chat, audio/video, profiles, usernames, private messaging, groups, events, missions, recommendations, creator tools, advertising and every future surface. It applies to users, creators, moderators, partners and accounts acting in coordination.
+
+### A. Prohibited conduct
+
+BELYBUZ prohibits:
+- Targeted harassment, stalking, intimidation, repeated unwanted contact, brigading, dogpiling, humiliation campaigns and coordinated abuse.
+- Credible threats, calls, instructions or encouragement to commit violence; celebration or encouragement of violence against a person or protected group; and attempts to recruit, coordinate or facilitate violent acts.
+- Doxxing, publishing private identifying information, blackmail, extortion, swatting threats or exposing a person to foreseeable physical danger.
+- Racist, xenophobic, antisemitic, anti-Muslim or other discriminatory slurs and dehumanization; advocacy of exclusion, persecution, segregation, expulsion or violence against people because of protected characteristics.
+- Praise, promotion or recruitment for violent extremist or terrorist organizations, or material assistance to their violent activity.
+- Fascist or other authoritarian extremist propaganda when it promotes racial supremacy, persecution, political violence, violent intimidation or the denial of basic rights to targeted groups.
+- Evasion of moderation through coded language, misspellings, symbols, memes, dog whistles, alternate accounts, coordinated comment floods, private-message migration or external links.
+
+Context matters. Historical study, journalism, documentary evidence, satire, counterspeech, criticism of fascism/racism, quotation to report or condemn abuse, and good-faith political debate are not automatically violations. A political opinion, party affiliation or criticism of a government alone is not grounds for sanction. Assess the actual words, target, context, intent indicators, reach, repetition and foreseeable harm; do not infer a violation solely from a keyword or ideological label.
+
+### B. Fast moderation at the point of publication
+
+- Apply automated pre-publication screening to comments and other high-risk user-generated content, with contextual risk scoring, language coverage and explicit uncertainty handling.
+- Hold, hide or limit distribution of content with high-confidence indicators of threats, targeted harassment, doxxing or hateful abuse pending prompt review; block clearly prohibited content where the rule and evidence are sufficiently clear.
+- Provide immediate in-product reporting, block/mute controls, rate limits, reply restrictions, LIVE chat slow mode, temporary comment lockdown and protections against dogpiling.
+- Route urgent threats and credible imminent danger to a trained TRUST safety queue with priority and human escalation. Preserve the relevant context and evidence securely; do not wait for ÉLÉNA to discover the incident.
+- ÉLÉNA may coordinate user support and operational follow-up after the safety workflow has acted. ÉLÉNA is not the first-line moderation dependency and cannot override TRUST safety decisions.
+- Automated systems may prioritize, hide temporarily or recommend action within pre-authorized limits. They must not be described as infallible and must not make irreversible high-impact decisions solely from a classifier.
+
+### C. Sanctions and permanent account termination
+
+Use a documented graduated response where appropriate: content removal or visibility restriction, warning, feature restriction, temporary suspension, LIVE termination, account suspension, and permanent termination. Severity, credibility, repetition, coordination, reach, vulnerability of the target and imminent danger determine the response.
+
+Permanent termination is appropriate for substantiated severe threats or incitement to violence, credible stalking or doxxing that creates serious danger, repeated targeted harassment after prior enforcement, organized hate/violent-extremist activity, or repeated deliberate evasion of prior serious sanctions. For credible imminent danger, apply proportionate immediate protective restrictions while trained humans review the evidence.
+
+A permanent ban means the account and its associated access are terminated under the applicable terms. BELYBUZ will take reasonable, lawful and proportionate steps to prevent the same banned person from returning, but will not promise that re-registration can be made technically impossible. Do not permanently ban solely because of an allegation, a keyword, a political view, an automated score or a weak identity match. Give a reasoned decision and an appropriate appeal, except that an appeal need not automatically lift urgent temporary protective measures.
+
+### D. Identity verification and ban-evasion controls — privacy by design
+
+Identity checks are not a universal registration requirement. Use enhanced identity verification only when necessary and proportionate, for example after a substantiated severe permanent ban, a high-confidence attempted ban evasion, or a legally required verification.
+
+Preferred design:
+1. Use a qualified identity-verification provider to verify document authenticity and, only where justified, liveness/person match.
+2. Where technically and legally feasible, the provider returns a signed verification result and a privacy-preserving deduplication token. BELYBUZ should not receive or retain a raw identity document or biometric template unless a documented legal necessity and valid legal basis require it.
+3. Keep the token segregated, access-restricted, encrypted, purpose-limited and subject to a defined retention/deletion schedule. Do not reuse it for advertising, profiling or unrelated analytics.
+4. Match against prior permanent-ban records using more than one reliable signal and calibrated thresholds. A shared IP address, device, household, face similarity, name or address alone is not sufficient to conclude that two accounts belong to the same person.
+5. Provide a secure manual review and appeal path for false matches, stolen or replaced identity documents, changed legal identity, accessibility barriers and people unable to use the standard provider.
+6. Apply rate limits, anti-tampering controls, provider assurance, audit logs, key rotation, breach response and periodic independent security/privacy testing.
+7. Do not build an internal blacklist of raw CNI scans or biometric faceprints. Do not collect identity documents from every user merely to make a promise of perfect ban prevention.
+
+Any processing of identity documents, biometric data or persistent deduplication identifiers requires a prior GDPR assessment by LEGAL/DPO, identification of a valid legal basis, necessity and proportionality analysis, data-protection impact assessment where required, clear notices, data-subject rights handling, processor contracts, international-transfer review and regulator consultation where legally required. Biometric identification is not a default shortcut. If a compliant provider or lawful design is not available, do not launch the identity-check feature.
+
+### E. Evidence, notice, appeals and accountability
+
+- Record the reported content, relevant surrounding context, timestamps, account/action identifiers and decision rationale, with integrity protection and access logging.
+- Restrict evidence access to trained personnel with a need to know; protect victims, reporters and witnesses from retaliation.
+- Inform affected users of the content/action and reasons to the extent legally and safely possible; provide an accessible appeal and meaningful human review.
+- Correct or remove enforcement records when a decision is overturned, subject to lawful preservation duties.
+- Prevent malicious or coordinated false reporting; assess reports objectively and do not punish a target merely because an abusive campaign generates many reports.
+- Escalate credible imminent threats and suspected criminal conduct to competent authorities where required or legally justified, following jurisdiction-specific legal review. Do not promise universal reporting or disclose data without a valid legal basis.
+- Maintain language-aware moderation, specialist training, quality sampling, response-time targets, audit trails and transparency reporting.
+
+### F. Release-blocking acceptance tests
+
+- H01: a racist slur or dehumanizing attack in a comment is held/removed under policy and routed to review; counterspeech quoting it to condemn it is not automatically suppressed.
+- H02: credible threat or doxxing triggers immediate protective controls, priority TRUST escalation and secure evidence handling.
+- H03: repeated targeted harassment across comments, LIVE and private messaging is correlated with context and receives proportionate enforcement.
+- H04: historical/academic discussion of fascism, journalism and criticism of extremist ideology remain available when they do not promote persecution or violence.
+- H05: an account permanently terminated after substantiated severe abuse attempts to return; privacy-preserving identity checks and risk-based review are exercised without treating shared household signals as proof.
+- H06: a false identity match, stolen CNI or inaccessible verification method is corrected through human review and appeal.
+- H07: a mass-reporting campaign against a journalist, minority user or political speaker does not automatically cause a ban.
+- H08: a classifier uncertainty, language mismatch or satire case is escalated rather than treated as proven misconduct.
+- H09: ÉLÉNA is unavailable; urgent comments/threats are still screened and routed by the independent TRUST moderation path.
+- H10: all enforcement, access to evidence, appeals, retention and deletion actions are auditable.
+
+These are product-policy and architecture requirements only until the relevant classifiers, moderation services, TRUST queues, identity-provider integration, legal reviews, staffing, tests and operational monitoring are implemented and independently verified. No moderation or identity feature may be represented as active or fail-safe before that evidence exists. Production remains NO-GO until the complete release evidence is approved.
