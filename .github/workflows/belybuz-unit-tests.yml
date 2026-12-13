@@ -33,4 +33,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run BELYBUZ deterministic unit tests
-        run: node --test tests/belybuz-agent-company.test.mjs tests/belybuz-video-monetization.test.mjs tests/belybuz-mission-lifecycle.test.mjs tests/belybuz-community-live-policy.test.mjs
+        run: node --test tests/belybuz-agent-company.test.mjs tests/belybuz-video-monetization.test.mjs tests/belybuz-mission-lifecycle.test.mjs tests/belybuz-community-live-policy.test.mjs tests/belybuz-zero-discrimination-policy.test.mjs
