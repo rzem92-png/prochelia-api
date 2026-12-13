@@ -321,3 +321,27 @@ This final AI authority does not transfer legal responsibility or bypass reserve
 4. Human approval for reserved high-impact actions listed above.
 
 The system must never interpret “autonomous” as permission to incur founder personal expenditure, create unfunded creator obligations, bypass compliance, move money, bind the company or weaken security. If a decision would require the founder to advance personal funds, NEXUS SUPRA must issue NO-GO or redesign the model around verified, pre-funded resources.
+
+
+## 18. Exact-source verification — 2026-12-13 (API branch)
+
+The following source-level facts were rechecked on branch `belybuz/production-readiness-gap-matrix-20261213` after the specialist capability catalogue landed:
+
+- `src/index.js` session lookup authenticates an active user/session, but its returned context contains no verified organization, tenant membership, workspace, membership role or workspace grant. The existing `requireRole` check is global-user-role based. Therefore no tenant-scoped agent task route may be enabled from this resolver.
+- `migrations/0006_belybuz_agent_company.sql` defines additive task, decision and audit tables with a required `tenant_id` column and tenant indexes. It does not itself establish who belongs to a tenant, how a workspace is selected, or how membership/role/grants are proven. A tenant_id column is not an authorization boundary.
+- `wrangler.jsonc` currently declares the D1 binding and Preview D1 configuration only. It does not declare Durable Objects, Workflows or Queues bindings. No durable H24/7 agent execution can be claimed from this configuration.
+- `src/belybuz/agent-company.js` exposes the 22 agent identities and policy capability identifiers. Its module comment and implementation confirm there is no LLM/tool invocation in this module; `canAgentExecute` is a deterministic grant-list check, not a connected tool runtime.
+- The API dispatcher keeps `POST /api/missions` disabled. Do not route around that gate by adding a second mission endpoint before the canonical identity/tenant authorization model and idempotent audit design are approved.
+
+### Implementation decision — fail closed
+
+Do not invent a tenant membership table or infer tenant ownership from user role, client_id, intervenant_id, request body, or a caller-supplied tenant_id. First inventory all existing identity, organization, client, intervenant, finance-workspace and membership-like tables across the complete migration chain and the deployed Preview schema using read-only inspection. Then document one canonical membership resolver and its migration/backfill/rollback strategy.
+
+Only after that evidence exists:
+1. Add a pure, fail-closed tenant/workspace context resolver with tests for no membership, multiple memberships, revoked membership, wrong workspace, role mismatch and cross-tenant object identifiers.
+2. Wire it into one authenticated read-only agent-task endpoint first; verify actor, tenant, workspace, role, capability and grant server-side.
+3. Add idempotent task/audit persistence and authoritative status reads; do not accept client-supplied status, priority, tenant, approvals or agent authority.
+4. Introduce Durable Objects / Workflows only after package compatibility, binding design, Preview deployment and recovery semantics are reviewed.
+5. Demonstrate ÉLÉNA → domain specialist → NEXUS SUPRA → human approval → authorized execution → authoritative verification → audit with sandbox-only fixtures and negative-path evidence.
+
+**Gate status:** tenant/workspace authorization = BLOCKED pending canonical membership inventory; durable agent runtime = NOT IMPLEMENTED; real agent/tool execution = NOT IMPLEMENTED; production = NO-GO. This verification is source inspection only and does not authorize migrations, deployments, secrets changes, payment activation or production writes.
