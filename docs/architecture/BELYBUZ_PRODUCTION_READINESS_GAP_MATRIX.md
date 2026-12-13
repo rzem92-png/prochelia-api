@@ -345,3 +345,40 @@ Only after that evidence exists:
 5. Demonstrate ÉLÉNA → domain specialist → NEXUS SUPRA → human approval → authorized execution → authoritative verification → audit with sandbox-only fixtures and negative-path evidence.
 
 **Gate status:** tenant/workspace authorization = BLOCKED pending canonical membership inventory; durable agent runtime = NOT IMPLEMENTED; real agent/tool execution = NOT IMPLEMENTED; production = NO-GO. This verification is source inspection only and does not authorize migrations, deployments, secrets changes, payment activation or production writes.
+
+
+## 18. Latest exact-head verification record — 2026-12-13
+
+### API PR #959
+- Repository: `rzem92-png/prochelia-api`
+- Branch: `belybuz/production-readiness-gap-matrix-20261213`
+- Exact HEAD checked: `1a86082aea7e61315e11964ba8706d8c57ce37f4`
+- PR state at verification: open, draft, unmerged; base `belybuz/elena-creator-copilot-contract-20261213`.
+- Exact-HEAD pull_request CI: five workflows completed successfully:
+  - PROCHÉLIA migration validation — run `49104433932`, job `sqlite-migration`.
+  - V7 security regression tests — run `49104433918`, job `v7-security`; includes guarded Preview workflow lint and V7 authorization regression tests.
+  - PROCHÉLIA migration SQL tests — run `49104433933`, job `migration-sql`; includes isolated SQLite migration/ledger invariant tests and guarded restore workflow lint.
+  - BELYBUZ agent and video monetization unit tests — run `49104433968`, job `belybuz-unit-tests`.
+  - PROCHÉLIA Worker build validation — run `49104433964`, job `worker-build`; syntax check, guarded Preview workflow lint, isolated Preview config generation and Wrangler bundle validation only (no deployment).
+- No push-event workflow runs were returned for this SHA. No combined status entries were returned by the status endpoint. The five successful pull_request workflow runs are the evidence; do not infer other checks.
+- These results establish the named CI checks only. They do not prove deployed services, full end-to-end creator journeys, tenant isolation across all routes, live media, PSP Sandbox, production readiness or operational moderation.
+
+### Frontend draft PRs
+- PR #158 HEAD `60e6ce442a6b75423618f782f8fc3535355feb5a`: structural smoke workflow succeeded on push and pull_request.
+- PR #155 HEAD `d891ae07b4ce704880bf77f9fe5da44bb652eb85`: structural smoke workflow succeeded on push and pull_request.
+- PR #156 HEAD `16ad3bbf94c48ad9020f5bffe2cb8d6d7f0a6a36`: structural smoke workflow succeeded on push and pull_request.
+- PR #157 HEAD `460ca26af0723fff5546aaa1e6f2bbfbc5aeb55d`: structural smoke workflow succeeded on push and pull_request.
+- All four frontend PRs remain open draft and unmerged at this verification.
+- PR #158 test source explicitly describes the Adaptive Studio as local-only: no real API/network, browser persistence, translation execution, publication, rights certification, payment or connected autonomous agents. Its revenue and offer lifecycle tools are local simulations.
+- The Pages builder is intentionally Preview-only, fails closed for Production, rejects unsafe/symlink assets and does not perform deployment. A successful build/structural smoke is not a production release.
+
+### Implementation facts re-confirmed from exact source
+- `src/belybuz/agent-company.js` is a deterministic governance catalogue; its own source states it does not call an LLM or external tool. The 22 identities and capability strings are declarative, not connected agents.
+- `src/belybuz/mission-lifecycle.js` is a pure state-transition/policy module; its source states it performs no network, model, database or tool operation.
+- `migrations/0006_belybuz_agent_company.sql` creates additive task, decision and audit tables, but the migration alone does not provide authenticated routes, dispatcher, scheduler or worker.
+- `src/index.js` still has legacy service identity/version comments and its mission writes remain disabled pending authentication/RBAC/idempotency validation. The session resolver returns user/session identity but does not establish a canonical tenant/workspace membership context.
+- The current exact CI includes isolated SQLite migration checks and V7 authorization regression tests, but does not establish complete object-level tenant isolation for every protected API route.
+- The frontend adaptive studio remains a local preview concept. No real LIVE ingest, transcode, playback, realtime chat, server presence, connected favorites, payments, payout, rights clearance, TRUST moderation or durable project persistence is proven by these structural tests.
+
+### Current decision after verification
+**NO-GO for public production, live payments, remote migrations, destructive data operations, secret changes and production deployment.** The five API checks and four frontend structural checks are positive engineering evidence, not an end-to-end release certificate. Continue with the P0 sequence: canonical tenant/workspace authorization and negative route tests; canonical migration/data inventory; isolated recovery proof; real authenticated Preview vertical slice; PSP Sandbox lifecycle and reconciliation; real media/LIVE and TRUST operations; agent runtime and permissioned tools; full privacy, rights, accessibility, economic and operational acceptance. Record each result against its exact commit and environment.
