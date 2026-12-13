@@ -101,7 +101,7 @@ Commits:
 - `686bb182b78738382dd545dc1eb615d96ddae2ba` — runtime response hardening.
 - `e852b1ed774449dd5c77557c2c0f4a17c5f968e8` — regression test.
 
-Validation status: the exact latest PR head has no associated GitHub Actions pull-request run yet. Treat this as an implemented source change with an unverified test until CI executes. This change does not resolve the public-route policy, rate limiting, body-size limits, tenant membership or dispatcher-level integration gaps.
+Validation status at the time of this review: the regression was implemented and initially validated on an earlier commit. The current PR head is separately verified below. This change does not resolve the public-route policy, rate limiting, body-size limits, tenant membership or dispatcher-level integration gaps.
 
 
 ## CI verification update
@@ -111,3 +111,12 @@ GitHub Actions now reports two successful checks for commit `0fbd7397f71843f3815
 - V7 security regression run `49091741711`: workflow lint and the configured authorization/security regression suite completed successfully.
 
 This confirms those configured checks passed on that commit. It does not prove Preview runtime behavior, tenant isolation, payment processing, or production readiness.
+
+
+## Exact PR-head CI verification — 2026-12-13 09:18 UTC
+
+The current PR head `ae54d3f13921929aa02b6c26e1464c9ab696d72b` has two completed successful GitHub Actions runs:
+- Worker build validation run `49091925649` — `success`.
+- V7 security regression tests run `49091925565` — `success`.
+
+These runs are attached to the exact current PR head, not merely an earlier commit. They establish that the configured CI jobs passed for this source snapshot. They do not establish a deployed Preview runtime, tenant isolation, PSP end-to-end processing, refunds, creator settlements, legal clearance or Production readiness. No deployment, migration, D1/R2 operation or production payment action was performed.
