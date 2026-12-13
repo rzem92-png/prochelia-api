@@ -39,3 +39,9 @@ The member experience must explicitly support:
 Pronouns and self-description are optional, user-authored profile presentation fields, never admission criteria. The member controls visibility (private by default, community, or public), can leave fields blank, change them, or remove them. Custom text must be safely rendered as plain text. These sensitive fields must not drive recommendations, advertising, risk scores, enforcement, monetization, or eligibility.
 
 The helper currently validates the vocabulary and display settings only. It does not persist profile data. Any future storage or public display requires a separate privacy/legal design, clear purpose and retention limits, access controls, and a user-facing edit/delete mechanism.
+
+## Universal non-discrimination requirement
+
+The BELYBUZ Zero Discrimination, End-to-End Standard applies to every community and every LIVE. No member may be denied access, visibility, creator opportunity, monetization, safety response, or appeal because of a protected or sensitive characteristic. This includes sex, sexual orientation, gender identity/expression, sex characteristics/intersex status, race, ethnicity, nationality, disability, age, health, religion or belief, political/philosophical opinion, social/economic situation and language, subject to applicable law.
+
+Community focus is a discovery and discussion context, not a basis for inferring or verifying a member's identity. Equal protection applies to LGBTQIA+ members and to every other member. Moderation is behavior-based and consistent; lawful debate and criticism remain protected.
