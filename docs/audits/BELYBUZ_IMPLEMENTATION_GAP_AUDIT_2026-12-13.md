@@ -82,3 +82,26 @@ No successful Worker dry-run or unit test is evidence of:
 **NO-GO for production remains in force.** Do not merge this draft, deploy production, run remote migrations, enable live payments or expose LIVE/content features until the relevant gates have real, reviewable evidence and explicit human approval.
 
 The correct status is: selected deterministic policy tests and Worker dry-run pass; core BELYBUZ service integration and production evidence remain incomplete.
+
+
+## Addendum — direct Worker and schema inspection
+
+Further source inspection on this branch confirms:
+- `POST /api/missions` is dispatched to `postMissions()`, which returns HTTP 503 with `write_enabled: false`; setting the legacy `MISSION_API_ENABLED=true` only changes the error code to `WRITE_GATE_NOT_ACTIVATED` and does not activate writes.
+- `POST /api/missions/validate` is deliberately rejected with HTTP 403 before database access because actor ownership/participation checks are not yet wired. This prevents unauthenticated probing of client, provider and service identifiers.
+- The canonical business migration `0001_core_business_schema.sql` defines legacy `clients`, `intervenants`, `prestations` and `missions` relations, but the inspected schema does not establish a tenant/workspace membership boundary on these business rows.
+- The existing mission helper remains a pure state policy; it is not called by the Worker mission endpoints.
+- The main session resolver returns user/session context but the inspected main Worker path does not derive a verified tenant membership context for these legacy service rows.
+- The append-only wallet ledger migration is useful financial infrastructure, but it does not by itself provide the full order/quote/provider settlement and balanced multi-tenant accounting lifecycle.
+
+### Additional regression test added
+
+Added `tests/belybuz-mission-api-write-gate.integration.test.mjs` and included it in the BELYBUZ CI workflow. It exercises the Worker fetch handler to assert that:
+1. the legacy environment flag cannot activate mission writes; and
+2. mission validation remains blocked before D1 is touched.
+
+The first run exposed an incomplete D1 mock in the new test (the schema bootstrap uses unbound `prepare().run()`). The mock was corrected in commit `2ad1d08d5002f4f5fcd638a0599ffac63f3332be`. The corrected commit's CI result has not yet been observed at the time of this addendum. Do not treat this regression as passed until the run is complete and its logs show success.
+
+### Integration decision
+
+Do not enable mission writes by changing an environment flag. The safe next implementation slice must first add a canonical tenant/workspace membership resolver and bind every service resource to that tenant, then implement transactional/idempotent request/quote/booking/mission transitions and negative cross-tenant tests. Only then can an authenticated validation endpoint be opened.
