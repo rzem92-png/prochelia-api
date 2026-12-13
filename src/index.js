@@ -1600,6 +1600,78 @@ async function copilotRecommend(env, input) {
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
 }
 
+async function validateTenantReferences(env, tenantId, body) {
+  const references = [
+    ['client_id','clients'],
+    ['intervenant_id','intervenants'],
+    ['mission_id','missions']
+  ];
+  for (const [field,table] of references) {
+    const value = clean(body[field]);
+    if (!value) continue;
+    const row = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND tenant_id = ? LIMIT 1`)
+      .bind(value,tenantId).first();
+    if (!row) return {ok:false,field};
+  }
+  if (clean(body.company_id)) return {ok:false,field:'company_id',unsupported:true};
+  return {ok:true};
+}
+
+async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const body = await readJson(request) || {};
+  const caseType = clean(body.case_type);
+  if (!caseType) return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
+  const refs = await validateTenantReferences(env,context.tenant.id,body);
+  if (!refs.ok) return json({ok:false,error:refs.unsupported?'TENANT_REFERENCE_TYPE_UNSUPPORTED':'TENANT_REFERENCE_NOT_FOUND',field:refs.field,version:VERSION},refs.unsupported?400:404);
+  const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
+  const impact = String(body.impact_level||'LOW').toUpperCase();
+  const priority = CASE_PRIORITIES[impact]||10;
+  const recommendation = await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  const id = crypto.randomUUID();
+  const result = await env.DB.prepare(`INSERT INTO operational_cases
+    (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
+    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,NULL,?,?,?,?,?,1)`)
+    .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)).run();
+  await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
+    VALUES(?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),context.tenant.id,id,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL').run();
+  return json({ok:true,version:VERSION,tenant_id:context.tenant.id,case_id:id,recommendation,status:'WAITING_MANAGER',requires_manager:true},201);
+}
+
+async function tenantComplaintCreate(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const body = await readJson(request) || {};
+  if (!body.category) return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  const refs = await validateTenantReferences(env,context.tenant.id,body);
+  if (!refs.ok) return json({ok:false,error:refs.unsupported?'TENANT_REFERENCE_TYPE_UNSUPPORTED':'TENANT_REFERENCE_NOT_FOUND',field:refs.field,version:VERSION},refs.unsupported?400:404);
+  const caseType = SIMPLE_CASES.has(body.category)?body.category:'reclamation_client';
+  const recommendation = await copilotRecommend(env,{
+    caseType,impact:String(body.severity||'LOW').toUpperCase(),
+    phase:String(await getSetting(env,'project_phase','TEST')).toUpperCase(),
+    context:{complaint_category:body.category}
+  });
+  const complaintId = crypto.randomUUID();
+  const caseId = crypto.randomUUID();
+  const severity = String(body.severity||'LOW').toUpperCase();
+  const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
+  const priority = CASE_PRIORITIES[severity]||10;
+  await env.DB.prepare(`INSERT INTO complaints
+    (id,tenant_id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id)
+    VALUES(?,?,?, ?,NULL,?,?,?, ?,?)`)
+    .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.mission_id)||null,body.category,severity,clean(body.description)||null,caseId).run();
+  await env.DB.prepare(`INSERT INTO operational_cases
+    (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
+    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,NULL,?,?,?, ?,?,?,1)`)
+    .bind(caseId,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,severity,clean(body.description)||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(recommendation)).run();
+  await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
+    VALUES(?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),context.tenant.id,caseId,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL').run();
+  return json({ok:true,version:VERSION,tenant_id:context.tenant.id,complaint_id:complaintId,resolution_case_id:caseId,copilot:recommendation,status:'WAITING_MANAGER'},201);
+}
+
 async function createOperationalCase(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','intervenant','entreprise']); if(gate.error)return gate.error;
   const body=await readJson(request)||{};
@@ -1975,13 +2047,13 @@ async function handleConsolidated(request, env) {
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return tenantOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return tenantJournal(request,env);
-  if(url.pathname==='/api/cases' && request.method==='POST') return createOperationalCase(request,env);
+  if(url.pathname==='/api/cases' && request.method==='POST') return tenantCreateCase(request,env);
   if(url.pathname==='/api/cases/approve' && request.method==='POST') return approveOperationalCase(request,env);
   if(url.pathname==='/api/metiers' && request.method==='GET') return metiers(request,env);
   if(url.pathname==='/api/metiers/suggest' && request.method==='POST') return suggestMetier(request,env);
   if(url.pathname==='/api/pricing/quote' && request.method==='POST') return pricingQuote(request,env);
   if(url.pathname==='/api/finance/summary' && request.method==='GET') return tenantFinanceSummary(request,env);
-  if(url.pathname==='/api/complaints' && request.method==='POST') return complaintCreate(request,env);
+  if(url.pathname==='/api/complaints' && request.method==='POST') return tenantComplaintCreate(request,env);
   if(url.pathname==='/api/settings/phase' && request.method==='POST') return setPhase(request,env);
   return handleBase(request,env);
 }
@@ -3896,6 +3968,9 @@ handle = async function(request,env){
     const tenantScopedOperationsRead =
       preflightMethod === 'GET' &&
       (preflightPath === '/api/ops/dashboard' || preflightPath === '/api/journal');
+    const tenantScopedCaseWrite =
+      preflightMethod === 'POST' &&
+      (preflightPath === '/api/cases' || preflightPath === '/api/complaints');
     const tenantBusinessPrefixes = [
       '/api/ops','/api/journal','/api/cases','/api/pricing','/api/finance',
       '/api/complaints','/api/strategic','/api/copilot','/api/clients/',
@@ -3933,7 +4008,8 @@ handle = async function(request,env){
       !tenantScopedDirectoryRead &&
       !tenantScopedMissionRead &&
       !tenantScopedFinanceRead &&
-      !tenantScopedOperationsRead
+      !tenantScopedOperationsRead &&
+      !tenantScopedCaseWrite
     ) {
       return json({
         ok:false,
