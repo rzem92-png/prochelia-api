@@ -1215,20 +1215,18 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
 
-  const tenantScoped = request.headers.has('x-belybuz-organization-id');
-  let tenantId = null;
-  if (tenantScoped) {
-    // The tenant is derived from the authenticated session's active membership.
-    // The request header is only a selector and is never trusted by itself.
-    const context = await resolveTenantContext(request, env, auth);
-    if (!context.ok) return context.response;
-    if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
-      return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
-    }
-    tenantId = context.tenant.id;
-  } else if (auth.user.role !== 'gerante') {
-    return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  const tenantScoped = true;
+  if (!request.headers.has('x-belybuz-organization-id')) {
+    return json({ok:false,error:'ORGANIZATION_CONTEXT_REQUIRED',version:VERSION,read_enabled:false},409);
   }
+  // The tenant is derived from the authenticated session's active membership.
+  // The request header is only a selector and is never trusted by itself.
+  const context = await resolveTenantContext(request, env, auth);
+  if (!context.ok) return context.response;
+  if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+    return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+  }
+  const tenantId = context.tenant.id;
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
