@@ -3638,12 +3638,18 @@ async function strictProductionAudit(request,env){
     {code:'PSP_SANDBOX_E2E',status:'NOT_VERIFIED'},
     {code:'BACKUP_RESTORE_E2E',status:'NOT_VERIFIED'},
     {code:'TENANT_ISOLATION',status:'NOT_VERIFIED'},
+    {code:'BELYBUZ_API_UI_E2E',status:'NOT_VERIFIED'},
+    {code:'TRUST_MODERATION_E2E',status:'NOT_VERIFIED'},
+    {code:'CHILD_SAFETY_E2E',status:'NOT_VERIFIED'},
+    {code:'ZERO_DISCRIMINATION_E2E',status:'NOT_VERIFIED'},
+    {code:'ACCESSIBILITY_E2E',status:'NOT_VERIFIED'},
+    {code:'CONTENT_INTEGRITY_E2E',status:'NOT_VERIFIED'},
     {code:'SECURITY_LEGAL_REVIEW',status:'NOT_VERIFIED'},
     {code:'LOAD_RECOVERY',status:'NOT_VERIFIED'},
     {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'}
   ];
   checks.push(...releaseEvidence);
-  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
+  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','BELYBUZ_API_UI_E2E','TRUST_MODERATION_E2E','CHILD_SAFETY_E2E','ZERO_DISCRIMINATION_E2E','ACCESSIBILITY_E2E','CONTENT_INTEGRITY_E2E','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
   const blocking=checks.filter(x=>blockingCodes.has(x.code)&&x.status!=='OK');
   const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2'].includes(x.code)).every(x=>x.status==='OK');
   const overall=configurationReady && releaseEvidence.every(x=>x.status==='OK');
