@@ -120,3 +120,19 @@ The current PR head `ae54d3f13921929aa02b6c26e1464c9ab696d72b` has two completed
 - V7 security regression tests run `49091925565` — `success`.
 
 These runs are attached to the exact current PR head, not merely an earlier commit. They establish that the configured CI jobs passed for this source snapshot. They do not establish a deployed Preview runtime, tenant isolation, PSP end-to-end processing, refunds, creator settlements, legal clearance or Production readiness. No deployment, migration, D1/R2 operation or production payment action was performed.
+
+
+## Remediation increment — bounded JSON request bodies
+
+On 2026-12-13, the V7 route handler was updated to use a shared bounded JSON reader for all 19 request-body parsing sites:
+
+- Maximum decoded request body: 16 KiB.
+- Rejects an invalid declared `Content-Length` and rejects a declared length above the limit.
+- Counts streamed bytes while reading, so the limit still applies when `Content-Length` is absent or not trustworthy.
+- Returns HTTP 413 with the stable code `PAYLOAD_TOO_LARGE` for an over-limit body.
+- Keeps malformed JSON and other unexpected parsing failures behind the generic `INTERNAL_SERVER_ERROR` response.
+- Regression tests cover declared oversize and streamed oversize requests.
+
+This closes the request-size-bound gap for the V7 handler itself. It does **not** implement route-specific schemas, nesting-depth limits, rate limiting, public/private policy enforcement, or end-to-end Worker dispatcher tests. The 16 KiB ceiling must be checked against real client payload requirements before production exposure.
+
+Source: `src/v7-routes.js`; tests: `tests/v7-security.test.js`; commit: `a606a45fdfe148d5cbc60c61d736e5b2e55a821d`.
