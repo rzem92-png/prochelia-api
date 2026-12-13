@@ -200,10 +200,78 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
-          jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed."; exit 1; }
+          python3 - "$RUNNER_TEMP/quick.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          values = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "quick_check" in value:
+                      values.append(value["quick_check"])
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+          walk(payload)
+          if values != ["ok"]:
+              print("::error::Remote SQLite quick_check is not proven healthy.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+          PY
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed."; exit 1; }
+          python3 - "$RUNNER_TEMP/fk.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          result_sets = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "results" in value and isinstance(value["results"], list):
+                      result_sets.append(value["results"])
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+          walk(payload)
+          if not result_sets or any(result_sets):
+              print("::error::Remote SQLite foreign_key_check is not proven clean.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+          PY
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.table_count > 0 and .migration_count > 0)] | any' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty."; exit 1; }
+          python3 - "$RUNNER_TEMP/inventory.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          inventories = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "table_count" in value or "migration_count" in value:
+                      inventories.append(value)
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+          walk(payload)
+          valid = [
+              row for row in inventories
+              if type(row.get("table_count")) is int
+              and type(row.get("migration_count")) is int
+              and row["table_count"] > 0
+              and row["migration_count"] > 0
+          ]
+          if len(valid) != 1:
+              print("::error::Restored table and migration inventory is not proven non-empty.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+          print(json.dumps(valid[0], ensure_ascii=False))
+          PY
           echo "SUCCESS: isolated D1 restore passed quick_check, foreign_key_check and non-empty schema/migration inventory."
           cat "$RUNNER_TEMP/inventory.json" >> "$GITHUB_STEP_SUMMARY"
