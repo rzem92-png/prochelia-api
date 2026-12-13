@@ -173,12 +173,18 @@ jobs:
                       walk(child)
 
           walk(payload)
-          if not counts or any(type(value) is not int or value != 0 for value in counts):
-              print("::error::Isolated restore database is not proven empty. No remote write performed.")
+          if not counts or len(counts) != 1 or any(type(value) is not int or value < 0 for value in counts):
+              print("::error::Could not establish an unambiguous application table count. No remote write performed.")
               print(json.dumps(payload, ensure_ascii=False))
               sys.exit(1)
 
-          print("PASS: isolated D1 contains zero application tables; remote restore may proceed.")
+          count = counts[0]
+          if count == 0:
+              print("PASS: isolated D1 is empty; restore may proceed.")
+          else:
+              print(f"::notice::Isolated D1 already contains {count} application tables. Refusing overwrite; preserving existing data.")
+              print("::error::Target is initialized. Use a newly provisioned, separately pinned empty validation D1 to run the restore.")
+              sys.exit(1)
           PY
 
       - name: Restore only into the isolated D1 database
