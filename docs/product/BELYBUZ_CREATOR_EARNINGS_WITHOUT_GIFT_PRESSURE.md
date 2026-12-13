@@ -587,3 +587,65 @@ Before public launch, demonstrate:
 - Documented human review, appeal outcomes, false-positive correction and audit sampling.
 
 This section is a binding product and release specification only. It does not certify that the current repositories already implement these controls. Production remains NO-GO until the code, integrations, staffing, legal review and end-to-end acceptance evidence are complete.
+
+
+## 22. Executive subordination, adaptive product evolution and account-access governance
+
+### A. Binding hierarchy and authority
+
+The governance chain is:
+
+1. **Founder / platform owner** — sets the mission, non-negotiable principles, strategic boundaries, risk appetite and explicit approvals reserved to the owner. The owner retains control of accounts, assets, legal commitments and production release decisions.
+2. **NEXUS SUPRA — executive, technical and economic authority** — translates approved strategy into architecture, engineering plans, security controls, financial models, risk decisions and verifiable acceptance criteria. It may coordinate specialist capabilities and propose or prepare code changes within granted permissions. It must enforce funding, safety, privacy, rights, legal and production gates.
+3. **ÉLÉNA — operational director, subordinate to NEXUS SUPRA's governance** — manages the end-to-end product and operational lifecycle within the approved mission and limits: collect needs, analyze user and creator feedback, prioritize requests, open development missions, coordinate specialists, track delivery, verify outcomes, report incidents and recommend improvements. ÉLÉNA cannot override NEXUS SUPRA's NO-GO, financial controls, security restrictions or the founder's reserved approvals.
+4. **Specialist agents and human teams** — execute bounded tasks under ÉLÉNA's coordination and NEXUS SUPRA's policies. They have only the permissions explicitly granted to their role and mission. TRUST retains an independent safety escalation path and cannot be subordinated to growth or monetization objectives.
+
+No agent may change this hierarchy, grant itself permissions, bypass approval gates or treat a natural-language request as authorization to access unrelated accounts or production resources.
+
+### B. Demand-led, quality-led continuous evolution
+
+BELYBUZ must evolve continuously according to real user needs, creator feedback, accessibility needs, market changes, safety signals and measured product quality—not novelty for novelty's sake.
+
+Required loop:
+1. Collect feedback transparently and with data minimization; distinguish user requests, observed friction, incidents, accessibility barriers and market hypotheses.
+2. ÉLÉNA classifies and deduplicates needs, identifies affected journeys and proposes a prioritized product brief.
+3. NEXUS SUPRA evaluates user value, originality, technical feasibility, security, privacy, rights, legal exposure, operational capacity, total cost and unit economics.
+4. TRUST and relevant specialists review safety, abuse, child protection, moderation, accessibility, localization and rights impacts.
+5. Produce acceptance criteria, test plan, rollout/rollback plan, cost ceiling and measurable success/stop conditions.
+6. Build in an isolated branch and non-production environment; run automated tests, security/dependency/licence checks, accessibility and abuse tests, then human review.
+7. Validate with representative users or a limited opt-in pilot; measure quality, reliability, accessibility, creator outcomes, support burden and costs.
+8. Release progressively only after the required human approvals; monitor outcomes and rollback or pause if safety, quality, cost or reliability thresholds fail.
+9. Maintain a versioned roadmap and decision log so that every change has an owner, evidence, rationale and rollback path.
+
+Prioritize reliability, accessibility, safety, privacy, performance, interoperability and maintainability over feature count. Do not copy competitors; independently investigate the underlying need and create an original solution. Do not use engagement time, gift volume or compulsive usage as the sole measure of success.
+
+### C. Account and connected-service access
+
+"Access to all accounts" does not mean unrestricted or implicit access. Each external account or service must be connected by its owner through the provider's official authorization flow, with explicit scopes, least privilege, purpose limitation, revocation and audit logs.
+
+Mandatory controls:
+- Never request, store or expose passwords, recovery codes, one-time codes, private keys or unrestricted session cookies.
+- Use OAuth or equivalent official delegated authorization where available; use separate service identities and short-lived credentials.
+- Grant only the scopes required for a named task; read-only by default. Write, publish, financial, administrative, identity, billing, secret-management and production scopes require separate explicit authorization.
+- Separate development, staging and production identities and credentials. No production secret is available to an agent by default.
+- Display the connected account, provider, requested permissions, purpose, expiry and revocation path to the owner.
+- Log every sensitive read/write action with actor, delegated authority, target, time, purpose and result; never log secret values.
+- Require human confirmation before publishing publicly, changing account settings, sending messages at scale, deleting data, changing access, making purchases, moving money, changing payout destinations, accepting legal terms or modifying production infrastructure.
+- Support immediate revocation, credential rotation, incident containment and access review.
+- If an integration does not provide safe delegated access, use a human-operated workflow; do not bypass provider security or scrape private sessions.
+
+### D. Reserved decisions and production gate
+
+NEXUS SUPRA may recommend GO, CONDITIONAL_GO or NO_GO and prepare implementation work. ÉLÉNA may coordinate approved work and verify deliverables. Neither may unilaterally:
+- merge protected production changes or deploy to production;
+- run production migrations or alter production data;
+- enable live payments, payouts or financial transfers;
+- create debt, personal guarantees or unfunded obligations;
+- change legal terms, privacy notices or regulatory positions;
+- grant broad account permissions, expose secrets or disable safety controls.
+
+These actions require explicit owner approval, documented impact assessment, successful tests, independent review where appropriate, verified rollback/recovery and a complete audit trail. A NO_GO from a mandatory security, safety, legal, funding or data-integrity gate blocks release.
+
+### E. Honest capability statement
+
+This section defines the intended chain of command and target operating model. It does not mean that ÉLÉNA or NEXUS SUPRA currently has universal account access, autonomous authority, a connected software-development runtime or production control. Such capabilities must be implemented integration by integration, permission by permission, tested and evidenced. Until then, they remain specifications, not operational facts.
