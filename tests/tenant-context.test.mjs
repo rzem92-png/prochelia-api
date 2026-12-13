@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { handleOrganizationRoute, resolveTenantContext } from "../src/tenant-context.js";
 
@@ -258,4 +259,16 @@ test("organization creation replays only the exact same idempotent request", asy
   assert.equal(response.status, 200);
   assert.equal((await response.json()).idempotent_replay, true);
   assert.equal(DB.batches.length, 0);
+});
+
+
+test("tenant operations and journal routes initialize the consolidated schema before querying tenant tables", async () => {
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const handler = source.slice(
+    source.indexOf("async function handleConsolidated(request, env)"),
+    source.indexOf("/* ============================================================", source.indexOf("async function handleConsolidated(request, env)"))
+  );
+  assert.match(handler, /const consolidatedPath = \[[^\]]*'\\/api\\/ops\\/dashboard'[^\]]*'\\/api\\/journal'/);
+  assert.match(handler, /if\(url\.pathname==='\\/api\\/ops\\/dashboard' && request\.method==='GET'\) return tenantOperationsDashboard/);
+  assert.match(handler, /if\(url\.pathname==='\\/api\\/journal' && request\.method==='GET'\) return tenantJournal/);
 });
