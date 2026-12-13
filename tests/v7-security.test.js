@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList, tenantMissionList, tenantMissionDetail } from "../src/index.js";
+import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard } from "../src/index.js";
 import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -263,6 +263,64 @@ test("legacy unscoped directory requests are rejected even for platform managers
   assert.equal(response.status,409);
   assert.equal((await response.json()).error,"ORGANIZATION_CONTEXT_REQUIRED");
   assert.equal(reads,0);
+});
+
+test("tenant finance dashboard scopes payments, ledger and payouts to the verified organization", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const call = {sql,values:[]};
+      const q = {
+        bind(...values) { call.values = values; return q; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"FINANCE"}]};
+          if (sql.includes("FROM payment_transactions")) return {results:[{id:"tx-a",status:"paid",gross_cents:10000,commission_cents:2000,provider_fee_cents:100,refund_cents:0,net_intervenant_cents:7900}]};
+          if (sql.includes("FROM finance_workspace_entries")) return {results:[{id:"entry-a",direction:"IN",amount_cents:1000}]};
+          if (sql.includes("FROM payout_requests")) return {results:[{id:"payout-a",amount_cents:500,status:"requested"}]};
+          throw new Error("Unexpected finance query: "+sql);
+        }
+      };
+      return q;
+    }
+  };
+  const request = new Request("https://example.test/api/finance/dashboard",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantFinanceDashboard(request,{DB},async()=>({user:{id:"finance-user",role:"gerante",email:"finance@example.invalid"}}));
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.tenant_id,"org-a");
+  assert.equal(body.workspace.payments[0].id,"tx-a");
+  assert.equal(body.workspace.payouts[0].id,"payout-a");
+  assert.equal(body.workspace.summary.transactions,1);
+  const scoped = calls.filter(x=>x.sql.includes("FROM payment_transactions") || x.sql.includes("FROM finance_workspace_entries") || x.sql.includes("FROM payout_requests"));
+  assert.equal(scoped.length,3);
+  for (const query of scoped) {
+    assert.match(query.sql,/WHERE tenant_id = \?/);
+    assert.deepEqual(query.values,["org-a"]);
+  }
+});
+
+test("tenant finance dashboard denies a non-finance organization member before finance queries", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async all() {
+          calls.push(sql);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"}]};
+          throw new Error("Finance data must not be queried");
+        }
+      };
+    }
+  };
+  const request = new Request("https://example.test/api/finance/dashboard",{headers:{"x-belybuz-organization-id":"org-a"}});
+  const response = await tenantFinanceDashboard(request,{DB},async()=>({user:{id:"member",role:"client"}}));
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"ORGANIZATION_PERMISSION_DENIED");
+  assert.equal(calls.some(sql=>sql.includes("FROM payment_transactions")),false);
 });
 
 test("tenant context endpoint is exempt from the business-data tenant gate", async () => {
