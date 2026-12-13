@@ -101,6 +101,8 @@ function tenantDirectoryDb(membershipRows, businessRows = []) {
         async all() {
           calls.push(call);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
           if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i") || sql.includes("FROM missions m")) return {results:businessRows};
           throw new Error("Unexpected tenant directory SQL: " + sql);
@@ -290,6 +292,8 @@ test("tenant finance dashboard scopes payments, ledger and payouts to the verifi
         async all() {
           calls.push(call);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"FINANCE"}]};
           if (sql.includes("FROM payment_transactions")) return {results:[{id:"tx-a",status:"paid",gross_cents:10000,commission_cents:2000,provider_fee_cents:100,refund_cents:0,net_intervenant_cents:7900}]};
           if (sql.includes("FROM finance_workspace_entries")) return {results:[{id:"entry-a",direction:"IN",amount_cents:1000}]};
@@ -332,6 +336,8 @@ test("tenant finance dashboard denies a non-finance organization member before f
         async all() {
           calls.push(sql);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"}]};
           throw new Error("Finance data must not be queried");
         }
@@ -355,6 +361,8 @@ test("tenant operations dashboard scopes every aggregate to the verified organiz
         async all() {
           calls.push(call);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MANAGER"}]};
           throw new Error("Unexpected operations list query: "+sql);
         },
@@ -385,6 +393,8 @@ test("tenant journal filters its requested table by the verified organization", 
         async all() {
           calls.push(call);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]};
           if (sql.includes("FROM operational_cases")) return {results:[{id:"case-a"}]};
           throw new Error("Unexpected journal query: "+sql);
@@ -421,6 +431,8 @@ function tenantWriteDb(options = {}) {
         async all() {
           calls.push(call);
           if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if (sql.includes("FROM organization_memberships")) return {results:[{
             id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:options.role||"MANAGER",
             organization_status:"ACTIVE",membership_status:"ACTIVE"
@@ -457,6 +469,8 @@ test("tenant case and complaint lists filter every query by the verified organiz
         async all(){
           calls.push(call);
           if(sql.includes("sqlite_master"))return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key"].map(name=>({name}))};
+if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
           if(sql.includes("FROM organization_memberships"))return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MANAGER"}]};
           if(sql.includes("FROM operational_cases"))return {results:[{id:"case-a"}]};
           if(sql.includes("FROM complaints"))return {results:[{id:"complaint-a"}]};
