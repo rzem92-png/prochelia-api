@@ -280,6 +280,11 @@ test("tenant finance dashboard scopes payments, ledger and payouts to the verifi
           if (sql.includes("FROM finance_workspace_entries")) return {results:[{id:"entry-a",direction:"IN",amount_cents:1000}]};
           if (sql.includes("FROM payout_requests")) return {results:[{id:"payout-a",amount_cents:500,status:"requested"}]};
           throw new Error("Unexpected finance query: "+sql);
+        },
+        async first() {
+          calls.push(call);
+          if (sql.includes("COUNT(*) AS n")) return {n:0};
+          throw new Error("Unexpected finance scalar query: "+sql);
         }
       };
       return q;
@@ -292,7 +297,7 @@ test("tenant finance dashboard scopes payments, ledger and payouts to the verifi
   assert.equal(body.tenant_id,"org-a");
   assert.equal(body.workspace.payments[0].id,"tx-a");
   assert.equal(body.workspace.payouts[0].id,"payout-a");
-  assert.equal(body.workspace.summary.transactions,1);
+  assert.equal(body.workspace.summary.transactions,1);\n  assert.equal(body.workspace.data_scope.completeness,"SCOPED");\n  assert.deepEqual(body.workspace.data_scope.historical_unassigned_counts,{payment_transactions:0,finance_workspace_entries:0,payout_requests:0});
   const scoped = calls.filter(x=>x.sql.includes("FROM payment_transactions") || x.sql.includes("FROM finance_workspace_entries") || x.sql.includes("FROM payout_requests"));
   assert.equal(scoped.length,3);
   for (const query of scoped) {
