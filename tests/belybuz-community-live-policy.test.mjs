@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateLiveCommunityConfig, evaluateLiveAdmission, COMMUNITY_FOCI } from "../src/belybuz/community-live-policy.js";
+import { validateLiveCommunityConfig, evaluateLiveAdmission, COMMUNITY_FOCI, validateOptionalIdentityDisplay, PRONOUN_OPTIONS, GENDER_IDENTITY_OPTIONS, GENDER_EXPRESSION_OPTIONS } from "../src/belybuz/community-live-policy.js";
 const base = {
   community_focus: "LGBTQIA_PLUS", audience_mode: "COMMUNITY_OPT_IN",
   moderation_enabled: true, reporting_enabled: true, appeals_enabled: true,
@@ -57,4 +57,38 @@ test("account safety restrictions apply equally to every community", () => {
 test("invalid configuration fails closed", () => {
   assert.equal(evaluateLiveAdmission({ ...base, community_focus: "UNKNOWN" }, { communityOptIn: true }).reason, "CONFIG_INVALID");
   assert.equal(validateLiveCommunityConfig(null).ok, false);
+});
+
+test("inclusive pronouns include iel and allow multiple or no pronouns", () => {
+  assert.ok(PRONOUN_OPTIONS.includes("IEL"));
+  assert.equal(validateOptionalIdentityDisplay({ pronouns: ["IEL"], visibility: "PUBLIC" }).ok, true);
+  assert.equal(validateOptionalIdentityDisplay({ pronouns: ["NONE"] }).ok, true);
+  assert.equal(validateOptionalIdentityDisplay(null).ok, true);
+});
+test("non-binary, agender, genderfluid and other identities are supported", () => {
+  for (const identity of ["NON_BINARY", "AGENDER", "GENDERFLUID", "BIGENDER", "PANGENDER", "GENDERQUEER", "QUESTIONING"]) {
+    assert.ok(GENDER_IDENTITY_OPTIONS.includes(identity));
+    assert.equal(validateOptionalIdentityDisplay({ genderIdentity: identity }).ok, true);
+  }
+});
+test("gender expression is separate from gender identity", () => {
+  for (const expression of GENDER_EXPRESSION_OPTIONS) {
+    assert.equal(validateOptionalIdentityDisplay({ genderExpression: expression }).ok, true);
+  }
+});
+test("custom self-description is bounded and visibility defaults to private", () => {
+  const result = validateOptionalIdentityDisplay({ customPronouns: "iel / elle", customGenderIdentity: "ma description" });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.visibility, "PRIVATE");
+  assert.equal(validateOptionalIdentityDisplay({ customGenderIdentity: "x".repeat(81) }).ok, false);
+});
+test("intersex is not conflated with gender identity", () => {
+  const result = validateOptionalIdentityDisplay({ intersex: true });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes("INTERSEX_IS_NOT_A_GENDER_IDENTITY_FIELD"));
+});
+test("invalid pronouns, identity and visibility are rejected", () => {
+  assert.equal(validateOptionalIdentityDisplay({ pronouns: ["INVALID"] }).ok, false);
+  assert.equal(validateOptionalIdentityDisplay({ genderIdentity: "INVALID" }).ok, false);
+  assert.equal(validateOptionalIdentityDisplay({ visibility: "EVERYONE_EVERYWHERE" }).ok, false);
 });
