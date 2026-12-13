@@ -194,3 +194,28 @@ test("complaint creation fails closed for a company before any complaint insert"
   assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
   assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
 });
+
+
+test("tenant-scoped client directory fails closed before any unscoped database query", async () => {
+  let reads = 0;
+  const env = { DB: { prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; } } };
+  const request = new Request("https://example.test/api/clients", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  });
+  const response = await directoryList(request, env, "clients", async () => ({ user: { id: "manager", role: "gerante" } }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE");
+  assert.equal(reads, 0);
+});
+
+test("tenant-scoped intervenant directory fails closed before any unscoped database query", async () => {
+  let reads = 0;
+  const env = { DB: { prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; } } };
+  const request = new Request("https://example.test/api/intervenants", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  });
+  const response = await directoryList(request, env, "intervenants", async () => ({ user: { id: "manager", role: "gerante" } }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE");
+  assert.equal(reads, 0);
+});
