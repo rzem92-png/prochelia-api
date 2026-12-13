@@ -138,7 +138,8 @@ jobs:
             > "$RUNNER_TEMP/preview-migrations-before.json"
           python3 - <<'PY'
           import json, os
-          body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-before.json")))
+          from pathlib import Path
+          body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-before.json"))))
           assert body.get("success") is True, "D1 migration ledger query failed"
           rows=body["result"][0]["results"]
           actual=[r["name"] for r in rows]
@@ -262,7 +263,8 @@ jobs:
             > "$RUNNER_TEMP/preview-migrations-after.json"
           python3 - <<'PY'
           import json, os
-          body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-after.json")))
+          from pathlib import Path
+          body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-after.json"))))
           assert body.get("success") is True, "D1 migration ledger query failed"
           actual=[r["name"] for r in body["result"][0]["results"]]
           local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
