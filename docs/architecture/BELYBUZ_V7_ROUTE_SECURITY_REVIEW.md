@@ -74,3 +74,20 @@ These checks are positive controls but are not tenant authorization. A global ro
 ## Explicit non-actions
 
 This review adds no route, middleware, migration, SQL, auth behavior, payment behavior, D1/R2 operation, secret, deployment or production change. Production remains NO-GO pending the gates above.
+
+
+## Dispatcher follow-up (verified source call-site)
+
+A code-search excerpt from the main Worker entry point shows this dispatch sequence:
+
+```js
+if (url.pathname.startsWith('/api/v7/')) {
+  const v7Auth = await getSessionUser(request, env).catch(() => null);
+  const v7Response = await handleV7Route(request, env, url.pathname, v7Auth);
+  if (v7Response) return v7Response;
+}
+```
+
+This means the dispatcher attempts session resolution, but deliberately converts any resolver error into `null` and still invokes the V7 handler. Consequently, the public helper routes listed above are reachable without a valid session unless another upstream guard, not established by this call-site, blocks them. The two locally authenticated routes must reject null auth themselves, as they currently do.
+
+This confirms the review's concern: **session lookup is not equivalent to route authentication**. The safe fix is not to blindly require authentication on every V7 helper (some may be intentionally public), but to classify each route, enforce an explicit policy, bound and rate-limit public validators, and test unauthenticated requests through the real Worker entry point. Do not silently convert resolver failures to public access for routes intended to be private.
