@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS organizations (
   id TEXT PRIMARY KEY NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 160),
+  legal_name TEXT,
   country_code TEXT NOT NULL DEFAULT 'FR' CHECK (country_code GLOB '[A-Z][A-Z]'),
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','ARCHIVED')),
   created_by_user_id TEXT NOT NULL,
