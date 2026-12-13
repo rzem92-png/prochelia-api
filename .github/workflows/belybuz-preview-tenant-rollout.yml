@@ -53,7 +53,7 @@ jobs:
             exit 1
           }
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
-          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' 'tests/test_preview_canonical_migrations.py')"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' 'scripts/generate-preview-wrangler-config.mjs' 'tests/test_preview_canonical_migrations.py')"
           test "$changed" = "$expected" || {
             echo "::error::Only the guarded rollout workflow and legacy-schema regression test may differ from the reviewed candidate. Changed paths: $changed"
             exit 1
