@@ -136,3 +136,10 @@ On 2026-12-13, the V7 route handler was updated to use a shared bounded JSON rea
 This closes the request-size-bound gap for the V7 handler itself. It does **not** implement route-specific schemas, nesting-depth limits, rate limiting, public/private policy enforcement, or end-to-end Worker dispatcher tests. The 16 KiB ceiling must be checked against real client payload requirements before production exposure.
 
 Source: `src/v7-routes.js`; tests: `tests/v7-security.test.js`; commit: `a606a45fdfe148d5cbc60c61d736e5b2e55a821d`.
+
+
+## Worker middleware follow-up — inherited rate limit
+
+A further source trace of the production wrapper in `src/index.js` confirms that mutating requests are passed through `productionRateLimit(request, env)` before the main handler and therefore before the V7 dispatcher. The current policy uses a 60-second window, a per-route bucket and a hashed request subject; the general bucket allows up to 120 requests per minute and the sensitive bucket up to 20. The sensitive-path allowlist currently names auth, security, payments, support, complaints, background jobs and backup routes; it does not explicitly name `/api/v7/*`, so V7 POST helpers currently inherit the general 120/minute policy rather than the sensitive 20/minute policy. Missing D1 on mutating requests is rejected with 503 before the limiter.
+
+This confirms an inherited rate limit exists, but it does not establish that 120/minute is the right abuse budget for each public validator, that the subject identifier is trustworthy outside the Cloudflare edge, or that concurrent counter updates are atomic under load. Do not describe this as a V7-specific tuned limit. A dedicated V7 policy requires route classification and load/concurrency tests before changing shared middleware.
