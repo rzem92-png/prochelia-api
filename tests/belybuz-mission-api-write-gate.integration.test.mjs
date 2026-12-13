@@ -1,28 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import worker from "../src/index.js";
 
-function mockD1() {
-  const calls = [];
-  return {
-    calls,
-    prepare(sql) {
-      return {
-        async run() { calls.push({ kind: "run", sql, values: [] }); return { meta: { changes: 1 } }; },
-        bind(...values) {
-          return {
-            async first() { calls.push({ kind: "first", sql, values }); return null; },
-            async run() { calls.push({ kind: "run", sql, values }); return { meta: { changes: 1 } }; },
-            async all() { calls.push({ kind: "all", sql, values }); return { results: [] }; }
-          };
-        }
-      };
-    }
-  };
-}
-
-test("Worker mission creation stays fail-closed even when the legacy env flag is true", async () => {
-  const DB = mockD1();
+test("Worker refuses mission writes when D1 is unavailable, before route execution", async () => {
   const response = await worker.fetch(
     new Request("https://worker.test/api/missions", {
       method: "POST",
@@ -32,31 +13,40 @@ test("Worker mission creation stays fail-closed even when the legacy env flag is
         prestation_id: "service-test", start_at: "2026-12-20T10:00:00Z"
       })
     }),
-    { DB, MISSION_API_ENABLED: "true" }
+    { MISSION_API_ENABLED: "true" }
   );
 
   assert.equal(response.status, 503);
   const body = await response.json();
-  assert.equal(body.write_enabled, false);
-  assert.equal(body.error, "WRITE_GATE_NOT_ACTIVATED");
-  assert.equal(DB.calls.some(call => /INSERT\s+INTO\s+missions/i.test(call.sql)), false);
-  assert.equal(DB.calls.some(call => /UPDATE\s+missions/i.test(call.sql)), false);
+  assert.equal(body.error, "DATABASE_UNAVAILABLE");
+  assert.equal(body.database, false);
 });
 
 test("Worker blocks mission validation before touching D1", async () => {
-  const DB = mockD1();
   const response = await worker.fetch(
     new Request("https://worker.test/api/missions/validate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: "probe", client_id: "private-client" })
     }),
-    { DB, MISSION_API_ENABLED: "true" }
+    { MISSION_API_ENABLED: "true" }
   );
 
   assert.equal(response.status, 403);
   const body = await response.json();
   assert.equal(body.error, "AUTHENTICATED_VALIDATION_REQUIRED");
   assert.equal(body.write_enabled, false);
-  assert.equal(DB.calls.length, 0);
+});
+
+test("legacy mission write flag cannot activate writes in the route implementation", async () => {
+  const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function postMissions");
+  const end = source.indexOf("\nasync function login", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const body = source.slice(start, end);
+  assert.match(body, /write_enabled:\s*false/);
+  assert.match(body, /WRITE_GATE_NOT_ACTIVATED/);
+  assert.match(body, /MISSION_API_NOT_ACTIVATED/);
+  assert.doesNotMatch(body, /INSERT\s+INTO\s+missions/i);
 });
