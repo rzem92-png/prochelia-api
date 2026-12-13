@@ -2,6 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENTS, AGENT_CAPABILITIES, listAgents, getAgent, getAgentCapabilities, validateAgentTask, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
 
+function positiveEconomicCase(overrides = {}) {
+  return {
+    currency: "EUR",
+    gross_collected_minor: 100000,
+    psp_fees_minor: 3000,
+    taxes_minor: 10000,
+    refund_reserve_minor: 5000,
+    chargeback_reserve_minor: 2000,
+    creator_net_minor: 40000,
+    rights_delivery_media_support_acquisition_costs_minor: 20000,
+    contribution_margin_minor: 20000,
+    creator_hours_minutes: 120,
+    ...overrides
+  };
+}
+
 test("roster contains the complete specialist company and one executive authority", () => {
   assert.equal(AGENTS.length, 22);
   assert.deepEqual(listAgents().map((a) => a.id), ["NEXUS_SUPRA","CFO","LEGAL","CYBER","NEGOTIATOR","CRISIS","OPERATIONS","ELENA","INNOVATION","TRUST","PARTNERSHIPS","PRODUCT","ENGINEERING","DATA","MEDIA","RIGHTS","LOCALIZATION","ACCESSIBILITY","GROWTH","SUPPORT","RISK_FRAUD","AUDITOR"]);
@@ -55,7 +71,7 @@ test("paid commitments require explicitly verified funding before GO", () => {
     const unknown = evaluateExecutiveDecision({action});
     assert.equal(unknown.decision, "NO_GO", action);
     assert.ok(unknown.blockers.includes("FUNDING_NOT_VERIFIED"), action);
-    const funded = evaluateExecutiveDecision({action,verified_funding:true,audit_evidence:true,rollback_plan:true});
+    const funded = evaluateExecutiveDecision({action,verified_funding:true,audit_evidence:true,rollback_plan:true,economic_case:positiveEconomicCase()});
     assert.equal(funded.decision, "GO", action);
   }
 });
@@ -81,3 +97,58 @@ test("every specialist has a non-empty domain capability contract", () => {
   assert.ok(getAgentCapabilities("AUDITOR").includes("verify_release_evidence"));
 });
 
+
+
+test("paid commercial commitments require a reconciled positive contribution margin", async () => {
+  const { validateCommercialEconomicCase } = await import("../src/belybuz/agent-company.js");
+  const valid = validateCommercialEconomicCase(positiveEconomicCase());
+  assert.equal(valid.ok, true);
+  assert.equal(valid.contribution_margin_minor, 20000);
+  assert.equal(valid.creator_net_minor, 40000);
+  assert.equal(valid.currency, "EUR");
+
+  const missing = evaluateExecutiveDecision({action:"publish_paid_offer",verified_funding:true});
+  assert.equal(missing.decision, "NO_GO");
+  assert.ok(missing.blockers.includes("ECONOMIC_CASE_REQUIRED"));
+
+  const zeroMargin = positiveEconomicCase({contribution_margin_minor:0});
+  assert.equal(validateCommercialEconomicCase(zeroMargin).code, "CONTRIBUTION_MARGIN_NOT_RECONCILED");
+  const negativeMargin = positiveEconomicCase({
+    gross_collected_minor:80000,
+    contribution_margin_minor:0
+  });
+  assert.equal(validateCommercialEconomicCase(negativeMargin).code, "CONTRIBUTION_MARGIN_NOT_RECONCILED");
+
+  const inconsistent = positiveEconomicCase({contribution_margin_minor:19999});
+  assert.equal(validateCommercialEconomicCase(inconsistent).code, "CONTRIBUTION_MARGIN_NOT_RECONCILED");
+  const fractional = positiveEconomicCase({psp_fees_minor:3.5});
+  assert.equal(validateCommercialEconomicCase(fractional).code, "ECONOMIC_AMOUNT_INVALID");
+  const invalidCurrency = positiveEconomicCase({currency:"eur"});
+  assert.equal(validateCommercialEconomicCase(invalidCurrency).code, "ECONOMIC_CURRENCY_INVALID");
+  const noTimeBasis = positiveEconomicCase({creator_hours_minutes:0});
+  assert.equal(validateCommercialEconomicCase(noTimeBasis).code, "CREATOR_TIME_BASIS_REQUIRED");
+});
+
+test("economic gate blocks a paid commitment with non-positive reconciled margin", () => {
+  const result = evaluateExecutiveDecision({
+    action:"creator_payout",
+    verified_funding:true,
+    economic_case:positiveEconomicCase({
+      gross_collected_minor:80000,
+      contribution_margin_minor:0
+    })
+  });
+  assert.equal(result.decision, "NO_GO");
+  assert.ok(result.blockers.includes("CONTRIBUTION_MARGIN_NOT_RECONCILED"));
+});
+
+test("economic gate does not replace funding verification or human approval", () => {
+  const result = evaluateExecutiveDecision({
+    action:"publish_ticketed_event",
+    verified_funding:false,
+    economic_case:positiveEconomicCase()
+  });
+  assert.equal(result.decision, "NO_GO");
+  assert.ok(result.blockers.includes("FUNDING_NOT_VERIFIED"));
+  assert.ok(result.blockers.includes("HUMAN_APPROVAL_REQUIRED") === false);
+});
