@@ -3164,7 +3164,7 @@ export async function tenantFinanceDashboard(request, env) {
   if (!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
   try {
     const rows = await tenantFinanceRows(env,context.tenant.id);
-    const summary = financeSummaryFromRows(rows,auth.user);
+    const summary = financeSummaryFromRows(rows,{...auth.user,role:context.tenant.role});
     return json({ok:true,version:VERSION,tenant_id:context.tenant.id,workspace:{
       owner:{id:auth.user.id,role:context.tenant.role,email:auth.user.email},
       summary,payments:rows.payments,payouts:rows.payouts,ledger:rows.ledger,
