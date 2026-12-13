@@ -409,7 +409,7 @@ function tenantWriteDb(options = {}) {
         async first() {
           calls.push(call);
           if (sql.includes("FROM platform_settings")) return null;
-          if (/SELECT id FROM (clients|intervenants|missions)/.test(sql)) {
+          if (/SELECT id FROM (clients|intervenants|missions|business_profiles)/.test(sql)) {
             return options.referenceExists === false ? null : {id:call.values[0]};
           }
           throw new Error("Unexpected tenant write scalar query: "+sql);
@@ -459,6 +459,21 @@ test("tenant case intake rejects cross-tenant resource references before any wri
   assert.equal(response.status,404);
   assert.equal((await response.json()).error,"TENANT_REFERENCE_NOT_FOUND");
   assert.equal(DB.calls.some(x=>x.sql.startsWith("INSERT")),false);
+});
+
+test("tenant case intake validates and stores B2B company references within the selected organization", async () => {
+  const DB = tenantWriteDb();
+  const request = new Request("https://example.test/api/cases",{
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({case_type:"litige",company_id:"company-org-a"})
+  });
+  const response = await tenantCreateCase(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,201);
+  const validation = DB.calls.find(x=>x.sql.includes("FROM business_profiles"));
+  assert.deepEqual(validation.values,["company-org-a","org-a"]);
+  const insert = DB.calls.find(x=>x.sql.includes("INSERT INTO operational_cases"));
+  assert.equal(insert.values[6],"company-org-a");
 });
 
 test("tenant complaint intake creates complaint and linked case in the same organization", async () => {
