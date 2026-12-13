@@ -52,3 +52,10 @@ test("Restore workflow pins third-party actions and restricts the generated obje
   assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
   assert.match(workflow, /\[0-9\]\{4\}\/\[0-9\]\{2\}\/\[0-9\]\{2\}/);
 });
+
+test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () => {
+  assert.match(workflow, /quick_check is not proven healthy/);
+  assert.match(workflow, /foreign_key_check is not proven clean/);
+  assert.match(workflow, /len\\(valid\\) != 1/);
+  assert.doesNotMatch(workflow, /jq -e '\\[\\.\\. \\| objects \\| select\\(has\\(\\"results\\"\\)\\)/);
+});
