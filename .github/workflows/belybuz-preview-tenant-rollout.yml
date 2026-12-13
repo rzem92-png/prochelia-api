@@ -230,11 +230,11 @@ jobs:
           # Preview migration identity; this no-op placeholder is skipped only
           # after the exact remote 0023 name was verified above.
           (target/"0023_organization_membership_foundation.sql").write_text(
-              "-- Already applied immutable legacy Preview migration 0023; never replayed.\\n",
+              "-- Already applied immutable legacy Preview migration 0023; never replayed.\n",
               encoding="utf-8"
           )
           raw=pathlib.Path("wrangler.preview-migrations.jsonc").read_text()
-          config=json.loads("\\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("//")))
+          config=json.loads("\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("//")))
           config["d1_databases"][0]["migrations_dir"]="migrations-preview-rollout"
           pathlib.Path("wrangler.preview.rollout.generated.json").write_text(json.dumps(config,indent=2))
           print("PASS: rollout migration set preserves legacy 0023 and contains pending 0024/0025 only.")
