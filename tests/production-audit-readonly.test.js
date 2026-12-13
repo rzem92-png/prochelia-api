@@ -38,6 +38,12 @@ test("production traffic gate requires independent release evidence and a real P
     "PSP_SANDBOX_E2E",
     "BACKUP_RESTORE_E2E",
     "TENANT_ISOLATION",
+    "BELYBUZ_API_UI_E2E",
+    "TRUST_MODERATION_E2E",
+    "CHILD_SAFETY_E2E",
+    "ZERO_DISCRIMINATION_E2E",
+    "ACCESSIBILITY_E2E",
+    "CONTENT_INTEGRITY_E2E",
     "SECURITY_LEGAL_REVIEW",
     "LOAD_RECOVERY",
     "HUMAN_RELEASE_APPROVAL"
@@ -45,4 +51,22 @@ test("production traffic gate requires independent release evidence and a real P
   assert.match(body, /paymentsConfigured\\(env\\)/);
   assert.match(body, /releaseEvidence\\.every\\(x=>x\\.status==='OK'\\)/);
   assert.match(body, /ready_for_real_traffic:overall/);
+});
+
+
+test("BELYBUZ integration, TRUST and equal-treatment evidence are explicit production blockers", () => {
+  const start = source.indexOf("async function strictProductionAudit");
+  const end = source.indexOf("\\nconst __procheliaProductionSafetyHandle", start);
+  const body = source.slice(start, end);
+  for (const code of [
+    "BELYBUZ_API_UI_E2E",
+    "TRUST_MODERATION_E2E",
+    "CHILD_SAFETY_E2E",
+    "ZERO_DISCRIMINATION_E2E",
+    "ACCESSIBILITY_E2E",
+    "CONTENT_INTEGRITY_E2E"
+  ]) {
+    assert.match(body, new RegExp(code));
+    assert.match(body, new RegExp(code + ".*NOT_VERIFIED"));
+  }
 });
