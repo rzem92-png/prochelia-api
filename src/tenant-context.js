@@ -12,6 +12,10 @@ function clean(value, max = 160) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
+function slugify(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+}
+
 async function schemaReady(env) {
   if (!env?.DB?.prepare) return false;
   try {
@@ -75,7 +79,7 @@ export async function handleOrganizationRoute(request, env, resolveSession) {
   if (request.method === "GET") {
     try {
       const result = await env.DB.prepare(
-        `SELECT o.id, o.slug, o.name, o.country_code, o.status, m.role, m.created_at AS joined_at
+        `SELECT o.id, o.slug, o.name AS display_name, o.legal_name, o.country_code, o.status, m.role, m.created_at AS joined_at
            FROM organization_memberships m
            JOIN organizations o ON o.id = m.organization_id
           WHERE m.user_id = ? AND m.status = 'ACTIVE' AND o.status = 'ACTIVE'
@@ -93,8 +97,9 @@ export async function handleOrganizationRoute(request, env, resolveSession) {
   let body;
   try { body = await request.json(); } catch { return reply({ ok: false, error: "INVALID_JSON" }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ ok: false, error: "INVALID_BODY" }, 400);
-  const name = clean(body.name);
-  const slug = clean(body.slug, 48).toLowerCase();
+  const name = clean(body.display_name ?? body.name);
+  const legalName = clean(body.legal_name, 200) || null;
+  const slug = clean(body.slug, 48).toLowerCase() || slugify(name);
   const countryCode = clean(body.country_code, 2).toUpperCase() || "FR";
   const creationKey = clean(body.idempotency_key, 200);
   if (name.length < 2) return reply({ ok: false, error: "ORGANIZATION_NAME_REQUIRED" }, 400);
@@ -104,10 +109,10 @@ export async function handleOrganizationRoute(request, env, resolveSession) {
 
   try {
     const prior = await env.DB.prepare(
-      "SELECT id,slug,name,country_code,status FROM organizations WHERE created_by_user_id=? AND creation_key=? LIMIT 1"
+      "SELECT id,slug,name,legal_name,country_code,status FROM organizations WHERE created_by_user_id=? AND creation_key=? LIMIT 1"
     ).bind(auth.user.id, creationKey).first();
     if (prior) {
-      const same = prior.slug === slug && prior.name === name && prior.country_code === countryCode;
+      const same = prior.slug === slug && prior.name === name && prior.legal_name === legalName && prior.country_code === countryCode;
       return same ? reply({ ok: true, organization: prior, idempotent_replay: true }) :
         reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
     }
@@ -115,14 +120,14 @@ export async function handleOrganizationRoute(request, env, resolveSession) {
     const membershipId = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO organizations(id,slug,name,country_code,status,created_by_user_id,creation_key) VALUES(?,?,?,?, 'ACTIVE', ?, ?)"
-      ).bind(id, slug, name, countryCode, auth.user.id, creationKey),
+        "INSERT INTO organizations(id,slug,name,legal_name,country_code,status,created_by_user_id,creation_key) VALUES(?,?,?,?,?, 'ACTIVE', ?, ?)"
+      ).bind(id, slug, name, legalName, countryCode, auth.user.id, creationKey),
       env.DB.prepare(
         "INSERT INTO organization_memberships(id,organization_id,user_id,role,status) VALUES(?,?,?,'OWNER','ACTIVE')"
       ).bind(membershipId, id, auth.user.id)
     ]);
     const organization = await env.DB.prepare(
-      "SELECT id,slug,name,country_code,status FROM organizations WHERE id=? AND created_by_user_id=? LIMIT 1"
+      "SELECT id,slug,name AS display_name,legal_name,country_code,status FROM organizations WHERE id=? AND created_by_user_id=? LIMIT 1"
     ).bind(id, auth.user.id).first();
     if (!organization) return reply({ ok: false, error: "ORGANIZATION_CREATE_UNCONFIRMED" }, 503);
     return reply({ ok: true, organization, membership: { user_id: auth.user.id, role: "OWNER" }, idempotent_replay: false }, 201);
