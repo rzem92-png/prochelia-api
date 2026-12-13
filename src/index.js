@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
+import { handleDemoIntervenantCreate } from "./intervenant-provisioning.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1347,6 +1348,9 @@ async function handleBase(request, env) {
     return handleOrganizationRoute(request, env, getSessionUser);
   }
 
+  if (url.pathname === '/api/demo/intervenants') {
+    return handleDemoIntervenantCreate(request, env, getSessionUser, hashPassword);
+  }
 
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
