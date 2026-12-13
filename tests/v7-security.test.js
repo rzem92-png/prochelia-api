@@ -211,6 +211,34 @@ test("tenant-scoped business API requests fail closed before rate limiting or an
   }
 });
 
+test("business APIs reject missing organization context before rate limiting or D1", async () => {
+  for (const path of [
+    "/api/ops/dashboard",
+    "/api/finance/summary",
+    "/api/complaints",
+    "/api/nexus-supra/status",
+    "/api/cases"
+  ]) {
+    let reads = 0;
+    const DB = {prepare(){reads++;throw new Error("D1 must not be touched without tenant context");}};
+    const response = await worker.fetch(new Request("https://example.test"+path,{method:"GET"}),{DB});
+    assert.equal(response.status,409,path);
+    assert.equal((await response.json()).error,"ORGANIZATION_CONTEXT_REQUIRED",path);
+    assert.equal(reads,0,path);
+  }
+});
+
+test("legacy unscoped directory requests are rejected even for platform managers", async () => {
+  let reads = 0;
+  const DB = {prepare(){reads++;throw new Error("unscoped directory query forbidden");}};
+  const response = await worker.fetch(new Request("https://example.test/api/clients",{
+    headers:{cookie:"prochelia_session=valid-test-session"}
+  }),{DB});
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).error,"ORGANIZATION_CONTEXT_REQUIRED");
+  assert.equal(reads,0);
+});
+
 test("tenant context endpoint is exempt from the business-data tenant gate", async () => {
   const DB = { prepare() { throw new Error("No session cookie means no membership lookup should occur"); } };
   const response = await worker.fetch(new Request("https://example.test/api/tenant/context", {
