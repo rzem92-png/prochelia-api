@@ -2096,13 +2096,15 @@ async function handleConsolidated(request, env) {
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return tenantOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return tenantJournal(request,env);
-  if(url.pathname==='/api/cases' && request.method==='GET') return tenantCaseList(request,env);\n  if(url.pathname==='/api/cases' && request.method==='POST') return tenantCreateCase(request,env);
+  if(url.pathname==='/api/cases' && request.method==='GET') return tenantCaseList(request,env);
+  if(url.pathname==='/api/cases' && request.method==='POST') return tenantCreateCase(request,env);
   if(url.pathname==='/api/cases/approve' && request.method==='POST') return approveOperationalCase(request,env);
   if(url.pathname==='/api/metiers' && request.method==='GET') return metiers(request,env);
   if(url.pathname==='/api/metiers/suggest' && request.method==='POST') return suggestMetier(request,env);
   if(url.pathname==='/api/pricing/quote' && request.method==='POST') return pricingQuote(request,env);
   if(url.pathname==='/api/finance/summary' && request.method==='GET') return tenantFinanceSummary(request,env);
-  if(url.pathname==='/api/complaints' && request.method==='GET') return tenantComplaintList(request,env);\n  if(url.pathname==='/api/complaints' && request.method==='POST') return tenantComplaintCreate(request,env);
+  if(url.pathname==='/api/complaints' && request.method==='GET') return tenantComplaintList(request,env);
+  if(url.pathname==='/api/complaints' && request.method==='POST') return tenantComplaintCreate(request,env);
   if(url.pathname==='/api/settings/phase' && request.method==='POST') return setPhase(request,env);
   return handleBase(request,env);
 }
