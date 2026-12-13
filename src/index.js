@@ -1617,7 +1617,7 @@ async function validateTenantReferences(env, tenantId, body) {
   return {ok:true};
 }
 
-async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
+export async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
   const body = await readJson(request) || {};
@@ -1632,7 +1632,7 @@ async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
   const id = crypto.randomUUID();
   const result = await env.DB.prepare(`INSERT INTO operational_cases
     (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
-    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,NULL,?,?,?,?,?,1)`)
+    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,NULL,?,?,?,?,?,?,1)`)
     .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)).run();
   await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
     VALUES(?,?,?,?,?,?,?)`)
@@ -1640,7 +1640,7 @@ async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
   return json({ok:true,version:VERSION,tenant_id:context.tenant.id,case_id:id,recommendation,status:'WAITING_MANAGER',requires_manager:true},201);
 }
 
-async function tenantComplaintCreate(request, env, resolveSession = getSessionUser) {
+export async function tenantComplaintCreate(request, env, resolveSession = getSessionUser) {
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
   const body = await readJson(request) || {};
