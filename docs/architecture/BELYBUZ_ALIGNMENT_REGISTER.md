@@ -158,3 +158,30 @@ Le handler `financeSummary` exige le rôle global `gerante` et agrège plusieurs
 - Le test de migration canonical vérifie 23 fichiers Preview appliqués sur une base SQLite vide et `foreign_key_check=0`. Il ne vérifie pas la migration d'une copie du schéma Production historique de 37 tables.
 
 Ces constats sont des revues statiques de handlers et de tests. Ils ne constituent pas une exploitation en runtime, un test d'intrusion, ni une preuve que les routes sont publiquement joignables. Les corrections doivent être apportées dans des branches isolées, avec tests d'autorisation avant toute activation.
+
+
+## 12. Mise à jour des preuves CI et correction ciblée (13 décembre 2026, 15:29 UTC)
+
+### API — PR #967, commit `c141f861412a5c2e81b72a58f061994981c15db9`
+- Correction ciblée dans `productionSubjectHash` : l'appel à `sha256Hex`, helper absent du fichier Worker examiné, est remplacé par le helper SHA-256 existant `sha256Base64url`.
+- Aucun changement de route, de schéma D1, de secret, de binding ou de configuration de déploiement dans cette correction.
+- Workflow `V7 security regression tests` : SUCCESS ; journal de job : 75 tests, 75 pass, 0 fail, 0 skipped.
+- Workflow `PROCHÉLIA Worker build validation` : SUCCESS ; syntaxe Worker, lint workflow Preview, génération de configuration isolée et validation de bundle Wrangler sans déploiement réussis.
+- La PR reste ouverte et Draft. Ces résultats prouvent les tests et la compilation sur ce SHA, pas un déploiement ni une exploitation runtime.
+
+### Frontend — PR #158, commit `60e6ce442a6b75423618f782f8fc3535355feb5a`
+- Workflow `PROCHÉLIA frontend structural smoke` : SUCCESS sur le SHA exact de la PR.
+- Journal de job : 120 tests, 120 pass, 0 fail, 0 skipped ; contrôle de SHA exact réussi ; liste stricte des assets Pages générée ; syntaxe du Worker V14 vérifiée.
+- Artefact Preview construit avec : shell authentifié, `index.html`, `app.js`, `app.css`, `adaptive-studio.html/js/css` et `live-studio.html/js/css`.
+- Limite : la réussite de build et des tests structurels ne transforme pas le studio adaptatif ni les scénarios de revenus locaux en création persistante, commande, publication ou paiement opérationnel.
+
+### Frontend — PR #159, commit `25ae130973713963fe0619a3751cf057f6f33028`
+- La correction du texte après `</html>` est minimale, mais le build Pages a échoué avant déploiement : le checkout de la branche historique `Main` ne contient pas `scripts/build-pages.mjs`, attendu par la configuration Preview.
+- La PR est 58 commits derrière sa base cible indiquée dans le registre ; ne pas la fusionner ni neutraliser le build pour la rendre artificiellement verte. Réconcilier la branche et sa chaîne de build avec la branche candidate #158, puis relancer les tests sur le SHA exact.
+
+### État de livraison inchangé
+- API #967 : tests ciblés et build Worker verts, PR Draft non fusionnée.
+- Frontend #158 : tests structurels et build Preview verts, PR Draft non fusionnée.
+- Frontend #159 : build échoué, branche historique non alignée.
+- Aucune preuve E2E transactionnelle complète, Stripe Sandbox E2E, restauration R2/D1, isolation multi-tenant runtime ou revue réglementaire complète n'est apportée par ces runs.
+- **NO-GO Production maintenu** ; aucun merge, déploiement, migration distante, changement de secret ou paiement réel autorisé par cette mise à jour.
