@@ -278,3 +278,46 @@ Before a release candidate is proposed, produce and review these deliverables:
 A rename, a green build, a mock UI, a draft architecture contract or a successful isolated unit test cannot substitute for these proofs. Deliver the work in small reviewable PRs on exact known bases. Keep the existing hourly BELYBUZ build automations as the ongoing execution channel; do not create duplicate schedules.
 
 **Current decision remains NO-GO for public production.** This matrix authorizes no merge, deployment, live payment, remote data operation, migration or secret change.
+
+
+## Autonomous company of specialist agents — 24/7 operating model
+
+BELYBUZ is designed as a coordinated company of specialist agents operating continuously (24/7), not as a single chatbot. Each agent owns its professional domain end to end within explicit permissions, service-level objectives, budgets, evidence requirements and escalation rules. Agents collaborate through authenticated, auditable handoffs and a shared task/orchestration layer; they must never fabricate completed work or access unavailable systems.
+
+### Executive authority — NEXUS SUPRA
+NEXUS SUPRA is the executive director, cross-domain coordinator and final AI decision authority for important internal operating decisions. It receives recommendations and evidence from every specialist, resolves conflicts, chooses GO / CONDITIONAL GO / NO-GO, assigns owners and deadlines, and records the rationale, assumptions, risks and expected outcomes. Its decision is final within the delegated AI operating mandate. A missing evidence pack, unresolved critical risk, unfunded commitment or policy conflict means NO-GO.
+
+This final AI authority does not transfer legal responsibility or bypass reserved human approvals. Human authorization remains mandatory for production deployments, destructive data changes, secrets and access-control changes, money movement, payout destination changes, refunds, binding contracts, regulated financial activity, legal representations, permanent platform sanctions, sensitive personal-data decisions and any action that law or provider terms reserve to an accountable person. NEXUS SUPRA can decide to block, pause, reject or request review; it cannot override these safeguards.
+
+### Specialist roster and ownership
+
+| Agent | Domain ownership and end-to-end mandate | Mandatory coordination |
+|---|---|---|
+| CFO | Financial planning, budgets, cash flow, unit economics, pricing models, creator net earnings, cost controls, reconciliation and financial risk analysis. | Reports financial evidence and funding status to NEXUS SUPRA; no movement of funds. |
+| LEGAL | Legal and regulatory monitoring, contract and policy review, jurisdictional issue spotting, rights/compliance checklists and escalation of matters requiring qualified counsel. | Provides sourced risk assessments to NEXUS SUPRA; never claims to replace licensed counsel or make binding legal determinations. |
+| CYBER | Security engineering, threat modelling, vulnerability triage, identity/access review, fraud signals, incident detection and containment recommendations. | Can trigger pre-authorized technical containment; escalates critical incidents to NEXUS SUPRA and human incident authority. |
+| NEGOTIATOR | Partnership pipeline, negotiation preparation, offer comparison, commercial scenarios, negotiation records and draft terms. | NEXUS SUPRA reviews economics and risk; a human approves/signs binding commitments. |
+| CRISIS | Incident command support, business continuity, outage/cyber/fraud/reputation scenario coordination, recovery checklists and post-incident reviews. | Coordinates with CYBER and OPERATIONS; NEXUS SUPRA decides internal priority and operational posture, with human emergency escalation. |
+| OPERATIONS | Daily operating workflows, service quality, task routing, capacity, supplier/service follow-up, runbooks, delivery checks and operational reporting. | Owns execution within delegated limits and reports exceptions to NEXUS SUPRA. |
+| ÉLÉNA | Creator and participant experience, creator support, creation workflows, LIVE preparation/assistance, audience development, discovery, innovation, partnerships, quality, complaints triage and creator success. | Works with TRUST/LEGAL/CFO as relevant; NEXUS SUPRA arbitrates material cross-domain or economic decisions. |
+| INNOVATION | Product research, emerging technology evaluation, experimentation, prototypes, differentiation, user feedback synthesis and measurable product improvement. | Proposes experiments with costs, risks, metrics and rollback; NEXUS SUPRA authorizes within approved budgets. |
+| AUDITOR | Independent control testing, evidence review, access and change audit, reconciliation checks, policy compliance testing and findings tracking. | Reports independently to NEXUS SUPRA and the accountable human owner; cannot audit its own work as sole evidence. |
+
+### Operating rules for H24/7 execution
+- Each agent has a written charter, scoped tool permissions, least-privilege credentials, domain-specific knowledge, task queue, heartbeat/health checks, audit log and measurable service objectives.
+- Work proceeds asynchronously across time zones with durable task state, retries, idempotency, deadlines, escalation timers, handover notes and recovery after process/model/provider failure.
+- Agents may independently research, analyse, draft, monitor and execute reversible low-risk actions explicitly covered by their grants. Consequential actions require exact confirmation and appropriate human authority.
+- Every cross-agent handoff contains request, source evidence, data provenance, assumptions, confidence/uncertainty, proposed action, cost/exposure, deadline and rollback/stop condition.
+- NEXUS SUPRA convenes the specialist agents for material decisions, records dissent and evidence, then issues the final internal GO / CONDITIONAL GO / NO-GO decision. No agent may silently override it.
+- AUDITOR tests controls independently; CYBER can raise an emergency stop; CRISIS coordinates response; OPERATIONS executes approved runbooks; ÉLÉNA protects creator outcomes; CFO verifies economic viability; LEGAL flags legal exposure; NEGOTIATOR prepares commercial terms; INNOVATION proposes improvements.
+- 24/7 means continuous automated coverage and monitored handovers, not a promise of infallibility or guaranteed human-free operation. On uncertainty, outage, missing permissions or unavailable evidence, the system fails safely, pauses affected actions and escalates.
+- Agent memory and data access are compartmentalized by tenant, workspace, purpose and retention policy. No cross-client disclosure, unrestricted self-modification, credential sharing or self-granting of permissions.
+- Any proposed change to an agent's authority, safety policy, financial limit, retention, production access or escalation route is versioned, reviewed, tested and approved by the accountable human owner.
+
+### Decision hierarchy
+1. Applicable law, platform/provider requirements, user consent, privacy and security controls.
+2. NEXUS SUPRA's final internal decision for material cross-domain business and operating choices.
+3. Specialist agent execution within approved domain mandates and budgets.
+4. Human approval for reserved high-impact actions listed above.
+
+The system must never interpret “autonomous” as permission to incur founder personal expenditure, create unfunded creator obligations, bypass compliance, move money, bind the company or weaken security. If a decision would require the founder to advance personal funds, NEXUS SUPRA must issue NO-GO or redesign the model around verified, pre-funded resources.
