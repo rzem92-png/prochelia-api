@@ -122,3 +122,20 @@ CREATE INDEX IF NOT EXISTS idx_tenant_backfill_reviews_org
 -- Release gate: tenant-scoped business reads/writes remain disabled until
 -- all relevant rows are assigned from reviewed evidence and every route
 -- enforces membership + tenant_id in SQL. NULL is deliberately not global.
+
+
+-- Durable idempotency for organization creation across both legacy and current
+-- organization table layouts. This table is the source of truth for retries.
+CREATE TABLE IF NOT EXISTS organization_creation_requests (
+  id TEXT PRIMARY KEY NOT NULL,
+  created_by_user_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_fingerprint TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  UNIQUE (created_by_user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_organization_creation_requests_org
+  ON organization_creation_requests(organization_id, created_at);
