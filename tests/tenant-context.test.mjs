@@ -264,11 +264,12 @@ test("organization creation replays only the exact same idempotent request", asy
 
 test("tenant operations and journal routes initialize the consolidated schema before querying tenant tables", async () => {
   const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
-  const handler = source.slice(
-    source.indexOf("async function handleConsolidated(request, env)"),
-    source.indexOf("/* ============================================================", source.indexOf("async function handleConsolidated(request, env)"))
-  );
-  assert.match(handler, /const consolidatedPath = \[[^\]]*'\\/api\\/ops\\/dashboard'[^\]]*'\\/api\\/journal'/);
-  assert.match(handler, /if\(url\.pathname==='\\/api\\/ops\\/dashboard' && request\.method==='GET'\) return tenantOperationsDashboard/);
-  assert.match(handler, /if\(url\.pathname==='\\/api\\/journal' && request\.method==='GET'\) return tenantJournal/);
+  const handlerStart = source.indexOf("async function handleConsolidated(request, env)");
+  const handlerEnd = source.indexOf("/* ============================================================", handlerStart);
+  const handler = source.slice(handlerStart, handlerEnd);
+  const guard = handler.slice(handler.indexOf("const consolidatedPath"), handler.indexOf("if (consolidatedPath)"));
+  assert.ok(guard.includes("'/api/ops/dashboard'"));
+  assert.ok(guard.includes("'/api/journal'"));
+  assert.ok(handler.includes("return tenantOperationsDashboard(request,env)"));
+  assert.ok(handler.includes("return tenantJournal(request,env)"));
 });
