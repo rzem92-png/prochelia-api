@@ -111,7 +111,7 @@ Chaque mission doit persister au minimum: mission_id, tenant_id vérifié, reque
 
 ## 6. État de réalisation vérifiable au 2026-12-13
 
-Le code présent dans la branche de travail contient un catalogue déterministe initial de dix agents, une politique d'arbitrage NEXUS SUPRA, une liste d'actions réservées et une machine d'états de mission pure. Cela ne constitue pas un système multi-agent connecté.
+Le code présent dans la branche de travail contient un registre déterministe de 22 identités d'agents, une politique d'arbitrage NEXUS SUPRA, une liste d'actions réservées et une machine d'états de mission pure. Les 22 identités sont des entrées de gouvernance et de routage déclaratif : elles ne prouvent ni l'existence de 22 agents exécutables, ni leur connexion à des modèles, outils ou services. Cela ne constitue pas un système multi-agent connecté.
 
 Bloqueurs confirmés à lever avant toute mise en service:
 1. Le résolveur de session renvoie utilisateur/session mais ne construit pas un contexte d'appartenance tenant/espace vérifié.
@@ -121,7 +121,7 @@ Bloqueurs confirmés à lever avant toute mise en service:
 5. Aucun fournisseur de modèle, registre d'outils, allowlist serveur, budget par agent ni fallback opérationnel n'est prouvé.
 6. Les intégrations LIVE, vidéo, traduction, notifications et paiements ne sont pas prouvées en parcours réel.
 7. Les parcours doivent passer les tests négatifs cross-tenant, double livraison, panne fournisseur, reprise, révocation, approbation et rapprochement financier en Preview/staging.
-8. Les agents listés dans les sections 2 et 3 au-delà du catalogue initial sont des rôles cibles; ils ne doivent pas être assignables tant qu'ils ne sont pas ajoutés au registre serveur et couverts par des tests de permissions.
+8. Les 22 identités du registre sont déclaratives. Aucune identité ne doit être considérée comme agent exécutable tant qu'un modèle autorisé, un contrat d'outils, des permissions tenant/espace, des quotas, des budgets, des journaux, un mécanisme d'arrêt et des tests de domaine ne sont pas effectivement connectés et vérifiés.
 
 ## 7. Critère de sortie
 
