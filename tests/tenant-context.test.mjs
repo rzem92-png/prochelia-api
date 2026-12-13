@@ -2,6 +2,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { handleOrganizationRoute, resolveTenantContext } from "../src/tenant-context.js";
+import { handleDemoIntervenantCreate } from "../src/intervenant-provisioning.js";
 
 const canonicalOrganizations = [
   "id", "slug", "name", "legal_name", "country_code", "status",
@@ -24,7 +25,7 @@ function fakeDb(rows = [], options = {}) {
   const batches = [];
   const orgColumns = options.legacy ? legacyOrganizations : canonicalOrganizations;
   const membershipColumns = options.legacy ? legacyMemberships : canonicalMemberships;
-  const tables = ["organizations", "organization_memberships"];
+  const tables = ["organizations", "organization_memberships", "idempotency_records", "organization_resource_links"];
   if (options.creationRequests) tables.push("organization_creation_requests");
   return {
     calls,
@@ -45,6 +46,7 @@ function fakeDb(rows = [], options = {}) {
         },
         async first() {
           if (sql.includes("organization_creation_requests")) return options.priorRequest || null;
+          if (sql.includes("FROM idempotency_records")) return options.priorProvisioning || null;
           if (sql.includes("FROM organizations o") && sql.includes("WHERE o.id = ?")) {
             if (options.createdOrganization) return options.createdOrganization;
             return null;
@@ -318,4 +320,125 @@ test("tenant operations and journal routes initialize the consolidated schema be
   assert.ok(guard.includes("'/api/journal'"));
   assert.ok(handler.includes("return tenantOperationsDashboard(request,env)"));
   assert.ok(handler.includes("return tenantJournal(request,env)"));
+});
+
+
+test("demo intervenant provisioning is disabled unless the Preview-only flag is enabled", async () => {
+  const DB = fakeDb();
+  let sessionLookups = 0;
+  const response = await handleDemoIntervenantCreate(
+    new Request("https://api.test/api/demo/intervenants", { method: "POST" }),
+    { DB },
+    async () => { sessionLookups++; return { user: { id: "manager-1", role: "gerante" } }; },
+    async () => "hashed"
+  );
+  assert.equal(response.status, 404);
+  assert.equal(sessionLookups, 0);
+  assert.equal(DB.calls.length, 0);
+});
+
+test("demo intervenant provisioning requires a platform manager and an OWNER tenant membership", async () => {
+  const providerDB = fakeDb([{ id: "org-a", slug: "org-a", name: "Org A", country_code: "FR", role: "OWNER" }]);
+  const forbidden = await handleDemoIntervenantCreate(
+    new Request("https://api.test/api/demo/intervenants", { method: "POST" }),
+    { DB: providerDB, BELYBUZ_DEMO_PROVISIONING: "true" },
+    async () => ({ user: { id: "user-a", role: "intervenant" } }),
+    async () => "hashed"
+  );
+  assert.equal(forbidden.status, 403);
+
+  const memberDB = fakeDb([{ id: "org-a", slug: "org-a", name: "Org A", country_code: "FR", role: "PROVIDER" }]);
+  const tenantForbidden = await handleDemoIntervenantCreate(
+    new Request("https://api.test/api/demo/intervenants", { method: "POST" }),
+    { DB: memberDB, BELYBUZ_DEMO_PROVISIONING: "true" },
+    async () => ({ user: { id: "manager-1", role: "gerante" } }),
+    async () => "hashed"
+  );
+  assert.equal(tenantForbidden.status, 403);
+  assert.equal((await tenantForbidden.json()).error, "TENANT_ROLE_FORBIDDEN");
+});
+
+test("demo intervenant provisioning atomically creates user, profile, tenant membership and resource link", async () => {
+  const DB = fakeDb([{
+    id: "demo-org-a", slug: "org-demoorga", name: "BELYBUZ Démo",
+    country_code: "FR", role: "OWNER"
+  }], { legacy: true });
+  const request = new Request("https://api.test/api/demo/intervenants", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "idempotency-key": "demo-provider-001"
+    },
+    body: JSON.stringify({
+      email: "intervenant.belybuz@example.invalid",
+      first_name: "Intervenant",
+      last_name: "Démo",
+      password: "Demo-Password-2026!",
+      professional_status: "Intervenant de démonstration",
+      service_area: "Yvelines",
+      hourly_rate: 25
+    })
+  });
+  const response = await handleDemoIntervenantCreate(
+    request,
+    { DB, BELYBUZ_DEMO_PROVISIONING: "true" },
+    async () => ({ user: { id: "demo-manager-001", role: "gerante" } }),
+    async password => "pbkdf2-test-hash:" + password.length
+  );
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.user.role, "intervenant");
+  assert.equal(body.user.email, "intervenant.belybuz@example.invalid");
+  assert.equal(body.intervenant.tenant_id, "demo-org-a");
+  assert.equal(body.intervenant.validation_status, "pending");
+  assert.equal(body.membership.role, "PROVIDER");
+  assert.equal(body.membership.status, "active");
+  assert.equal(Object.hasOwn(body, "password"), false);
+  assert.equal(DB.batches.length, 1);
+  assert.equal(DB.batches[0].length, 5);
+  assert.match(DB.batches[0][0].sql, /INSERT INTO idempotency_records/);
+  assert.match(DB.batches[0][1].sql, /INSERT INTO users/);
+  assert.match(DB.batches[0][1].sql, /'intervenant'/);
+  assert.match(DB.batches[0][2].sql, /INSERT INTO intervenants/);
+  assert.match(DB.batches[0][2].sql, /tenant_id/);
+  assert.match(DB.batches[0][3].sql, /'PROVIDER'/);
+  assert.match(DB.batches[0][4].sql, /'intervenant'/);
+  assert.equal(DB.batches[0].some(statement => statement.values.includes("Demo-Password-2026!")), false);
+});
+
+test("demo intervenant provisioning rejects real email domains and idempotency key collisions", async () => {
+  const DB = fakeDb([{
+    id: "demo-org-a", slug: "org-demoorga", name: "BELYBUZ Démo",
+    country_code: "FR", role: "OWNER"
+  }], { legacy: true });
+  const makeRequest = email => new Request("https://api.test/api/demo/intervenants", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "demo-provider-002" },
+    body: JSON.stringify({
+      email, first_name: "Demo", last_name: "Provider",
+      password: "Demo-Password-2026!"
+    })
+  });
+  const realEmail = await handleDemoIntervenantCreate(
+    makeRequest("provider@example.com"),
+    { DB, BELYBUZ_DEMO_PROVISIONING: "true" },
+    async () => ({ user: { id: "demo-manager-001", role: "gerante" } }),
+    async () => "hashed"
+  );
+  assert.equal(realEmail.status, 400);
+  assert.equal((await realEmail.json()).error, "DEMO_EMAIL_MUST_USE_INVALID_DOMAIN");
+
+  const collisionDB = fakeDb([{
+    id: "demo-org-a", slug: "org-demoorga", name: "BELYBUZ Démo",
+    country_code: "FR", role: "OWNER"
+  }], { legacy: true, priorProvisioning: { request_hash: "different-request", response_json: "{\"ok\":true}", status_code: 201 } });
+  const collision = await handleDemoIntervenantCreate(
+    makeRequest("intervenant.belybuz@example.invalid"),
+    { DB: collisionDB, BELYBUZ_DEMO_PROVISIONING: "true" },
+    async () => ({ user: { id: "demo-manager-001", role: "gerante" } }),
+    async () => "hashed"
+  );
+  assert.equal(collision.status, 409);
+  assert.equal((await collision.json()).error, "IDEMPOTENCY_KEY_REUSED");
+  assert.equal(collisionDB.batches.length, 0);
 });
