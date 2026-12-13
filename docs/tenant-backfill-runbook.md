@@ -97,3 +97,24 @@ Tenant business routes may be reopened only after:
 - cross-tenant IDOR tests cover both read and mutation paths;
 - ambiguous/unassigned rows remain inaccessible;
 - backup/restore and finance reconciliation evidence is accepted.
+
+
+## Transaction and PSP route audit (2026-12-13)
+
+Read-only source review of the candidate `src/index.js` at commit `71ada66b8c9828114fe53f99ff6fd5bbb51b9ce8` found:
+
+- Payment handler functions exist in the source (`paymentOnboard`, `paymentStatus`, `createMissionPayment`, `finalizeMissionPayment`, `payoutRequest`, `paymentWebhook`, `openPaymentDispute`, `paymentAdminResolve`), but the main request dispatcher does not dispatch the advertised `/api/payments/*` paths to these handlers. Listing a path in `/api/info` is not proof that the route is implemented.
+- `paymentsConfigured(env)` intentionally returns `false`; this remains the correct fail-closed behavior until a reviewed PSP adapter and full acceptance suite exist.
+- The payment handler SQL currently uses user-level identifiers and does not consistently scope payment accounts, wallets, transactions, disputes, webhook settlement and payouts by `tenant_id`. These handlers must not be exposed by merely adding route cases.
+- `paymentWebhook` rejects financial state-transition event types with `ATOMIC_SETTLEMENT_LEDGER_REQUIRED` (503), because an atomic settlement ledger is not implemented. Do not remove this guard until the ledger and replay/concurrency tests are complete.
+- `finalizeMissionPayment` and `paymentAdminResolve` deliberately reject manual financial finalization/resolution pending verified PSP settlement/refund integration.
+- The currently enabled tenant finance dashboard is a read-only tenant-filtered view; it is not evidence that charges, refunds, payouts or disputes work.
+
+### Required implementation order before exposing payment routes
+
+1. Define the tenant ownership model and uniqueness/idempotency constraints for every financial object.
+2. Implement a PSP adapter contract for onboarding, payment intent/charge, transfer, payout, refund, dispute, webhook signature and provider reconciliation; keep all provider operations in test mode.
+3. Make every lookup and mutation tenant-scoped and verify parent mission/client/intervenant tenant equality.
+4. Implement an atomic, replay-safe settlement ledger and transactional wallet/payout reservation invariants.
+5. Add route-level authorization tests plus provider sandbox E2E for success, failure, duplicate event, replay, timeout, refund, transfer reversal, payout failure and reconciliation.
+6. Only then dispatch payment routes behind explicit feature gates. No production activation is implied by these steps.
