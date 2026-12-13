@@ -336,3 +336,56 @@ Each card displays payer, purpose, compensation, estimated time, eligibility, re
 
 ### H. Release gates
 Launch Collectives only after verified payer/funding, fair compensation review, legal worker-classification review, privacy and data consent, rights clearance, safeguarding, moderation, dispute resolution, ledger reconciliation, payout controls and full sandbox journeys are independently demonstrated.
+
+
+## 15. Protection of animals, children and vulnerable people — critical safety policy
+
+BELYBUZ prohibits content, conduct, services, commerce, LIVE activity, missions or monetization that depicts, promotes, facilitates, threatens, coordinates or profits from animal cruelty, child abuse or exploitation, grooming, trafficking, sexual exploitation, coercion, blackmail, severe neglect or deliberate abuse of a vulnerable person. Animal fighting, torture, staged harm and sexual abuse of animals are prohibited.
+
+For credible imminent serious harm, immediately apply proportionate temporary protective measures to the content, LIVE, messaging, payments or account and escalate to trained human safety staff. For substantiated severe violations, trafficking, child exploitation, deliberate animal cruelty or repeated serious abuse, permanently terminate the account and prohibit re-registration or circumvention. Use lawful, risk-based anti-evasion controls and human review; no single weak signal (shared IP/device, facial inference or location) may alone prove identity or guilt. Protect victims and reporters, restrict sensitive evidence access, log access, give reasoned decisions and provide an appropriate appeal. An appeal does not automatically lift urgent protective measures. Never promise technical impossibility of re-registration.
+
+Suspected child sexual abuse material must never be copied, downloaded, redistributed or exposed to general moderators. Use specialist, legally compliant escalation and evidence handling. Documentary, journalistic, educational or evidentiary content must be distinguished from promotion or celebration of abuse; restrict graphic exposure and never monetize it as entertainment.
+
+## 16. News, war, conflict and public-interest discussion
+
+BELYBUZ permits lawful public-interest reporting, discussion and analysis of current affairs, war, armed conflict, terrorism, humanitarian crises, politics, history and international relations. The topic alone is not a violation. Distinguish reporting, documentation, criticism, opinion, satire and humanitarian testimony from incitement, recruitment, operational assistance, threats or glorification of atrocities.
+
+Prohibit direct incitement to violence, recruitment or material support for terrorist/sanctioned violent organizations, threats, doxxing, targeted harassment, praise of attacks on civilians, deceptive fabricated evidence, and actionable real-time tactical positions or precise locations that could expose civilians or facilitate imminent attacks. Graphic violence requires compelling public-interest justification, restricted access and safeguards; never use it for gift triggers, advertising bait or entertainment.
+
+Contributor safety: offer pseudonymous, camera-off and voice-off participation where feasible; warn about metadata, reflections, landmarks, uniforms, voices and background details; strip geolocation metadata from public uploads by default; delay conflict-sensitive publication; provide rapid safety reporting and trained human escalation. Never direct users into conflict zones or encourage them to approach armed actors or collect intelligence. Do not promise physical protection, total anonymity or legal immunity.
+
+Use language- and region-aware human review for high-impact conflict decisions. Label verified facts, allegations, opinions, satire and unverified content distinctly. Preserve potential evidence of serious human-rights violations only through restricted, secure, legally reviewed processes. Do not monetize or recommend atrocity footage, incitement, recruitment or exploitation of victims. Automation may prioritize review but must not be the sole basis for severe sanctions.
+
+## 17. Legal responsibility, jurisdiction and crisis governance
+
+BELYBUZ must maintain jurisdiction-aware compliance and must not claim blanket immunity. Before opening a country or high-risk feature, LEGAL maps applicable platform, privacy, child-safety, criminal-content reporting, consumer, advertising, copyright, sanctions/export-control, employment, payments and tax requirements, and identifies competent authorities and qualified counsel.
+
+For services within scope of the EU Digital Services Act, implement applicable notice-and-action, statement-of-reasons, complaint handling, trusted-flagger cooperation, minor-protection and transparency duties. Determine applicability by service type, size, establishment and territorial scope; obligations are not identical for every provider.
+
+Maintain a country/service applicability register, legal owner and review date; authority contacts; documented notice intake, urgency, evidence preservation, decision and appeal workflows; data minimization, access controls, retention schedules and legal holds; crisis playbooks for armed conflict, civil unrest, terrorism and disasters; human-rights impact assessments for high-risk launches; and privacy-safe transparency reporting. Insurance and contracts do not replace compliance.
+
+### Agent responsibilities
+- ELENA: supports contributors, offers safe participation modes and routes urgent safety reports; never sends people into danger.
+- TRUST: triages abuse, animal-welfare and child-safety reports, protects reporters and escalates urgent cases to trained humans.
+- LEGAL: maps national/international obligations, jurisdiction, reporting thresholds and evidence handling; escalates to qualified counsel.
+- CYBER: protects accounts, source identities, sensitive evidence and incident systems.
+- CRISIS: coordinates incident response, continuity and reviewed public updates.
+- RIGHTS: checks footage, image, voice, music and publication permissions with case-specific public-interest review.
+- LOCALIZATION: supports language-aware moderation and discloses translation uncertainty.
+- NEXUS_SUPRA: blocks monetization that profits from exploitation or creates unfunded safety obligations.
+- AUDITOR: independently samples case handling, access logs, appeals, response times and release evidence.
+
+No agent may make a final legal determination, expose a source, contact an alleged perpetrator, publish sensitive evidence or issue an irreversible sanction without required human authority.
+
+## 18. Safety acceptance journeys and release gates
+
+- S01: credible imminent child or animal harm triggers prompt protective measures, specialist human review and legally required escalation.
+- S02: substantiated severe abuse leads to permanent termination; attempted re-registration is risk-assessed without punishing innocent shared-device/network users.
+- S03: mistaken reports receive review, reasons and appeal; records are corrected if enforcement is overturned.
+- S04: conflict reporting is assessed for public interest, source safety, privacy and operational risk, not removed merely because it concerns war.
+- S05: a stream exposing a vulnerable person's location is restricted and metadata removed.
+- S06: atrocity evidence is access-restricted, never monetized, and handled through secure specialist review.
+- S07: requests from authorities for user identity/content are checked by LEGAL for authority, scope, jurisdiction, necessity and challenge options, subject to applicable emergency duties.
+- S08: country launch is blocked until jurisdiction mapping, authority contacts, child safety, data protection, notice-and-action, crisis playbooks and human review are evidenced.
+
+These are mandatory release gates. A written policy is not proof of implementation: each journey requires tested workflows, trained staffing, secure tooling, escalation coverage and independent audit.
