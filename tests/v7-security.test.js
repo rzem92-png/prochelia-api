@@ -201,19 +201,18 @@ function tenantDirectoryDb(membershipRows, businessRows = []) {
   return {
     calls,
     prepare(sql) {
-      return {
-        bind(...values) {
-          return {
-            async all() {
-              calls.push({sql, values});
-              if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
-              if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
-              if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i")) return {results:businessRows};
-              throw new Error("Unexpected tenant directory SQL: " + sql);
-            }
-          };
+      const call = {sql, values:[]};
+      const query = {
+        bind(...values) { call.values = values; return query; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
+          if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i")) return {results:businessRows};
+          throw new Error("Unexpected tenant directory SQL: " + sql);
         }
       };
+      return query;
     }
   };
 }
