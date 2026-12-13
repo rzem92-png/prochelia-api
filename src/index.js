@@ -3877,7 +3877,8 @@ handle = async function(request,env){
       preflightPath !== '/api/tenant/context' &&
       preflightPath !== '/api/organizations' &&
       !tenantScopedDirectoryRead &&
-      !tenantScopedMissionRead
+      !tenantScopedMissionRead &&
+      !tenantScopedFinanceRead
     ) {
       return json({
         ok:false,
