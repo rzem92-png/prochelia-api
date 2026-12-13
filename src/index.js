@@ -1,5 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
-import { handleOrganizationRoute } from "./tenant-context.js";
+import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1152,14 +1152,23 @@ function parseDirectoryOffset(url) {
 
 export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  // Tenant context is not yet propagated into legacy business-table queries.
-  // Never return global directories under an organization-scoped request.
-  if (request.headers.has('x-belybuz-organization-id')) {
-    return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false},503);
-  }
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+
+  const tenantScoped = request.headers.has('x-belybuz-organization-id');
+  let tenantId = null;
+  if (tenantScoped) {
+    // The tenant is derived from the authenticated session's active membership.
+    // The request header is only a selector and is never trusted by itself.
+    const context = await resolveTenantContext(request, env, auth);
+    if (!context.ok) return context.response;
+    if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+      return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+    }
+    tenantId = context.tenant.id;
+  } else if (auth.user.role !== 'gerante') {
+    return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  }
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
@@ -1168,21 +1177,45 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const pageSize = 100;
   const limit = pageSize + 1;
   let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  try {
+    if (kind === 'clients') {
+      rows = tenantScoped
+        ? await env.DB.prepare(
+          `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM clients c JOIN users u ON u.id=c.user_id
+            WHERE c.tenant_id = ?
+            ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+        ).bind(tenantId, limit, offset).all()
+        : await env.DB.prepare(
+          `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM clients c JOIN users u ON u.id=c.user_id
+            ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+        ).bind(limit, offset).all();
+    } else if (kind === 'intervenants') {
+      rows = tenantScoped
+        ? await env.DB.prepare(
+          `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                  i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM intervenants i JOIN users u ON u.id=i.user_id
+            WHERE i.tenant_id = ?
+            ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
+        ).bind(tenantId, limit, offset).all()
+        : await env.DB.prepare(
+          `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                  i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM intervenants i JOIN users u ON u.id=i.user_id
+            ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
+        ).bind(limit, offset).all();
+    } else {
+      return json({ok:false,error:'DIRECTORY_KIND_UNSUPPORTED',version:VERSION},400);
+    }
+  } catch {
+    // Missing migration/column/index is a service error, never a global fallback.
+    return json({ok:false,error:tenantScoped?'TENANT_DATA_SCOPE_UNAVAILABLE':'DIRECTORY_QUERY_FAILED',version:VERSION,read_enabled:false},503);
   }
 
   const fetched = rows.results || [];
@@ -1191,6 +1224,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   return json({
     ok:true,
     version:VERSION,
+    tenant_id:tenantId,
     items,
     pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
     has_more:hasMore,
@@ -3678,10 +3712,14 @@ handle = async function(request,env){
     // organization-scoped business/API requests before rate limiting or D1.
     // Only the membership-derived tenant context and organization directory
     // endpoints may receive this header during the foundation phase.
+    const tenantScopedDirectoryRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/clients' || preflightPath === '/api/intervenants');
     if (
       request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
-      preflightPath !== '/api/organizations'
+      preflightPath !== '/api/organizations' &&
+      !tenantScopedDirectoryRead
     ) {
       return json({
         ok:false,
