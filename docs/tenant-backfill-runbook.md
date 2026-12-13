@@ -18,7 +18,7 @@ Design only. This document does not authorize a Preview or Production migration,
 The exact D1 Preview database `prochelia-preview-eu-2026-11-17` was queried read-only. No personal rows or secrets were selected. At the time of this audit:
 - `organizations`, `organization_memberships`, and `organization_resource_links`: 0 rows each.
 - `users`, `sessions`, `wallets`, and `payment_wallet_ledger`: 0 rows each.
-- All 47 tables targeted by migration 0024: 0 rows each.
+- All 57 tables targeted by migration 0024: 0 rows each.
 - `backup_runs`, `backup_objects`, and `backup_verifications`: 0 rows in D1's internal backup registry.
 
 Therefore there are currently no Preview business records to backfill into organizations. This does not prove that Production has no records, and it does not authorize applying migration 0024 to Preview or Production. Repeat the inventory against the exact isolated snapshot immediately before any future backfill.
