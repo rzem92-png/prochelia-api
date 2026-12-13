@@ -47,7 +47,7 @@ export async function resolveTenantContext(request, env, auth) {
   }
 
   if (!rows.length) return { ok: false, response: reply({ ok: false, error: "TENANT_MEMBERSHIP_REQUIRED" }, 403) };
-  const selectedId = clean(request.headers.get("x-organization-id"), 128);
+  const selectedId = clean(request.headers.get("x-belybuz-organization-id"), 128);
   if (!selectedId && rows.length > 1) {
     return { ok: false, response: reply({ ok: false, error: "TENANT_SELECTION_REQUIRED", organizations: rows.map(({id,slug,name,role}) => ({id,slug,name,role})) }, 409) };
   }
