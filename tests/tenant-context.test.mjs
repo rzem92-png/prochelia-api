@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleOrganizationRoute, resolveTenantContext } from "../src/tenant-context.js";
+
+function fakeDb(rows = []) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      calls.push({sql, values:[]});
+      const call = calls[calls.length - 1];
+      return {
+        bind(...values) { call.values = values; return this; },
+        async all() { return {results: rows}; },
+        async first() { return null; }
+      };
+    },
+    async batch(statements) { calls.push({batch: statements.length}); return []; }
+  };
+}
+const auth = {user:{id:"user-a",role:"client"}};
+
+test("tenant resolver derives scope from active membership, never from caller role", async () => {
+  const DB = fakeDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"}]);
+  const result = await resolveTenantContext(new Request("https://api.test/api/tenant/context"), {DB}, auth);
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.tenant,{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"});
+  assert.deepEqual(DB.calls[0].values,["user-a"]);
+  assert.match(DB.calls[0].sql,/m\.user_id = \?/);
+});
+
+test("tenant resolver requires explicit selection for users in multiple organizations", async () => {
+  const DB = fakeDb([
+    {id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"},
+    {id:"org-b",slug:"org-b",name:"Org B",country_code:"FR",role:"ADMIN"}
+  ]);
+  const result = await resolveTenantContext(new Request("https://api.test/api/tenant/context"), {DB}, auth);
+  assert.equal(result.ok,false);
+  assert.equal(result.response.status,409);
+  assert.equal((await result.response.json()).error,"TENANT_SELECTION_REQUIRED");
+});
+
+test("tenant resolver rejects cross-tenant selection even if caller supplies organization header", async () => {
+  const DB = fakeDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"}]);
+  const request = new Request("https://api.test/api/tenant/context",{headers:{"x-organization-id":"org-b"}});
+  const result = await resolveTenantContext(request,{DB},auth);
+  assert.equal(result.ok,false);
+  assert.equal(result.response.status,403);
+  assert.equal((await result.response.json()).error,"TENANT_ACCESS_DENIED");
+});
+
+test("tenant resolver denies users without active memberships", async () => {
+  const DB = fakeDb([]);
+  const result = await resolveTenantContext(new Request("https://api.test/api/tenant/context"),{DB},auth);
+  assert.equal(result.ok,false);
+  assert.equal(result.response.status,403);
+  assert.equal((await result.response.json()).error,"TENANT_MEMBERSHIP_REQUIRED");
+});
+
+test("organization directory rejects anonymous users before querying membership data", async () => {
+  const DB = fakeDb();
+  const response = await handleOrganizationRoute(new Request("https://api.test/api/organizations"),{DB},async()=>null);
+  assert.equal(response.status,401);
+  assert.equal(DB.calls.length,1); // schema presence check only; no membership lookup
+});
+
+test("organization POST cannot be used by a non-platform-manager", async () => {
+  const DB = fakeDb();
+  const response = await handleOrganizationRoute(new Request("https://api.test/api/organizations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"Org",slug:"org-a",idempotency_key:"k"})}),{DB},async()=>auth);
+  assert.equal(response.status,403);
+});
+
+test("tenant route methods are explicit and fail closed", async () => {
+  const DB = fakeDb();
+  const response = await handleOrganizationRoute(new Request("https://api.test/api/tenant/context",{method:"POST"}),{DB},async()=>auth);
+  assert.equal(response.status,405);
+});
