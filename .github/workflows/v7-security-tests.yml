@@ -15,7 +15,8 @@ on:
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
-      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml .github/workflows/belybuz-preview-tenant-rollout.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/belybuz-preview-tenant-rollout.yml"
   push:
     branches: [main]
     paths:
@@ -47,7 +48,7 @@ jobs:
       - name: Lint guarded Preview deployment workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/apply-preview-d1-migrations.yml .github/workflows/preview-directory-e2e-acceptance.yml .github/workflows/provision-preview-r2-eu.yml .github/workflows/backup-preview-d1-to-r2-eu.yml .github/workflows/restore-preview-r2-backup-isolated-test.yml
+          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/apply-preview-d1-migrations.yml .github/workflows/preview-directory-e2e-acceptance.yml .github/workflows/provision-preview-r2-eu.yml .github/workflows/backup-preview-d1-to-r2-eu.yml .github/workflows/restore-preview-r2-backup-isolated-test.yml .github/workflows/belybuz-preview-tenant-rollout.yml
       - name: Validate canonical Preview migration chain (local SQLite only)
         run: python3 tests/test_preview_canonical_migrations.py
       - name: Run V7 authorization regression tests
