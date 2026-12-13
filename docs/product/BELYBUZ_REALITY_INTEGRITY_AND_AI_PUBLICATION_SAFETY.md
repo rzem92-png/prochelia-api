@@ -40,6 +40,18 @@ Prohibit:
 
 Permit good-faith criticism, satire clearly understood as satire, opinion, journalism, documentary work, debate, public-interest reporting and lawful political or historical discussion. Criticism of a person, institution, company, policy or public decision is not automatically misinformation or abuse.
 
+## 4A. Public figures and elected officials
+
+The same reality-integrity protections apply to presidents, heads of state and government, elected officials, candidates, public servants and other public figures.
+
+- Do not publish or distribute AI-generated or materially manipulated video, audio or imagery that depicts a public figure doing, saying or endorsing something they did not actually do, say or endorse, when it is presented or likely to be understood as authentic.
+- Prohibit deceptive face swaps, voice clones, fabricated speeches, fake press conferences, false emergency announcements and fabricated evidence attributed to a public figure.
+- Clearly label permitted synthetic, parody, satire or fictional depictions so a reasonable viewer is not misled; do not use labels as a shield for threats, fraud, targeted harassment or fabricated evidence.
+- Preserve and permit authentic journalism, documentary footage, criticism, political debate, historical material and commentary, including criticism of presidents and governments.
+- Do not prohibit genuine footage merely because it depicts a president or public figure. The rule targets deceptive fabrication and misleading manipulation, not the identity or political viewpoint of the person depicted.
+- For uncertain authenticity, do not assert that a video is genuine or fabricated without evidence. Restrict recommendation or monetization pending qualified human review where there is a credible risk of serious deception; provide reasons and an appeal route.
+- No AI system may autonomously create or publish a deceptive depiction of a public figure.
+
 ## 5. Moderation, sanctions and account termination
 
 - Do not permanently ban an account solely because an automated model labels content false, offensive or harmful.
