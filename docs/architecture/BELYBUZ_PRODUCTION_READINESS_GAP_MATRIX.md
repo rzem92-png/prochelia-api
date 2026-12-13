@@ -2,7 +2,7 @@
 
 **Status:** engineering control document; draft only. This matrix is an evidence-based delivery plan, not a production approval, certification, or claim that the listed services exist.
 
-**Scope:** only `rzem92-png/prochelia-api` and `rzem92-png/-prochelia`. Do not mix BUSY.N or NEXORA. Preserve the legacy PROCHÉLIA service-management product unless a separate explicit product decision is made.
+**Scope:** only `rzem92-png/prochelia-api` and `rzem92-png/-prochelia`. Do not mix BUSY.N or NEXORA. PROCHÉLIA is the former name of BELYBUZ: treat both names as one product lineage. Preserve useful existing code, features and data while progressively transforming the product; do not treat PROCHÉLIA as an unrelated product or discard its assets.
 
 ## 1. Release posture
 
@@ -244,17 +244,37 @@ A missing checkbox or unverified claim means **NO-GO** for the affected capabili
 **Current decision remains NO-GO for public production.** This document authorizes no merge, deployment, live payment, remote data operation or secret change.
 
 
-## 16. Additional verified blocker — default API runtime boundary
+## 16. Verified runtime baseline — product rename and capability gap
 
-A read of `src/index.js` on API `main` (default branch SHA `44ec4433872be809174601416d86fd2a566f5270`) shows the deployed/default code is still labelled PROCHÉLIA V14.3.0 preproduction and contains the legacy service-management domain (missions, intervenants, pricing, payments and operational cases). It is not proof of the BELYBUZ creator-platform runtime described by the draft PRs.
+PROCHÉLIA is the former name of BELYBUZ. The existing API source and data are therefore part of the same product lineage, not an unrelated application to be separated or discarded. The source inspection of `src/index.js` on API `main` at SHA `44ec4433872be809174601416d86fd2a566f5270` found a runtime still labelled PROCHÉLIA V14.3.0 preproduction and containing the historical service-management domains (missions, intervenants, pricing, payments and operational cases).
 
-Consequences:
-- Do not point public traffic or production payments at this default runtime as if it were the BELYBUZ creator product.
-- Do not merge a stack of BELYBUZ draft PRs into `main` merely to make the code appear deployed. First define the intended product/runtime boundary, entry points, data ownership and coexistence/migration plan.
-- Preserve the existing PROCHÉLIA service-management functionality and data. Do not delete, rename or repurpose its tables or routes without a separate approved migration and rollback plan.
-- Before a BELYBUZ release candidate exists, produce a reviewed integration map: exact API branch/base chain, frontend branch/base chain, route ownership, Worker/Pages bindings, D1 schema lineage, environment variables, asset allowlist, and feature flags.
-- Prove the candidate through an isolated Preview/staging deployment and authenticated browser-to-API E2E tests before any production traffic is considered.
+This evidence means the current default runtime is not yet demonstrated to deliver the complete new creator/LIVE/interactive BELYBUZ experience. It does **not** mean the historical PROCHÉLIA capabilities are a separate product.
 
-This is a release-blocking architecture boundary, not a cosmetic naming issue. It prevents accidental exposure of the legacy service-management API as the new creator platform.
+Required treatment:
+- Maintain one product lineage and one current public brand: BELYBUZ. PROCHÉLIA may remain in historical code, migration records and internal compatibility references until safely retired.
+- Inventory every existing route, table, workflow, user journey, permission and integration. Classify each as KEEP, ADAPT, REPLACE or RETIRE, with owner, dependencies, data impact and tests.
+- Preserve existing users, records, contracts and operational workflows. No destructive rename, table deletion, route removal or data migration without a reviewed migration and rollback plan.
+- Reuse sound foundations where appropriate, but do not assume legacy mission/payment modules meet creator commerce, ticketing, creator ledger or payout requirements. Prove each reuse against the new domain contract and security model.
+- Define explicit bounded contexts and ownership for identity/organizations, creator workspaces, LIVE/media, commerce/orders, rights, Trust, creator ledger, analytics, ÉLÉNA and NEXUS SUPRA. Prevent ambiguous cross-domain writes.
+- Create a compatibility and transition map: old route → new capability, old table → canonical owner, data transformation, dual-read/write policy if any, cutover, rollback and retirement criteria.
+- Update user-facing brand, metadata, emails, URLs, legal terms and support surfaces to BELYBUZ only after consistency checks; preserve audit provenance and historical records.
+- Build the BELYBUZ creator experience incrementally on the existing product foundation, with feature flags and isolated Preview/staging validation. Do not expose incomplete creator features as available.
 
-**Status:** verified by source inspection of the default-branch API entry point; no runtime, Cloudflare or production resource was changed by this inspection.
+**Release consequence:** the present default branch remains a preproduction runtime whose complete BELYBUZ creator-platform readiness is unproven. Do not send public traffic or activate production payments on the assumption that a rename alone delivers the new platform. First prove the integrated candidate and preserve continuity of existing data and services.
+
+## 17. Mandatory transformation workstream — from existing PROCHÉLIA codebase to BELYBUZ
+
+Before a release candidate is proposed, produce and review these deliverables:
+1. **Capability inventory:** route/API catalogue, screens, scheduled jobs, database tables/indexes, storage objects, external providers, secrets by name only, roles and current user journeys.
+2. **Reuse decision register:** KEEP / ADAPT / REPLACE / RETIRE with evidence, security review, owner and test coverage. No blanket rewrite and no blind reuse.
+3. **Data lineage:** canonical D1 migration chain, deployed Preview/Production inventories, table ownership, personal-data classification, retention and backup/restore proof. Resolve migration drift before writes.
+4. **Integration map:** API and frontend branches/base SHAs, Pages/Worker routes and bindings, service boundaries, CORS/origin policy, D1/R2/Queues/DO/media dependencies and environment-specific configuration.
+5. **Vertical-slice acceptance:** authenticated account → organization/workspace → creator profile/project → rights-cleared offer → sandbox checkout → signed webhook → immutable ledger → refund/dispute → reconciliation; prove tenant isolation and no unfunded obligations.
+6. **LIVE acceptance:** actual device capture, media ingest/transcode/delivery, chat/signaling, guest consent, host-only commands, moderation/appeals, replay rights, regional resilience and measured per-minute cost.
+7. **Agent acceptance:** ÉLÉNA and NEXUS tools catalogue, tenant-scoped permissions, action tiers, human confirmation, authoritative postcondition checks, audit logs, replay/prompt-injection tests and emergency disable.
+8. **Operational acceptance:** observability, SLOs, alerting, support staffing, incident/rollback, accessibility, localization, privacy, rights and country launch reviews.
+9. **Commercial acceptance:** transparent creator net earnings and effective hourly return; fully funded buyer/sponsor obligations; positive contribution margin after all costs; no founder personal advance; tested cancellation/refund/low-sales scenarios.
+
+A rename, a green build, a mock UI, a draft architecture contract or a successful isolated unit test cannot substitute for these proofs. Deliver the work in small reviewable PRs on exact known bases. Keep the existing hourly BELYBUZ build automations as the ongoing execution channel; do not create duplicate schedules.
+
+**Current decision remains NO-GO for public production.** This matrix authorizes no merge, deployment, live payment, remote data operation, migration or secret change.
