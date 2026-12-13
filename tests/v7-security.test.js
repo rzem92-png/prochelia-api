@@ -283,7 +283,7 @@ test("legacy case approval, pricing quote and catalog writes fail closed before 
       method,
       headers: {
         "content-type":"application/json",
-        origin:"https://example.test"
+        "x-belybuz-organization-id":"org-a"
       },
       body:JSON.stringify({case_id:"case-a",base_price_cents:5000,label:"Test"})
     }), { DB });
