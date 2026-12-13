@@ -3153,8 +3153,8 @@ async function tenantFinanceRows(env, tenantId) {
   return {payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[]};
 }
 
-export async function tenantFinanceDashboard(request, env) {
-  const auth = await getSessionUser(request,env);
+export async function tenantFinanceDashboard(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request,env);
   if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   const context = await resolveTenantContext(request,env,auth);
   if (!context.ok) return context.response;
