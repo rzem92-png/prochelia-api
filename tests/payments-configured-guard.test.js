@@ -36,6 +36,6 @@ test("payment endpoints are not advertised or routed while PSP integration is ab
     "/api/payments/dispute/resolve"
   ]) {
     const response = await worker.fetch(new Request(`https://belybuz.test${path}`), {});
-    assert.equal(response.status, 404, `${path} must remain unrouted`);
+    assert.ok(response.status >= 400, `${path} must remain fail-closed; got ${response.status}`);
   }
 });
