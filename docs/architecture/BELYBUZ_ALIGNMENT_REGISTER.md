@@ -321,3 +321,29 @@ Le socle multi-tenant et ses garde-fous passent les contrôles automatisés cibl
 - Les lectures Cloudflare ci-dessus sont réelles et non destructives. Elles ne constituent ni un backup/restore, ni un E2E D1 A/B, ni une recette de production.
 - Avant l'E2E réel, réconcilier la source et le bucket, préparer une cible isolée avec la migration canonique 0024/0025, déployer uniquement le candidat Preview après contrôles et disposer du workflow dispatch manuel avec ses confirmations exactes.
 - NO-GO Production, aucun merge, aucune migration distante, aucun backfill, aucun paiement réel et aucun déploiement n'ont été exécutés.
+
+
+## 19. Recontrôle exact-head et clarification R2/NEXUS (13 décembre 2026, 19:xx UTC)
+
+### API et frontend — CI exact-head recontrôlée
+- API #976, head `2a4322ac47b647aae1ebb16756736e710641b328` : Worker build run `49150529717`, V7 security run `49150529754` (116/116), migration SQL run `49150529757` — SUCCESS.
+- Le test `payments-configured-guard` confirme que les routes `/api/payments/*` ne sont pas annoncées comme disponibles et restent refusées tant que l'adaptateur PSP n'est pas implémenté. Cela prouve le fail-closed local, pas un E2E transactionnel.
+- Frontend #158/#160/#161 : exact-head runs `49091234543`, `49130252932`, `49138856299` — SUCCESS. Les trois PR restent Draft et empilées ; aucun déploiement n'est attesté.
+
+### R2 — correction du diagnostic après lecture des workflows
+- Lecture des deux fichiers sur le head API #976 : `.github/workflows/backup-preview-d1-to-r2-eu.yml` et `.github/workflows/restore-preview-r2-backup-isolated-test.yml`.
+- Les deux workflows utilisent le même bucket logique `prochelia-preview-backups-eu-locked`, le même endpoint R2, et vérifient explicitement l'en-tête `cf-r2-jurisdiction: eu` ainsi que `result.jurisdiction == "eu"`. Ils ne divergent donc pas entre eux sur le nom du bucket.
+- Le backup effectue export D1 en lecture seule, chiffrement AES-256, upload/download, comparaison SHA-256, déchiffrement, restauration SQLite locale et contrôles intégrité/FK.
+- Le restore exige confirmation exacte, clé d'objet générée par le backup, vérifie la source et la cible isolée, refuse une cible non vide, restaure uniquement vers `belybuz-restore-validation-20261210` et contrôle quick_check, foreign_key_check et l'inventaire migrations.
+- La liste Cloudflare consultée sans en-tête de juridiction montre le bucket portant ce nom en juridiction `default`/localisation `WEUR`; ce résultat ne prouve ni ne réfute l'existence de la ressource distincte de juridiction EU. Le bucket `prochelia-preview-backups-eu-v2` du Worker n'a pas été trouvé dans l'espace `default` consulté. L'API du connecteur ne permet pas de transmettre le header de juridiction ; l'existence et la configuration exactes doivent être vérifiées par les workflows avec le header EU.
+- Aucun backup ni restore n'a été exécuté. Le problème résiduel est la preuve opérationnelle de la ressource EU et l'alignement du binding du Worker déployé, pas une divergence entre les deux workflows.
+
+### NEXUS SUPRA — preuve de test précisée
+- PR #947 head `eae771e06ef723bc6ecef694144b18dbcafe6b94`, run `48948803276` : job `validate` SUCCESS, tests de sécurité/comportement et test Workers runtime multi-tenant sous environnement Vitest/Cloudflare Workers, puis build Wrangler `--dry-run` SUCCESS.
+- Le job `deploy-preview` est `SKIPPED`. Le dry-run indique que `env.DB` pointe sur la D1 Preview active `prochelia-preview-eu-2026-11-17`, pas sur la D1 isolée `belybuz-restore-validation-20261210`.
+- Il s'agit donc d'une preuve d'exécution de tests locaux Workers et de compilation/configuration, pas d'un déploiement ni d'une recette distante D1 isolée. Aucun runtime NEXUS n'est déclaré opérationnel dans l'environnement déployé.
+
+### Décision inchangée
+- Les tests CI de structure et runtime local sont verts, mais aucune preuve de deux organisations sur D1 distante, de sauvegarde/restauration R2 exécutée, de transaction PSP E2E ou de runtime NEXUS déployé n'est acquise.
+- Conserver les PR en Draft/non fusionnées. Pas de workflow_dispatch disponible dans les outils GitHub connectés ; aucun déclenchement de backup/restore ou de déploiement n'a été réalisé.
+- Production reste NO-GO. Aucune migration distante, aucun backfill, aucun changement de binding/secret, aucune opération financière et aucun déploiement n'ont été exécutés.
