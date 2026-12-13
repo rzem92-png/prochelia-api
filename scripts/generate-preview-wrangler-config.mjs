@@ -3,6 +3,7 @@ import fs from "node:fs";
 const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
 const expectedPreviewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
 const expectedProductionId = "04f52830-ef5a-4f17-a640-42bbc2381bba";
+const canonicalPreviewBackupBucket = "belybuz-preview-backups-eu";
 
 if (production.name !== "prochelia-api") {
   throw new Error("Unexpected Production Worker config");
@@ -34,7 +35,7 @@ const preview = {
   }],
   r2_buckets: [{
     binding: "BACKUP_BUCKET",
-    bucket_name: "prochelia-preview-backups-eu-v2",
+    bucket_name: canonicalPreviewBackupBucket,
     jurisdiction: "eu"
   }],
   observability: { logs: { enabled: true, invocation_logs: true } }
@@ -43,9 +44,11 @@ const preview = {
 if (preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
+    preview.r2_buckets.length !== 1 ||
+    preview.r2_buckets[0].bucket_name !== canonicalPreviewBackupBucket ||
     preview.r2_buckets[0].jurisdiction !== "eu") {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 
 fs.writeFileSync("wrangler.preview.generated.json", JSON.stringify(preview, null, 2));
-console.log("Verified isolated Preview Worker, EU D1 and EU R2 bindings.");
+console.log("Verified isolated Preview Worker, EU D1 and canonical BELYBUZ EU R2 binding.");
