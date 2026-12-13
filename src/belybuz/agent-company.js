@@ -1,0 +1,115 @@
+/**
+ * BELYBUZ specialist-agent company: deterministic governance core.
+ *
+ * This module deliberately does not call an LLM or external tool. It defines
+ * trusted agent identities, domain ownership and the executive decision gate.
+ * Model execution and tool adapters must be injected by separately reviewed
+ * services; no agent may self-grant permissions.
+ */
+export const AGENTS = Object.freeze([
+  { id: "NEXUS_SUPRA", title: "Executive director", domain: "executive_governance", authority: "final_internal_arbitration" },
+  { id: "CFO", title: "Finance director", domain: "finance", authority: "recommend_and_execute_within_grants" },
+  { id: "LEGAL", title: "Legal and compliance analyst", domain: "legal_compliance", authority: "analyse_and_escalate" },
+  { id: "CYBER", title: "Security operations", domain: "security", authority: "monitor_and_contain_within_grants" },
+  { id: "NEGOTIATOR", title: "Commercial negotiator", domain: "partnerships_negotiation", authority: "prepare_and_negotiate_nonbinding" },
+  { id: "CRISIS", title: "Crisis and continuity lead", domain: "crisis_continuity", authority: "coordinate_and_escalate" },
+  { id: "OPERATIONS", title: "Operations director", domain: "operations", authority: "execute_runbooks_within_grants" },
+  { id: "ELENA", title: "Creator and participant success", domain: "creator_experience", authority: "creator_workflows_within_grants" },
+  { id: "INNOVATION", title: "Innovation director", domain: "research_innovation", authority: "propose_and_run_approved_experiments" },
+  { id: "AUDITOR", title: "Independent auditor", domain: "independent_assurance", authority: "read_and_report_independently" }
+]);
+
+export const DECISIONS = Object.freeze(["GO", "CONDITIONAL_GO", "NO_GO"]);
+export const RESERVED_HUMAN_ACTIONS = Object.freeze([
+  "production_deploy", "destructive_data_change", "secret_or_access_change",
+  "move_money", "change_payout_destination", "issue_refund",
+  "sign_or_accept_binding_contract", "regulated_financial_activity",
+  "legal_representation", "permanent_platform_sanction",
+  "sensitive_personal_data_decision", "policy_override"
+]);
+
+const byId = new Map(AGENTS.map((agent) => [agent.id, agent]));
+const validId = (value) => typeof value === "string" && byId.has(value);
+
+export function getAgent(agentId) {
+  return validId(agentId) ? { ...byId.get(agentId) } : null;
+}
+
+export function listAgents() {
+  return AGENTS.map((agent) => ({ ...agent }));
+}
+
+export function validateAgentTask(input, actor) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, code: "INVALID_TASK" };
+  if (!actor || typeof actor.userId !== "string" || !actor.userId || typeof actor.tenantId !== "string" || !actor.tenantId) {
+    return { ok: false, code: "AUTHENTICATED_TENANT_REQUIRED" };
+  }
+  const agentId = String(input.agent_id || "").toUpperCase();
+  if (!validId(agentId) || agentId === "NEXUS_SUPRA" || agentId === "AUDITOR") {
+    return { ok: false, code: "AGENT_NOT_ASSIGNABLE" };
+  }
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  const objective = typeof input.objective === "string" ? input.objective.trim() : "";
+  if (!title || title.length > 160 || !objective || objective.length > 4000) {
+    return { ok: false, code: "INVALID_TASK_CONTENT" };
+  }
+  // Client-supplied permissions, priority, execution status and approvals are
+  // intentionally ignored: the server owns all security-sensitive fields.
+  return {
+    ok: true,
+    task: {
+      agent_id: agentId,
+      title,
+      objective,
+      tenant_id: actor.tenantId,
+      requester_id: actor.userId,
+      status: "QUEUED",
+      priority: "NORMAL",
+      approval_required: 0
+    }
+  };
+}
+
+export function evaluateExecutiveDecision(input = {}) {
+  const evidence = input.evidence && typeof input.evidence === "object" ? input.evidence : {};
+  const blockers = [];
+  const conditions = [];
+  const action = String(input.action || "internal_operation");
+  const amount = Number(input.founder_personal_advance_eur || 0);
+
+  if (RESERVED_HUMAN_ACTIONS.includes(action)) blockers.push("HUMAN_APPROVAL_REQUIRED");
+  if (amount > 0) blockers.push("FOUNDER_PERSONAL_ADVANCE_FORBIDDEN");
+  if (input.verified_funding === false) blockers.push("FUNDING_NOT_VERIFIED");
+  if (input.unresolved_critical_risk === true) blockers.push("CRITICAL_RISK_UNRESOLVED");
+  if (input.cross_tenant_access === true) blockers.push("TENANT_ISOLATION_VIOLATION");
+  if (input.audit_evidence === false) conditions.push("INDEPENDENT_AUDIT_EVIDENCE_REQUIRED");
+  if (input.rollback_plan === false) conditions.push("ROLLBACK_PLAN_REQUIRED");
+  if (input.legal_review_required === true && input.legal_review_complete !== true) {
+    conditions.push("LEGAL_REVIEW_REQUIRED");
+  }
+  if (input.security_review_required === true && input.security_review_complete !== true) {
+    conditions.push("SECURITY_REVIEW_REQUIRED");
+  }
+  if (input.cost_review_required === true && input.cost_review_complete !== true) {
+    conditions.push("COST_REVIEW_REQUIRED");
+  }
+  if (evidence.complete === false) conditions.push("EVIDENCE_INCOMPLETE");
+
+  const decision = blockers.length ? "NO_GO" : conditions.length ? "CONDITIONAL_GO" : "GO";
+  return Object.freeze({
+    decision,
+    blockers: [...new Set(blockers)],
+    conditions: [...new Set(conditions)],
+    human_approval_required: blockers.includes("HUMAN_APPROVAL_REQUIRED"),
+    final_authority: "NEXUS_SUPRA",
+    executed: false,
+    note: "Decision record only; this evaluator does not execute tools, move funds, or grant permissions."
+  });
+}
+
+export function canAgentExecute(agentId, action, grants = []) {
+  if (!validId(agentId) || !Array.isArray(grants)) return false;
+  if (agentId === "NEXUS_SUPRA" || agentId === "AUDITOR") return false;
+  if (RESERVED_HUMAN_ACTIONS.includes(action)) return false;
+  return grants.includes(action);
+}
