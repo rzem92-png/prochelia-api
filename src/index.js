@@ -1679,13 +1679,19 @@ export async function tenantCreateCase(request, env, resolveSession = getSession
   const priority = CASE_PRIORITIES[impact]||10;
   const recommendation = await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO operational_cases
-    (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
-    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
-    .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)).run();
-  await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
-    VALUES(?,?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),context.tenant.id,id,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL').run();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO operational_cases
+        (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
+        VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
+        .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)),
+      env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
+        VALUES(?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),context.tenant.id,id,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL')
+    ]);
+  } catch {
+    return json({ok:false,error:'TENANT_CASE_WRITE_FAILED',version:VERSION,write_enabled:false},503);
+  }
   return json({ok:true,version:VERSION,tenant_id:context.tenant.id,case_id:id,recommendation,status:'WAITING_MANAGER',requires_manager:true},201);
 }
 
@@ -1707,17 +1713,23 @@ export async function tenantComplaintCreate(request, env, resolveSession = getSe
   const severity = String(body.severity||'LOW').toUpperCase();
   const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
   const priority = CASE_PRIORITIES[severity]||10;
-  await env.DB.prepare(`INSERT INTO complaints
-    (id,tenant_id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`)
-    .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.company_id)||null,clean(body.mission_id)||null,body.category,severity,clean(body.description)||null,caseId).run();
-  await env.DB.prepare(`INSERT INTO operational_cases
-    (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
-    VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
-    .bind(caseId,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,severity,clean(body.description)||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(recommendation)).run();
-  await env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
-    VALUES(?,?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),context.tenant.id,caseId,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL').run();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO complaints
+        (id,tenant_id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`)
+        .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.company_id)||null,clean(body.mission_id)||null,body.category,severity,clean(body.description)||null,caseId),
+      env.DB.prepare(`INSERT INTO operational_cases
+        (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
+        VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
+        .bind(caseId,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,severity,clean(body.description)||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(recommendation)),
+      env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
+        VALUES(?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),context.tenant.id,caseId,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL')
+    ]);
+  } catch {
+    return json({ok:false,error:'TENANT_COMPLAINT_WRITE_FAILED',version:VERSION,write_enabled:false},503);
+  }
   return json({ok:true,version:VERSION,tenant_id:context.tenant.id,complaint_id:complaintId,resolution_case_id:caseId,copilot:recommendation,status:'WAITING_MANAGER'},201);
 }
 
