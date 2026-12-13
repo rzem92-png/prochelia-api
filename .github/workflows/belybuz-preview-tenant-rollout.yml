@@ -47,9 +47,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/belybuz/preview-tenant-rollout-workflow-20261214"
-          parents="$(git show -s --format=%P HEAD)"
-          test "$parents" = "$CANDIDATE_PARENT_SHA" || {
-            echo "::error::This rollout must contain exactly the reviewed candidate as its sole parent."
+          git merge-base --is-ancestor "$CANDIDATE_PARENT_SHA" HEAD || {
+            echo "::error::The reviewed candidate is not an ancestor of this rollout branch."
+            exit 1
+          }
+          changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
+          test "$changed" = ".github/workflows/belybuz-preview-tenant-rollout.yml" || {
+            echo "::error::Only this guarded workflow may differ from the reviewed candidate. Changed paths: $changed"
             exit 1
           }
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
