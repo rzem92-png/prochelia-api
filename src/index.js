@@ -3792,7 +3792,8 @@ handle = async function(request,env){
       request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
       preflightPath !== '/api/organizations' &&
-      !tenantScopedDirectoryRead
+      !tenantScopedDirectoryRead &&
+      !tenantScopedMissionRead
     ) {
       return json({
         ok:false,
