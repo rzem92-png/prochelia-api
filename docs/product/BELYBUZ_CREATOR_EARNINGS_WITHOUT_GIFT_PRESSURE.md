@@ -528,3 +528,62 @@ Acceptance tests:
 - F11: the creator hides general presence but allows public LIVE discovery; the member sees LIVE only while it is active and does not see generic connected status.
 - F12: the creator hides both statuses; members see no presence information.
 - F13: session expiry, disconnect or service outage never leaves a stale online indicator.
+
+
+## 21. Originality, intellectual property and anti-harassment by design — platform-wide release gates
+
+### A. Zero intentional plagiarism across the complete product
+
+BELYBUZ must have its own original product identity and must not intentionally copy another platform's protected expression, distinctive visual identity, source code, text, illustrations, animations, sounds, gift designs, interface compositions, branding or proprietary interaction patterns.
+
+This applies to the entire experience, including:
+- Brand name presentation, logo, icons, typography, color system, layout, navigation and responsive behavior.
+- Website pages, mobile experiences, creator studio, profiles, feeds, discovery, LIVE rooms, comments, chat, notifications and dashboards.
+- Virtual gifts, gift animations, collectible items, badges, levels, reward displays, sounds, prices, conversion visuals and gift interactions.
+- LIVE overlays, filters, effects, transitions, stickers, backgrounds, virtual boutique, try-on visuals, event stages and interactive widgets.
+- Marketing, onboarding, help content, policy text, illustrations, videos, music, sound effects and promotional campaigns.
+
+Required controls:
+1. Maintain an asset and component provenance register: creator/source, creation date, licence or assignment, permitted territories, permitted media, expiry and evidence.
+2. Use original commissioned or internally created assets, or assets with documented licences that explicitly cover the intended commercial use, modification, distribution and territory.
+3. Run code dependency, licence and software-composition checks; preserve notices and comply with open-source licence obligations.
+4. Conduct similarity and trademark clearance reviews for brand assets, key screens, gift families, names and marketing materials before release. Similarity tools are screening aids, not legal guarantees.
+5. Keep design files, source files, contracts, releases and version history for commissioned graphics, animations, sounds and other creative work.
+6. Require human IP/legal review for disputed assets, third-party uploads, music, likeness, trademarks and user-submitted material; provide notice, takedown and counter-notice/appeal processes as applicable.
+7. Do not remove attribution, watermarks or licence metadata to disguise provenance. Do not use competitor screenshots or assets as production assets.
+8. If provenance or permission is uncertain, quarantine the asset and do not publish or monetize it until resolved.
+
+BELYBUZ may learn from general product conventions and solve similar user needs, but must independently design and implement its expression. No one can honestly guarantee "zero similarity" to every existing product; the enforceable standard is no intentional copying, documented rights, independent creation and documented review.
+
+### B. Protection from harassment throughout the member journey
+
+Anti-harassment is a platform-wide safety requirement, not merely a written rule or a report button. It must cover registration, profiles, search, recommendations, comments, LIVE chat, audio/video, private messages, groups, events, creator tools, gifts, commerce, missions, notifications and appeals.
+
+Required safeguards include:
+- Privacy and audience controls, block, mute, restrict replies, hide comments, report and leave/exit controls that are easy to find.
+- Rate limits, anti-spam and anti-brigading controls, duplicate-report abuse detection, comment filters and creator-controlled moderation tools.
+- Context-aware detection for threats, targeted abuse, discriminatory attacks, stalking, doxxing and repeated unwanted contact, with language coverage and uncertainty escalation.
+- A TRUST safety queue independent of ÉLÉNA, with severity-based priority, trained human review, escalation coverage and auditable response targets.
+- LIVE safety controls: moderator roles, slow mode, follower/member restrictions where lawful, keyword filters, temporary chat lock, participant removal, stream pause/end and rapid reporting.
+- Protection against retaliation: limit exposure of reporter identity, prevent harassers from using gifts, subscriptions, purchases or alternate accounts to regain access to a target.
+- Proportionate enforcement, reasoned notices, human review and appeal for severe decisions; immediate temporary protective actions for credible imminent danger.
+- Accessibility and language-aware support so safety tools work for people with disabilities and across supported languages.
+- Security and privacy controls for evidence, account takeover, impersonation, malicious links, doxxing and unauthorized access.
+- Regular red-team exercises, abuse-case testing, moderation quality reviews, incident drills and independent audits.
+
+No platform can promise that harassment will never occur or that every harmful post will be detected instantly. BELYBUZ must promise a clear safety process, practical preventive controls, rapid response according to severity, accountable human escalation, transparency and continuous improvement. Avoid advertising "zero harassment" as a guaranteed outcome.
+
+### C. Required release evidence
+
+Before public launch, demonstrate:
+- Originality and rights clearance for every shipped UI family, graphic, icon set, sound, gift animation and media asset.
+- A complete software dependency and licence inventory with policy checks in CI.
+- A working report/block/mute/appeal journey across web, mobile layouts, comments, LIVE and private messaging.
+- Tested TRUST routing independent of ÉLÉNA, with staffing/coverage, escalation and incident ownership.
+- Threat, harassment, doxxing, hate, brigading, impersonation and ban-evasion test suites in supported languages.
+- LIVE moderator tools and creator privacy controls working against the actual streaming/session service.
+- Evidence retention, access logging, deletion, privacy impact assessment and legal review.
+- Load, abuse, outage and recovery tests; clear degraded-mode behavior.
+- Documented human review, appeal outcomes, false-positive correction and audit sampling.
+
+This section is a binding product and release specification only. It does not certify that the current repositories already implement these controls. Production remains NO-GO until the code, integrations, staffing, legal review and end-to-end acceptance evidence are complete.
