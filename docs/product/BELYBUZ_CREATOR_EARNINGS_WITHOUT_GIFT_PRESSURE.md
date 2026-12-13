@@ -508,3 +508,23 @@ A signed-in member wants to know whether a creator they follow or have saved as 
 - F08: a favorite relationship never creates payment, gift, subscription or purchase pressure.
 
 This section is a product and technical contract, not proof that favorites, LIVE presence, notifications or real-time delivery are implemented. The current adaptive studio preview is local-only; production requires authenticated API routes, durable favorite storage, authoritative LIVE session state, realtime delivery, privacy controls, accessibility, abuse prevention, notification preferences and end-to-end staging tests. Production remains NO-GO until those controls are demonstrated.
+
+
+### Presence states — connected versus broadcasting
+
+The member must be able to distinguish two separate states for a favorite creator:
+- **Connecté(e)**: the creator is available on BELYBUZ, but is not currently broadcasting a public LIVE. This indicator is optional and must be controlled by the creator's privacy setting.
+- **En LIVE**: the creator has an active, server-confirmed public LIVE that the member is authorized to view. This state takes precedence over the generic connected state and provides the "Rejoindre le LIVE" action.
+- **Hors ligne**: the creator has no active BELYBUZ session and no public LIVE.
+- **Statut masqué / indisponible**: the creator has hidden presence, or BELYBUZ cannot reliably confirm the state. Do not infer or expose presence.
+
+A creator can choose among "Afficher mon statut connecté", "Afficher mes LIVE publics aux favoris", and "Masquer mon statut". These controls are independent: a creator may allow LIVE discovery while hiding general connected status, or hide both. Do not expose last-seen timestamps or precise activity history by default.
+
+Presence is visible only to authorized members according to the creator's audience/privacy settings, blocks, age and regional restrictions, moderation status and LIVE access rules. No member can query or enumerate another person's private online state. Connected presence must use privacy-preserving, short-lived server state with expiry; a stale heartbeat must never leave a false "Connecté(e)" indicator. A service failure must display "Statut indisponible", not guess.
+
+Acceptance tests:
+- F09: a favorite creator is connected but not live; the member sees "Connecté(e)" only if the creator opted in, with no join-live action.
+- F10: a favorite creator starts a public LIVE; status changes to "En LIVE" and eligible members can join.
+- F11: the creator hides general presence but allows public LIVE discovery; the member sees LIVE only while it is active and does not see generic connected status.
+- F12: the creator hides both statuses; members see no presence information.
+- F13: session expiry, disconnect or service outage never leaves a stale online indicator.
