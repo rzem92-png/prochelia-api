@@ -138,6 +138,7 @@ assert required <= tables, f"Canonical migration chain missing tables: {sorted(r
 users = [
     ("user-a", "OWNER", "a@example.invalid", "Tenant", "A", "x"),
     ("user-b", "OWNER", "b@example.invalid", "Tenant", "B", "x"),
+    ("user-unassigned", "CLIENT", "unassigned@example.invalid", "Old", "Record", "x"),
 ]
 db.executemany(
     "INSERT INTO users (id, role, email, first_name, last_name, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
@@ -174,7 +175,7 @@ db.executemany(
 )
 # An old/unassigned record must remain invisible to both tenants.
 db.execute(
-    "INSERT INTO clients (id, user_id, tenant_id) VALUES ('client-unassigned', 'user-a', NULL)"
+    "INSERT INTO clients (id, user_id, tenant_id) VALUES ('client-unassigned', 'user-unassigned', NULL)"
 )
 
 def tenant_rows(sql, tenant_id, *params):
