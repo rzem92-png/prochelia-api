@@ -53,7 +53,7 @@ jobs:
             exit 1
           }
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
-          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/v7-security-tests.yml' '.github/workflows/worker-build-validation.yml' 'scripts/generate-preview-wrangler-config.mjs' 'tests/test_preview_canonical_migrations.py')"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/v7-security-tests.yml' '.github/workflows/worker-build-validation.yml' 'migrations-preview-canonical/0023_organization_membership_foundation.sql' 'migrations-preview-canonical/0023_organization_tenant_foundation.sql' 'scripts/generate-preview-wrangler-config.mjs' 'tests/tenant-context.test.mjs' 'tests/test_preview_canonical_migrations.py')"
           test "$changed" = "$expected" || {
             echo "::error::Only the reviewed Preview rollout workflow, its lint wiring, the BFF origin config, and the legacy-schema regression test may differ from the reviewed candidate. Changed paths: $changed"
             exit 1
@@ -94,11 +94,11 @@ jobs:
               "production_security_events", "security_identity_schema", "document_security_scans",
               "consolidated_business_schema", "backup_verifications", "auth_login_rate_limits",
               "supra_audit_events", "supra_persisted_approvals",
-              "organization_tenant_foundation", "nullable_tenant_scope_columns",
+              "organization_membership_foundation", "nullable_tenant_scope_columns",
               "payment_tenant_scope"
           ])]
           assert files == expected, f"Canonical migration chain mismatch: {files}"
-          print("PASS: reviewed candidate parent, exact Preview D1 and all 26 canonical migrations.")
+          print("PASS: reviewed candidate parent, exact Preview D1 and 26 migrations including the immutable Preview 0023 name.")
           PY
 
       - name: Verify Cloudflare identity and EU resource jurisdictions
@@ -150,9 +150,9 @@ jobs:
               "Preview migration history is not the reviewed legacy-0023 state; refusing all writes. "
               f"Preview tail={actual[-3:]}, expected tail={expected_before[-3:]}"
           )
-          # Candidate 0023 uses CREATE IF NOT EXISTS and is covered by a local
-          # compatibility test, but it is NOT replayed remotely. The live
-          # Preview 0023 has a different immutable migration name/schema.
+          # Candidate 0023 now matches the immutable Preview migration name/schema.
+          # It is already applied remotely; the rollout directory keeps a no-op
+          # placeholder for that name and applies only 0024/0025 after backup.
           print("PASS: Preview has the exact 0000–0022 chain plus its legacy 0023; rollout will apply only candidate 0024/0025.")
           PY
 
