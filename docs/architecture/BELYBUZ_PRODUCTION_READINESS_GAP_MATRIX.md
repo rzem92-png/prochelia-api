@@ -1,0 +1,244 @@
+# BELYBUZ — Production Readiness Gap Matrix & Delivery Order
+
+**Status:** engineering control document; draft only. This matrix is an evidence-based delivery plan, not a production approval, certification, or claim that the listed services exist.
+
+**Scope:** only `rzem92-png/prochelia-api` and `rzem92-png/-prochelia`. Do not mix BUSY.N or NEXORA. Preserve the legacy PROCHÉLIA service-management product unless a separate explicit product decision is made.
+
+## 1. Release posture
+
+- Product direction: global creator, LIVE, interactive entertainment, creation, learning, events, commerce and community ecosystem.
+- Signature: **« Travailler plus pour gagner plus »** — reward value and skill without pressuring people into excessive hours.
+- Economic constitution: no founder personal cash advances; no creator payout from uncleared funds; every paid flow must have a positive, evidenced contribution-margin case or a finite, pre-funded and approved pilot.
+- Current release state: **NO-GO for public production, real payments, irreversible data operations and production deployment** until all applicable gates below are evidenced on exact commits and environments.
+- A draft, UI simulation, architecture contract, green unit test or successful build is not proof of an operational end-to-end feature.
+
+## 2. Known baseline and evidence boundaries
+
+| Area | Evidence currently available | What remains unproven |
+|---|---|---|
+| Adaptive creator workspace | Frontend PR #158; local profile/module composer and economic scenario simulator; exact-head CI reported successful for its recorded SHA | Durable persistence, connected API, real offers/orders, real rights verification, AI execution, ticketing, payment, publishing |
+| LIVE Lab | Frontend PR #155; local effects and control-room prototype; exact-head CI previously successful | Camera/mic capture, media ingest/transcoding/playback, realtime audience, real moderation, invitations, storage, replay, payment |
+| ÉLÉNA TRUST | Frontend PR #156 local panel; API role/control contracts exist in draft work | Real-time message ingestion, authenticated host commands, moderation engine, evidence, appeal workflow, human operations |
+| NEXUS queue | Frontend PR #157 describes queue UI; Preview reports missing `NEXUS_SUPRA` Pages service binding and dedicated Worker not deployed | End-to-end specialist execution, tenant-scoped durable queue, operational monitoring and safe failure recovery |
+| API contracts | API PR #957 documents workspace, commerce, ledger, rights and security boundaries | Complete route wiring, tenant context, production-grade ledger, PSP integration, real Preview E2E |
+| ÉLÉNA/NEXUS strategy | API PR #958 blueprint and governance contracts | Connected assistants, real tool catalogue, authorization, authoritative state verification, outcome audit |
+| CI | PR #957 has reported successful build/security runs on its recorded tested SHA | CI on the latest PR #958 SHA; latest frontend heads must each have exact-head checks |
+| Data protection/recovery | Prior audits found unresolved migration and backup/restore qualification issues | Consistent encrypted backup, immutable retention, EU resource identity, isolated restore proof, tested RPO/RTO |
+| Payments | Prior audit found no validated Stripe Sandbox E2E and `paymentsConfigured() === false` | PSP onboarding, webhooks, idempotency, ledger reconciliation, refunds, disputes, settlement and payout qualification |
+
+Do not silently promote any item in the “evidence currently available” column into a production capability.
+
+## 3. P0 — Security and identity foundations (block all sensitive workflows)
+
+### 3.1 Server-side identity, tenant and workspace authorization
+- Resolve authenticated user, active organization, workspace membership, role and permission on the server for every protected request.
+- Do not trust browser-supplied organization IDs as authorization. Treat them only as selectors; derive and validate membership server-side.
+- Enforce deny-by-default route/method policies, object-level authorization, least privilege and tenant-scoped queries.
+- Add negative tests for cross-tenant reads/writes, guessed identifiers, stale sessions, revoked membership, role downgrade, CSRF, replay and organization switching.
+- Reconcile the session resolver, route dispatcher, accounting module and all V7 routes before wiring commerce or ledger operations.
+- Ensure logs and error responses do not leak secrets, personal data, tenant existence or internal stack traces.
+
+**Acceptance:** automated tests prove that user A cannot read, mutate, enumerate or infer user B's organization/workspace resources across every sensitive route; authorization is rechecked at the service/data boundary.
+
+### 3.2 Application and API security
+- Strict input schemas, bounded request bodies, content-type validation, safe output encoding and consistent error envelopes.
+- Rate limits by identity, tenant, route sensitivity and resource cost; abuse controls must work even when optional services fail.
+- Session rotation, expiry, logout/revocation, secure HttpOnly/SameSite cookies, origin/CSRF policy and secure recovery flows.
+- Secrets only in approved secret stores; rotation and least-privilege scopes; never print tokens in CI logs.
+- Dependency and supply-chain scanning, lockfile integrity, SBOM, signed/reproducible build provenance where feasible.
+- Security headers, CSP, upload scanning, MIME sniffing protection, malware quarantine and private-by-default object storage.
+- Threat model for prompt injection, hostile uploads, malicious links, replayed voice, deepfakes, bot farms, scraping and denial-of-wallet attacks.
+
+**Acceptance:** threat model reviewed; security regression suite passes on exact release SHA; no unresolved critical/high findings without documented owner, mitigation and explicit risk acceptance.
+
+### 3.3 Privacy and data governance
+- Data inventory, purpose/legal basis, minimization, retention/deletion schedule, access logging and data-subject request process.
+- Separate account, payment, moderation, analytics, voice/video and AI context; restrict access by purpose.
+- Consent and revocation for voice likeness, face/image, recordings, translation, AI processing and public reuse.
+- No default retention of raw voice/video/transcripts beyond documented necessity; configurable retention and deletion evidence.
+- Age-appropriate design, child safety, parental/guardian processes where legally required; no behavioural profiling or targeted monetization of minors without a reviewed legal basis.
+- Processor/subprocessor register, data processing agreements, international transfer assessment and incident/breach response plan.
+
+**Acceptance:** documented privacy review per launch geography and data category; operational deletion/export/access workflows tested; retention and consent controls verified.
+
+## 4. P0 — Money safety and creator economics
+
+### 4.1 Canonical money model
+- Implement a double-entry, immutable, append-only ledger with integer minor units and explicit ISO currency.
+- Separate estimates, pending funds, cleared funds, restricted/reserved funds, refunds, disputes, creator payable balances and platform cash.
+- Every entry must include idempotency key, source event, actor, tenant, timestamps, currency, ledger account, correlation ID and reversal linkage.
+- Reconcile ledger totals against PSP settlement reports and bank/provider statements; never use model-generated arithmetic as the ledger.
+- Enforce no negative payable balances, no double payout, no payout before funds are cleared and eligible, and no founder-funded shortfall.
+- Define reserve, refund, chargeback, tax/withholding and dormant-balance policies per jurisdiction.
+
+### 4.2 PSP and checkout
+- Sandbox first: hosted/tokenized payment collection; never store raw card data.
+- Verify webhook signatures, event ordering, replay/idempotency, retries, duplicate delivery, timeouts and provider outages.
+- Model payment intent → authorization/capture → cleared funds → order fulfilment → refund/dispute → settlement.
+- Add reconciliation and exception queues with human review; no silent ledger repair.
+- Test full journeys: ticket, preorder, membership, sponsorship, digital goods, replay, commission and creator payout eligibility.
+- Production keys, live onboarding and live money movement remain disabled until written release approval and full certification.
+
+### 4.3 Commercial decision gate
+Before each paid feature, campaign or event, answer with evidence:
+1. Who pays, when, and are funds cleared and available?
+2. What obligations are created and are they fully funded?
+3. Creator/intervenant net earnings and effective hourly return?
+4. BELYBUZ contribution margin after PSP, tax, refunds, chargebacks, fraud, reserves, creator share, rights, delivery, media/AI, support and acquisition?
+5. Low-sales, cancellation, refund, outage and cost-spike downside?
+6. Could any scenario require founder personal money? If yes, NO-GO.
+7. Is competitive superiority demonstrated by current like-for-like net evidence?
+
+No guaranteed income, guaranteed company profit or unsupported claim of beating every platform.
+
+## 5. P0 — Data durability, backup and recovery
+
+- Reconcile canonical migration history between source, deployed Preview and recovery candidate before any migration.
+- Never apply migrations remotely until tested against a sanitized clone and reviewed rollback/forward-recovery plan.
+- Prove database backup consistency under concurrent writes; logical export alone is not sufficient proof of a consistent snapshot.
+- Verify exact bucket name, account, jurisdiction, encryption/key lifecycle, retention/immutability, access policy and object integrity.
+- Restore into an isolated, explicitly identified target; run schema, row-count, referential integrity and application smoke checks.
+- Define and test RPO/RTO, restore runbook, operator access, alerting and periodic recovery exercises.
+- Backups must be private, encrypted, integrity-checked and monitored; never delete legacy buckets or recovery candidates during qualification.
+
+**Acceptance:** signed recovery evidence with source/target identities, timestamps, checksums, migration inventory, integrity results and measured recovery times.
+
+## 6. P0 — Real LIVE and media platform
+
+- Choose and qualify media ingest, transcoding, packaging, CDN delivery, adaptive bitrate, recording/replay and regional routing.
+- Separate media delivery from realtime signaling, chat, presence, polls and moderation events.
+- Define capacity and cost per stream-minute, viewer-hour, storage GB, egress GB and AI minute.
+- Test network loss, reconnect, bitrate adaptation, regional failure, provider outage, abusive traffic and graceful degradation.
+- Provide host controls, co-host/guest consent, waiting room, scoped stage permissions, revoke/leave/report, recording notice and replay rights.
+- Captions/translation must show source language, uncertainty and fallback; preserve original content and obtain required consent. Never claim zero latency or perfect translation.
+
+**Acceptance:** real device/browser E2E with actual ingest and viewers in isolated Preview/staging, load/soak/spike/failover tests, measured latency/quality/cost and documented degraded modes.
+
+## 7. P0 — Trust, safety and moderation operations
+
+- Authenticated host/operator command provenance; audience and guest speech/replay must never become privileged commands.
+- Context-aware policy for harassment, threats, hate, spam, impersonation, sexual harassment and scams; distinguish quotation, criticism and counterspeech.
+- Quarantine uncertain content; temporary scoped actions; permanent sanctions require trained human review.
+- Clear report, appeal, evidence retention, guest protection and emergency stop.
+- Creator blacklists must remain scoped to that creator's spaces; no hidden platform-wide bans.
+- Define operational coverage, escalation SLAs, incident response, reviewer safety and quality sampling. AI is assistive, not infallible or a substitute for accountable human operations.
+
+**Acceptance:** adversarial red-team suite, false-positive/false-negative evaluation, appeal workflow E2E, audit trail and staffed escalation process.
+
+## 8. P1 — Product capabilities that make BELYBUZ distinct
+
+Implement only behind an authoritative capability catalogue and per-role permissions:
+- Unified identity, creator portfolio, reusable rights-aware asset library and workspace switcher.
+- Adaptive workspaces for LIVE, music/audio, film/animation, gaming/esports, ARENA, events, learning, business/brands, makers/commerce, community, replay/licensing and custom projects.
+- Creation pipeline: briefs, planning, scripts, storyboards, collaboration, versioning, draft recovery, captions, metadata, exports and publishing approvals.
+- Revenue beyond gifts: memberships, ticketing, preorders, licences, replay/catalogue, sponsorship, services, commissions, courses and digital/physical goods.
+- Creator discovery based on relevance and transparent opportunity signals; avoid pay-to-win ranking and opaque reach promises.
+- Collaboration and guest workflows with invitation acceptance, expiry, permission scopes, revocation and abuse prevention.
+- Accessibility by design: keyboard, screen reader, captions, contrast, scalable text, reduced motion and multilingual UI.
+- Portable creator analytics showing reach, retention, conversion, costs, refunds, net earnings and effective hourly return with clear definitions.
+
+Every capability must have owner, API contract, permission model, persistence, support path, limits, failure state, observability, cost model, tests and rollout/rollback plan before appearing as “available”.
+
+## 9. ÉLÉNA and NEXUS SUPRA — governed, verifiable agents
+
+### ÉLÉNA
+- Same creator-facing identity across workspaces; context follows only authorized project and session state.
+- Catalogue tools by permission tier: read/explain, prepare/draft, reversible scoped action, exact-confirmation consequential action, reserved human authority.
+- Before/during/after LIVE: preparation, run-of-show, accessibility, guest workflow, moderation triage, incident support and post-event recap.
+- Verify completed actions against authoritative application state; show evidence, errors, pending state and undo/revoke where possible.
+- Never invent tool access, claim execution after a timeout or treat voice alone as authentication.
+
+### NEXUS SUPRA
+- Cross-platform budgets, cashflow, unit economics, pricing, creator net outcomes, media/AI costs, fraud/refunds, settlement and risk.
+- Deterministic calculations with provenance, currency, timestamps, assumptions and reconciliation.
+- Return GO / conditional GO / NO-GO with downside and stop conditions; cannot move money, change payout destination, refund, sign or make regulated legal/tax decisions.
+
+### Joint governance
+- ÉLÉNA frames creator/user value; NEXUS tests affordability, funding, risk and contribution margin.
+- Human approval for consequential actions; every action has actor, scope, evidence, result and audit event.
+- Tool unavailability or AI failure must fail closed for consequential actions and offer a safe manual path.
+
+**Acceptance:** authenticated E2E tool execution in sandbox with permission-denial tests, replay/prompt-injection tests, tenant isolation, authoritative postcondition checks, audit review and kill switch.
+
+## 10. P1 — Reliability, scale and operations
+
+- Define service-level objectives, error budgets, uptime/latency/availability measures and status communication.
+- Add structured logs, traces, metrics, privacy-safe audit events, dashboards and actionable alerts.
+- Queue backpressure, retries with jitter, dead-letter queues, idempotent consumers and replay controls.
+- Capacity tests for concurrent LIVE sessions, viewers, chat events, uploads, AI requests and payment webhooks.
+- Cost guardrails per tenant and feature; rate-limit expensive AI/media paths and prevent denial-of-wallet.
+- Incident commander, runbooks, on-call escalation, rollback, feature flags, maintenance mode and disaster recovery.
+- Regional/data-residency strategy and vendor exit/export plans.
+
+Do not advertise support for millions/billions of concurrent users without measured capacity evidence.
+
+## 11. P1 — Legal, rights and international launch readiness
+
+- Country-by-country launch matrix covering entity/contracting, consumer protection, platform obligations, DSA applicability, privacy, payments, tax, employment/contractor classification, IP, advertising, contests, minors and accessibility.
+- Rights clearance for music, film, games, images, voices, samples, performances, brands, AI-generated content and contributor releases.
+- Transparent terms, pricing, cancellation/refund, sponsorship/ad disclosure, creator agreements, complaints and dispute handling.
+- Takedown, counter-notice/appeal, repeat infringement and evidence preservation workflows.
+- No launch in a jurisdiction until local counsel and payment-provider eligibility have been reviewed.
+
+## 12. P2 — Differentiation and long-term advantage
+
+- Creator-owned portable catalogue and exportable audience/analytics where lawful and consented.
+- Collaborative creation rooms, multi-creator projects and revenue split agreements with clear consent and audit.
+- Reusable creation templates, rights-cleared asset marketplace and licensing tools.
+- Skill/achievement pathways, verified portfolios and transparent challenge/ARENA rules.
+- Optional fan clubs, community governance and member benefits without manipulative scarcity.
+- Consent-based translation and accessibility that preserve original content and creator control.
+- Discovery that balances relevance, emerging talent, safety, diversity and creator choice.
+- Open, documented APIs and partner integrations with scoped credentials and revocation.
+
+These are strategic opportunities, not claims of current implementation.
+
+## 13. Required delivery discipline
+
+For every change:
+1. Identify exact repo, branch, base SHA, affected service and dependencies.
+2. Write acceptance criteria and threat/abuse cases before implementation.
+3. Make the smallest coherent change; do not edit the legacy PROCHÉLIA application blindly.
+4. Add unit, integration, negative authorization, regression and where relevant browser E2E tests.
+5. Run checks on the exact commit SHA and record run IDs/results.
+6. Verify Preview behavior and real service bindings; mocks must be labelled as mocks.
+7. Update docs, API contracts, migrations, observability, support and rollback together.
+8. Keep feature flags off by default for incomplete or sensitive capabilities.
+9. Never merge stacked PRs until their full dependency chain and base SHAs are reconciled.
+10. No production deployment, live payments, remote D1/R2 writes, migrations, secrets changes or irreversible actions without separate explicit authorization after all gates pass.
+
+## 14. Production release checklist — all required
+
+A release owner must attach evidence for every applicable item:
+- [ ] Scope, data flows, architecture and threat model reviewed.
+- [ ] Exact-head CI green for API and frontend; required branch protection satisfied.
+- [ ] Cross-tenant and object-level authorization tests pass.
+- [ ] Real authenticated Preview/staging E2E passes on supported devices/browsers.
+- [ ] PSP Sandbox full lifecycle and reconciliation pass; no live credentials enabled.
+- [ ] Creator ledger balances and payout eligibility reconcile independently.
+- [ ] No founder-funded exposure; every commercial obligation fully funded.
+- [ ] Backup encryption, immutable retention and isolated restore drill pass.
+- [ ] RPO/RTO and incident/rollback runbooks tested.
+- [ ] Media/realtime load, soak, spike and failover tests pass for declared capacity.
+- [ ] Trust/moderation, appeals, reporting and human escalation operational.
+- [ ] Privacy, rights, minors, consumer, tax and jurisdiction reviews completed.
+- [ ] Accessibility and localization acceptance completed.
+- [ ] Monitoring, alerting, support staffing, status page and incident ownership ready.
+- [ ] Feature flags, kill switches, rate/cost limits and rollback verified.
+- [ ] Final written GO from accountable product, security, operations, finance and legal owners.
+
+A missing checkbox or unverified claim means **NO-GO** for the affected capability. Release may be staged by capability and geography; it need not be an all-or-nothing launch.
+
+## 15. Immediate next engineering sequence
+
+1. Produce a complete API/frontend PR dependency graph; identify stale bases, duplicate prototypes and safe merge order. Do not merge automatically.
+2. Close P0 identity/tenant authorization and route-policy gaps with exact-head negative tests.
+3. Reconcile canonical D1 schema/migration history and qualify a safe isolated recovery process before any migration.
+4. Implement the canonical ledger and PSP Sandbox lifecycle as isolated, tested services; no real money.
+5. Build a real Preview vertical slice: account → organization/workspace → creator offer → buyer checkout sandbox → webhook → ledger → refund → reconciliation.
+6. Add a real LIVE vertical slice only after media provider, consent, moderation and capacity design are selected and tested.
+7. Connect ÉLÉNA/NEXUS to a permissioned tool catalogue and durable audit trail; never present local demo actions as completed work.
+8. Run security, privacy, rights, accessibility, economic and operational release reviews.
+9. Enable a limited, reversible production pilot only after all relevant gates pass and written approval is recorded.
+
+**Current decision remains NO-GO for public production.** This document authorizes no merge, deployment, live payment, remote data operation or secret change.
