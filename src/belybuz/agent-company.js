@@ -42,6 +42,11 @@ export const RESERVED_HUMAN_ACTIONS = Object.freeze([
 
 const byId = new Map(AGENTS.map((agent) => [agent.id, agent]));
 const validId = (value) => typeof value === "string" && byId.has(value);
+const FUNDING_SENSITIVE_ACTIONS = new Set([
+  "creator_payout", "launch_paid_campaign", "sponsor_commitment",
+  "publish_paid_offer", "fund_prize_pool", "publish_ticketed_event",
+  "paid_live_event", "creator_performance_bonus", "purchase_inventory"
+]);
 
 export function getAgent(agentId) {
   return validId(agentId) ? { ...byId.get(agentId) } : null;
@@ -87,11 +92,16 @@ export function evaluateExecutiveDecision(input = {}) {
   const blockers = [];
   const conditions = [];
   const action = String(input.action || "internal_operation");
-  const amount = Number(input.founder_personal_advance_eur || 0);
+  const rawAdvance = input.founder_personal_advance_eur ?? 0;
+  const amount = Number(rawAdvance);
 
   if (RESERVED_HUMAN_ACTIONS.includes(action)) blockers.push("HUMAN_APPROVAL_REQUIRED");
-  if (amount > 0) blockers.push("FOUNDER_PERSONAL_ADVANCE_FORBIDDEN");
-  if (input.verified_funding === false) blockers.push("FUNDING_NOT_VERIFIED");
+  if (!Number.isFinite(amount) || amount < 0) blockers.push("INVALID_FOUNDER_ADVANCE_AMOUNT");
+  else if (amount > 0) blockers.push("FOUNDER_PERSONAL_ADVANCE_FORBIDDEN");
+  if (input.verified_funding === false ||
+      (FUNDING_SENSITIVE_ACTIONS.has(action) && input.verified_funding !== true)) {
+    blockers.push("FUNDING_NOT_VERIFIED");
+  }
   if (input.unresolved_critical_risk === true) blockers.push("CRITICAL_RISK_UNRESOLVED");
   if (input.cross_tenant_access === true) blockers.push("TENANT_ISOLATION_VIOLATION");
   if (input.audit_evidence === false) conditions.push("INDEPENDENT_AUDIT_EVIDENCE_REQUIRED");
