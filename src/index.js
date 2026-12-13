@@ -3178,6 +3178,7 @@ export async function tenantFinanceDashboard(request, env, resolveSession = getS
     return json({ok:true,version:VERSION,tenant_id:context.tenant.id,workspace:{
       owner:{id:auth.user.id,role:context.tenant.role,email:auth.user.email},
       summary,payments:rows.payments,payouts:rows.payouts,ledger:rows.ledger,
+      data_scope:{completeness:Object.values(rows.unassigned).some(n=>n>0)?'PARTIAL':'SCOPED',historical_unassigned_counts:rows.unassigned,note:'Les données historiques sans tenant_id sont exclues des totaux de cette organisation.'},
       exports:['CSV','JSON','HTML/PDF'],
       support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
     }});
