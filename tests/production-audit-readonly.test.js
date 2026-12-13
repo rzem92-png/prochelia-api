@@ -18,17 +18,17 @@ test("productionConfigCheck is non-mutating unless persist=true is explicitly re
 
 test("GET production audit handlers do not journal or insert check records", () => {
   const start = source.indexOf("async function finalProductionAudit");
-  const end = source.indexOf("\nasync function strictProductionAudit", start);
+  const end = source.indexOf("\nasync function copilotNextActions", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const body = source.slice(start, end);
   assert.doesNotMatch(body, /await journal\(/);
   assert.doesNotMatch(body, /INSERT INTO system_config_checks/);
-  assert.match(body, /GET production-check is read-only/);
+  assert.match(body, /GET audit endpoint is intentionally read-only/);
 });
 
 test("production traffic gate requires independent release evidence and a real PSP adapter", () => {
-  const start = source.indexOf("async function strictProductionAudit");
+  const end = source.indexOf("\nasync function copilotNextActions", start);
   const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
@@ -54,14 +54,14 @@ test("production traffic gate requires independent release evidence and a real P
     "LOAD_RECOVERY",
     "HUMAN_RELEASE_APPROVAL"
   ]) assert.ok(body.includes(code), `missing production blocker: ${code}`);
-  assert.match(body, /paymentsConfigured\\(env\\)/);
-  assert.match(body, /releaseEvidence\\.every\\(x=>x\\.status==='OK'\\)/);
+  assert.match(body, /paymentsConfigured\(env\)/);
+  assert.match(body, /releaseEvidence\.every\(x=>x\.status==='OK'\)/);
   assert.match(body, /ready_for_real_traffic:overall/);
 });
 
 
 test("BELYBUZ integration, TRUST and equal-treatment evidence are explicit production blockers", () => {
-  const start = source.indexOf("async function strictProductionAudit");
+  const end = source.indexOf("\nasync function copilotNextActions", start);
   const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
   const body = source.slice(start, end);
   for (const code of [
@@ -79,7 +79,7 @@ test("BELYBUZ integration, TRUST and equal-treatment evidence are explicit produ
 
 
 test("commerce payment E2E evidence remains explicitly blocked until independently verified", () => {
-  const start = source.indexOf("async function strictProductionAudit");
+  const end = source.indexOf("\nasync function copilotNextActions", start);
   const end = source.indexOf("\nconst __procheliaProductionSafetyHandle", start);
   const body = source.slice(start, end);
   for (const code of [
