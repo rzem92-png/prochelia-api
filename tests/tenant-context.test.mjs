@@ -25,8 +25,8 @@ test("tenant resolver derives scope from active membership, never from caller ro
   const result = await resolveTenantContext(new Request("https://api.test/api/tenant/context"), {DB}, auth);
   assert.equal(result.ok,true);
   assert.deepEqual(result.tenant,{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"});
-  assert.deepEqual(DB.calls[0].values,["user-a"]);
-  assert.match(DB.calls[0].sql,/m\.user_id = \?/);
+  assert.deepEqual(DB.calls[1].values,["user-a"]);
+  assert.match(DB.calls[1].sql,/m\.user_id = \?/);
 });
 
 test("tenant resolver requires explicit selection for users in multiple organizations", async () => {
@@ -42,7 +42,7 @@ test("tenant resolver requires explicit selection for users in multiple organiza
 
 test("tenant resolver rejects cross-tenant selection even if caller supplies organization header", async () => {
   const DB = fakeDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"}]);
-  const request = new Request("https://api.test/api/tenant/context",{headers:{"x-organization-id":"org-b"}});
+  const request = new Request("https://api.test/api/tenant/context",{headers:{"x-belybuz-organization-id":"org-b"}});
   const result = await resolveTenantContext(request,{DB},auth);
   assert.equal(result.ok,false);
   assert.equal(result.response.status,403);
