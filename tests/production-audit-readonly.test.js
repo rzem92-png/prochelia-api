@@ -44,6 +44,12 @@ test("production traffic gate requires independent release evidence and a real P
     "ZERO_DISCRIMINATION_E2E",
     "ACCESSIBILITY_E2E",
     "CONTENT_INTEGRITY_E2E",
+    "LIVE_GIFT_E2E",
+    "PRODUCT_CHECKOUT_E2E",
+    "SERVICE_PAYMENT_E2E",
+    "REFUND_DISPUTE_E2E",
+    "WEBHOOK_LEDGER_RECONCILIATION",
+    "SELLER_PAYOUT_E2E",
     "SECURITY_LEGAL_REVIEW",
     "LOAD_RECOVERY",
     "HUMAN_RELEASE_APPROVAL"
@@ -68,5 +74,23 @@ test("BELYBUZ integration, TRUST and equal-treatment evidence are explicit produ
   ]) {
     assert.match(body, new RegExp(code));
     assert.match(body, new RegExp(code + ".*NOT_VERIFIED"));
+  }
+});
+
+
+test("commerce payment E2E evidence remains explicitly blocked until independently verified", () => {
+  const start = source.indexOf("async function strictProductionAudit");
+  const end = source.indexOf("\\nconst __procheliaProductionSafetyHandle", start);
+  const body = source.slice(start, end);
+  for (const code of [
+    "LIVE_GIFT_E2E",
+    "PRODUCT_CHECKOUT_E2E",
+    "SERVICE_PAYMENT_E2E",
+    "REFUND_DISPUTE_E2E",
+    "WEBHOOK_LEDGER_RECONCILIATION",
+    "SELLER_PAYOUT_E2E"
+  ]) {
+    assert.match(body, new RegExp(code + ".*NOT_VERIFIED"));
+    assert.match(body, new RegExp(code));
   }
 });
