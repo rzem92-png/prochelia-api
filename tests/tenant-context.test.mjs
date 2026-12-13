@@ -61,7 +61,7 @@ test("organization directory rejects anonymous users before querying membership 
   const DB = fakeDb();
   const response = await handleOrganizationRoute(new Request("https://api.test/api/organizations"),{DB},async()=>null);
   assert.equal(response.status,401);
-  assert.equal(DB.calls.length,1); // schema presence check only; no membership lookup
+  assert.equal(DB.calls.length,0); // authentication is checked before schema or membership reads
 });
 
 test("organization POST cannot be used by a non-platform-manager", async () => {
