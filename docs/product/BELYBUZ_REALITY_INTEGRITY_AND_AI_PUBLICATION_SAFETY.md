@@ -46,7 +46,7 @@ The same reality-integrity protections apply to presidents, heads of state and g
 
 - Do not publish or distribute AI-generated or materially manipulated video, audio or imagery that depicts a public figure doing, saying or endorsing something they did not actually do, say or endorse, when it is presented or likely to be understood as authentic.
 - Prohibit deceptive face swaps, voice clones, fabricated speeches, fake press conferences, false emergency announcements and fabricated evidence attributed to a public figure.
-- Clearly label permitted synthetic, parody, satire or fictional depictions so a reasonable viewer is not misled; do not use labels as a shield for threats, fraud, targeted harassment or fabricated evidence.
+- BELYBUZ adopts a stricter public-figure media rule: do not publish AI-generated or materially manipulated image, audio or video depicting a real public figure, even if labelled parody, satire or synthetic. Permit authentic, unaltered source footage with rights clearance, and preserve political criticism, satire in text, journalism and documentary commentary that does not fabricate the person's likeness, voice, actions or statements. Labels are not an exception to this prohibition.
 - Preserve and permit authentic journalism, documentary footage, criticism, political debate, historical material and commentary, including criticism of presidents and governments.
 - Do not prohibit genuine footage merely because it depicts a president or public figure. The rule targets deceptive fabrication and misleading manipulation, not the identity or political viewpoint of the person depicted.
 - For uncertain authenticity, do not assert that a video is genuine or fabricated without evidence. Restrict recommendation or monetization pending qualified human review where there is a credible risk of serious deception; provide reasons and an appeal route.
@@ -91,3 +91,8 @@ Do not release AI-assisted LIVE or publication features until tests prove:
 ## 8. Implementation status
 
 This is a specification only. It does not prove that LIVE transport, publication authorization, provenance, moderation, appeals, deepfake detection, human review or account-ban controls are implemented. Each must be built, tested and independently evidenced before public launch.
+
+
+## Implementation evidence boundary — 13 December 2026
+
+A deterministic preflight helper, `src/belybuz/reality-integrity-publication-policy.js`, and its unit tests have been added on the BELYBUZ TRUST draft branch. The helper blocks synthetic or materially manipulated public-figure depictions and requires provenance, rights clearance, creator approval, visible disclosure and depicted-person consent for other transformed real-person media. It is not a detector and does not verify its input evidence. It is not yet wired to upload, media-processing, LIVE, replay or publication API routes. Do not claim operational enforcement or enable those routes until server-side integration, independent evidence verification, durable audit logging, human review and end-to-end negative tests are complete.
