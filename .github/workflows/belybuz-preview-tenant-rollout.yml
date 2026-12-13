@@ -207,7 +207,7 @@ jobs:
             tests/payout-atomicity.test.js \
             tests/bootstrap-atomic.test.js \
             tests/preview-e2e-workflow.test.mjs
-          python3 -m unittest tests/test_preview_canonical_migrations.py
+          python3 tests/test_preview_canonical_migrations.py
 
       - name: Validate Preview Worker bundle without deploying
         run: |
