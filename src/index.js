@@ -1622,6 +1622,50 @@ async function validateTenantReferences(env, tenantId, body) {
   return {ok:true};
 }
 
+export async function tenantCaseList(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const offset = parseDirectoryOffset(new URL(request.url));
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,
+              intervenant_id,mission_id,impact_level,description,requires_manager,created_at,updated_at
+         FROM operational_cases WHERE tenant_id = ?
+        ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
+    ).bind(context.tenant.id,101,offset).all();
+    const fetched = rows.results||[];
+    const items = fetched.slice(0,100);
+    const hasMore = fetched.length>100;
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,items,
+      pagination:{offset,limit:100,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+100:null}});
+  } catch {
+    return json({ok:false,error:'TENANT_CASE_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantComplaintList(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const offset = parseDirectoryOffset(new URL(request.url));
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id,client_type,client_id,company_id,mission_id,category,status,severity,
+              description,resolution_case_id,created_at,resolved_at
+         FROM complaints WHERE tenant_id = ?
+        ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
+    ).bind(context.tenant.id,101,offset).all();
+    const fetched = rows.results||[];
+    const items = fetched.slice(0,100);
+    const hasMore = fetched.length>100;
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,items,
+      pagination:{offset,limit:100,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+100:null}});
+  } catch {
+    return json({ok:false,error:'TENANT_COMPLAINT_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
 export async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
@@ -2052,13 +2096,13 @@ async function handleConsolidated(request, env) {
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return tenantOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return tenantJournal(request,env);
-  if(url.pathname==='/api/cases' && request.method==='POST') return tenantCreateCase(request,env);
+  if(url.pathname==='/api/cases' && request.method==='GET') return tenantCaseList(request,env);\n  if(url.pathname==='/api/cases' && request.method==='POST') return tenantCreateCase(request,env);
   if(url.pathname==='/api/cases/approve' && request.method==='POST') return approveOperationalCase(request,env);
   if(url.pathname==='/api/metiers' && request.method==='GET') return metiers(request,env);
   if(url.pathname==='/api/metiers/suggest' && request.method==='POST') return suggestMetier(request,env);
   if(url.pathname==='/api/pricing/quote' && request.method==='POST') return pricingQuote(request,env);
   if(url.pathname==='/api/finance/summary' && request.method==='GET') return tenantFinanceSummary(request,env);
-  if(url.pathname==='/api/complaints' && request.method==='POST') return tenantComplaintCreate(request,env);
+  if(url.pathname==='/api/complaints' && request.method==='GET') return tenantComplaintList(request,env);\n  if(url.pathname==='/api/complaints' && request.method==='POST') return tenantComplaintCreate(request,env);
   if(url.pathname==='/api/settings/phase' && request.method==='POST') return setPhase(request,env);
   return handleBase(request,env);
 }
@@ -3973,6 +4017,9 @@ handle = async function(request,env){
     const tenantScopedOperationsRead =
       preflightMethod === 'GET' &&
       (preflightPath === '/api/ops/dashboard' || preflightPath === '/api/journal');
+    const tenantScopedCaseRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/cases' || preflightPath === '/api/complaints');
     const tenantScopedCaseWrite =
       preflightMethod === 'POST' &&
       (preflightPath === '/api/cases' || preflightPath === '/api/complaints');
@@ -4014,6 +4061,7 @@ handle = async function(request,env){
       !tenantScopedMissionRead &&
       !tenantScopedFinanceRead &&
       !tenantScopedOperationsRead &&
+      !tenantScopedCaseRead &&
       !tenantScopedCaseWrite
     ) {
       return json({
