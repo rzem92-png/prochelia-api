@@ -3201,6 +3201,7 @@ async function tenantFinanceRows(env, tenantId) {
     ).bind(tenantId).all()
   ]);
   return {payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[]};
+}
 
 export async function tenantFinanceDashboard(request, env, resolveSession = getSessionUser) {
   const auth = await resolveSession(request,env);
