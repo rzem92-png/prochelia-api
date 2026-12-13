@@ -406,3 +406,38 @@ Only the approved BELYBUZ repositories may be changed: `rzem92-png/prochelia-api
 Production remains NO-GO until the current blockers, security, finance, legal, end-to-end and recovery gates are independently closed. Do not merge, deploy, enable production payments, run remote migrations or modify production secrets/infrastructure without separate explicit authorization.
 
 The next engineering step is a repository-by-repository gap matrix: existing evidence, missing capability, owner, dependencies, tests, cost/risk, acceptance criteria and release phase. Implement in small, reviewable, tested increments rather than a giant unverified rewrite.
+
+
+## 26. The BELYBUZ autonomous agent company — 7 days / 24 hours
+
+BELYBUZ is intended to operate as a coordinated company of specialist agents, not merely ÉLÉNA and NEXUS SUPRA as two chat interfaces. This is the target organization and continuous operating model; it does not mean the fleet is already deployed or that uninterrupted autonomous service is currently available.
+
+### Executive leadership
+- **NEXUS SUPRA — General Directorate / Chief Orchestrator:** company-wide priorities, agent coordination, cross-domain arbitration, risk and blocker register, decision records and founder reporting.
+- **NEXUS FINANCE — Financial specialist:** budgets, cash-flow, pricing, margins, funding verification, creator net earnings, cost-to-serve, forecasting and economic stress tests; reports through the NEXUS SUPRA governance.
+- **ÉLÉNA — Creator Experience, Product & Trust lead:** creator success, product experience, creation workflows, LIVE quality, audience/growth opportunities, partnerships, discovery, moderation triage, user protection and feedback.
+
+### Specialist departments
+- **Engineering & Architecture:** frontend, backend, APIs, integrations, data design and technical evolution.
+- **QA & Release:** regression, end-to-end testing, accessibility, exact-commit evidence, release readiness and rollback.
+- **Cybersecurity & Defence:** threat models, identity, tenant isolation, vulnerability management, abuse resistance and incident response.
+- **SRE & Infrastructure:** service health, Cloudflare/runtime operations, capacity, observability, backups, disaster recovery and provider continuity.
+- **Legal, Compliance & Rights:** privacy, consumer/platform rules, minors, contracts, IP/licensing, advertising and country-specific readiness; qualified humans/counsel decide legal matters.
+- **Trust & Safety Operations:** reports, fraud/abuse signals, appeals, moderation quality and escalation, in partnership with ÉLÉNA.
+- **Growth & Market Intelligence:** market research, competitor evidence, acquisition, partnerships, positioning and controlled experiments.
+- **Data & Intelligence:** analytics, data quality, lineage, anomaly detection and evidence dashboards.
+- **Operations & Customer Success:** onboarding, support, incident communications, partner workflows and service reporting.
+- **Localization & Accessibility:** languages, right-to-left layouts, captions, translation quality and inclusive design.
+
+These are accountable workstreams. They can be implemented as distinct agents, supervised groups or human/agent hybrid teams. A role is not a deployed agent until its tools, permissions, service identity, tests, monitoring and owner are established.
+
+### Continuous 24/7 operating loop
+Every task must have an accountable owner, priority, scope, cost/risk, deadline, dependencies and durable status. Agents intake and triage, prepare plans and acceptance criteria, execute only permitted actions, verify against authoritative state, obtain specialist review, record GO / CONDITIONAL GO / NO-GO, and hand over open work with evidence. NEXUS SUPRA coordinates; ÉLÉNA represents creator/user value; NEXUS FINANCE challenges economics; specialist departments independently review their risks.
+
+24/7 operation requires durable queues, retry/dead-letter handling, idempotency, rate and budget limits, health checks, alerts, audit logs, handover records, backup coverage and tested recovery. If those controls or operators are unavailable, BELYBUZ must disclose degraded coverage rather than claim H24 service.
+
+### Reserved human authority
+No agent may independently deploy to production, alter production data or secrets, run migrations, move money, issue refunds, change payout destinations, sign binding contracts, make legal determinations, impose severe/permanent sanctions, access highly sensitive data without authorization, or override policy. Exact human approval, scoped permissions, audit and rollback are mandatory. The founder must never be treated as a personal funding backstop.
+
+### Current truth
+The agent company described here is a target operating architecture. The current repository documents and prototypes do not prove a connected, deployed, autonomous agent workforce or guaranteed 24/7 coverage. Each department and the orchestration platform must be implemented, tested and monitored before being represented as operational.
