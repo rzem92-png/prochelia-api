@@ -38,7 +38,7 @@ test("task creation requires trusted user and tenant context", () => {
   assert.equal(result.task.status, "QUEUED");
   assert.equal(result.task.priority, "NORMAL");
   assert.equal(result.task.workspace_id, "w1");
-  assert.equal(validateAgentTask({agent_id:"NEXUS_SUPRA",title:"Override",objective:"Do anything"}, {userId:"u1",tenantId:"t1"}).code, "AGENT_NOT_ASSIGNABLE");
+  assert.equal(validateAgentTask({agent_id:"NEXUS_SUPRA",title:"Override",objective:"Do anything"}, {userId:"u1",tenantId:"t1",workspaceId:"w1",role:"OWNER",membershipVerified:true}).code, "AGENT_NOT_ASSIGNABLE");
 });
 
 test("NEXUS SUPRA issues final internal GO decision when all gates are satisfied", () => {
