@@ -105,3 +105,16 @@ The first run exposed an incomplete D1 mock in the new test (the schema bootstra
 ### Integration decision
 
 Do not enable mission writes by changing an environment flag. The safe next implementation slice must first add a canonical tenant/workspace membership resolver and bind every service resource to that tenant, then implement transactional/idempotent request/quote/booking/mission transitions and negative cross-tenant tests. Only then can an authenticated validation endpoint be opened.
+
+## Addendum — public-figure media policy preflight (13 December 2026)
+
+Added `src/belybuz/reality-integrity-publication-policy.js` with `tests/belybuz-reality-integrity-publication-policy.test.mjs`, and included the test in `.github/workflows/belybuz-unit-tests.yml`.
+
+The deterministic preflight rejects synthetic or materially manipulated depictions of public figures, including labelled parody/satire; it permits authentic, unaltered public-figure footage only when provenance and rights clearance are supplied. For other transformed real-person media it requires creator approval, visible provenance disclosure and depicted-person consent. Missing public-figure assessment, unknown provenance and missing rights clearance fail closed.
+
+Exact-head CI on `d24c93cc4a2adca88647eda2fe512e8afdf081fb`:
+- BELYBUZ unit/Worker suite run `49114698329`: **69/69 passed**, including the new publication-policy tests.
+- V7 security run `49114698334`: **81/81 passed**.
+- Worker build run `49114698323`: **SUCCESS**, including syntax checks and Wrangler Production/Preview dry-runs. Preview dry-run confirms `BACKUP_BUCKET=belybuz-preview-backups-eu (eu)`; no deploy was executed.
+
+**Important limitation:** this is a policy preflight, not a deepfake detector, provenance verifier, consent verifier or publication authorization service. It is not yet wired to upload, transcode, LIVE, replay, feed or publish routes; no production or deployed Preview content journey has been tested. Therefore media publication/LIVE remains a release blocker, and no synthetic or manipulated public-figure media may be enabled on the strength of this helper alone.
