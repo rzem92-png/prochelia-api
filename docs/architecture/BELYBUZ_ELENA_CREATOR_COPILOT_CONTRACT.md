@@ -2,6 +2,52 @@
 
 Status: product/architecture contract on an isolated draft branch. This document does not implement a connected AI, moderation service, live media pipeline, financial integration, or production behavior.
 
+## 0. Non-negotiable economic constitution
+
+These rules govern every BELYBUZ product, LIVE, event, creator programme, campaign, partnership, payment flow and AI recommendation.
+
+### A. No founder-funded advances
+
+- The founder must never be required or expected to advance personal money to finance creator activity, event production, prizes, advertising, refunds, payouts, inventory, provider balances or operating shortfalls.
+- BELYBUZ must not promise, pay or advance creator/intervenant earnings from uncollected, unverified or unavailable funds.
+- Creator payments and prize pools must be funded by verified buyer payments, cleared sponsor/partner funds, or a separately approved and fully funded BELYBUZ budget.
+- Preorders, ticket sales and sponsorship commitments must have clear terms, delivery conditions, cancellation/refund treatment and verified funding before obligations are incurred.
+- No negative balance, overdraft, hidden credit, founder personal guarantee or automatic recourse to the founder is permitted as a product assumption.
+- If funding is insufficient, the offer, campaign, prize or event must not launch; if already open, it must be paused or cancelled under disclosed terms and applicable law.
+- Any optional promotional incentive must be capped, budgeted, approved in advance and funded from an identified BELYBUZ marketing allocation or external sponsor funds. It must never become an uncapped advance.
+
+### B. Positive economics before scale
+
+- Every paid feature, campaign and commercial flow must have a documented contribution-margin model before launch.
+- Model revenue net of PSP fees, taxes where applicable, refunds, chargebacks, fraud, reserves, creator/intervenant share, rights, delivery, media/AI infrastructure, support and acquisition costs.
+- Do not launch or scale a flow whose expected variable economics are structurally negative unless a finite, pre-funded, explicitly approved pilot budget covers the deficit and has a measurable stop condition.
+- Set per-feature budgets, usage quotas, exposure limits, stop-loss thresholds and automatic pause conditions. Never rely on the founder's personal funds to absorb overruns.
+- Maintain cash-flow forecasts, liquidity buffers and a separation between estimated revenue, collected funds, restricted funds, payable creator balances and platform cash.
+- Positive unit economics are a design and release gate, not a guarantee that the whole company can never experience a loss. Fixed costs, market conditions and unexpected events remain real risks.
+
+### C. Intervenant-first competitive compensation
+
+- BELYBUZ's ambition is to make creators and intervenants earn materially better net compensation than they would under comparable offers on competing platforms, while keeping the platform solvent.
+- Compare like with like: same audience, geography, category, workload, monetization type, payment timing, fees, taxes, refunds, chargebacks, rights granted and services provided.
+- Compare the creator's actual net amount and effective hourly return, not headline gross revenue or an advertised commission rate.
+- Publish a transparent breakdown of gross amount, platform fee, PSP fees where passed through, taxes/withholdings where applicable, refunds/reserves and creator net.
+- Prefer lower and simpler platform take where the cost model permits; create diversified earning paths so creators do not depend solely on gifts or continuous LIVE hours.
+- Do not claim “better than every platform” or promise a superior income without current, documented, comparable evidence. Where BELYBUZ cannot beat a relevant benchmark sustainably, disclose the gap and improve the model rather than invent a guarantee.
+- Never improve creator payouts by hiding fees, shifting undisclosed costs, weakening refund protections or creating an unfunded liability.
+
+### D. The decision rule
+
+Before approving any commercial initiative, ÉLÉNA and NEXUS SUPRA must answer:
+1. Who pays, when, and are funds actually cleared and available?
+2. What obligations are created, and are they fully funded?
+3. What is the creator/intervenant's expected net and effective hourly return?
+4. What is BELYBUZ's contribution margin after all attributable costs and risk allowances?
+5. What happens under low sales, cancellations, refunds, chargebacks, provider outages or cost spikes?
+6. Is there any scenario that requires the founder to advance personal funds? If yes, reject or redesign the initiative.
+7. Does the offer deliver competitive value without misleading claims or hidden costs?
+
+A missing answer, unverified funding source, unfunded obligation or unacceptable downside means NO-GO.
+
 ## 1. Product promise
 
 ÉLÉNA is the creator's contextual operating copilot across every BELYBUZ workspace: LIVE, ARENA, events, music, film, games, learning, business, maker/commerce and custom projects.
