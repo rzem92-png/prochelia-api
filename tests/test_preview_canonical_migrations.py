@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_tenant_foundation.sql",
+    "0024_nullable_tenant_scope_columns.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -42,6 +43,35 @@ db.execute("PRAGMA foreign_keys = ON")
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
 
+
+TENANT_SCOPED_TABLES = [
+    "clients", "intervenants", "missions", "paiements", "disponibilites",
+    "evaluations", "documents", "conflits", "journal", "business_profiles",
+    "pricing_route_estimates", "pricing_quotes", "wallets", "payment_wallet_ledger",
+    "copilot_interactions", "copilot_action_plans", "commercial_prospects",
+    "recruitment_candidates", "sales_results", "finance_workspace_entries",
+    "finance_export_log", "finance_resolution_cases", "promotions",
+    "promotion_recommendations", "commercial_events", "client_value_scores",
+    "strategic_alerts", "operational_cases", "case_actions", "copilot_log",
+    "activity_journal", "commercial_tasks", "recruitment_tasks", "complaints",
+    "accounting_ledger", "business_expenses", "notification_outbox",
+    "compliance_events", "support_cases", "support_case_events", "action_outbox",
+    "copilot_briefings", "loyalty_events", "loyalty_balances", "quality_events",
+    "b2b_leads", "capacity_snapshots", "finance_forecasts", "mission_security",
+    "mission_security_attempts", "security_audit", "document_security_scans",
+    "supra_audit_events",
+]
+for table in TENANT_SCOPED_TABLES:
+    columns = {row[1]: row for row in db.execute(f'PRAGMA table_info("{table}")')}
+    assert "tenant_id" in columns, f"{table} missing tenant_id"
+    assert columns["tenant_id"][3] == 0, f"{table}.tenant_id must remain nullable"
+    foreign_keys = db.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    assert any(row[2] == "organizations" and row[3] == "tenant_id" and row[4] == "id" for row in foreign_keys), (
+        f"{table}.tenant_id must reference organizations(id)"
+    )
+    indexes = {row[1] for row in db.execute(f'PRAGMA index_list("{table}")')}
+    assert f"idx_{table}_tenant_id" in indexes, f"{table} missing tenant index"
+
 violations = db.execute("PRAGMA foreign_key_check").fetchall()
 assert not violations, f"Canonical migration chain creates foreign-key violations: {violations[:10]}"
 
@@ -54,4 +84,4 @@ required = {
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database; {len(TENANT_SCOPED_TABLES)} nullable tenant FKs/indexes verified; foreign_key_check=0.")
