@@ -3181,7 +3181,7 @@ function financeSummaryFromRows(rows,user) {
 }
 
 async function tenantFinanceRows(env, tenantId) {
-  const [paymentRows, ledgerRows, payoutRows, unassignedPayments, unassignedLedger, unassignedPayouts] = await Promise.all([
+  const [paymentRows, ledgerRows, payoutRows] = await Promise.all([
     env.DB.prepare(
       `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
               provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
@@ -3198,20 +3198,9 @@ async function tenantFinanceRows(env, tenantId) {
       `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
          FROM payout_requests WHERE tenant_id = ?
         ORDER BY requested_at DESC LIMIT 5000`
-    ).bind(tenantId).all(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM payment_transactions WHERE tenant_id IS NULL').first(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM finance_workspace_entries WHERE tenant_id IS NULL').first(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM payout_requests WHERE tenant_id IS NULL').first()
+    ).bind(tenantId).all()
   ]);
-  return {
-    payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[],
-    unassigned:{
-      payment_transactions:Number(unassignedPayments?.n||0),
-      finance_workspace_entries:Number(unassignedLedger?.n||0),
-      payout_requests:Number(unassignedPayouts?.n||0)
-    }
-  };
-}
+  return {payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[]};
 
 export async function tenantFinanceDashboard(request, env, resolveSession = getSessionUser) {
   const auth = await resolveSession(request,env);
@@ -3228,7 +3217,7 @@ export async function tenantFinanceDashboard(request, env, resolveSession = getS
     return json({ok:true,version:VERSION,tenant_id:context.tenant.id,workspace:{
       owner:{id:auth.user.id,role:context.tenant.role,email:auth.user.email},
       summary,payments:rows.payments,payouts:rows.payouts,ledger:rows.ledger,
-      data_scope:{completeness:Object.values(rows.unassigned).some(n=>n>0)?'PARTIAL':'SCOPED',historical_unassigned_counts:rows.unassigned,note:'Les données historiques sans tenant_id sont exclues des totaux de cette organisation.'},
+      data_scope:{completeness:'TENANT_SCOPED_ROWS_ONLY',legacy_unassigned_included:false,note:'Les lignes historiques sans tenant_id ne sont jamais incluses dans les données de cette organisation.'},
       exports:['CSV','JSON','HTML/PDF'],
       support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
     }});
