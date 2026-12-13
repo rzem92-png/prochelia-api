@@ -31,7 +31,8 @@ jobs:
       EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
       EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
-      R2_BUCKET: prochelia-preview-backups-eu-v2
+      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_WORKER_BUCKET: prochelia-preview-backups-eu-v2
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       CANDIDATE_PARENT_SHA: 6f18c426faedb8d432667342750c8e035cc8d7ef
 
@@ -114,6 +115,8 @@ jobs:
           printf '%s' "$account" | jq -e --arg id "$EXPECTED_ACCOUNT_ID" '.success == true and .result.id == $id' >/dev/null
           bucket="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
           printf '%s' "$bucket" | jq -e --arg name "$R2_BUCKET" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
+          worker_bucket="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_WORKER_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          printf '%s' "$worker_bucket" | jq -e --arg name "$R2_WORKER_BUCKET" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
           db="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
           printf '%s' "$db" | jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
           echo "PASS: active token, expected account, Preview D1 and EU R2 bucket verified."
@@ -296,7 +299,7 @@ jobs:
             echo "Candidate source parent: $CANDIDATE_PARENT_SHA"
             echo "Target D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), account $EXPECTED_ACCOUNT_ID."
             echo "Target Worker: prochelia-api-preview only."
-            echo "R2 backup key: ${R2_OBJECT_KEY:-not-created}."
+            echo "R2 backup bucket: $R2_BUCKET (EU); Worker binding bucket: $R2_WORKER_BUCKET (EU)."; echo "R2 backup key: ${R2_OBJECT_KEY:-not-created}."
             echo "No Production D1, Worker, secrets, Stripe Live, payments or transfers are in scope."
             echo "Authenticated multi-account HTTP E2E, full business journeys and independent security/legal acceptance remain separate gates."
           } >> "$GITHUB_STEP_SUMMARY"
