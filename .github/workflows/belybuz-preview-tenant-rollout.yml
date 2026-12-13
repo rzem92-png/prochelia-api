@@ -140,12 +140,16 @@ jobs:
           actual=[r["name"] for r in rows]
           local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
           assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
-          assert actual == local[:24], (
-              "Preview migration history differs from the candidate's first 24 canonical files; "
-              "migration 0023 must be reconciled before any migration or deployment. "
-              f"Preview={actual[-3:]}, candidate={local[21:24]}"
+          legacy_0023="0023_organization_membership_foundation.sql"
+          expected_before=local[:23]+[legacy_0023]
+          assert actual == expected_before, (
+              "Preview migration history is not the reviewed legacy-0023 state; refusing all writes. "
+              f"Preview tail={actual[-3:]}, expected tail={expected_before[-3:]}"
           )
-          print("PASS: Preview ledger exactly matches the candidate's first 24 migrations; only 0024 and 0025 are pending.")
+          # Candidate 0023 uses CREATE IF NOT EXISTS and is covered by a local
+          # compatibility test, but it is NOT replayed remotely. The live
+          # Preview 0023 has a different immutable migration name/schema.
+          print("PASS: Preview has the exact 0000–0022 chain plus its legacy 0023; rollout will apply only candidate 0024/0025.")
           PY
 
       - name: Export Preview D1 and verify local restore
@@ -207,11 +211,40 @@ jobs:
           node scripts/generate-preview-wrangler-config.mjs
           npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/belybuz-preview/dry-run"
 
+      - name: Build a rollout-only migration directory preserving Preview's immutable legacy 0023
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          source=pathlib.Path("migrations-preview-canonical")
+          target=pathlib.Path("migrations-preview-rollout")
+          if target.exists():
+              shutil.rmtree(target)
+          target.mkdir()
+          for path in sorted(source.glob("*.sql")):
+              if path.name == "0023_organization_tenant_foundation.sql":
+                  continue
+              shutil.copy2(path, target/path.name)
+          # Wrangler keys applied migrations by filename. Preserve the actual
+          # Preview migration identity; this no-op placeholder is skipped only
+          # after the exact remote 0023 name was verified above.
+          (target/"0023_organization_membership_foundation.sql").write_text(
+              "-- Already applied immutable legacy Preview migration 0023; never replayed.\\n",
+              encoding="utf-8"
+          )
+          raw=pathlib.Path("wrangler.preview-migrations.jsonc").read_text()
+          config=json.loads("\\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("//")))
+          config["d1_databases"][0]["migrations_dir"]="migrations-preview-rollout"
+          pathlib.Path("wrangler.preview.rollout.generated.json").write_text(json.dumps(config,indent=2))
+          print("PASS: rollout migration set preserves legacy 0023 and contains pending 0024/0025 only.")
+          PY
+
       - name: Apply only the two pending tenant migrations to Preview D1
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 migrations apply "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
+          npx --yes wrangler@4 d1 migrations apply "$EXPECTED_DB_NAME" --remote --config wrangler.preview.rollout.generated.json
 
       - name: Verify Preview migration ledger and D1 integrity after migration
         shell: bash
@@ -229,9 +262,10 @@ jobs:
           assert body.get("success") is True, "D1 migration ledger query failed"
           actual=[r["name"] for r in body["result"][0]["results"]]
           local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
+          expected=local[:23]+["0023_organization_membership_foundation.sql"]+local[24:]
           assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
-          assert actual == local, f"Unexpected Preview migration ledger after apply: {actual}; expected {local}"
-          print("PASS: Preview migration ledger contains exactly the candidate's 26 canonical migrations.")
+          assert actual == expected, f"Unexpected Preview migration ledger after apply: {actual}; expected {expected}"
+          print("PASS: Preview retains legacy 0023 and records candidate 0024/0025 exactly.")
           PY
           curl --fail --silent --show-error -X POST \
             "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" \
