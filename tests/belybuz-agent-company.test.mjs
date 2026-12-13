@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AGENTS, AGENT_CAPABILITIES, listAgents, getAgent, getAgentCapabilities, validateAgentTask, evaluateExecutiveDecision, canAgentExecute, RESERVED_HUMAN_ACTIONS } from "../src/belybuz/agent-company.js";
+
+test("roster contains the complete specialist company and one executive authority", () => {
+  assert.equal(AGENTS.length, 22);
+  assert.deepEqual(listAgents().map((a) => a.id), ["NEXUS_SUPRA","CFO","LEGAL","CYBER","NEGOTIATOR","CRISIS","OPERATIONS","ELENA","INNOVATION","TRUST","PARTNERSHIPS","PRODUCT","ENGINEERING","DATA","MEDIA","RIGHTS","LOCALIZATION","ACCESSIBILITY","GROWTH","SUPPORT","RISK_FRAUD","AUDITOR"]);
+  assert.equal(getAgent("CFO").domain, "finance");
+  assert.equal(getAgent("TRUST").domain, "trust_safety");
+  assert.equal(getAgent("ENGINEERING").domain, "software_architecture");
+  assert.equal(getAgent("RISK_FRAUD").domain, "risk_fraud");
+  assert.equal(getAgent("UNKNOWN"), null);
+});
+
+test("task creation requires trusted user and tenant context", () => {
+  assert.equal(validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs"}, {}).code, "AUTHENTICATED_TENANT_REQUIRED");
+  const result = validateAgentTask({agent_id:"CFO",title:"Budget",objective:"Review costs",priority:"CRITICAL",status:"RUNNING"}, {userId:"u1",tenantId:"t1"});
+  assert.equal(result.ok, true);
+  assert.equal(result.task.status, "QUEUED");
+  assert.equal(result.task.priority, "NORMAL");
+  assert.equal(validateAgentTask({agent_id:"NEXUS_SUPRA",title:"Override",objective:"Do anything"}, {userId:"u1",tenantId:"t1"}).code, "AGENT_NOT_ASSIGNABLE");
+});
+
+test("NEXUS SUPRA issues final internal GO decision when all gates are satisfied", () => {
+  const result = evaluateExecutiveDecision({action:"internal_operation",verified_funding:true,audit_evidence:true,rollback_plan:true});
+  assert.equal(result.decision, "GO");
+  assert.equal(result.final_authority, "NEXUS_SUPRA");
+  assert.equal(result.executed, false);
+});
+
+test("unfunded founder advance and critical risks force NO_GO", () => {
+  const result = evaluateExecutiveDecision({founder_personal_advance_eur:1,unresolved_critical_risk:true});
+  assert.equal(result.decision, "NO_GO");
+  assert.ok(result.blockers.includes("FOUNDER_PERSONAL_ADVANCE_FORBIDDEN"));
+  assert.ok(result.blockers.includes("CRITICAL_RISK_UNRESOLVED"));
+});
+
+test("reserved actions require human approval and cannot be executed by an agent", () => {
+  for (const action of RESERVED_HUMAN_ACTIONS) {
+    assert.equal(evaluateExecutiveDecision({action}).decision, "NO_GO");
+    assert.equal(canAgentExecute("CFO", action, [action]), false);
+  }
+  assert.equal(canAgentExecute("CFO", "prepare_forecast", ["prepare_forecast"]), true);
+  assert.equal(canAgentExecute("NEXUS_SUPRA", "prepare_forecast", ["prepare_forecast"]), false);
+});
+
+test("missing legal, security and cost reviews produce CONDITIONAL_GO", () => {
+  const result = evaluateExecutiveDecision({legal_review_required:true,security_review_required:true,cost_review_required:true});
+  assert.equal(result.decision, "CONDITIONAL_GO");
+  assert.deepEqual(result.conditions, ["LEGAL_REVIEW_REQUIRED","SECURITY_REVIEW_REQUIRED","COST_REVIEW_REQUIRED"]);
+});
+
+test("paid commitments require explicitly verified funding before GO", () => {
+  for (const action of ["creator_payout","launch_paid_campaign","sponsor_commitment","publish_paid_offer","fund_prize_pool","publish_ticketed_event","paid_live_event","creator_performance_bonus","purchase_inventory"]) {
+    const unknown = evaluateExecutiveDecision({action});
+    assert.equal(unknown.decision, "NO_GO", action);
+    assert.ok(unknown.blockers.includes("FUNDING_NOT_VERIFIED"), action);
+    const funded = evaluateExecutiveDecision({action,verified_funding:true,audit_evidence:true,rollback_plan:true});
+    assert.equal(funded.decision, "GO", action);
+  }
+});
+
+test("invalid or negative founder advance values cannot bypass the funding constitution", () => {
+  for (const value of [-1, "not-a-number", Infinity, NaN]) {
+    const result = evaluateExecutiveDecision({founder_personal_advance_eur:value});
+    assert.equal(result.decision, "NO_GO");
+    assert.ok(result.blockers.includes("INVALID_FOUNDER_ADVANCE_AMOUNT"));
+  }
+});
+
+test("every specialist has a non-empty domain capability contract", () => {
+  assert.deepEqual(Object.keys(AGENT_CAPABILITIES).sort(), AGENTS.map((agent) => agent.id).sort());
+  for (const agent of AGENTS) {
+    const capabilities = getAgentCapabilities(agent.id);
+    assert.ok(Array.isArray(capabilities) && capabilities.length > 0, agent.id);
+    assert.equal(new Set(capabilities).size, capabilities.length, agent.id);
+  }
+  assert.equal(getAgentCapabilities("UNKNOWN"), null);
+  assert.ok(getAgentCapabilities("ELENA").includes("coordinate_specialists"));
+  assert.ok(getAgentCapabilities("NEXUS_SUPRA").includes("block_unfunded_commitment"));
+  assert.ok(getAgentCapabilities("AUDITOR").includes("verify_release_evidence"));
+});
+
