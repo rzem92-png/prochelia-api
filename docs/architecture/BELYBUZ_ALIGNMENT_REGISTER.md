@@ -189,3 +189,18 @@ Ces constats sont des revues statiques de handlers et de tests. Ils ne constitue
 
 ### Précision sur les branches de durcissement API
 La correction du helper SHA-256 dans PR #967 et le durcissement de la source d'identité IP dans PR #965 sont deux branches distinctes, toutes deux Draft et non fusionnées. Le succès CI de #967 ne prouve donc pas que le changement #965 est présent dans son SHA ; inversement, le succès CI #965 ne prouve pas l'intégration de la correction #967. Avant toute convergence, il faut réunir les deux changements dans une branche candidate unique, vérifier qu'elle ne conserve que l'en-tête IP de confiance Cloudflare, puis rejouer l'ensemble des tests sécurité et le build Worker sur le SHA combiné.
+
+
+## 13. Branche candidate sécurité convergée (13 décembre 2026, 15:34 UTC)
+
+- PR #968, branche `belybuz/security-convergence-20261213`, commit initial candidat `e2696e17893bfcab8edaa9c6b3f77b400c4c9b2c`.
+- Base de départ : commit de #967, qui conserve le refus fail-closed des créations de réclamation par les rôles client et entreprise tant que le contrôle d'ownership ressource/tenant n'existe pas.
+- Réconciliation du rate limiter : source d'identité exclusivement `CF-Connecting-IP`, fallback `unknown`, aucun recours à `X-Forwarded-For`; hachage par `sha256Base64url`.
+- Ajout de `tests/production-subject-hash.test.mjs` et inclusion dans le workflow `v7-security-tests.yml`.
+- Au relevé de 15:34 UTC, les workflows `V7 security regression tests` (run 49128519202) et `PROCHÉLIA Worker build validation` (run 49128519124) sont en cours sur le SHA candidat. Aucun résultat final ne doit être présumé.
+- La PR #968 reste Draft et non fusionnée. Le candidat doit passer les deux workflows sur son SHA exact avant revue ; la convergence Git ne vaut pas validation runtime.
+
+### Vérification du contrat frontend/API sur les références consultées
+Le BFF Pages candidat #158 autorise actuellement uniquement un ensemble limité de routes (auth, organisations, clients, intervenants, missions en lecture, readiness, health et NEXUS via binding séparé). Il n'expose pas les routes de paiement, devis ou réclamations. Ce choix doit être conservé tant que l'API correspondante et ses contrôles ne sont pas prouvés côté serveur. Les écritures de mission restent explicitement désactivées côté API (`write_enabled:false`, réponse 503) et la configuration PSP reste désactivée. Les routes backend présentes ne doivent pas être considérées comme prêtes à exposer simplement parce qu'elles existent.
+
+Le frontend #158 reste un prototype candidat de studio adaptatif : ses offres, états de publication et estimations de revenus sont des simulations locales non persistées. Avant activation, il faut définir les contrats API, l'autorisation par ressource/tenant, la persistance, l'idempotence, l'audit et les tests E2E.
