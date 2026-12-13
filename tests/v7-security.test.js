@@ -451,7 +451,9 @@ test("tenant case intake stores tenant_id and never auto-executes a Copilot prop
   assert.equal(caseInsert.values[1],"org-a");
   assert.match(copilotInsert.sql,/\(id,tenant_id,/);
   assert.equal(copilotInsert.values[1],"org-a");
-  assert.equal(DB.calls.some(x=>x.sql.includes("UPDATE missions")||x.sql.includes("INSERT INTO action_outbox")),false);\n  assert.equal(DB.batchCalls.length,1);\n  assert.equal(DB.batchCalls[0].length,2);
+  assert.equal(DB.calls.some(x=>x.sql.includes("UPDATE missions")||x.sql.includes("INSERT INTO action_outbox")),false);
+  assert.equal(DB.batchCalls.length,1);
+  assert.equal(DB.batchCalls[0].length,2);
 });
 
 test("tenant case intake rejects cross-tenant resource references before any write", async () => {
@@ -497,7 +499,8 @@ test("tenant complaint intake creates complaint and linked case in the same orga
   const complaintInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO complaints"));
   const caseInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO operational_cases"));
   const copilotInsert = DB.calls.find(x=>x.sql.includes("INSERT INTO copilot_log"));
-  assert.equal(DB.batchCalls.length,1);\n  assert.equal(DB.batchCalls[0].length,3);\n  for (const insert of [complaintInsert,caseInsert,copilotInsert]) {
+  assert.equal(DB.batchCalls.length,1);
+  assert.equal(DB.batchCalls[0].length,3);\n  for (const insert of [complaintInsert,caseInsert,copilotInsert]) {
     assert.ok(insert);
     assert.match(insert.sql,/tenant_id/);
     assert.ok(insert.values.includes("org-a"));
