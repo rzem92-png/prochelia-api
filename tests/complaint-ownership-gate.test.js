@@ -9,6 +9,10 @@ function sessionDb(role) {
     calls,
     prepare(sql) {
       return {
+        async run() {
+          calls.push({sql, values:[]});
+          return {meta:{changes:1}};
+        },
         bind(...values) {
           return {
             async first() {
@@ -43,7 +47,6 @@ function sessionDb(role) {
 test("complaint creation rejects a client while resource ownership is not enforced", async () => {
   const DB = sessionDb("client");
   const token = "belybuz-test-session";
-  const tokenHash = createHash("sha256").update(token).digest("base64url");
   // The fake D1 resolves the session row; no complaint insert may be reached.
   const response = await worker.fetch(new Request("https://example.test/api/complaints", {
     method:"POST",
