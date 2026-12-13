@@ -18,13 +18,15 @@ const preview = {
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
+    BELYBUZ_DEMO_PROVISIONING: "true",
     CORS_ORIGIN: [
       "https://83a36d32.prochelia.pages.dev",
       "https://c3ceec86.prochelia.pages.dev",
       "https://staging-prochelia-v14-restor.prochelia.pages.dev",
       "https://feat-supra-control-center-v1.prochelia.pages.dev",
       "https://db884f74.prochelia.pages.dev",
-      "https://repair-prochelia-frontend-xs.prochelia.pages.dev"
+      "https://repair-prochelia-frontend-xs.prochelia.pages.dev",
+      "https://belybuz-pages-bff-readonly-p.prochelia.pages.dev"
     ].join(",")
   },
   d1_databases: [{
@@ -34,7 +36,7 @@ const preview = {
   }],
   r2_buckets: [{
     binding: "BACKUP_BUCKET",
-    bucket_name: "prochelia-preview-backups-eu-v2",
+    bucket_name: "belybuz-preview-worker-backups-eu",
     jurisdiction: "eu"
   }],
   observability: { logs: { enabled: true, invocation_logs: true } }
