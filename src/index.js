@@ -1150,6 +1150,66 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+async function resolveDirectoryTenant(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth?.user) return {ok:false,response:json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401)};
+  if (!env.DB) return {ok:false,response:json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503)};
+  const context = await resolveTenantContext(request, env, auth);
+  if (!context.ok) return context;
+  if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+    return {ok:false,response:json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403)};
+  }
+  return {ok:true,tenant:context.tenant};
+}
+
+export async function tenantMissionList(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request, env, resolveSession);
+  if (!context.ok) return context.response;
+  const offset = parseDirectoryOffset(new URL(request.url));
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  try {
+    const pageSize = 100;
+    const rows = await env.DB.prepare(
+      `SELECT m.id,m.start_at,m.end_at,m.status,p.name AS prestation_name
+         FROM missions m
+         LEFT JOIN prestations p ON p.id=m.prestation_id
+        WHERE m.tenant_id = ?
+        ORDER BY m.start_at DESC,m.id DESC LIMIT ? OFFSET ?`
+    ).bind(context.tenant.id,pageSize + 1,offset).all();
+    const fetched = rows.results || [];
+    const hasMore = fetched.length > pageSize;
+    const items = fetched.slice(0,pageSize);
+    return json({
+      ok:true,version:VERSION,tenant_id:context.tenant.id,items,
+      pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+pageSize:null},
+      has_more:hasMore,next_offset:hasMore?offset+pageSize:null
+    });
+  } catch {
+    return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantMissionDetail(request, env, missionId, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request, env, resolveSession);
+  if (!context.ok) return context.response;
+  if (typeof missionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(missionId)) {
+    return json({ok:false,error:'INVALID_MISSION_ID',version:VERSION},400);
+  }
+  try {
+    const item = await env.DB.prepare(
+      `SELECT m.id,m.start_at,m.end_at,m.status,p.name AS prestation_name
+         FROM missions m
+         LEFT JOIN prestations p ON p.id=m.prestation_id
+        WHERE m.tenant_id = ? AND m.id = ?
+        LIMIT 1`
+    ).bind(context.tenant.id,missionId).first();
+    if (!item) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,item});
+  } catch {
+    return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
 export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
   if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
@@ -1312,8 +1372,15 @@ async function handleBase(request, env) {
   }
 
   if (url.pathname === '/api/missions') {
+    if (request.method === 'GET') return tenantMissionList(request,env);
     if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return postMissions(request, env);
+  }
+
+  const missionDetailMatch = url.pathname.match(/^\\/api\\/missions\\/([A-Za-z0-9_-]{1,128})$/);
+  if (missionDetailMatch) {
+    if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    return tenantMissionDetail(request,env,missionDetailMatch[1]);
   }
 
   if (url.pathname === '/api/auth/status') {
@@ -3715,6 +3782,12 @@ handle = async function(request,env){
     const tenantScopedDirectoryRead =
       preflightMethod === 'GET' &&
       (preflightPath === '/api/clients' || preflightPath === '/api/intervenants');
+    const tenantScopedMissionRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/missions' ||
+       (/^\\/api\\/missions\\/[A-Za-z0-9_-]{1,128}$/.test(preflightPath) &&
+        preflightPath !== '/api/missions/schema' &&
+        preflightPath !== '/api/missions/validate'));
     if (
       request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
