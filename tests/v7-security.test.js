@@ -174,3 +174,23 @@ test("complaint creation fails closed for a client before any complaint insert",
   assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
   assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
 });
+
+test("complaint creation fails closed for a company before any complaint insert", async () => {
+  const DB = complaintSessionDb("entreprise");
+  const response = await worker.fetch(new Request("https://example.test/api/complaints", {
+    method:"POST",
+    headers:{
+      "content-type":"application/json",
+      cookie:"prochelia_session=belybuz-test-session"
+    },
+    body:JSON.stringify({
+      category:"reclamation_client",
+      client_id:"foreign-client",
+      company_id:"foreign-company",
+      mission_id:"foreign-tenant-mission"
+    })
+  }), {DB});
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
+  assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
+});
