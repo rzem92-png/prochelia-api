@@ -1,4 +1,6 @@
 import test from "node:test";
+import { webcrypto } from "node:crypto";
+globalThis.crypto ??= webcrypto;
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import worker from "../src/index.js";
