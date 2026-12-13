@@ -90,6 +90,32 @@ test("directory listing rejects anonymous users and requires organization contex
   assert.equal(reads,0);
 });
 
+function tenantDirectoryDb(membershipRows, businessRows = []) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      const call = {sql, values:[]};
+      const query = {
+        bind(...values) { call.values = values; return query; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql.includes("FROM organization_memberships")) return {results:membershipRows};
+          if (sql.includes("FROM clients c") || sql.includes("FROM intervenants i") || sql.includes("FROM missions m")) return {results:businessRows};
+          throw new Error("Unexpected tenant directory SQL: " + sql);
+        },
+        async first() {
+          calls.push(call);
+          if (sql.includes("FROM missions m")) return businessRows[0] || null;
+          throw new Error("Unexpected tenant directory SQL: " + sql);
+        }
+      };
+      return query;
+    }
+  };
+}
+
 test("tenant client directory validates offsets and returns bounded pagination", async () => {
   const rows = Array.from({length:101},(_,i)=>({id:"client-"+i}));
   const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],rows);
