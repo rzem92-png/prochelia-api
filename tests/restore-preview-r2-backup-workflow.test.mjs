@@ -26,8 +26,8 @@ test("Both source and isolated restore D1 identities and EU jurisdictions are ch
   assert.match(workflow, /source-d1\.json/);
   assert.match(workflow, /restore-d1\.json/);
   assert.match(workflow, /result\.jurisdiction == "eu"/);
-  assert.match(workflow, /RESTORE_DB_NAME: prochelia-r2-restore-validation-2026-11-18/);
-  assert.match(workflow, /RESTORE_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508/);
+  assert.match(workflow, /RESTORE_DB_NAME: belybuz-restore-validation-20261210/);
+  assert.match(workflow, /RESTORE_DB_ID: 8b92d492-462d-4b45-be17-e982fc605eca/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PRODUCTION_DB_ID/);
   assert.match(workflow, /RESTORE_DB_ID.*!=.*PREVIEW_DB_ID/);
 });
@@ -51,4 +51,11 @@ test("Restore workflow pins third-party actions and restricts the generated obje
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
   assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
   assert.match(workflow, /\[0-9\]\{4\}\/\[0-9\]\{2\}\/\[0-9\]\{2\}/);
+});
+
+test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () => {
+  assert.ok(workflow.includes("quick_check is not proven healthy"));
+  assert.ok(workflow.includes("foreign_key_check is not proven clean"));
+  assert.ok(workflow.includes("len(valid) != 1"));
+  assert.ok(!workflow.includes("select(has("));
 });

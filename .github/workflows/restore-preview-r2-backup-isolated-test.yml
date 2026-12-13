@@ -33,8 +33,8 @@ jobs:
       AWS_DEFAULT_REGION: auto
       EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
-      RESTORE_DB_NAME: prochelia-r2-restore-validation-2026-11-18
-      RESTORE_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508
+      RESTORE_DB_NAME: belybuz-restore-validation-20261210
+      RESTORE_DB_ID: 8b92d492-462d-4b45-be17-e982fc605eca
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
       R2_BUCKET: prochelia-preview-backups-eu-locked
@@ -89,8 +89,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$RESTORE_DB_NAME" = "prochelia-r2-restore-validation-2026-11-18"
-          test "$RESTORE_DB_ID" = "6b9a2659-53b7-499a-a53c-eeae64166508"
+          test "$RESTORE_DB_NAME" = "belybuz-restore-validation-20261210"
+          test "$RESTORE_DB_ID" = "8b92d492-462d-4b45-be17-e982fc605eca"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
           token="${CLOUDFLARE_API_TOKEN#Bearer }"
@@ -110,8 +110,8 @@ jobs:
             compatibility_date: "2026-09-25",
             d1_databases: [{
               binding: "DB",
-              database_name: "prochelia-r2-restore-validation-2026-11-18",
-              database_id: "6b9a2659-53b7-499a-a53c-eeae64166508"
+              database_name: "belybuz-restore-validation-20261210",
+              database_id: "8b92d492-462d-4b45-be17-e982fc605eca"
             }]
           };
           fs.writeFileSync(process.env.RUNNER_TEMP + "/wrangler.restore.json", JSON.stringify(cfg));
@@ -153,11 +153,33 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name;" --json > "$RUNNER_TEMP/pre-restore.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/pre-restore.json" >/dev/null || {
-            echo "::error::Isolated restore database is not empty. No remote write performed."
-            exit 1
-          }
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
+          python3 - "$RUNNER_TEMP/pre-restore.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+
+          counts = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "app_table_count" in value:
+                      counts.append(value["app_table_count"])
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+
+          walk(payload)
+          if not counts or any(type(value) is not int or value != 0 for value in counts):
+              print("::error::Isolated restore database is not proven empty. No remote write performed.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+
+          print("PASS: isolated D1 contains zero application tables; remote restore may proceed.")
+          PY
 
       - name: Restore only into the isolated D1 database
         shell: bash
@@ -165,11 +187,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          test "$RESTORE_DB_ID" = "6b9a2659-53b7-499a-a53c-eeae64166508"
+          test "$RESTORE_DB_ID" = "8b92d492-462d-4b45-be17-e982fc605eca"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
-          echo "SQL restored only to prochelia-r2-restore-validation-2026-11-18."
+          echo "SQL restored only to belybuz-restore-validation-20261210."
 
       - name: Verify restored D1 integrity, foreign keys, tables and migration inventory
         shell: bash
@@ -178,10 +200,78 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
-          jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/quick.json" >/dev/null || { echo "::error::Remote SQLite quick_check failed."; exit 1; }
+          python3 - "$RUNNER_TEMP/quick.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          values = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "quick_check" in value:
+                      values.append(value["quick_check"])
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+          walk(payload)
+          if values != ["ok"]:
+              print("::error::Remote SQLite quick_check is not proven healthy.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+          PY
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null || { echo "::error::Remote SQLite foreign_key_check failed."; exit 1; }
+          python3 - "$RUNNER_TEMP/fk.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          result_sets = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "results" in value and isinstance(value["results"], list):
+                      result_sets.append(value["results"])
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+          walk(payload)
+          if not result_sets or any(result_sets):
+              print("::error::Remote SQLite foreign_key_check is not proven clean.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+          PY
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.table_count > 0 and .migration_count > 0)] | any' "$RUNNER_TEMP/inventory.json" >/dev/null || { echo "::error::Restored table or migration inventory is empty."; exit 1; }
+          python3 - "$RUNNER_TEMP/inventory.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          inventories = []
+          def walk(value):
+              if isinstance(value, dict):
+                  if "table_count" in value or "migration_count" in value:
+                      inventories.append(value)
+                  for child in value.values():
+                      walk(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      walk(child)
+          walk(payload)
+          valid = [
+              row for row in inventories
+              if type(row.get("table_count")) is int
+              and type(row.get("migration_count")) is int
+              and row["table_count"] > 0
+              and row["migration_count"] > 0
+          ]
+          if len(valid) != 1:
+              print("::error::Restored table and migration inventory is not proven non-empty.")
+              print(json.dumps(payload, ensure_ascii=False))
+              sys.exit(1)
+          print(json.dumps(valid[0], ensure_ascii=False))
+          PY
           echo "SUCCESS: isolated D1 restore passed quick_check, foreign_key_check and non-empty schema/migration inventory."
           cat "$RUNNER_TEMP/inventory.json" >> "$GITHUB_STEP_SUMMARY"
