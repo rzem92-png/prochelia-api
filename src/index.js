@@ -3708,10 +3708,10 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
-    // Until business tables and every handler are tenant-scoped, reject all
-    // organization-scoped business/API requests before rate limiting or D1.
-    // Only the membership-derived tenant context and organization directory
-    // endpoints may receive this header during the foundation phase.
+    // Until each business handler has tenant-filtered queries and ownership
+    // checks, reject organization-scoped requests before rate limiting or D1.
+    // The two directory GET routes are narrowly enabled below because their
+    // handlers derive membership from the session and filter by tenant_id.
     const tenantScopedDirectoryRead =
       preflightMethod === 'GET' &&
       (preflightPath === '/api/clients' || preflightPath === '/api/intervenants');
