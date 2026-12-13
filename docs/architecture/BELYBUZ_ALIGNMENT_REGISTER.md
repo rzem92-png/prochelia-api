@@ -259,3 +259,40 @@ L'index `index.html` du candidat #158 se termine proprement par `</body></html>`
 
 ### Décision
 Le socle d'identité organisationnelle et la sélection tenant sont implémentés et testés au niveau CI. **Le site n'est pas encore déclaré opérationnel de bout en bout** : l'étape P0 suivante est la migration des tables métier avec rattachement contrôlé, filtrage serveur systématique et tests IDOR A↔B sur chaque parcours. Jusqu'à cette clôture, garder les parcours métier tenant non activés, aucun paiement réel et NO-GO Production.
+
+
+## 17. Convergence multi-tenant, restauration isolée et état courant (13 décembre 2026, 18:10 UTC)
+
+### API — pile de fondation et durcissement
+- Pile API #968 → #969 → #970 → #971 → #972 : les SHA consultés ont leurs contrôles CI requis au vert. Ces PR restent Draft et non fusionnées.
+- PR #976, branche `belybuz/tenant-nullable-schema-20261213`, commit documentaire courant `7ccbc764b50803e213f2738639ad52ba2f69ec80`.
+- Dernier commit de code contrôlé `fbcb2bdd454e66226f58ac7293a77ec2d0981b09` : Worker build SUCCESS, migration SQL SUCCESS, sécurité V7 SUCCESS.
+- Migration 0024 consolidée : `tenant_id` nullable et indexé sur 57 tables métier/transverses, registre `tenant_backfill_reviews`, table `organization_creation_requests`.
+- Migration 0025 : cinq tables financières avec `tenant_id` nullable. Le test SQLite canonique applique les 26 migrations depuis une base vide et confirme 62 colonnes/FK/index tenant et `foreign_key_check=0`.
+- Les lignes existantes ne sont pas affectées : aucun backfill automatique. Le runbook de backfill a été repris et corrigé pour refléter les 62 tables et l'ordre 0024/0025.
+- Le résolveur `src/tenant-context.js` prend en charge les deux variantes de schéma organisations (canonique et historique Preview), normalise statuts/rôles et garde les créations fail-closed tant que le registre d'idempotence n'existe pas.
+- Les handlers exposés dans cette branche appliquent membership/role et filtres `tenant_id` pour annuaires, missions, finance en lecture, opérations, journal, dossiers et réclamations. Les mutations mission et finance sensibles restent bloquées ; les créations de dossiers/réclamations sont limitées aux rôles organisationnels autorisés et attendent une validation humaine pour les cas sensibles.
+- Les contrôles V7 ont d'abord révélé des fixtures qui ne simulaient pas `PRAGMA table_info` ; les fixtures ont été corrigées pour représenter l'introspection réelle, puis les trois contrôles CI ont réussi sur le SHA de code `fbcb2bdd`.
+
+### Sauvegarde et restauration R2/D1 — alignement du candidat
+- Le workflow de sauvegarde et le workflow de restauration utilisent le même bucket `prochelia-preview-backups-eu-locked`.
+- Le workflow de restauration cible la D1 isolée déclarée vide `belybuz-restore-validation-20261210`, UUID `8b92d492-462d-4b45-be17-e982fc605eca`, distincte de Preview et Production.
+- Les tests de workflow vérifient l'alignement du bucket, l'identité de la base, la juridiction EU, l'intégrité, les clés étrangères et l'absence de cible Production.
+- Limite : aucun workflow de sauvegarde/restauration n'a été exécuté dans cette convergence ; une CI verte ne prouve pas une sauvegarde réellement créée ni une restauration réelle.
+
+### Réconciliation des propositions concurrentes
+- API #973 (migration alternative 0024), #974 (compatibilité schéma) et #975 (cible de restauration) ont été fermées sans merge après reprise des éléments utiles dans #976.
+- Ne pas réouvrir ni fusionner leurs migrations/workflows en parallèle ; #976 est la branche consolidée candidate.
+- Frontend #158, #160 et #161 : les SHA exacts consultés ont les contrôles Pages, structural-smoke et exact-pr-head SUCCESS. Les PR restent Draft et empilées dans cet ordre ; aucun merge ni déploiement.
+- #161 autorise uniquement les routes explicitement allowlistées et les méthodes nécessaires ; les mutations de mission, paiement réel et capacités NEXUS non raccordées restent fermées.
+
+### Limites toujours bloquantes
+1. Aucun E2E runtime D1 sur deux organisations réelles (A↔B) n'a encore prouvé toutes les lectures/écritures, membres révoqués, organisations suspendues, ressources orphelines et tentatives IDOR.
+2. Aucun inventaire/backfill complet n'est exécuté sur une copie restaurée couvrant les 62 tables ; les lignes NULL restent invisibles aux routes tenant.
+3. Aucun backup/restore réel n'a encore été exécuté et contrôlé.
+4. Le cycle de mission complet (demande, acceptation, réservation, réalisation, clôture, facturation, paiement Sandbox, reversement Sandbox, litige, remboursement et rapprochement) n'est pas validé de bout en bout.
+5. Stripe Sandbox E2E, revue sécurité/privacy/réglementaire et test de rollback restent à réaliser.
+6. NEXUS SUPRA ne dispose pas encore d'un runtime serveur authentifié confirmé dans la Preview ; les contrôles UI restent désactivés et aucune autonomie n'est revendiquée.
+
+### Décision
+Le socle multi-tenant et ses garde-fous passent les contrôles automatisés ciblés, mais **BELYBUZ n'est pas qualifié terminé ni prêt pour la Production**. NO-GO Production maintenu. Aucun merge, déploiement, migration D1 distante, backfill, exécution backup/restore, modification de secret/binding ou paiement réel n'a été déclenché. La prochaine étape exige une recette intégrée isolée, avec preuves runtime, puis approbation humaine explicite avant tout changement d'environnement.
