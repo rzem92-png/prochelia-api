@@ -271,6 +271,28 @@ test("case and complaint writes reject missing tenant context before rate limiti
   }
 });
 
+test("legacy case approval, pricing quote and catalog writes fail closed before D1", async () => {
+  for (const [path,method] of [
+    ["/api/cases/approve","POST"],
+    ["/api/pricing/quote","POST"],
+    ["/api/metiers/suggest","POST"]
+  ]) {
+    let reads = 0;
+    const DB = { prepare() { reads += 1; throw new Error("legacy tenant route must not touch D1"); } };
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method,
+      headers: {
+        "content-type":"application/json",
+        origin:"https://example.test"
+      },
+      body:JSON.stringify({case_id:"case-a",base_price_cents:5000,label:"Test"})
+    }), { DB });
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"TENANT_DATA_SCOPE_UNAVAILABLE",path);
+    assert.equal(reads,0,path);
+  }
+});
+
 test("legacy unscoped directory requests are rejected even for platform managers", async () => {
   let reads = 0;
   const DB = {prepare(){reads++;throw new Error("unscoped directory query forbidden");}};
