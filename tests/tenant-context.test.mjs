@@ -11,7 +11,7 @@ function fakeDb(rows = []) {
       const call = calls[calls.length - 1];
       return {
         bind(...values) { call.values = values; return this; },
-        async all() { return {results: rows}; },
+        async all() { return {results: sql.includes("sqlite_master") ? [{name:"organizations"},{name:"organization_memberships"}] : rows}; },
         async first() { return null; }
       };
     },
@@ -74,4 +74,21 @@ test("tenant route methods are explicit and fail closed", async () => {
   const DB = fakeDb();
   const response = await handleOrganizationRoute(new Request("https://api.test/api/tenant/context",{method:"POST"}),{DB},async()=>auth);
   assert.equal(response.status,405);
+});
+
+test("organization directory lists only the authenticated user's active memberships", async () => {
+  const DB = fakeDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",status:"ACTIVE",role:"OWNER"}]);
+  const response = await handleOrganizationRoute(new Request("https://api.test/api/organizations"),{DB},async()=>auth);
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.total,1);
+  assert.equal(body.organizations[0].id,"org-a");
+  assert.deepEqual(DB.calls[1].values,["user-a"]);
+});
+
+test("tenant context endpoint returns a verified membership-derived tenant", async () => {
+  const DB = fakeDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]);
+  const response = await handleOrganizationRoute(new Request("https://api.test/api/tenant/context"),{DB},async()=>auth);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).tenant.id,"org-a");
 });
