@@ -36,7 +36,7 @@ const preview = {
   }],
   r2_buckets: [{
     binding: "BACKUP_BUCKET",
-    bucket_name: "prochelia-preview-backups-eu-v2",
+    bucket_name: "belybuz-preview-worker-backups-eu",
     jurisdiction: "eu"
   }],
   observability: { logs: { enabled: true, invocation_logs: true } }
