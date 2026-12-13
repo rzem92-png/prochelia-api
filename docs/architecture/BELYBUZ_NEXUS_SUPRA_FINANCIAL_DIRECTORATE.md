@@ -201,3 +201,21 @@ For every material launch or change:
 6. Scale only after evidence meets pre-agreed thresholds; otherwise revise, pause or retire the feature.
 
 No checklist can make a business literally flawless. The required standard is that weaknesses are actively sought, measurable, owned, mitigated, monitored and recoverable — and that unresolved critical risks block launch.
+
+
+## 13. BELYBUZ signature — “Travailler plus pour gagner plus”
+
+“Travailler plus pour gagner plus” is BELYBUZ's ambition and signature: every additional effort, skill, creation, contribution and value delivered should open a fair opportunity for greater earnings.
+
+This promise is about rewarding value and contribution, not imposing longer hours or pressuring creators to remain LIVE:
+- Creators choose their pace, workload, formats and availability.
+- More value can come from better skills, higher-quality creations, collaboration, events, products, licences, replay/catalogue sales, memberships, teaching, sponsorships and repeatable work — not only more streaming hours.
+- Participants must see transparent earning rules, their share, deductions, payment conditions and the actual status of funds.
+- ÉLÉNA helps each participant turn effort and talent into concrete, diversified opportunities, improve quality and reach the right audience.
+- NEXUS SUPRA measures the resulting net income, effective hourly return, costs, risks and platform margin; he rejects misleading gross-revenue claims and unsustainable incentives.
+- BELYBUZ should reward useful contribution and results without encouraging spam, artificial engagement, unsafe overwork, manipulation or gambling-like mechanics.
+- No income is guaranteed: demand, audience, effort, eligibility, costs and market conditions affect outcomes. The platform must communicate this honestly.
+
+The signature is fulfilled only when the participant's additional effort has a clear, measurable path to additional net value, while BELYBUZ remains financially sustainable and the founder is not required to advance personal funds.
+
+ÉLÉNA and NEXUS SUPRA jointly review this promise using creator net earnings, effective hourly return, repeat purchase/retention, quality, participant satisfaction, platform contribution margin and complaint/refund rates.
