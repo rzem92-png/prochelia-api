@@ -121,6 +121,59 @@ export function validateAgentTask(input, actor) {
   };
 }
 
+/**
+ * Validate a fully costed commercial case using integer minor currency units.
+ * This is a deterministic release gate, not a ledger or payment processor.
+ * The caller must supply verified, authoritative amounts and evidence.
+ */
+export function validateCommercialEconomicCase(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false, code: "ECONOMIC_CASE_REQUIRED" };
+  }
+  if (typeof value.currency !== "string" || !/^[A-Z]{3}$/.test(value.currency)) {
+    return { ok: false, code: "ECONOMIC_CURRENCY_INVALID" };
+  }
+  const fields = [
+    "gross_collected_minor",
+    "psp_fees_minor",
+    "taxes_minor",
+    "refund_reserve_minor",
+    "chargeback_reserve_minor",
+    "creator_net_minor",
+    "rights_delivery_media_support_acquisition_costs_minor",
+    "contribution_margin_minor",
+    "creator_hours_minutes"
+  ];
+  for (const field of fields) {
+    if (!Number.isSafeInteger(value[field]) || value[field] < 0) {
+      return { ok: false, code: "ECONOMIC_AMOUNT_INVALID", field };
+    }
+  }
+  if (value.creator_net_minor > 0 && value.creator_hours_minutes <= 0) {
+    return { ok: false, code: "CREATOR_TIME_BASIS_REQUIRED" };
+  }
+  const calculatedMargin = value.gross_collected_minor -
+    value.psp_fees_minor -
+    value.taxes_minor -
+    value.refund_reserve_minor -
+    value.chargeback_reserve_minor -
+    value.creator_net_minor -
+    value.rights_delivery_media_support_acquisition_costs_minor;
+  if (!Number.isSafeInteger(calculatedMargin) || calculatedMargin !== value.contribution_margin_minor) {
+    return { ok: false, code: "CONTRIBUTION_MARGIN_NOT_RECONCILED" };
+  }
+  if (calculatedMargin <= 0) {
+    return { ok: false, code: "CONTRIBUTION_MARGIN_NOT_POSITIVE" };
+  }
+  return {
+    ok: true,
+    currency: value.currency,
+    contribution_margin_minor: calculatedMargin,
+    creator_net_minor: value.creator_net_minor,
+    creator_hours_minutes: value.creator_hours_minutes
+  };
+}
+
 export function evaluateExecutiveDecision(input = {}) {
   const evidence = input.evidence && typeof input.evidence === "object" ? input.evidence : {};
   const blockers = [];
@@ -135,6 +188,10 @@ export function evaluateExecutiveDecision(input = {}) {
   if (input.verified_funding === false ||
       (FUNDING_SENSITIVE_ACTIONS.has(action) && input.verified_funding !== true)) {
     blockers.push("FUNDING_NOT_VERIFIED");
+  }
+  if (FUNDING_SENSITIVE_ACTIONS.has(action)) {
+    const economicCase = validateCommercialEconomicCase(input.economic_case);
+    if (!economicCase.ok) blockers.push(economicCase.code);
   }
   if (input.unresolved_critical_risk === true) blockers.push("CRITICAL_RISK_UNRESOLVED");
   if (input.cross_tenant_access === true) blockers.push("TENANT_ISOLATION_VIOLATION");
