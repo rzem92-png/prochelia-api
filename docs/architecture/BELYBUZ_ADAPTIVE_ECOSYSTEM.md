@@ -117,6 +117,45 @@ May not: act as a lawyer/accountant, certify compliance, sign or negotiate bindi
 
 "24/7" means queued, monitored and resumable processing with explicit service limits, not a promise of infallible autonomous operation or guaranteed human-free coverage.
 
+## Multilingual live, media and interactive experience
+
+The language experience must be available as a shared platform capability across live sessions, films, courses, games, conversations and replayed media; it must not be implemented as a one-off creator toggle.
+
+### Session language contract
+
+Each session declares:
+- `source_language`: creator-selected language, with optional confidence-scored detection.
+- `available_text_tracks`: original captions and approved translated caption tracks.
+- `available_audio_tracks`: original audio and generated translated tracks, each with locale and generation status.
+- `viewer_language_preference`: per-viewer preference, never a global override of the creator's source.
+- `translation_policy`: captions-only, translated audio, or original audio; disabled by default until the creator configures it.
+- `consent_receipts`: explicit, revocable consent for any voice transformation or synthetic voice likeness.
+
+### Processing pipeline
+
+1. Capture the original audio/video stream using the authorized media path.
+2. Perform speech activity detection and streaming transcription with timestamps and speaker labels where justified.
+3. Detect or validate source language; low-confidence detection falls back to creator-selected language.
+4. Translate transcript segments while preserving timing, context and safety labels.
+5. Deliver captions as independently selectable tracks.
+6. Generate translated speech only when the creator has explicitly enabled it and the chosen voice is authorized.
+7. Align translated segments to playback; expose original-audio fallback and clear "translation may be inaccurate" affordance.
+8. Record operational metrics (latency, dropped segments, confidence and fallback) without retaining raw media longer than the declared purpose and retention period.
+
+### Non-negotiable safeguards
+
+- Never clone, imitate or synthesize a recognizable person's voice without explicit, informed, purpose-specific consent and a revocation path.
+- Preserve the original audio track; viewers can switch back at any time.
+- Do not silently alter the creator's words. Provide captions and translated output as interpretations, not authoritative originals.
+- Treat medical, legal, financial, emergency and safety-critical content as high-risk translation: show uncertainty, avoid invented completions and provide a human-review path where feasible.
+- Apply per-tenant access control to recordings, transcripts, translations and voice assets.
+- Provide low-bandwidth modes: captions-only, reduced bitrate, delayed translation and transcript replay.
+- Protect minors with age-appropriate defaults, moderation and limits on direct contact.
+- Set measurable SLOs for first-caption latency, translation lag, segment loss, language coverage and fallback rate before claiming "real-time" support.
+- Translation providers, data residency, subprocessors, retention, lawful basis and cross-border transfer controls require separate privacy/legal review.
+
+No claim of perfect or zero-latency translation is permitted. A prototype UI selector does not mean the translation pipeline is connected or operational.
+
 ## Evolution Engine
 
 The platform may analyze privacy-preserving aggregate demand signals to propose missing modules. It must not treat a single request as authorization to build or publish a feature.
