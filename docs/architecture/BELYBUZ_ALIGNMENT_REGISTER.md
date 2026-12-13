@@ -185,3 +185,7 @@ Ces constats sont des revues statiques de handlers et de tests. Ils ne constitue
 - Frontend #159 : build échoué, branche historique non alignée.
 - Aucune preuve E2E transactionnelle complète, Stripe Sandbox E2E, restauration R2/D1, isolation multi-tenant runtime ou revue réglementaire complète n'est apportée par ces runs.
 - **NO-GO Production maintenu** ; aucun merge, déploiement, migration distante, changement de secret ou paiement réel autorisé par cette mise à jour.
+
+
+### Précision sur les branches de durcissement API
+La correction du helper SHA-256 dans PR #967 et le durcissement de la source d'identité IP dans PR #965 sont deux branches distinctes, toutes deux Draft et non fusionnées. Le succès CI de #967 ne prouve donc pas que le changement #965 est présent dans son SHA ; inversement, le succès CI #965 ne prouve pas l'intégration de la correction #967. Avant toute convergence, il faut réunir les deux changements dans une branche candidate unique, vérifier qu'elle ne conserve que l'en-tête IP de confiance Cloudflare, puis rejouer l'ensemble des tests sécurité et le build Worker sur le SHA combiné.
