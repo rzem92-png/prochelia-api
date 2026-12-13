@@ -224,7 +224,7 @@ test("tenant mission detail hides a foreign organization mission as not found", 
 });
 
 test("tenant-scoped business API requests fail closed before rate limiting or any D1 access", async () => {
-  for (const path of ["/api/nexus-supra/status", "/api/missions", "/api/finance/summary", "/api/ops/case/execute"]) {
+  for (const path of ["/api/nexus-supra/status", "/api/missions", "/api/finance/export", "/api/ops/case/execute"]) {
     let reads = 0;
     const DB = { prepare() { reads += 1; throw new Error("D1 must not be touched"); } };
     const response = await worker.fetch(new Request("https://example.test" + path, {
