@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const sql = await readFile(new URL("../scripts/tenant-backfill-audit.sql", import.meta.url), "utf8");
-const executable = sql.replace(/^\\s*--.*$/gm, "");
+const executable = sql.replace(/^\s*--.*$/gm, "");
 
 test("tenant backfill candidate audit is read-only", () => {
   for (const keyword of ["INSERT", "UPDATE", "DELETE", "REPLACE", "ALTER", "DROP", "CREATE", "ATTACH", "DETACH"]) {
