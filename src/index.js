@@ -3131,7 +3131,7 @@ function financeSummaryFromRows(rows,user) {
 }
 
 async function tenantFinanceRows(env, tenantId) {
-  const [paymentRows, ledgerRows, payoutRows] = await Promise.all([
+  const [paymentRows, ledgerRows, payoutRows, unassignedPayments, unassignedLedger, unassignedPayouts] = await Promise.all([
     env.DB.prepare(
       `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
               provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
@@ -3148,9 +3148,19 @@ async function tenantFinanceRows(env, tenantId) {
       `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
          FROM payout_requests WHERE tenant_id = ?
         ORDER BY requested_at DESC LIMIT 5000`
-    ).bind(tenantId).all()
+    ).bind(tenantId).all(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM payment_transactions WHERE tenant_id IS NULL').first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM finance_workspace_entries WHERE tenant_id IS NULL').first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM payout_requests WHERE tenant_id IS NULL').first()
   ]);
-  return {payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[]};
+  return {
+    payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[],
+    unassigned:{
+      payment_transactions:Number(unassignedPayments?.n||0),
+      finance_workspace_entries:Number(unassignedLedger?.n||0),
+      payout_requests:Number(unassignedPayouts?.n||0)
+    }
+  };
 }
 
 export async function tenantFinanceDashboard(request, env, resolveSession = getSessionUser) {
@@ -3180,7 +3190,7 @@ async function tenantFinanceSummary(request, env) {
   const response = await tenantFinanceDashboard(request,env);
   if (!response.ok) return response;
   const payload = await response.json();
-  return json({ok:true,version:VERSION,tenant_id:payload.tenant_id,finance:payload.workspace.summary});
+  return json({ok:true,version:VERSION,tenant_id:payload.tenant_id,finance:payload.workspace.summary,data_scope:payload.workspace.data_scope});
 }
 
 function financeProblemSolution(issueType) {
