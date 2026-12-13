@@ -296,3 +296,28 @@ Le socle d'identité organisationnelle et la sélection tenant sont implémenté
 
 ### Décision
 Le socle multi-tenant et ses garde-fous passent les contrôles automatisés ciblés, mais **BELYBUZ n'est pas qualifié terminé ni prêt pour la Production**. NO-GO Production maintenu. Aucun merge, déploiement, migration D1 distante, backfill, exécution backup/restore, modification de secret/binding ou paiement réel n'a été déclenché. La prochaine étape exige une recette intégrée isolée, avec preuves runtime, puis approbation humaine explicite avant tout changement d'environnement.
+
+
+## 18. Vérification réelle Cloudflare, Stripe et runtime NEXUS (13 décembre 2026, 18:26 UTC)
+
+### D1 Preview et cible de restauration — lecture Cloudflare directe
+- La base cible belybuz-restore-validation-20261210 (8b92d492-462d-4b45-be17-e982fc605eca) est bien listée par Cloudflare avec juridiction EU. Une lecture de sqlite_master confirme qu'elle est vide, hors table système _cf_KV.
+- La source Preview prochelia-preview-eu-2026-11-17 (e3cf167c-37e1-4d72-9ac6-b3e27c14b97f) contient le schéma historique et 23 migrations (0000 à 0023), mais les compteurs consultés pour users, organizations, clients et missions sont tous à zéro. Aucune ligne personnelle ou métier n'a été lue.
+- Conséquence : une sauvegarde de cette source, si exécutée telle quelle, validerait un transfert/restauration de schéma vide, pas une recette multi-tenant A/B sur des données de test. La cible isolée doit rester vide jusqu'à ce qu'une séquence de restauration/migration et de tests soit explicitement organisée.
+- Le Worker Preview réellement déployé est ancien : version observée créée le 18 novembre 2026, D1 binding vers la source Preview ci-dessus, R2 binding nommé prochelia-preview-backups-eu-v2. Le workflow de sauvegarde/restauration de la branche #976 référence quant à lui prochelia-preview-backups-eu-locked. Cette divergence de nom doit être réconciliée et la juridiction EU de l'objet vérifiée par le workflow qui transmet le header cf-r2-jurisdiction: eu ; la lecture Cloudflare disponible ici ne peut pas prouver cette juridiction.
+- Le workflow backup exige un dispatch manuel sur main avec BACKUP_PREVIEW_TO_R2_EU ; le workflow restore exige RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY et la clé exacte d'un objet produit par la sauvegarde. Aucun des deux n'a été lancé. L'outil GitHub connecté disponible dans cette session ne fournit pas d'action workflow_dispatch.
+
+### Paiements — Stripe testmode et état réel du code
+- Un seul compte Stripe est disponible dans la session, nommé New business, avec livemode=false (testmode).
+- Sur le SHA API 0d63ed658cad921d455f616bd57797608cd49b36, paymentsConfigured(env) retourne explicitement false en toutes circonstances ; le code précise qu'aucun adaptateur PSP revu ne couvre encore charges, remboursements, reversements, onboarding et webhooks vérifiés. Aucun code Stripe ni test E2E Connect n'est raccordé à cette branche.
+- Aucune opération Stripe d'écriture, charge, transfert ou remboursement n'a été réalisée.
+
+### NEXUS SUPRA — distinction CI / runtime déployé
+- PR #875 (runtime supervisé isolé) a des contrôles CI verts sur son SHA consulté : validate, Worker build, V7 security et tenant-runtime. Son contrôle de déploiement est skipped ; PR toujours Draft et non fusionnée.
+- PR #947 (gouvernance finance/juridique/négociation/résilience) a également des contrôles CI verts, mais son déploiement est skipped. Le Worker Preview réellement déployé ne démontre donc pas un runtime NEXUS opérationnel.
+- Aucune autonomie sensible, mutation métier ou action financière de NEXUS n'est activée.
+
+### Décision opérationnelle
+- Les lectures Cloudflare ci-dessus sont réelles et non destructives. Elles ne constituent ni un backup/restore, ni un E2E D1 A/B, ni une recette de production.
+- Avant l'E2E réel, réconcilier la source et le bucket, préparer une cible isolée avec la migration canonique 0024/0025, déployer uniquement le candidat Preview après contrôles et disposer du workflow dispatch manuel avec ses confirmations exactes.
+- NO-GO Production, aucun merge, aucune migration distante, aucun backfill, aucun paiement réel et aucun déploiement n'ont été exécutés.
