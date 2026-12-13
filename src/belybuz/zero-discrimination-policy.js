@@ -3,6 +3,16 @@ const DECISION_TYPES = Object.freeze([
   "MONETIZATION", "PAYOUT", "PRICING", "MODERATION", "SUPPORT"
 ]);
 
+// Fail-closed allowlist: new model or product signals require explicit review.
+const ALLOWED_NEUTRAL_SIGNALS = new Set([
+  "content_quality",
+  "viewer_choice",
+  "safety_status",
+  "account_security_status",
+  "verified_fraud_evidence",
+  "technical_availability"
+]);
+
 const PROTECTED_SIGNAL_TOKENS = Object.freeze([
   "sex", "sexual_orientation", "gender_identity", "gender_expression",
   "sex_characteristics", "intersex", "race", "ethnicity", "nationality",
@@ -23,26 +33,35 @@ const HIGH_IMPACT_ACTIONS = new Set([
 ]);
 
 function normalizedList(value) {
-  return Array.isArray(value)
-    ? value.filter(item => typeof item === "string").map(item => item.trim().toLowerCase())
-    : [];
+  if (!Array.isArray(value) || value.some(item => typeof item !== "string")) return null;
+  return value.map(item => item.trim().toLowerCase()).filter(Boolean);
 }
 
 /**
  * Preflight policy guard for product decisions.
  * It does not make the decision or replace authorization, legal review or human moderation.
+ * Unknown signals fail closed pending documented fairness/privacy review.
  */
 export function evaluateFairTreatmentDecision(input = {}) {
   const errors = [];
   if (!DECISION_TYPES.includes(input.decisionType)) errors.push("INVALID_DECISION_TYPE");
 
   const signals = normalizedList(input.featureSignals);
-  const forbidden = signals.filter(signal =>
-    PROTECTED_SIGNAL_TOKENS.some(token =>
-      signal === token || signal.startsWith(token + ":") || signal.startsWith(token + ".")
-    )
-  );
-  if (forbidden.length) errors.push("PROTECTED_TRAIT_SIGNAL_FORBIDDEN");
+  if (signals === null) {
+    errors.push("INVALID_FEATURE_SIGNALS");
+  } else {
+    const forbidden = signals.filter(signal =>
+      PROTECTED_SIGNAL_TOKENS.some(token =>
+        signal === token || signal.includes(token + ":") ||
+        signal.includes(token + ".") || signal.includes(token + "_")
+      )
+    );
+    if (forbidden.length) errors.push("PROTECTED_TRAIT_SIGNAL_FORBIDDEN");
+
+    if (signals.some(signal => !ALLOWED_NEUTRAL_SIGNALS.has(signal))) {
+      errors.push("UNREVIEWED_FEATURE_SIGNAL_FORBIDDEN");
+    }
+  }
 
   const reason = typeof input.reasonCode === "string" ? input.reasonCode : "";
   if (!BEHAVIOR_REASON_CODES.includes(reason)) errors.push("NON_BEHAVIORAL_REASON_REQUIRED");
@@ -63,4 +82,4 @@ export function evaluateFairTreatmentDecision(input = {}) {
   });
 }
 
-export { DECISION_TYPES, BEHAVIOR_REASON_CODES };
+export { DECISION_TYPES, BEHAVIOR_REASON_CODES, ALLOWED_NEUTRAL_SIGNALS };
