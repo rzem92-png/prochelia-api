@@ -27,7 +27,7 @@ EXPECTED = [
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
-    "0023_organization_tenant_foundation.sql",
+    "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
 ]
