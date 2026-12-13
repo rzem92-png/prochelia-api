@@ -134,3 +134,64 @@ SELECT 'journal', j.id,
        CASE WHEN a.org_count=1 THEN a.only_org_id ELSE NULL END
   FROM journal j LEFT JOIN active_user_orgs a ON a.user_id=j.user_id
 ORDER BY source_table, record_id;
+
+
+-- 6) Financial records: derive candidates only from a linked mission or an already reviewed wallet scope.
+WITH active_user_orgs AS (
+  SELECT m.user_id, COUNT(DISTINCT m.organization_id) AS org_count,
+         MIN(m.organization_id) AS only_org_id
+    FROM organization_memberships m
+    JOIN organizations o ON o.id=m.organization_id
+   WHERE m.status='ACTIVE' AND o.status='ACTIVE'
+   GROUP BY m.user_id
+), client_map AS (
+  SELECT c.id, a.org_count, a.only_org_id FROM clients c
+  LEFT JOIN active_user_orgs a ON a.user_id=c.user_id
+), intervenant_map AS (
+  SELECT i.id, a.org_count, a.only_org_id FROM intervenants i
+  LEFT JOIN active_user_orgs a ON a.user_id=i.user_id
+), mission_map AS (
+  SELECT x.id,
+         CASE WHEN cm.org_count=1 AND im.org_count=1 AND cm.only_org_id=im.only_org_id
+              THEN cm.only_org_id ELSE NULL END AS candidate_tenant_id
+    FROM missions x
+    LEFT JOIN client_map cm ON cm.id=x.client_id
+    LEFT JOIN intervenant_map im ON im.id=x.intervenant_id
+)
+SELECT 'payment_transactions' AS source_table, p.id AS record_id,
+       CASE WHEN mm.candidate_tenant_id IS NOT NULL THEN 'UNIQUE_MISSION_CANDIDATE_REQUIRES_REVIEW'
+            ELSE 'AMBIGUOUS_OR_UNMAPPED_FINANCIAL_RECORD' END AS mapping_status,
+       mm.candidate_tenant_id
+  FROM payment_transactions p LEFT JOIN mission_map mm ON mm.id=p.mission_id
+UNION ALL
+SELECT 'payment_disputes', d.id,
+       CASE WHEN mm.candidate_tenant_id IS NOT NULL THEN 'UNIQUE_MISSION_CANDIDATE_REQUIRES_REVIEW'
+            ELSE 'AMBIGUOUS_OR_UNMAPPED_FINANCIAL_RECORD' END,
+       mm.candidate_tenant_id
+  FROM payment_disputes d LEFT JOIN mission_map mm ON mm.id=d.mission_id
+UNION ALL
+SELECT 'payment_reconciliation', r.id,
+       CASE WHEN p.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
+            ELSE 'AMBIGUOUS_OR_UNMAPPED_FINANCIAL_RECORD' END,
+       p.tenant_id
+  FROM payment_reconciliation r
+  LEFT JOIN payment_transactions p ON p.id=r.internal_transaction_id
+UNION ALL
+SELECT 'payment_audit', a.id,
+       CASE WHEN p.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
+            WHEN mm.candidate_tenant_id IS NOT NULL THEN 'UNIQUE_MISSION_CANDIDATE_REQUIRES_REVIEW'
+            ELSE 'AMBIGUOUS_OR_UNMAPPED_FINANCIAL_RECORD' END,
+       COALESCE(p.tenant_id,mm.candidate_tenant_id)
+  FROM payment_audit a
+  LEFT JOIN payment_transactions p ON p.id=a.transaction_id
+  LEFT JOIN mission_map mm ON mm.id=a.mission_id
+UNION ALL
+SELECT 'payout_requests', r.id,
+       CASE WHEN r.tenant_id IS NOT NULL THEN 'EXISTING_TENANT_REQUIRES_REVIEW'
+            WHEN u.org_count=1 THEN 'UNIQUE_USER_CANDIDATE_REQUIRES_REVIEW'
+            WHEN COALESCE(u.org_count,0)=0 THEN 'NO_ACTIVE_MEMBERSHIP'
+            ELSE 'AMBIGUOUS_MULTIPLE_ORGANIZATIONS' END,
+       COALESCE(r.tenant_id,CASE WHEN u.org_count=1 THEN u.only_org_id ELSE NULL END)
+  FROM payout_requests r
+  LEFT JOIN active_user_orgs u ON u.user_id=r.user_id
+ORDER BY source_table, record_id;
