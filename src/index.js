@@ -1377,7 +1377,7 @@ async function handleBase(request, env) {
     return postMissions(request, env);
   }
 
-  const missionDetailMatch = url.pathname.match(/^\\/api\\/missions\\/([A-Za-z0-9_-]{1,128})$/);
+  const missionDetailMatch = url.pathname.match(new RegExp("^/api/missions/([A-Za-z0-9_-]{1,128})$"));
   if (missionDetailMatch) {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
     return tenantMissionDetail(request,env,missionDetailMatch[1]);
@@ -3785,7 +3785,7 @@ handle = async function(request,env){
     const tenantScopedMissionRead =
       preflightMethod === 'GET' &&
       (preflightPath === '/api/missions' ||
-       (/^\\/api\\/missions\\/[A-Za-z0-9_-]{1,128}$/.test(preflightPath) &&
+       (new RegExp("^/api/missions/[A-Za-z0-9_-]{1,128}$").test(preflightPath) &&
         preflightPath !== '/api/missions/schema' &&
         preflightPath !== '/api/missions/validate'));
     if (
