@@ -92,3 +92,42 @@ test("tenant context endpoint returns a verified membership-derived tenant", asy
   assert.equal(response.status,200);
   assert.equal((await response.json()).tenant.id,"org-a");
 });
+
+test("platform manager creates an organization and OWNER membership atomically from the UI contract", async () => {
+  const batches = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...values) { this.values = values; this.sql = sql; return this; },
+        async all() { return {results: [{name:"organizations"},{name:"organization_memberships"}]}; },
+        async first() {
+          if (sql.includes("created_by_user_id") && sql.includes("creation_key")) return null;
+          if (sql.includes("name AS display_name")) return {
+            id:"org-new",slug:"atelier-bleu",display_name:"Atelier Bleu",
+            legal_name:"Atelier Bleu SAS",country_code:"FR",status:"ACTIVE"
+          };
+          return null;
+        }
+      };
+    },
+    async batch(statements) { batches.push(statements); return []; }
+  };
+  const request = new Request("https://api.test/api/organizations",{
+    method:"POST",
+    headers:{"content-type":"application/json"},
+    body:JSON.stringify({
+      display_name:"Atelier Bleu",
+      legal_name:"Atelier Bleu SAS",
+      country_code:"FR",
+      idempotency_key:"create-tenant-001"
+    })
+  });
+  const response = await handleOrganizationRoute(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,201);
+  const body = await response.json();
+  assert.equal(body.organization.slug,"atelier-bleu");
+  assert.equal(body.organization.display_name,"Atelier Bleu");
+  assert.equal(body.membership.role,"OWNER");
+  assert.equal(batches.length,1);
+  assert.equal(batches[0].length,2);
+});
