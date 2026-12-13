@@ -223,3 +223,13 @@ L'index `index.html` du candidat #158 se termine proprement par `</body></html>`
 - Run PR 49129294139 : SUCCESS ; jobs `structural-smoke` et `exact-pr-head` réussis ; 121 tests passés, 0 échec, 0 ignoré ; build Pages allowlist réussi ; syntaxe Worker V14 validée.
 - Run push 49129289427 : SUCCESS ; suite complète, build Pages et syntaxe Worker réussis.
 - PR #160 reste Draft et non fusionnée. Ce contrôle empêche l'exposition prématurée d'actions transactionnelles mais ne rend pas les transactions disponibles.
+
+
+## 15. Contrat du répertoire Organisations — blocage explicite (13 décembre 2026)
+
+- Audit du frontend `public/app.js` au SHA de base du Studio : après authentification, il appelle `GET /api/organizations`. Il sait déjà traiter `ORGANIZATION_SCHEMA_UNAVAILABLE` et conserver la session sans inventer d'organisation.
+- Audit du Worker API sur la branche de convergence : aucune route `/api/organizations` et aucune table/migration d'organisation ou d'appartenance dans le schéma canonique examiné. Le frontend recevait donc une réponse générique de route inconnue.
+- Correction proposée dans API PR #969, branche `belybuz/organization-directory-fail-closed-20261213`, empilée sur API PR #968 : GET authentifié rôle `gerante` renvoie explicitement 503 `ORGANIZATION_SCHEMA_UNAVAILABLE`; non authentifié 401 ; rôle non autorisé 403. Aucun membership ou tenant n'est simulé et aucune migration n'est exécutée.
+- La PR frontend #160 limite désormais le BFF Organisations à GET (POST -> 405) et vérifie la transmission du 503 backend. SHA `b323829078964b3f479e42a5814e1c5b33164387` : 122/122 tests, build Pages et syntaxe Worker réussis.
+- API PR #969 SHA courant `7a686d3e15a541cf778cd7d697b95f60e2ccc606` : les workflows doivent être confirmés sur ce SHA exact ; le run antérieur `4534b82c...` n'incluait pas encore le nouveau test dans la commande CI.
+- Blocage restant : concevoir et faire approuver le vrai modèle organisations/membres/roles/invitations, les migrations additives, la résolution tenant côté serveur, les contrôles IDOR et les tests runtime d'isolation. Tant que ce travail n'est pas livré, le dashboard authentifié reste sans répertoire d'organisations et les parcours métier tenant restent indisponibles.
