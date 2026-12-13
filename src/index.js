@@ -3851,7 +3851,9 @@ handle = async function(request,env){
     ];
     const tenantBusinessExact = new Set([
       '/api/clients','/api/intervenants','/api/missions',
-      '/api/missions/validate'
+      '/api/missions/validate','/api/payments/mission/create',
+      '/api/payments/mission/finalize','/api/payments/payout',
+      '/api/payments/dispute','/api/payments/dispute/resolve'
     ]);
     const requiresTenantContext =
       tenantBusinessExact.has(preflightPath) ||
