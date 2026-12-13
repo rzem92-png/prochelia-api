@@ -102,3 +102,12 @@ Commits:
 - `e852b1ed774449dd5c77557c2c0f4a17c5f968e8` — regression test.
 
 Validation status: the exact latest PR head has no associated GitHub Actions pull-request run yet. Treat this as an implemented source change with an unverified test until CI executes. This change does not resolve the public-route policy, rate limiting, body-size limits, tenant membership or dispatcher-level integration gaps.
+
+
+## CI verification update
+
+GitHub Actions now reports two successful checks for commit `0fbd7397f71843f38158801b97739a928219d801`:
+- Worker build validation run `49091741701`: syntax checks, guarded workflow lint, isolated Preview config generation and Wrangler dry-run bundle validation all succeeded. No deployment step ran.
+- V7 security regression run `49091741711`: workflow lint and the configured authorization/security regression suite completed successfully.
+
+This confirms those configured checks passed on that commit. It does not prove Preview runtime behavior, tenant isolation, payment processing, or production readiness.
