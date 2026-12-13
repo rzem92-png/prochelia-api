@@ -35,4 +35,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run BELYBUZ deterministic unit and Worker integration tests
-        run: node --test tests/belybuz-agent-company.test.mjs tests/belybuz-video-monetization.test.mjs tests/belybuz-mission-lifecycle.test.mjs tests/belybuz-community-live-policy.test.mjs tests/belybuz-zero-discrimination-policy.test.mjs tests/belybuz-mission-api-write-gate.integration.test.mjs tests/belybuz-commerce-payment-policy.test.mjs
+        run: node --test tests/belybuz-agent-company.test.mjs tests/belybuz-video-monetization.test.mjs tests/belybuz-mission-lifecycle.test.mjs tests/belybuz-community-live-policy.test.mjs tests/belybuz-zero-discrimination-policy.test.mjs tests/belybuz-mission-api-write-gate.integration.test.mjs tests/belybuz-commerce-payment-policy.test.mjs tests/belybuz-reality-integrity-publication-policy.test.mjs
