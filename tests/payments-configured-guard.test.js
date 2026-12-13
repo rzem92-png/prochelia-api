@@ -58,7 +58,10 @@ test("legacy finance, commercial and recruitment routes fail closed until tenant
   for (const [method, path] of cases) {
     const response = await worker.fetch(new Request(`https://belybuz.test${path}`, {
       method,
-      headers: method === "POST" ? { "content-type": "application/json" } : {},
+      headers: {
+        "x-belybuz-organization-id": "org-test-a",
+        ...(method === "POST" ? { "content-type": "application/json" } : {})
+      },
       body: method === "POST" ? "{}" : undefined
     }), {});
     assert.equal(response.status, 503, `${method} ${path} must fail closed; got ${response.status}`);
