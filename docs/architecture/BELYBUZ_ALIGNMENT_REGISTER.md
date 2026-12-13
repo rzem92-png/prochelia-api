@@ -1,0 +1,138 @@
+# BELYBUZ — registre central d'alignement technique et de livraison
+
+Date de l'audit : 13 décembre 2026  
+Statut global : **ALIGNEMENT EN COURS — NO-GO Production**  
+Périmètre exclusif : API `rzem92-png/prochelia-api` et frontend `rzem92-png/-prochelia`.  
+BELYBUZ est l'évolution de PROCHÉLIA. BUSY.N et NEXORA sont hors périmètre et ne doivent jamais être mélangés à ces dépôts, environnements, bases ou pipelines.
+
+## 1. Références de base vérifiées
+
+| Élément | Référence vérifiée | Règle |
+|---|---|---|
+| API `main` | `44ec4433872be809174601416d86fd2a566f5270` | Référence de production actuellement publiée, pas une preuve de readiness |
+| Frontend `main` | `c38e97481424f5a3fabc2d72ee18fcace6e85d2b` | Référence historique publiée |
+| API candidate adaptive ecosystem | PR #957, SHA `74c6cb3e8b3bfe6839803d7c84749583b9cf6b1e` | 22 commits ahead de main, 0 behind ; contrat et durcissement V7 |
+| API PR #958–#962 | branches empilées au-dessus de #957 | Ne pas intégrer isolément ; revalider la pile complète et les SHA exacts |
+| Frontend prototype immersif | `belybuz/live-studio-immersive-prototype-20261212` | 179 commits ahead de main, 0 behind |
+| Frontend candidate studio adaptatif | PR #158, SHA `60e6ce442a6b75423618f782f8fc3535355feb5a` | 220 commits ahead de main, 0 behind ; basée sur le prototype immersif, pas directement sur main |
+| Frontend correction HTML | PR #159, SHA `25ae130973713963fe0619a3751cf057f6f33028` | 1 commit ahead et 58 behind ; ne pas fusionner telle quelle |
+
+Les nombres ahead/behind décrivent l'historique Git, pas la maturité fonctionnelle. Une branche longue n'est pas une branche validée pour la production.
+
+## 2. Contrats API ↔ frontend
+
+Le BFF Pages du candidat frontend `functions/api/[[path]].js` :
+- n'autorise que des routes explicitement inscrites et des méthodes déterminées ;
+- route les missions en lecture seule (`GET` liste/détail) ;
+- autorise `POST /api/organizations`, mais cette route doit conserver la validation d'identité et d'appartenance côté serveur ;
+- ne déclare pas de route de création de mission, de paiement, de remboursement, de versement ou de publication ;
+- exige le Service Binding `PROCHELIA_API` pour l'API générale et `NEXUS_SUPRA` pour le Worker NEXUS ; aucune bascule réseau globale ne doit contourner ces bindings ;
+- n'autorise que les origines API de production et Preview explicitement listées ; les domaines personnalisés doivent être configurés explicitement.
+
+Le Studio adaptatif du frontend est un prototype local : les profils, modules et scénarios de revenus sont calculés dans le navigateur et indiqués comme non enregistrés. Ce n'est ni un espace persistant ni un parcours de vente, de réservation ou de paiement intégré.
+
+**Contrat d'intégration obligatoire :** aucune action d'interface ne doit être présentée comme enregistrée, commandée, publiée, payée ou rémunérée tant qu'un endpoint authentifié, autorisé, persistant et testé ne confirme pas l'opération. Les fonctions absentes restent désactivées ou explicitement en mode démonstration.
+
+## 3. Alignement des migrations D1 — blocage P0
+
+Inventaires de dépôts comparés :
+- `migrations/` sur API main : 6 fichiers historiques (deux fichiers numérotés 0005).
+- `migrations-preview-canonical/` sur API main : 23 migrations, de `0000` à `0022`.
+- branche `belybuz/canonical-d1-mission-runtime-20261211` / PR #923 : 28 migrations, de `0000` à `0027`, avec cinq migrations supplémentaires (adhésions organisationnelles, Cyber Shield, seed du complément métier, schéma runtime paiement, durcissement du ledger).
+- PR #923 est empilée sur une autre branche et représente une évolution de 262 commits par rapport à API main : ne pas fusionner toute cette branche comme simple mise à jour de schéma.
+- La workflow Preview sur main vérifie explicitement une chaîne de 23 fichiers et épingle une révision ; elle n'applique donc pas automatiquement les cinq migrations supplémentaires.
+- `wrangler.jsonc` API main pointe sur la D1 Production mais ne définit pas de `migrations_dir` explicite.
+- L'inventaire D1 Production lu en lecture seule a montré 37 tables, sans `organizations`, `organization_memberships` ni `organization_resource_links`. La table `missions` n'a pas de colonne `organization_id`.
+
+**Règles de migration :**
+1. Ne jamais appliquer la chaîne Preview complète à Production par supposition.
+2. Construire une chaîne de compatibilité Production versionnée, additive et idempotente, basée sur le schéma historique exact.
+3. Ne jamais attribuer les anciennes missions, clients, intervenants ou écritures comptables à une organisation par heuristique.
+4. Mettre les données sans ownership vérifié en quarantaine logique et garder les lectures/écritures sensibles fail-closed.
+5. Tester sur une copie isolée exacte du schéma, puis Preview, puis restauration isolée ; vérifier intégrité SQLite, clés étrangères, registre des migrations, répétition et rollback.
+6. Toute opération distante reste manuelle, revue et explicitement approuvée ; aucune migration Production n'est autorisée par ce registre.
+
+## 4. Authentification, organisations et autorisations
+
+La session canonique doit être résolue côté Worker depuis le cookie HttpOnly et la session persistée. Les rôles globaux historiques ne remplacent pas une appartenance active à une organisation et à une ressource.
+
+Avant tout accès métier :
+- résoudre l'acteur et son rôle côté serveur ;
+- résoudre l'organisation active depuis une adhésion valide ;
+- vérifier le lien actif entre organisation et ressource ;
+- vérifier la permission de l'action et l'état métier ;
+- ne jamais faire confiance aux identifiants d'organisation, de rôle, d'acteur ou d'approbation fournis par le navigateur ;
+- refuser par défaut et ne pas révéler l'existence des ressources d'un autre tenant.
+
+Tests obligatoires : tenant A contre tenant B, membre révoqué, organisation suspendue, ressource non liée, identifiant forgé, session expirée, rôle insuffisant, concurrence et rejeu.
+
+## 5. Parcours transactionnels — état de livraison
+
+Le cycle métier complet reste à démontrer par tests runtime persistants :
+1. demande et qualification ;
+2. rapprochement client / prestataire et vérification de capacité ;
+3. devis, prix et conditions calculés côté serveur ;
+4. acceptation explicite et horodatée ;
+5. réservation et confirmation atomiques ;
+6. préparation, réalisation et preuves de service ;
+7. clôture et validation des parties ;
+8. paiement PSP, commission et ledger idempotent ;
+9. versement séparé et autorisé ;
+10. réclamation, contestation, remboursement et rapprochement ;
+11. historique, notifications, support et audit.
+
+Les helpers V7, validateurs de transitions en mémoire, tests SQL simulés et gardes 503 prouvent des refus et des invariants ciblés ; ils ne prouvent pas le cycle transactionnel persistant. Tant que les tests runtime complets ne passent pas, les écritures de mission et les paiements restent fermés.
+
+## 6. Paiements et finance
+
+- Aucun paiement réel ni versement Production.
+- `paymentsConfigured()` reste désactivé tant que le PSP et les contrôles ne sont pas validés.
+- Stripe Sandbox doit couvrir paiement, webhook signé, rejeu, doublon, échec, annulation, remboursement, litige, rapprochement et ledger.
+- Chaque opération financière requiert une approbation indépendante fraîche et liée à l'acteur, au tenant, au montant, à la devise et à l'intention.
+- Une autorisation de recevoir des fonds ne vaut pas autorisation de verser des fonds.
+- Une demande de remboursement ne doit jamais être déclarée résolue par un booléen envoyé par le client ou par l'agent IA.
+
+## 7. NEXUS SUPRA, ÉLÉNA et gouvernance
+
+NEXUS SUPRA est un moteur d'assistance gouverné, non une autorité juridique ou financière autonome. Il doit séparer modèle, politique, registre fermé d'outils, approbation humaine, exécution, vérification d'effet, journal append-only et compensation.
+
+- Toutes les actions Finance requièrent une approbation humaine indépendante.
+- ÉLÉNA / Trust peut assister la modération, les signalements et la qualité ; ses contrats ne prouvent pas une modération active ou une vérification d'âge infaillible.
+- Aucun agent ne peut publier, bannir, payer, rembourser, virer, changer des permissions ou supprimer des preuves sans permission explicite, vérification et approbation requises.
+- Les décisions sensibles doivent prévoir recours, revue humaine, traçabilité et minimisation des données.
+
+## 8. CI et preuves observées sur les SHA consultés
+
+| Référence | Preuve observée | Limite |
+|---|---|---|
+| API PR #957 | V7 security et Worker build SUCCESS | Contrat adaptatif ; pas de déploiement |
+| API PR #959 | Migration validation, migration SQL, tests agents/vidéo, V7 et Worker build SUCCESS | Tests unitaires/build ; pas d'intégration transactionnelle complète |
+| API PR #960 | V7, agents/vidéo et Worker build SUCCESS | Le garde économique n'active aucun paiement |
+| API PR #961 | V7, agents/vidéo et Worker build SUCCESS | Spécification immersive, pas un service de diffusion opérationnel |
+| API PR #962 | V7, agents/vidéo et Worker build SUCCESS | Contrats Trust ; pas une modération de production |
+| API PR #963 | V7 security SUCCESS | Correction workflow backup ; aucun backup exécuté |
+| API PR #964 | Migration SQL et V7 SUCCESS | E2E Pages Preview non dispatché |
+| API PR #965 | V7 security et Worker build SUCCESS | Pas de déploiement |
+| Frontend PR #158 | Pages build, structural smoke et exact-head SUCCESS | Build/structure ; prototype local, pas d'intégration métier persistante |
+
+Un statut CI SUCCESS n'est pas une preuve de disponibilité, de migration distante, de sauvegarde restaurée, de paiement réel ou de conformité réglementaire.
+
+## 9. Ordre unique de convergence
+
+1. Geler les contrats et la source canonique d'authentification/tenant.
+2. Réconcilier la chaîne de migrations Production sans backfill deviné.
+3. Tester le schéma et les autorisations sur D1 isolée puis Preview.
+4. Finir les endpoints persistants du cycle de mission avec idempotence, concurrence, rollback et audit.
+5. Aligner le BFF Pages et l'interface sur les seuls endpoints réellement disponibles.
+6. Remplacer les simulations locales par des parcours explicitement étiquetés ou des intégrations persistantes prouvées.
+7. Terminer les tests transactionnels multi-tenant et les parcours support.
+8. Valider Stripe Sandbox de bout en bout, sans activer Live.
+9. Exécuter sauvegarde chiffrée, restauration isolée et vérification d'intégrité.
+10. Effectuer revue sécurité, confidentialité, conformité et capacité.
+11. Préparer une release candidate et un plan de rollback ; revue humaine formelle avant tout changement Production.
+
+## 10. Interdictions de sécurité
+
+Ce registre n'autorise ni merge, ni déploiement, ni migration distante, ni changement de secret, ni activation PSP Live, ni paiement/versement/remboursement réel, ni modification/suppression de données Production. Le NO-GO Production reste en vigueur jusqu'à la clôture vérifiée de chaque gate et approbation humaine explicite.
+
+**Définition de terminé :** chaque parcours annoncé est relié à un endpoint réel et autorisé ; chaque mutation est persistée, idempotente et auditée ; les accès croisés échouent ; les tests E2E passent sur les environnements isolés ; la sauvegarde se restaure ; les contrôles financiers et humains sont démontrés ; le déploiement Production est documenté, réversible et formellement autorisé.
