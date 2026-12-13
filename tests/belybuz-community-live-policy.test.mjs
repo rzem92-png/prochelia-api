@@ -9,7 +9,7 @@ const base = {
   age_policy: "ALL_AGES", admission_rules: ["CODE_OF_CONDUCT", "ACCOUNT_SAFETY"]
 };
 test("community focus labels do not assert participant identity", () => {
-  for (const focus of COMMUNITY_FOCI) assert.equal(validateLiveCommunityConfig({ ...base, community_focus: focus }).ok, true);
+  for (const focus of COMMUNITY_FOCI) { const audience_mode = focus === "OPEN_ALL" ? "OPEN" : "COMMUNITY_OPT_IN"; assert.equal(validateLiveCommunityConfig({ ...base, community_focus: focus, audience_mode }).ok, true); }
 });
 test("valid opt-in LIVE admits by voluntary choice without storing identity", () => {
   const result = evaluateLiveAdmission(base, { communityOptIn: true });
