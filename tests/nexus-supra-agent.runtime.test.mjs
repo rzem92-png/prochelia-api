@@ -491,5 +491,69 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     expect(publicStatus.status).toBe(200);
     expect((await publicStatus.json()).agent).not.toHaveProperty("queuedSpecialistJobs");
   });
+  it("persists specialist queue success after the queued handler completes", async () => {
+    const queueId = "nexus-specialist-" + "c".repeat(64);
+    const id = env.NexusSupra.idFromName("org-runtime-queue-success");
+    const stub = env.NexusSupra.get(id);
+    const saved = await runInDurableObject(stub, async (instance) => {
+      instance.invokeSpecialist = async () => new Response(JSON.stringify({
+        ok: true, report: { summary: "Specialist review completed" }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+      await instance.runQueuedSpecialist({
+        queue_type: "NEXUS_SPECIALIST",
+        task_id: "runtime-success-task",
+        objective: "Review operational continuity and identify evidence gaps",
+        domains: ["OPERATIONS"],
+        risk: "LOW",
+        agent_id: "operations",
+        queue_id: queueId
+      }, { id: queueId });
+      return instance.state.queuedSpecialistJobs[queueId];
+    });
+    expect(saved.status).toBe("SUCCEEDED");
+    expect(saved.task_id).toBe("runtime-success-task");
+    expect(saved.agent_id).toBe("operations");
+    expect(saved.last_error).toBeNull();
+  });
+
+  it("retries transient specialist queue failures and marks permanent failures", async () => {
+    const retryQueueId = "nexus-specialist-" + "d".repeat(64);
+    const failureQueueId = "nexus-specialist-" + "e".repeat(64);
+    const id = env.NexusSupra.idFromName("org-runtime-queue-retry");
+    const stub = env.NexusSupra.get(id);
+    const result = await runInDurableObject(stub, async (instance) => {
+      instance.invokeSpecialist = async () => new Response(JSON.stringify({
+        ok: false, error: "AI_TEMPORARILY_UNAVAILABLE"
+      }), { status: 503, headers: { "content-type": "application/json" } });
+      let retryError = null;
+      try {
+        await instance.runQueuedSpecialist({
+          queue_type: "NEXUS_SPECIALIST", task_id: "runtime-retry-task",
+          objective: "Review operational continuity and identify evidence gaps",
+          domains: ["OPERATIONS"], risk: "LOW", agent_id: "operations",
+          queue_id: retryQueueId
+        }, { id: retryQueueId });
+      } catch (error) {
+        retryError = error;
+      }
+      const retryStatus = instance.state.queuedSpecialistJobs[retryQueueId]?.status;
+
+      instance.invokeSpecialist = async () => new Response(JSON.stringify({
+        ok: false, error: "SPECIALIST_INPUT_REJECTED"
+      }), { status: 400, headers: { "content-type": "application/json" } });
+      await instance.runQueuedSpecialist({
+        queue_type: "NEXUS_SPECIALIST", task_id: "runtime-failed-task",
+        objective: "Review operational continuity and identify evidence gaps",
+        domains: ["OPERATIONS"], risk: "LOW", agent_id: "operations",
+        queue_id: failureQueueId
+      }, { id: failureQueueId });
+      return { retryMessage: retryError?.message, retryStatus,
+        failureStatus: instance.state.queuedSpecialistJobs[failureQueueId]?.status };
+    });
+    expect(result.retryMessage).toBe(`NEXUS_SPECIALIST_RETRY:${retryQueueId}`);
+    expect(result.retryStatus).toBe("RETRYING");
+    expect(result.failureStatus).toBe("FAILED");
+  });
+
 
 });
