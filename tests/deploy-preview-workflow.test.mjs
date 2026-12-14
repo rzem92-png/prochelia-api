@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const nexusWorkflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
+const nexusConfig = JSON.parse(await readFile(new URL("../wrangler.nexus-preview.jsonc", import.meta.url), "utf8"));
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -69,4 +71,26 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+
+test("NEXUS Preview uses its dedicated EU Lab D1/R2 and the canonical tenant migration chain", () => {
+  assert.equal(nexusConfig.name, "belybuz-nexus-supra-preview");
+  assert.equal(nexusConfig.vars.APP_ENV, "preview");
+  assert.equal(nexusConfig.d1_databases.length, 1);
+  assert.equal(nexusConfig.d1_databases[0].database_name, "belybuz-nexus-supra-lab-eu");
+  assert.equal(nexusConfig.d1_databases[0].database_id, "55057609-8c35-4d11-a350-49faf24266a0");
+  assert.equal(nexusConfig.d1_databases[0].migrations_dir, "migrations-preview-canonical");
+  assert.notEqual(nexusConfig.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
+  assert.notEqual(nexusConfig.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+  assert.equal(nexusConfig.r2_buckets.length, 1);
+  assert.equal(nexusConfig.r2_buckets[0].binding, "LAB_BUCKET");
+  assert.equal(nexusConfig.r2_buckets[0].bucket_name, "belybuz-nexus-supra-lab-eu");
+  assert.equal(nexusConfig.r2_buckets[0].jurisdiction, "eu");
+  assert.match(nexusWorkflow, /DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY/);
+  assert.match(nexusWorkflow, /55057609-8c35-4d11-a350-49faf24266a0/);
+  assert.match(nexusWorkflow, /belybuz-nexus-supra-lab-eu/);
+  assert.match(nexusWorkflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
+  assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
 });
