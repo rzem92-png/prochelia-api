@@ -22,7 +22,7 @@ test("rollout candidate parent is the reviewed PR base and the changed-file allo
     "tests/belybuz-preview-tenant-rollout.test.mjs",
     "tests/deploy-preview-workflow.test.mjs"
   ];
-  const expectedLine = "expected=\"$(printf '%s\\\\n' " + expectedPaths.map(p => "'" + p + "'").join(" ") + ")\"";
+  const expectedLine = "expected=\"$(printf '%s\\n' " + expectedPaths.map(p => "'" + p + "'").join(" ") + ")\"";
   assert.ok(workflow.includes(expectedLine), "rollout must compare exactly the six files in the reviewed PR diff");
 });
 
