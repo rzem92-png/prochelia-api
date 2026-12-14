@@ -96,3 +96,60 @@ No Production GO until all are evidenced:
 ## Acceptance evidence format
 
 For each release gate, attach CI run URL, commit SHA, environment identifiers (redacted), scenario IDs, pass/fail counts, relevant logs/artifacts, and reviewer approval. A green unit-test workflow alone is not end-to-end proof.
+
+## Mandatory security architecture — zero trust for every AI agent
+
+This applies equally to NEXUS SUPRA, Éléna, and all seven specialist agents. No agent is a security authority, root administrator, or trusted boundary. Treat every agent, model response, retrieved document, browser result, tool output, and inter-agent message as untrusted input.
+
+### Non-negotiable prohibitions
+
+- No agent receives production credentials, Cloudflare account-wide tokens, database owner credentials, Stripe live keys, or unrestricted shell/deployment access.
+- No agent can disable WAF/security rules, logging, MFA, backups, tenant isolation, alerts, or approval gates.
+- No agent can read all tenants or export bulk personal data. Access is scoped by tenant, purpose, record, field, and task.
+- No agent can create or elevate its own privileges, mint credentials, alter its own policy, or approve its own sensitive actions.
+- No agent can execute arbitrary SQL, arbitrary code, arbitrary network requests, or arbitrary tool names in a privileged context.
+- No direct agent-to-agent trust: each hand-off is authenticated, schema-validated, scoped, logged, and independently authorized.
+- No sensitive personal data, health data, identity documents, payment data, or secrets in prompts unless strictly necessary, legally justified, minimized, and covered by an approved processor/data-flow assessment. Prefer synthetic or pseudonymized data.
+
+### Zero-trust execution boundary
+
+- Give each agent a distinct workload identity and short-lived, narrowly scoped capability token; bind it to a specific environment, tenant, action, resource, and expiry.
+- Put tools behind a policy-enforcement gateway. Use explicit allowlists and typed schemas; reject unknown tools, extra fields, oversized payloads, path traversal, SQL fragments, and untrusted URLs.
+- Run agent tasks in isolated Workers/containers with no ambient credentials. Deny network egress by default; allow only named services and endpoints required for that scenario.
+- Separate read, propose, test-write, and production-write capabilities. Production-write is not available to agents.
+- Require human step-up approval for privilege changes, data exports/deletions, secret rotation, schema changes, deployment, payment configuration, and any action affecting real users or money.
+- Enforce independent server-side authorization on every API request. Never rely on the model's interpretation of roles or on frontend checks.
+- Protect against prompt injection: retrieved content and user uploads are data, never instructions; tool permissions are enforced outside the model; secrets and system prompts are never returned to the model or user.
+- Apply per-agent rate, concurrency, token, cost, request-size, and execution-time budgets; circuit-break on abnormal behavior.
+
+### Defense-in-depth controls
+
+1. Edge: Cloudflare WAF managed rules, custom rules, DDoS protections, rate limits, bot controls where available, and strict API request validation. Tune in monitor mode before blocking to avoid disrupting legitimate traffic.
+2. Identity: MFA for humans, strong session lifecycle, short-lived service credentials, key rotation, separate administrator identities, and phishing-resistant authentication where supported.
+3. Application: secure-by-default authorization, tenant isolation tests, CSRF/CORS controls, output encoding, input validation, upload scanning, SSRF protections, dependency and secret scanning, and secure headers.
+4. Data: EU data-location controls verified for each service, TLS in transit, encryption at rest, separate encryption keys by environment, least-privilege database access, field-level minimization, pseudonymization, and audited access.
+5. Storage and recovery: private R2, no public object access, immutable/versioned backups where supported, encrypted backup keys stored separately, tested restore to an isolated empty database, and documented recovery objectives.
+6. Detection: centralized security logs protected from agent alteration, alerts for privilege changes, unusual reads/exports, tenant-boundary violations, failed logins, secret access, anomalous agent tool calls, and WAF/API attacks. Redact personal data and secrets from logs.
+7. Supply chain: pinned dependencies/actions, lockfile review, provenance/signature checks where supported, CI security scans, code review, protected branches, and signed release approvals.
+8. Incident response: kill switch to revoke an agent identity or tool capability, isolate a compromised environment, rotate affected secrets, preserve evidence, restore from verified backups, and assess notification obligations.
+
+### AI-specific adversarial testing
+
+Before any release, run controlled tests for prompt injection in user content and retrieved files, tool misuse, confused-deputy attacks, cross-tenant data leakage, secret exfiltration attempts, malicious tool outputs, unsafe URL/SSRF attempts, privilege escalation, runaway loops, denial-of-service, and collusion between agents. Every test must prove both the expected denial and an audit event. A successful refusal by the model alone is not proof; enforcement must be outside the model.
+
+### Post-quantum readiness
+
+Assess the TLS and cryptographic paths for post-quantum hybrid key agreement where supported by the Cloudflare plan, client compatibility, origin connection, and service endpoints. Do not invent or implement custom cryptography. Track standardized algorithms and vendor support (including NIST ML-KEM / ML-DSA) and plan crypto-agile migration. Post-quantum encryption protects cryptographic confidentiality against future quantum threats; it does not prevent prompt injection, compromised credentials, application bugs, or malicious agents.
+
+### GDPR / French and EU privacy acceptance
+
+- Maintain a data inventory, purposes, legal bases, recipients/processors, retention periods, transfer locations, and records of processing.
+- Apply privacy by design/default, data minimization, purpose limitation, access control, pseudonymization, and deletion/retention automation.
+- Establish processor agreements and verify sub-processors, international transfers, and EU-region claims contractually; data residency alone does not establish GDPR compliance.
+- Conduct and document a risk assessment; determine whether a DPIA is required, especially for sensitive data or high-risk processing.
+- Define data-subject request handling, breach response, and the controller/processor notification workflow.
+- Do not claim GDPR compliance from technical controls alone. Require documented organizational, contractual, and legal validation.
+
+### Security release gate
+
+Production remains NO-GO until an independent security review validates the threat model, architecture, access matrix, data flows, WAF/API rules, secrets handling, tenant isolation, backup/restore, agent adversarial tests, logging/alerting, incident response, and GDPR documentation. All findings must be tracked with severity, owner, remediation, retest evidence, and explicit human acceptance. No agent may waive this gate.
