@@ -86,6 +86,7 @@ test("demo tenant provisioning passes the global tenant guard only on its authen
   assert.match(apiSource, /tenantBusinessExact = new Set\([\s\S]*?'\/api\/demo\/clients',[\s\S]*?'\/api\/demo\/intervenants'/);
   assert.match(apiSource, /tenantScopedDemoProvision =\s*preflightMethod === 'POST'[\s\S]*?preflightPath === '\/api\/demo\/clients'[\s\S]*?preflightPath === '\/api\/demo\/intervenants'/);
   assert.match(apiSource, /!tenantScopedDemoProvision/);
+  assert.match(apiSource, /requiresTenantContext &&\\s*!tenantScopedDemoProvision/);
   assert.match(belybuzWorkflow, /organization-directory\.json/);
   assert.match(belybuzWorkflow, /belybuz-demo-org-primary-v1/);
   assert.match(belybuzWorkflow, /belybuz-demo-org-secondary-v1/);
