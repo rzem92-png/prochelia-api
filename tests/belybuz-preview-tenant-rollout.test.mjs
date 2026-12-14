@@ -9,7 +9,7 @@ const reviewedBase = "c909a5d9ef6519f7122b27f12c86657e144f11fe";
 test("guarded Preview tenant rollout uses one consistent candidate branch gate", () => {
   assert.match(workflow, new RegExp("github\\.ref == 'refs/heads/" + candidateBranch.replaceAll("/", "\\/") + "'"));
   assert.match(workflow, new RegExp('test "\\$GITHUB_REF" = "refs/heads/' + candidateBranch.replaceAll("/", "\\/") + '"'));
-  assert.doesNotMatch(workflow, /test "\\$GITHUB_REF" = "refs\\/heads\\/belybuz\\/tenant-nullable-schema-20261213"/);
+  assert.doesNotMatch(workflow, /test "\$GITHUB_REF" = "refs\/heads\/belybuz\/tenant-nullable-schema-20261213"/);
 });
 
 test("rollout candidate parent is the reviewed PR base and the changed-file allowlist is exact", () => {
@@ -28,10 +28,10 @@ test("rollout candidate parent is the reviewed PR base and the changed-file allo
 
 test("EU R2 buckets must already exist in the EU jurisdiction; rollout must not create them", () => {
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
-  assert.match(workflow, /result\\.jurisdiction == "eu"/);
+  assert.match(workflow, /result\.jurisdiction == "eu"/);
   assert.match(workflow, /R2_BUCKET: belybuz-preview-d1-backups-eu/);
   assert.match(workflow, /R2_WORKER_BUCKET: belybuz-preview-worker-backups-eu/);
-  assert.doesNotMatch(workflow, /-X POST[^\\n]*\\/r2\\/buckets/);
+  assert.doesNotMatch(workflow, /-X POST[^\n]*\/r2\/buckets/);
 });
 
 test("backup round-trip and local restore must pass before any remote migration or deploy", () => {
@@ -46,6 +46,6 @@ test("backup round-trip and local restore must pass before any remote migration 
   assert.ok(migrate > decrypt && deploy > migrate);
   assert.match(workflow, /PRAGMA integrity_check/);
   assert.match(workflow, /PRAGMA foreign_key_check/);
-  assert.match(workflow, /cmp "\$RUNNER_TEMP\\/belybuz-preview\\/preview\\.sql\\.gpg"/);
-  assert.match(workflow, /roundtrip\\.sql/);
+  assert.ok(workflow.includes('cmp "$RUNNER_TEMP/belybuz-preview/preview.sql.gpg"'));
+  assert.ok(workflow.includes("roundtrip.sql"));
 });
