@@ -368,9 +368,50 @@ jobs:
           echo "::add-mask::$client_password"
           trap 'npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null 2>&1 || true' EXIT
           printf '%s' "$bootstrap_token" | npx --yes wrangler@4 secret put BOOTSTRAP_TOKEN --config wrangler.preview.generated.json
+
+          # A secret upload creates a Worker version asynchronously. Confirm the
+          # deployed Preview Worker and D1 binding are serving requests before bootstrap.
+          health_ready=false
+          for attempt in {1..10}; do
+            health_status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-health.json" --write-out '%{http_code}' "$api/api/health" || true)"
+            if [ "$health_status" = "200" ] && jq -e '.ok == true and .database == true' "$RUNNER_TEMP/preview-health.json" >/dev/null 2>&1; then
+              health_ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$health_ready" = true || {
+            echo "::error::Preview Worker/D1 health check did not become ready after the secret upload."
+            exit 1
+          }
+
+          curl --fail --silent --show-error "$api/api/auth/status" > "$RUNNER_TEMP/preview-auth-status.json"
+          jq -e '.ok == true and .bootstrap_required == true' "$RUNNER_TEMP/preview-auth-status.json" >/dev/null || {
+            echo "::error::Preview already has an initial user or bootstrap is not required; refusing to create a duplicate manager."
+            exit 1
+          }
+
           manager_body="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,first_name:"Gérante",last_name:"Démo",password:$password}')"
-          curl --fail --silent --show-error -X POST "$api/api/auth/bootstrap" -H "Authorization: Bearer $bootstrap_token" -H 'Content-Type: application/json' --data "$manager_body" > "$RUNNER_TEMP/manager-bootstrap.json"
-          jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null
+          bootstrap_created=false
+          for attempt in {1..10}; do
+            bootstrap_status="$(curl --silent --show-error --output "$RUNNER_TEMP/manager-bootstrap.json" --write-out '%{http_code}' -X POST "$api/api/auth/bootstrap" -H "Authorization: Bearer $bootstrap_token" -H 'Content-Type: application/json' --data "$manager_body" || true)"
+            if [ "$bootstrap_status" = "201" ] && jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null 2>&1; then
+              bootstrap_created=true
+              break
+            fi
+            bootstrap_error="$(jq -r '.error // (if .database == false then "DATABASE_UNAVAILABLE" else "UNKNOWN" end)' "$RUNNER_TEMP/manager-bootstrap.json" 2>/dev/null || echo UNKNOWN)"
+            if [ "$bootstrap_status" = "503" ] && [ "$bootstrap_error" = "BOOTSTRAP_NOT_CONFIGURED" ]; then
+              echo "Preview has not exposed BOOTSTRAP_TOKEN yet; retrying safely (attempt $attempt/10)."
+              sleep 3
+              continue
+            fi
+            echo "::error::Preview manager bootstrap failed (HTTP $bootstrap_status; reason $bootstrap_error)."
+            exit 1
+          done
+          test "$bootstrap_created" = true || {
+            echo "::error::BOOTSTRAP_TOKEN was not available after bounded retries; no manager account is declared created."
+            exit 1
+          }
           npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null
           manager_login="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,password:$password}')"
           curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$manager_login" -c "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/manager-login.json"
