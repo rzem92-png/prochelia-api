@@ -27,10 +27,10 @@ async function seedMember({ userId, organizationId }) {
     "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))"
   ).bind(`session-${userId}`, userId, await hashToken(token)).run();
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO organizations (id, display_name, created_by_user_id, status) VALUES (?, ?, ?, 'active')"
-  ).bind(organizationId, organizationId, userId).run();
+    "INSERT OR IGNORE INTO organizations (id, slug, name, country_code, status, created_by_user_id, creation_key) VALUES (?, ?, ?, 'FR', 'ACTIVE', ?, ?)"
+  ).bind(organizationId, organizationId, organizationId, userId, `creation-${userId}`).run();
   await env.DB.prepare(
-    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')"
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'ACTIVE')"
   ).bind(`membership-${organizationId}-${userId}`, organizationId, userId).run();
   return token;
 }
@@ -73,12 +73,17 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
       expires_at TEXT NOT NULL
     )`).run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organizations (
-      id TEXT PRIMARY KEY, display_name TEXT NOT NULL, created_by_user_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active'
+      id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      legal_name TEXT, country_code TEXT NOT NULL DEFAULT 'FR',
+      status TEXT NOT NULL DEFAULT 'ACTIVE', created_by_user_id TEXT NOT NULL,
+      creation_key TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(created_by_user_id, creation_key)
     )`).run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_memberships (
-      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
-      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(organization_id, user_id)
     )`).run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY)").run();
