@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   preview-tenant-rollout:
-    if: ${{ github.ref == 'refs/heads/belybuz/tenant-nullable-schema-20261213' && inputs.confirm_operation == 'BELYBUZ_PREVIEW_TENANT_ROLLOUT' }}
+    if: ${{ github.ref == 'refs/heads/belybuz/fix-preview-rollout-pin-20261214' && inputs.confirm_operation == 'BELYBUZ_PREVIEW_TENANT_ROLLOUT' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
