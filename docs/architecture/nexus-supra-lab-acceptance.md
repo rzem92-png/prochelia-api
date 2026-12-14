@@ -9,15 +9,14 @@ Create an isolated BELYBUZ laboratory in which the executive coordinator NEXUS S
 ## Runtime topology
 
 - NEXUS SUPRA: executive coordinator; prioritizes work, reconciles specialist findings, records decisions, and routes approval requests.
-- Éléna: quality and innovation lead; converts product goals and incidents into reproducible scenarios, coordinates specialists, and verifies evidence.
-- Seven specialist roles:
-  1. Product quality and end-to-end acceptance.
-  2. Security, identity, abuse and tenant isolation.
-  3. Client journeys, accessibility and UX.
-  4. Intervenant operations, scheduling and mission lifecycle.
-  5. Payments, commissions, refunds and accounting ledger.
-  6. Live, gifts, creator tools and feature innovation.
-  7. Legal/compliance, privacy, retention and operational risk.
+- Éléna: one of the seven agents alongside NEXUS SUPRA; quality and innovation lead. She converts product goals and incidents into reproducible scenarios, coordinates the other specialists, and verifies evidence.
+- Six other specialist agents:
+  1. Security, identity, abuse and tenant isolation.
+  2. Client journeys, accessibility and UX.
+  3. Intervenant operations, scheduling and mission lifecycle.
+  4. Payments, commissions, refunds and accounting ledger.
+  5. Live, gifts, creator tools and feature innovation.
+  6. Legal/compliance, privacy, retention and operational risk.
 - Durable agent identities/state, queues and schedules handle recurring work. Durable Workflows handle multi-step test campaigns, retries, evidence capture, and human approval gates. Agents are event-driven durable entities, not permanently running processes.
 
 ## Environment isolation
