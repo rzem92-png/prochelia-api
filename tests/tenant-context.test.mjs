@@ -491,7 +491,8 @@ test("Preview demo client provisioning creates a tenant-bound client atomically"
     headers: {
       cookie: "prochelia_session=demo-session-token",
       "content-type": "application/json",
-      "idempotency-key": "demo-client-001"
+      "idempotency-key": "demo-client-001",
+      "x-belybuz-organization-id": "demo-org-a"
     },
     body: JSON.stringify({
       email: "client.belybuz@example.invalid",
