@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const nexusWorkflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const nexusConfig = await readFile(new URL("../wrangler.nexus-preview.jsonc", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -115,4 +116,12 @@ test("NEXUS deployment refuses missing scoped credentials and never runs D1 SQL 
   assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
   assert.match(nexusWorkflow, /APP_ENV.*preview/);
   assert.match(nexusWorkflow, /belybuz-preview-backups-eu/);
+});
+
+
+test("NEXUS Preview allowlists the verified stable Pages branch alias", () => {
+  const origin = "https://belybuz-nexus-durable-queue.prochelia.pages.dev";
+  assert.ok(nexusConfig.includes(origin));
+  assert.ok(nexusWorkflow.includes(origin));
+  assert.ok(!nexusConfig.includes("https://belybuz-nexus-ui-specialist.prochelia.pages.dev"));
 });
