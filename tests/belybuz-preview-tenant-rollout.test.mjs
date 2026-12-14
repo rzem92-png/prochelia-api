@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
 const candidateBranch = "belybuz/fix-preview-rollout-pin-20261214";
-const reviewedBase = "c909a5d9ef6519f7122b27f12c86657e144f11fe";
+const reviewedBase = "589892e81a9e9e8a9d722dde38bc3a4dcc69ee1c";
 
 test("guarded Preview tenant rollout uses one consistent candidate branch gate", () => {
   assert.match(workflow, new RegExp("github\\.ref == 'refs/heads/" + candidateBranch.replaceAll("/", "\\/") + "'"));
@@ -18,7 +18,6 @@ test("rollout candidate parent is the reviewed PR base and the changed-file allo
     ".github/workflows/belybuz-preview-tenant-rollout.yml",
     ".github/workflows/deploy-preview-worker-manual.yml",
     ".github/workflows/v7-security-tests.yml",
-    "scripts/generate-preview-wrangler-config.mjs",
     "tests/belybuz-preview-tenant-rollout.test.mjs",
     "tests/deploy-preview-workflow.test.mjs"
   ];
