@@ -491,7 +491,10 @@ test("NEXUS approval endpoints are server-bound, tenant-scoped and require indep
   assert.match(entry, /trustedHeaders\.set\("x-nexus-tenant-id", tenant\.organization_id\)/);
   assert.match(entry, /trustedHeaders\.set\("x-nexus-actor-id", tenant\.user_id\)/);
   assert.match(entry, /trustedHeaders\.set\("x-nexus-membership-role", tenant\.role\)/);
-  assert.match(api, /permissions: Object\.freeze\(\["nexus:execute", "nexus:approve"\]\)/);
+  assert.match(api, /permissionsByRole/);
+  assert.match(api, /OWNER: \["nexus:read", "nexus:execute", "nexus:approve"\]/);
+  assert.match(api, /ADMIN: \["nexus:read", "nexus:execute"\]/);
+  assert.match(api, /NEXUS_APPROVAL_PERMISSION_REQUIRED/);
   assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
   assert.match(service, /APPROVAL_REQUEST_NOT_PENDING/);
   assert.match(service, /UNIQUE|supra_approval_votes/);
