@@ -383,12 +383,42 @@ export class NexusSupraAgent extends Agent {
     if (containsSensitiveInput(payload.objective)) {
       return response({ ok: false, error: "SENSITIVE_INPUT_NOT_ALLOWED" }, 400);
     }
-    const existing = this.state?.specialistReports?.[payload.task_id];
-    if (existing?.reports?.[payload.agent_id]) {
+    const existingReport = this.state?.specialistReports?.[payload.task_id];
+    if (existingReport?.reports?.[payload.agent_id]) {
       return response({ ok: false, error: "SPECIALIST_REPORT_ALREADY_RECORDED" }, 409);
     }
+
+    const risk = payload.risk || "LOW";
     const queueId = `nexus-specialist-${await objectiveDigest(`${payload.task_id}:${payload.agent_id}`)}`;
-    const alreadyQueued = await this.getQueue(queueId);
+    const requestDigest = await objectiveDigest(JSON.stringify({
+      task_id: payload.task_id,
+      agent_id: payload.agent_id,
+      objective: payload.objective,
+      domains: payload.domains,
+      risk
+    }));
+    const existingJob = this.state?.queuedSpecialistJobs?.[queueId];
+    if (existingJob) {
+      if (existingJob.request_digest && existingJob.request_digest !== requestDigest) {
+        return response({ ok: false, error: "QUEUED_TASK_ID_CONFLICT" }, 409);
+      }
+      if (!existingJob.request_digest) {
+        const legacyQueueItem = this.getQueue(existingJob.queue_item_id || queueId);
+        const legacyPayload = legacyQueueItem?.payload || {};
+        const sameLegacyRequest = legacyQueueItem &&
+          legacyPayload.queue_type === "NEXUS_SPECIALIST" &&
+          legacyPayload.task_id === payload.task_id &&
+          legacyPayload.agent_id === payload.agent_id &&
+          legacyPayload.objective === payload.objective &&
+          JSON.stringify(legacyPayload.domains) === JSON.stringify(payload.domains) &&
+          legacyPayload.risk === risk;
+        if (!sameLegacyRequest) return response({ ok: false, error: "QUEUED_TASK_ID_CONFLICT" }, 409);
+      }
+      const existingStatus = existingJob.status === "ENQUEUEING" ? "QUEUED" : (existingJob.status || "QUEUED");
+      return response({ ok: true, status: existingStatus, queue_id: queueId, duplicate: true }, 202);
+    }
+
+    const alreadyQueued = this.getQueue(queueId);
     if (alreadyQueued) {
       const queuedPayload = alreadyQueued.payload || {};
       const sameRequest = queuedPayload.queue_type === "NEXUS_SPECIALIST" &&
@@ -396,33 +426,38 @@ export class NexusSupraAgent extends Agent {
         queuedPayload.agent_id === payload.agent_id &&
         queuedPayload.objective === payload.objective &&
         JSON.stringify(queuedPayload.domains) === JSON.stringify(payload.domains) &&
-        queuedPayload.risk === (payload.risk || "LOW");
+        queuedPayload.risk === risk;
       if (!sameRequest) return response({ ok: false, error: "QUEUED_TASK_ID_CONFLICT" }, 409);
+      const queuedJobs = {
+        ...(this.state?.queuedSpecialistJobs || {}),
+        [queueId]: {
+          task_id: payload.task_id,
+          agent_id: payload.agent_id,
+          request_digest: requestDigest,
+          queue_item_id: alreadyQueued.id,
+          status: "QUEUED",
+          created_at: new Date().toISOString(),
+          last_error: null
+        }
+      };
+      this.setState({ ...this.state, queuedSpecialistJobs: queuedJobs });
       return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: true }, 202);
     }
-    const pendingSpecialists = await this.getQueues("queue_type", "NEXUS_SPECIALIST");
+
+    const pendingSpecialists = this.getQueues("queue_type", "NEXUS_SPECIALIST");
     if (pendingSpecialists.length >= MAX_SPECIALIST_TASKS) {
       return response({ ok: false, error: "SPECIALIST_QUEUE_FULL" }, 429);
     }
-    await this.queue("runQueuedSpecialist", {
-      queue_type: "NEXUS_SPECIALIST",
-      task_id: payload.task_id,
-      objective: payload.objective,
-      domains: payload.domains,
-      risk: payload.risk || "LOW",
-      agent_id: payload.agent_id,
-      queue_id: queueId
-    }, {
-      id: queueId,
-      retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
-    });
+
+    const createdAt = new Date().toISOString();
     const queuedJobs = {
       ...(this.state?.queuedSpecialistJobs || {}),
       [queueId]: {
         task_id: payload.task_id,
         agent_id: payload.agent_id,
-        status: "QUEUED",
-        created_at: new Date().toISOString(),
+        request_digest: requestDigest,
+        status: "ENQUEUEING",
+        created_at: createdAt,
         last_error: null
       }
     };
@@ -432,19 +467,52 @@ export class NexusSupraAgent extends Agent {
         .slice(-100)
     );
     this.setState({ ...this.state, queuedSpecialistJobs: boundedJobs });
-    return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: false }, 202);
+
+    try {
+      const queueItemId = await this.queue("runQueuedSpecialist", {
+        queue_type: "NEXUS_SPECIALIST",
+        task_id: payload.task_id,
+        objective: payload.objective,
+        domains: payload.domains,
+        risk,
+        agent_id: payload.agent_id,
+        queue_id: queueId
+      }, {
+        id: queueId,
+        retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }
+      });
+      const latestJobs = { ...(this.state?.queuedSpecialistJobs || {}) };
+      const latestJob = latestJobs[queueId] || queuedJobs[queueId];
+      const status = latestJob.status === "ENQUEUEING" ? "QUEUED" : latestJob.status;
+      latestJobs[queueId] = { ...latestJob, queue_item_id: queueItemId, status };
+      this.setState({ ...this.state, queuedSpecialistJobs: latestJobs });
+      return response({ ok: true, status, queue_id: queueId, duplicate: false }, 202);
+    } catch {
+      const latestJobs = { ...(this.state?.queuedSpecialistJobs || {}) };
+      const latestJob = latestJobs[queueId] || queuedJobs[queueId];
+      latestJobs[queueId] = {
+        ...latestJob,
+        status: "FAILED",
+        last_error: "QUEUE_ENQUEUE_FAILED",
+        failed_at: new Date().toISOString()
+      };
+      this.setState({ ...this.state, queuedSpecialistJobs: latestJobs });
+      return response({ ok: false, error: "SPECIALIST_QUEUE_UNAVAILABLE" }, 503);
+    }
   }
 
   async readQueuedSpecialistStatus(queueId) {
     const job = this.state?.queuedSpecialistJobs?.[queueId];
     if (!job) return response({ ok: false, error: "QUEUED_SPECIALIST_NOT_FOUND" }, 404);
-    const pending = await this.getQueue(queueId);
+    const pending = this.getQueue(job.queue_item_id || queueId);
     const report = this.state?.specialistReports?.[job.task_id]?.reports?.[job.agent_id] || null;
     let status = job.status;
     if (report) status = "SUCCEEDED";
     else if (status === "RUNNING") status = "RUNNING";
+    else if (status === "RETRYING") status = "RETRYING";
     else if (pending) status = "QUEUED";
-    else if (status === "RETRYING" || status === "QUEUED") status = "REQUIRES_REVIEW";
+    else if (status === "ENQUEUEING") status = "QUEUED";
+    else if (status === "QUEUED") status = "REQUIRES_REVIEW";
     return response({
       ok: true,
       queue_id: queueId,
