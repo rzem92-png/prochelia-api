@@ -121,5 +121,9 @@ test("NEXUS Lab migrations are separately gated and cannot target shared Preview
   assert.match(labMigrationWorkflow, /d1 migrations list belybuz-nexus-supra-lab-eu --remote --config wrangler\.nexus-lab-migrations\.jsonc/);
   assert.match(labMigrationWorkflow, /d1 migrations apply belybuz-nexus-supra-lab-eu --remote --config wrangler\.nexus-lab-migrations\.jsonc --yes/);
   assert.match(labMigrationWorkflow, /organization_memberships/);
+  assert.match(labMigrationWorkflow, /PRAGMA quick_check/);
+  assert.match(labMigrationWorkflow, /PRAGMA foreign_key_check/);
+  assert.match(labMigrationWorkflow, /required_table_count == 4 and \.migration_count > 0/);
+  assert.match(labMigrationWorkflow, /migration evidence refused/);
   assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
 });
