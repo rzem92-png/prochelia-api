@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal, tenantCreateCase, tenantComplaintCreate, tenantCaseList, tenantComplaintList } from "../src/index.js";
+import { directoryList, tenantMissionList, tenantMissionDetail, tenantFinanceDashboard, tenantOperationsDashboard, tenantJournal, tenantCreateCase, tenantComplaintCreate, tenantCaseList, tenantComplaintList, approveOperationalCase } from "../src/index.js";
 import worker from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
@@ -90,7 +90,7 @@ test("directory listing rejects anonymous users and requires organization contex
   assert.equal(reads,0);
 });
 
-function tenantDirectoryDb(membershipRows, businessRows = []) {
+function tenantDirectoryDb(membershipRows, businessRows = [], caseRow = null) {
   const calls = [];
   return {
     calls,
@@ -110,6 +110,11 @@ function tenantDirectoryDb(membershipRows, businessRows = []) {
         async first() {
           calls.push(call);
           if (sql.includes("FROM missions m")) return businessRows[0] || null;
+          if (sql.includes("FROM operational_cases")) {
+            if (!caseRow) return null;
+            if (!sql.includes("tenant_id = ?")) return caseRow;
+            return call.values[1] === caseRow.tenant_id ? caseRow : null;
+          }
           throw new Error("Unexpected tenant directory SQL: " + sql);
         }
       };
@@ -648,4 +653,31 @@ test("tenant complaint creation rejects an oversized streamed body before any bu
   assert.equal(response.status,413);
   assert.equal((await response.json()).error,"BODY_TOO_LARGE");
   assert.equal(DB.calls.some(x=>/INSERT INTO complaints|INSERT INTO operational_cases|INSERT INTO copilot_log/.test(x.sql)),false);
+});
+
+
+test("case approval cannot resolve a case owned by another organization", async () => {
+  const foreignCase = {
+    id:"case-org-b", tenant_id:"org-b", status:"OPEN", requires_manager:1,
+    proposed_solution_json:JSON.stringify({action:"RESOLVE_CASE",solution:{steps:[]}})
+  };
+  const DB = tenantDirectoryDb(
+    [{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}],
+    [],
+    foreignCase
+  );
+  const request = new Request("https://example.test/api/cases/approve", {
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({case_id:"case-org-b"})
+  });
+  const response = await approveOperationalCase(
+    request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}})
+  );
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).error,"CASE_NOT_FOUND");
+  const lookup = DB.calls.find(x=>x.sql.includes("FROM operational_cases"));
+  assert.match(lookup.sql,/WHERE id=\? AND tenant_id=\?/);
+  assert.deepEqual(lookup.values,["case-org-b","org-a"]);
+  assert.equal(DB.calls.some(x=>/UPDATE operational_cases|INSERT INTO case_actions|UPDATE copilot_log/.test(x.sql)),false);
 });
