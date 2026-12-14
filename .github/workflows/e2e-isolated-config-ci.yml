@@ -1,0 +1,36 @@
+name: BELYBUZ — Isolated E2E configuration regression
+
+on:
+  pull_request:
+    branches:
+      - belybuz/nexus-identity-service-binding-20261214
+    paths:
+      - "wrangler.e2e-preview.jsonc"
+      - ".github/workflows/bootstrap-isolated-e2e-d1.yml"
+      - ".github/workflows/e2e-isolated-config-ci.yml"
+      - "tests/e2e-isolated-d1-config.test.mjs"
+      - "migrations-preview-canonical/**"
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-config:
+    if: github.repository == 'rzem92-png/prochelia-api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Validate dedicated E2E target and workflow guards
+        run: node --experimental-default-type=module --test tests/e2e-isolated-d1-config.test.mjs
+      - name: Validate canonical migration chain locally
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --quiet sqlparse
+          python -m unittest tests.test_preview_canonical_migrations
