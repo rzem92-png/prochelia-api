@@ -164,7 +164,7 @@ test("Dedicated NEXUS Preview worker uses only isolated EU D1 and R2 resources",
   assert.equal(dedicated.r2_buckets[0].binding, "LAB_BUCKET");
   assert.equal(dedicated.r2_buckets[0].bucket_name, "belybuz-nexus-supra-lab-eu");
   assert.equal(dedicated.r2_buckets[0].jurisdiction, "eu");
-  assert.notEqual(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+  assert.notEqual(dedicated.d1_databases[0].database_id, "55057609-8c35-4d11-a350-49faf24266a0");
   assert.ok(dedicated.durable_objects.bindings.some((binding) => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
   assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
 });
