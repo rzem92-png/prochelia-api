@@ -3760,26 +3760,63 @@ export async function resolveNexusSupraTenant(request, env) {
   if (!securityOriginAllowed(request, env)) {
     return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
   }
-  const auth = await getSessionUser(request, env).catch(() => null);
-  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
-
-  const resolved = await resolveTenantContext(request, env, auth);
-  if (!resolved.ok) return resolved.response;
-  if (resolved.tenant.role !== "OWNER") {
-    return json({ ok: false, error: "NEXUS_OWNER_PERMISSION_REQUIRED" }, 403);
+  if (!env?.IDENTITY_API?.fetch || typeof env.NEXUS_IDENTITY_SHARED_SECRET !== "string" ||
+      env.NEXUS_IDENTITY_SHARED_SECRET.length < 32) {
+    return json({ ok: false, error: "IDENTITY_SERVICE_UNAVAILABLE" }, 503);
   }
+  const cookie = request.headers.get("cookie");
+  if (!cookie) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
+  let upstream;
+  try {
+    upstream = await env.IDENTITY_API.fetch(new Request("https://identity.internal/api/internal/nexus/identity", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.NEXUS_IDENTITY_SHARED_SECRET}`,
+        cookie,
+        ...(request.headers.get("x-belybuz-organization-id")
+          ? { "x-belybuz-organization-id": request.headers.get("x-belybuz-organization-id") }
+          : {})
+      }
+    }));
+  } catch {
+    return json({ ok: false, error: "IDENTITY_SERVICE_UNAVAILABLE" }, 503);
+  }
+  let payload;
+  try { payload = await upstream.json(); } catch { return json({ ok: false, error: "IDENTITY_ASSERTION_INVALID" }, 502); }
+  if (!upstream.ok || payload?.ok !== true || !payload?.identity ||
+      typeof payload.identity.user_id !== "string" ||
+      typeof payload.identity.organization_id !== "string" ||
+      typeof payload.identity.role !== "string" ||
+      !Array.isArray(payload.identity.permissions)) {
+    const status = [401, 403, 409].includes(upstream.status) ? upstream.status : 502;
+    return json({ ok: false, error: payload?.error || "IDENTITY_ASSERTION_INVALID" }, status);
+  }
+  const permissions = payload.identity.permissions.filter((value) => typeof value === "string");
+  if (!permissions.includes("nexus:read")) {
+    return json({ ok: false, error: "NEXUS_READ_PERMISSION_REQUIRED" }, 403);
+  }
   return Object.freeze({
-    ...resolved.tenant,
-    organization_id: resolved.tenant.id,
-    user_id: auth.user.id,
-    permissions: Object.freeze(["nexus:execute", "nexus:approve"])
+    organization_id: payload.identity.organization_id,
+    user_id: payload.identity.user_id,
+    role: payload.identity.role,
+    permissions: Object.freeze(permissions)
   });
 }
 
 export async function authorizeNexusSupra(request, env) {
   const tenant = await resolveNexusSupraTenant(request, env);
-  return tenant instanceof Response ? tenant : null;
+  if (tenant instanceof Response) return tenant;
+  const url = new URL(request.url);
+  const isApprovalVote = /\/approvals\/[^/]+\/vote$/.test(url.pathname);
+  const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method);
+  if (isApprovalVote && !tenant.permissions.includes("nexus:approve")) {
+    return json({ ok: false, error: "NEXUS_APPROVAL_PERMISSION_REQUIRED" }, 403);
+  }
+  if (isMutation && !tenant.permissions.includes("nexus:execute")) {
+    return json({ ok: false, error: "NEXUS_EXECUTION_PERMISSION_REQUIRED" }, 403);
+  }
+  return null;
 }
 
 export { securityOriginAllowed };
