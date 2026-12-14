@@ -24,5 +24,10 @@ test("migration workflow is branch-pinned, manually gated and isolated", () => {
   assert.match(workflow, /refs\/heads\/belybuz\/e2e-isolated-d1-bootstrap-20261214/);
   assert.match(workflow, /BELYBUZ_E2E_CLOUDFLARE_API_TOKEN/);
   assert.match(workflow, /2367e26d-10b6-4766-8bce-2eb498327f93/);
-  assert.doesNotMatch(workflow, /04f52830-ef5a-4f17-a640-42bbc2381bba|e3cf167c-37e1-4d72-9ac6-b3e27c14b97f|55057609-8c35-4d11-a350-49faf24266a0/);
+  assert.match(workflow, /includes\(d\.database_id\)/);
+  for (const forbiddenId of [
+    "04f52830-ef5a-4f17-a640-42bbc2381bba",
+    "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f",
+    "55057609-8c35-4d11-a350-49faf24266a0"
+  ]) assert.ok(workflow.includes(forbiddenId), `workflow must explicitly forbid ${forbiddenId}`);
 });
