@@ -11,6 +11,18 @@ if (!production.d1_databases?.some((db) => db.binding === "DB" && db.database_id
   throw new Error("Production D1 identity mismatch; refusing Preview configuration");
 }
 
+const productionRateLimits = [
+  { name: "BELYBUZ_EDGE_SENSITIVE_LIMITER", namespace_id: "981001", limit: 20 },
+  { name: "BELYBUZ_EDGE_GENERAL_LIMITER", namespace_id: "981002", limit: 120 }
+];
+for (const expected of productionRateLimits) {
+  const actual = production.ratelimits?.find((item) => item.name === expected.name);
+  if (!actual || actual.namespace_id !== expected.namespace_id ||
+      actual.simple?.limit !== expected.limit || actual.simple?.period !== 60) {
+    throw new Error("Production edge rate-limit binding mismatch; refusing Preview configuration");
+  }
+}
+
 const preview = {
   name: "prochelia-api-preview",
   main: "src/index.js",
@@ -39,13 +51,28 @@ const preview = {
     bucket_name: "belybuz-preview-worker-backups-eu",
     jurisdiction: "eu"
   }],
+  ratelimits: [
+    {
+      name: "BELYBUZ_EDGE_SENSITIVE_LIMITER",
+      namespace_id: "981011",
+      simple: { limit: 20, period: 60 }
+    },
+    {
+      name: "BELYBUZ_EDGE_GENERAL_LIMITER",
+      namespace_id: "981012",
+      simple: { limit: 120, period: 60 }
+    }
+  ],
   observability: { logs: { enabled: true, invocation_logs: true } }
 };
 
 if (preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
-    preview.r2_buckets[0].jurisdiction !== "eu") {
+    preview.r2_buckets[0].jurisdiction !== "eu" ||
+    preview.ratelimits?.length !== 2 ||
+    preview.ratelimits[0].namespace_id === production.ratelimits[0].namespace_id ||
+    preview.ratelimits[1].namespace_id === production.ratelimits[1].namespace_id) {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 
