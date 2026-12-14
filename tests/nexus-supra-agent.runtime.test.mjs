@@ -443,6 +443,72 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     expect(foreign.status).toBe(403);
   });
 
+  it("reserves a logical queue id before enqueue and rejects conflicting concurrent requests", async () => {
+    const id = env.NexusSupra.idFromName("org-runtime-queue-reservation");
+    const stub = env.NexusSupra.get(id);
+    const result = await runInDurableObject(stub, async (instance) => {
+      let releaseQueue;
+      let notifyQueueStarted;
+      const queueGate = new Promise((resolve) => { releaseQueue = resolve; });
+      const queueStarted = new Promise((resolve) => { notifyQueueStarted = resolve; });
+      const calls = [];
+      instance.queue = async (callback, queuedPayload, options) => {
+        calls.push({ callback, queuedPayload, options });
+        notifyQueueStarted();
+        await queueGate;
+        return options.id;
+      };
+      const makeRequest = (objective) => new Request("https://nexus.example/api/team/collaborate/queue", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          task_id: "runtime-reservation-task",
+          objective,
+          domains: ["OPERATIONS"],
+          risk: "LOW",
+          agent_id: "operations"
+        })
+      });
+      const objective = "Review operational continuity and identify evidence gaps";
+      const firstPromise = instance.enqueueSpecialist(makeRequest(objective));
+      await queueStarted;
+      const duplicateResponse = await instance.enqueueSpecialist(makeRequest(objective));
+      const conflictResponse = await instance.enqueueSpecialist(makeRequest("Review a different operational objective"));
+      releaseQueue();
+      const firstResponse = await firstPromise;
+      const firstBody = await firstResponse.json();
+      const duplicateBody = await duplicateResponse.json();
+      const conflictBody = await conflictResponse.json();
+      const job = instance.state.queuedSpecialistJobs[firstBody.queue_id];
+      return {
+        firstStatus: firstResponse.status,
+        firstBody,
+        duplicateStatus: duplicateResponse.status,
+        duplicateBody,
+        conflictStatus: conflictResponse.status,
+        conflictBody,
+        calls: calls.length,
+        callback: calls[0]?.callback,
+        stableId: calls[0]?.options?.id,
+        jobStatus: job?.status,
+        queueItemId: job?.queue_item_id,
+        hasRequestDigest: typeof job?.request_digest === "string"
+      };
+    });
+    expect(result.firstStatus).toBe(202);
+    expect(result.firstBody.status).toBe("QUEUED");
+    expect(result.duplicateStatus).toBe(202);
+    expect(result.duplicateBody.duplicate).toBe(true);
+    expect(result.conflictStatus).toBe(409);
+    expect(result.conflictBody.error).toBe("QUEUED_TASK_ID_CONFLICT");
+    expect(result.calls).toBe(1);
+    expect(result.callback).toBe("runQueuedSpecialist");
+    expect(result.stableId).toBe(result.firstBody.queue_id);
+    expect(result.jobStatus).toBe("QUEUED");
+    expect(result.queueItemId).toBe(result.firstBody.queue_id);
+    expect(result.hasRequestDigest).toBe(true);
+  });
+
   it("keeps queued specialist status tenant-scoped and hides private queue receipts from public state", async () => {
     const tokenA = await seedMember({ userId: "runtime-queue-user-a", organizationId: "runtime-queue-org-a" });
     const tokenB = await seedMember({ userId: "runtime-queue-user-b", organizationId: "runtime-queue-org-b" });
