@@ -386,17 +386,17 @@ jobs:
           }
 
           curl --fail --silent --show-error "$api/api/auth/status" > "$RUNNER_TEMP/preview-auth-status.json"
-          jq -e '.ok == true and .bootstrap_required == true' "$RUNNER_TEMP/preview-auth-status.json" >/dev/null || {
-            echo "::error::Preview already has an initial user or bootstrap is not required; refusing to create a duplicate manager."
+          jq -e '.ok == true' "$RUNNER_TEMP/preview-auth-status.json" >/dev/null || {
+            echo "::error::Preview auth status is unavailable; refusing bootstrap."
             exit 1
           }
 
           manager_body="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,first_name:"Gérante",last_name:"Démo",password:$password}')"
-          bootstrap_created=false
+          manager_ready=false
           for attempt in {1..10}; do
             bootstrap_status="$(curl --silent --show-error --output "$RUNNER_TEMP/manager-bootstrap.json" --write-out '%{http_code}' -X POST "$api/api/auth/bootstrap" -H "Authorization: Bearer $bootstrap_token" -H 'Content-Type: application/json' --data "$manager_body" || true)"
-            if [ "$bootstrap_status" = "201" ] && jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null 2>&1; then
-              bootstrap_created=true
+            if { [ "$bootstrap_status" = "201" ] || [ "$bootstrap_status" = "200" ]; } && jq -e '.ok == true and (.created == true or .reset == true) and .user.role == "gerante" and .user.email == "gerante.belybuz@example.invalid"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null 2>&1; then
+              manager_ready=true
               break
             fi
             bootstrap_error="$(jq -r '.error // (if .database == false then "DATABASE_UNAVAILABLE" else "UNKNOWN" end)' "$RUNNER_TEMP/manager-bootstrap.json" 2>/dev/null || echo UNKNOWN)"
@@ -405,11 +405,11 @@ jobs:
               sleep 3
               continue
             fi
-            echo "::error::Preview manager bootstrap failed (HTTP $bootstrap_status; reason $bootstrap_error)."
-            exit 1
+            echo "::error::Preview demo manager bootstrap failed (HTTP $bootstrap_status; reason $bootstrap_error)."
+            break
           done
-          test "$bootstrap_created" = true || {
-            echo "::error::BOOTSTRAP_TOKEN was not available after bounded retries; no manager account is declared created."
+          test "$manager_ready" = true || {
+            echo "::error::Preview demo manager could not be created or safely rotated."
             exit 1
           }
           npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null
@@ -427,7 +427,12 @@ jobs:
           second_org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization-secondary.json")"
           test -n "$second_org_id" && test "$second_org_id" != "null"
           provider_body="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,first_name:"Intervenant",last_name:"Démo",password:$password,professional_status:"Intervenant de démonstration",service_area:"Yvelines",hourly_rate:25}')"
-          curl --fail --silent --show-error -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-provider-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$provider_body" > "$RUNNER_TEMP/provider-create.json"
+          provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-provider-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$provider_body" || true)"
+          if [ "$provider_create_status" != "201" ] && [ "$provider_create_status" != "200" ]; then
+            provider_error="$(jq -r '.error // "UNKNOWN"' "$RUNNER_TEMP/provider-create.json" 2>/dev/null || echo UNKNOWN)"
+            echo "::error::Preview intervenant provisioning failed (HTTP $provider_create_status; reason $provider_error)."
+            exit 1
+          fi
           jq -e --arg org "$org_id" '.ok == true and .user.role == "intervenant" and .intervenant.tenant_id == $org and .membership.role == "PROVIDER"' "$RUNNER_TEMP/provider-create.json" >/dev/null
           provider_login="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,password:$password}')"
           curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$provider_login" -c "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-login.json"
