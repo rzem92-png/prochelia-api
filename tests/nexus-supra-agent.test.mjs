@@ -89,7 +89,7 @@ test("Workers AI is bound only in the dedicated NEXUS Preview config, never in P
   assert.deepEqual(dedicated.ai, { binding: "AI" });
   assert.equal(dedicated.vars.APP_ENV, "preview");
   assert.equal(dedicated.vars.NEXUS_CLOUDFLARE_ACCOUNT_ID, "f2a79e9fa41566a8ec80fb24c02c60eb");
-  assert.equal(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+  assert.equal(dedicated.d1_databases[0].database_id, "55057609-8c35-4d11-a350-49faf24266a0");
 });
 
 test("Only the dedicated NEXUS Preview config declares the SQLite agent class", async () => {
@@ -152,15 +152,19 @@ test("NEXUS origin policy requires an exact configured current Preview origin an
   }), true);
 });
 
-test("Dedicated NEXUS Preview worker is isolated from Production and does not depend on R2", async () => {
+test("Dedicated NEXUS Preview worker uses only isolated EU D1 and R2 resources", async () => {
   const dedicated = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
   const production = JSON.parse(await read("../wrangler.jsonc"));
   assert.equal(dedicated.name, "belybuz-nexus-supra-preview");
   assert.equal(dedicated.ai.binding, "AI");
   assert.equal(dedicated.vars.APP_ENV, "preview");
-  assert.equal(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+  assert.equal(dedicated.d1_databases[0].database_id, "55057609-8c35-4d11-a350-49faf24266a0");
   assert.notEqual(dedicated.d1_databases[0].database_id, production.d1_databases[0].database_id);
-  assert.equal(dedicated.r2_buckets, undefined);
+  assert.equal(dedicated.r2_buckets.length, 1);
+  assert.equal(dedicated.r2_buckets[0].binding, "LAB_BUCKET");
+  assert.equal(dedicated.r2_buckets[0].bucket_name, "belybuz-nexus-supra-lab-eu");
+  assert.equal(dedicated.r2_buckets[0].jurisdiction, "eu");
+  assert.notEqual(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
   assert.ok(dedicated.durable_objects.bindings.some((binding) => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
   assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
 });
