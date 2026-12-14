@@ -4221,6 +4221,20 @@ export async function productionRateLimit(request,env){
   const windowSeconds=60;
   const bucket=(sensitive?'SENSITIVE':'GENERAL')+':'+path;
   const subject=await productionSubjectHash(request,path);
+  // Cloudflare's edge limiter is an approximate first barrier; the atomic D1
+  // counter below remains the durable cross-location enforcement layer.
+  const edgeLimiter=sensitive?env.BELYBUZ_EDGE_SENSITIVE_LIMITER:env.BELYBUZ_EDGE_GENERAL_LIMITER;
+  if(edgeLimiter&&typeof edgeLimiter.limit==='function'){
+    try{
+      const edgeDecision=await edgeLimiter.limit({key:subject});
+      if(edgeDecision?.success===false){
+        return {ok:false,response:json({ok:false,error:'EDGE_RATE_LIMITED',version:VERSION,retry_after_seconds:60},429,{'retry-after':'60'})};
+      }
+    }catch{
+      // Do not turn a transient edge binding failure into an unprotected write:
+      // continue to the durable D1 limiter, which remains mandatory.
+    }
+  }
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
   await ensureFinalHardeningSchema(env);
