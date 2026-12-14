@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const belybuzWorkflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -69,4 +70,15 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only secret propagation", () => {
+  assert.match(belybuzWorkflow, /api\\/health/);
+  assert.match(belybuzWorkflow, /api\\/auth\\/status/);
+  assert.match(belybuzWorkflow, /bootstrap_required == true/);
+  assert.match(belybuzWorkflow, /for attempt in \\{1\\.\\.10\\}/);
+  assert.match(belybuzWorkflow, /BOOTSTRAP_NOT_CONFIGURED/);
+  assert.match(belybuzWorkflow, /bootstrap_created=true/);
+  assert.match(belybuzWorkflow, /refusing to create a duplicate manager/);
+  assert.match(belybuzWorkflow, /secret delete BOOTSTRAP_TOKEN/);
 });
