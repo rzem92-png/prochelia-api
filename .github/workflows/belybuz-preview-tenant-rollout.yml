@@ -34,7 +34,7 @@ jobs:
       R2_BUCKET: belybuz-preview-d1-backups-eu
       R2_WORKER_BUCKET: belybuz-preview-worker-backups-eu
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
-      CANDIDATE_PARENT_SHA: c909a5d9ef6519f7122b27f12c86657e144f11fe
+      CANDIDATE_PARENT_SHA: 589892e81a9e9e8a9d722dde38bc3a4dcc69ee1c
 
     steps:
       - name: Checkout the reviewed candidate plus this workflow only
@@ -54,7 +54,7 @@ jobs:
             exit 1
           }
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
-          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/deploy-preview-worker-manual.yml' '.github/workflows/v7-security-tests.yml' 'scripts/generate-preview-wrangler-config.mjs' 'tests/belybuz-preview-tenant-rollout.test.mjs' 'tests/deploy-preview-workflow.test.mjs')"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/deploy-preview-worker-manual.yml' '.github/workflows/v7-security-tests.yml' 'tests/belybuz-preview-tenant-rollout.test.mjs' 'tests/deploy-preview-workflow.test.mjs')"
           test "$changed" = "$expected" || {
             echo "::error::Only the six files reviewed in this PR may differ from its pinned base commit. Changed paths: $changed"
             exit 1
