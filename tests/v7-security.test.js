@@ -787,3 +787,34 @@ test("tenant complaint intake rejects foreign client, provider, mission and comp
     assert.equal(DB.calls.some(x=>x.sql.startsWith("INSERT")),false,entry.field);
   }
 });
+
+
+test("payment, payout and legacy finance mutations remain fail-closed before D1", async () => {
+  const routes = [
+    "/api/payments/mission/create",
+    "/api/payments/mission/finalize",
+    "/api/payments/payout",
+    "/api/payments/dispute",
+    "/api/payments/dispute/resolve",
+    "/api/finance/entry",
+    "/api/finance/problem",
+    "/api/finance/problem/resolve",
+    "/api/finance/forecast"
+  ];
+  for (const path of routes) {
+    let reads = 0;
+    const DB = {prepare(){reads++;throw new Error("financial mutation must remain disabled");}};
+    const response = await worker.fetch(new Request("https://example.test"+path,{
+      method:"POST",
+      headers:{
+        "content-type":"application/json",
+        "origin":"https://example.test",
+        "x-belybuz-organization-id":"org-a"
+      },
+      body:JSON.stringify({mission_id:"mission-a",amount_cents:100})
+    }),{DB});
+    assert.equal(response.status,503,path);
+    assert.equal((await response.json()).error,"TENANT_DATA_SCOPE_UNAVAILABLE",path);
+    assert.equal(reads,0,path);
+  }
+});
