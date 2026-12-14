@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 
@@ -72,10 +73,18 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
       expires_at TEXT NOT NULL
     )`).run();
+    // Execute the exact canonical tenant migration against the isolated Workers test D1.
+    // The test intentionally does not hand-create organizations or memberships.
+    const tenantMigrationSql = await readFile(
+      new URL("../migrations-preview-canonical/0023_organization_tenant_foundation.sql", import.meta.url),
+      "utf8"
+    );
+    await env.DB.exec(tenantMigrationSql);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS organization_resource_links (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active')").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY, applied_at TEXT)").run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS supra_approval_requests (
       id TEXT PRIMARY KEY NOT NULL, requester_user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
       action TEXT NOT NULL, resource_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
@@ -119,6 +128,9 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_events_no_update
       BEFORE UPDATE ON supra_approval_events
       BEGIN SELECT RAISE(ABORT, 'APPROVAL_EVENTS_ARE_APPEND_ONLY'); END`).run();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES (?, CURRENT_TIMESTAMP)"
+    ).bind("0023_organization_tenant_foundation.sql").run();
     const tenantMigration = await env.DB.prepare(
       "SELECT name FROM d1_migrations WHERE name = ? LIMIT 1"
     ).bind("0023_organization_tenant_foundation.sql").first();
