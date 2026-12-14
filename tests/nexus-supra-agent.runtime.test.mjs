@@ -496,9 +496,13 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     const id = env.NexusSupra.idFromName("org-runtime-queue-success");
     const stub = env.NexusSupra.get(id);
     const saved = await runInDurableObject(stub, async (instance) => {
-      instance.invokeSpecialist = async () => new Response(JSON.stringify({
-        ok: true, report: { summary: "Specialist review completed" }
-      }), { status: 200, headers: { "content-type": "application/json" } });
+      let observedStatus = null;
+      instance.invokeSpecialist = async () => {
+        observedStatus = instance.state.queuedSpecialistJobs[queueId]?.status;
+        return new Response(JSON.stringify({
+          ok: true, report: { summary: "Specialist review completed" }
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      };
       await instance.runQueuedSpecialist({
         queue_type: "NEXUS_SPECIALIST",
         task_id: "runtime-success-task",
@@ -508,8 +512,9 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         agent_id: "operations",
         queue_id: queueId
       }, { id: queueId });
-      return instance.state.queuedSpecialistJobs[queueId];
+      return { ...instance.state.queuedSpecialistJobs[queueId], observedStatus };
     });
+    expect(saved.observedStatus).toBe("RUNNING");
     expect(saved.status).toBe("SUCCEEDED");
     expect(saved.task_id).toBe("runtime-success-task");
     expect(saved.agent_id).toBe("operations");
