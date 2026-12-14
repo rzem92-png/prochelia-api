@@ -54,7 +54,7 @@ jobs:
             exit 1
           }
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
-          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' 'scripts/generate-preview-wrangler-config.mjs' 'src/index.js' 'src/intervenant-provisioning.js' 'tests/tenant-context.test.mjs' 'tests/test_preview_canonical_migrations.py')"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml')"
           test "$changed" = "$expected" || {
             echo "::error::Only the reviewed rollout workflow, Preview config, tenant API, demo provisioning module and regression tests may differ from the pinned candidate parent. Changed paths: $changed"
             exit 1
