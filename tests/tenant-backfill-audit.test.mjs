@@ -27,3 +27,10 @@ test("financial audit marks tenant mismatches and orphan transaction references 
   assert.match(sql, /ORPHAN_TRANSACTION_REFERENCE/);
   assert.match(sql, /THEN NULL ELSE COALESCE\(r\.tenant_id,p\.tenant_id\) END/);
 });
+
+
+test("tenant backfill audit matches the canonical lowercase active lifecycle states", () => {
+  assert.match(sql, /m\\.status\\s*=\\s*'active'/);
+  assert.match(sql, /o\\.status\\s*=\\s*'active'/);
+  assert.doesNotMatch(sql, /status\\s*=\\s*'ACTIVE'/);
+});
