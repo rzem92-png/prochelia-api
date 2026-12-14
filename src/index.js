@@ -3728,6 +3728,19 @@ handle = async function(request,env){
     if (preflightPath === '/api/internal/nexus/identity') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       if (env.APP_ENV !== 'preview') return json({ok:false,error:'NOT_FOUND',version:VERSION},404);
+      const identitySecret = typeof env.NEXUS_IDENTITY_SHARED_SECRET === 'string' ? env.NEXUS_IDENTITY_SHARED_SECRET : '';
+      const suppliedIdentityAuth = request.headers.get('authorization') || '';
+      const expectedIdentityAuth = identitySecret ? `Bearer ${identitySecret}` : '';
+      if (identitySecret.length < 32 || suppliedIdentityAuth.length !== expectedIdentityAuth.length) {
+        return json({ok:false,error:'INTERNAL_AUTH_REQUIRED',version:VERSION},401);
+      }
+      let identityAuthMismatch = 0;
+      for (let i = 0; i < expectedIdentityAuth.length; i++) {
+        identityAuthMismatch |= suppliedIdentityAuth.charCodeAt(i) ^ expectedIdentityAuth.charCodeAt(i);
+      }
+      if (identityAuthMismatch !== 0) return json({ok:false,error:'INTERNAL_AUTH_REQUIRED',version:VERSION},401);
+      const identityRate = await productionRateLimit(request,env);
+      if (!identityRate.ok) return identityRate.response;
       return __procheliaProductionSafetyHandle(request,env);
     }
     // Block anonymous mission validation before rate limiting touches D1.
