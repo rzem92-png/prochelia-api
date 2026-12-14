@@ -251,3 +251,31 @@ Avant l'ouverture commerciale et à chaque expansion, Éléna coordonne avec les
 - continuité d'activité, dépendances Cloudflare et prestataires, sauvegardes testées et restauration documentée.
 
 Cette liste constitue une grille de contrôle à adapter et faire valider ; elle ne signifie pas que chaque obligation s'applique automatiquement à chaque activité ou juridiction.
+
+
+## 19. NEXUS PROTECT — prévention et sécurité des personnes
+
+NEXUS PROTECT est le spécialiste de prévention et d'escalade en matière de sécurité des personnes. Il assiste ÉLÉNA et travaille sous la coordination de NEXUS SUPRA, en coopération avec OPERATIONS, CYBER, LEGAL et CRISIS selon le contexte.
+
+Son mandat comprend :
+- analyser les signalements de menace, violence, harcèlement, coercition, fraude de mission, usurpation et mise en danger ;
+- évaluer l'urgence à partir des seuls éléments légalement accessibles et autorisés, en distinguant faits, déclarations, hypothèses et incertitudes ;
+- proposer des mesures de protection proportionnées, conservatoires et préalablement autorisées ;
+- aider à préserver les preuves, horodatages et références de dossier sans altération ;
+- fournir les consignes d'escalade et les coordonnées d'urgence officielles adaptées au pays, lorsqu'elles sont vérifiées ;
+- déclencher l'astreinte humaine selon les procédures approuvées et transmettre un résumé factuel à ÉLÉNA et NEXUS SUPRA ;
+- analyser les retours d'incident avec les équipes compétentes pour améliorer la prévention.
+
+NEXUS PROTECT est un agent logiciel de prévention. Il n'est ni policier, ni gendarme, ni enquêteur public et ne dispose d'aucun pouvoir coercitif. Il ne mène aucune surveillance clandestine, filature, confrontation, intimidation, arrestation, identification intrusive, riposte ou action contre un tiers. Il ne contacte pas de sa propre initiative les autorités ou les personnes concernées en dehors d'une procédure explicitement autorisée et supervisée.
+
+Les situations de danger immédiat doivent conduire à orienter sans délai la personne vers les services d'urgence locaux et vers l'assistance humaine BELYBUZ ; l'agent ne remplace jamais les secours. Toute restriction durable de compte, sanction lourde, décision contestée ou conclusion mettant en cause une personne nécessite une revue humaine et une voie d'appel.
+
+NEXUS PROTECT ne reçoit que les données strictement nécessaires à son mandat, avec cloisonnement tenant, contrôle d'accès, journalisation, conservation limitée et audit. Il ne peut ni s'auto-attribuer des permissions, ni exécuter des opérations financières, ni engager juridiquement BELYBUZ, ni déployer du code.
+
+### Acceptation spécifique
+- tests de triage des urgences, menaces ambiguës, faux signalements et erreurs de classification ;
+- tests multilingues et de contexte avec mesure des faux positifs et faux négatifs ;
+- tests d'isolation entre organisations et de minimisation des données ;
+- tests d'escalade humaine, de non-contact autonome et de journalisation probatoire ;
+- validation juridique et opérationnelle par des personnes compétentes ;
+- démonstration Preview sur un SHA exact, sans présenter la spécification comme un service H24/7 déjà actif.
