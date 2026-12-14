@@ -27,7 +27,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
-  assert.match(generator, /bucket_name:\s*"belybuz-preview-backups-eu"/);
+  assert.match(generator, /bucket_name:\s*"belybuz-nexus-supra-lab-eu"/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
   assert.match(workflow, /Verify canonical Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /Verify canonical Preview R2 bucket remains private/);
@@ -74,7 +74,7 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
-    assert.equal(generated.r2_buckets[0].bucket_name, "belybuz-preview-backups-eu");
+    assert.equal(generated.r2_buckets[0].bucket_name, "belybuz-nexus-supra-lab-eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -115,7 +115,9 @@ test("NEXUS deployment refuses missing scoped credentials and never runs D1 SQL 
   assert.match(nexusWorkflow, /wrangler@4 deploy --config wrangler\.nexus-preview\.jsonc/);
   assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
   assert.match(nexusWorkflow, /APP_ENV.*preview/);
-  assert.match(nexusWorkflow, /belybuz-preview-backups-eu/);
+  assert.match(nexusWorkflow, /belybuz-nexus-supra-lab-eu/);
+  assert.match(nexusWorkflow, /55057609-8c35-4d11-a350-49faf24266a0/);
+  assert.match(nexusWorkflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
 });
 
 
@@ -124,4 +126,7 @@ test("NEXUS Preview allowlists the verified stable Pages branch alias", () => {
   assert.ok(nexusConfig.includes(origin));
   assert.ok(nexusWorkflow.includes(origin));
   assert.ok(!nexusConfig.includes("https://belybuz-nexus-ui-specialist.prochelia.pages.dev"));
+  assert.ok(nexusConfig.includes("55057609-8c35-4d11-a350-49faf24266a0"));
+  assert.ok(nexusConfig.includes("belybuz-nexus-supra-lab-eu"));
+  assert.ok(nexusConfig.includes("\"binding\": \"LAB_BUCKET\""));
 });
