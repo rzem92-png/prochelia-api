@@ -84,7 +84,7 @@ test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only s
 
 test("demo tenant provisioning passes the global tenant guard only on its authenticated POST routes", () => {
   assert.match(apiSource, /tenantBusinessExact = new Set\([\s\S]*?'\/api\/demo\/clients',[\s\S]*?'\/api\/demo\/intervenants'/);
-  assert.match(apiSource, /tenantScopedDemoProvision =\s*preflightMethod === 'POST'[\s\S]*?preflightPath === '\/api\/demo\/clients'[\s\S]*?preflightPath === '\/api\/demo\/intervenants'/);
+  assert.match(apiSource, /tenantDemoProvisionPath =\s*preflightPath === '\/api\/demo\/clients'[\s\S]*?preflightPath === '\/api\/demo\/intervenants'[\s\S]*?tenantDemoProvisionPath && preflightMethod !== 'POST'[\s\S]*?return json\([\s\S]*?METHOD_NOT_ALLOWED[\s\S]*?\},405,[\s\S]*?const tenantScopedDemoProvision =\s*preflightMethod === 'POST' && tenantDemoProvisionPath[\s\S]*?const requiresTenantContext =/);
   assert.match(apiSource, /!tenantScopedDemoProvision/);
   assert.match(apiSource, /requiresTenantContext &&\s*!tenantScopedDemoProvision/);
   assert.match(belybuzWorkflow, /organization-directory\.json/);
