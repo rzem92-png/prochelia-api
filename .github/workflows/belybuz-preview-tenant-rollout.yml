@@ -34,7 +34,7 @@ jobs:
       R2_BUCKET: belybuz-preview-d1-backups-eu
       R2_WORKER_BUCKET: belybuz-preview-worker-backups-eu
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
-      CANDIDATE_PARENT_SHA: 23dd309123cbd055a275f6fc7b64983a926f869f
+      CANDIDATE_PARENT_SHA: 4a9e34932e10e00f28818a809df4eb73d17eec75
 
     steps:
       - name: Checkout the reviewed candidate plus this workflow only
