@@ -465,6 +465,7 @@ test("Preview demo client provisioning creates a tenant-bound client atomically"
           if (sql.includes("FROM idempotency_records")) return null;
           return null;
         },
+        async run() { return { success: true, meta: { changes: 1 } }; },
         async all() {
           if (sql.includes("sqlite_master")) return { results: [{ name: "organizations" }, { name: "organization_memberships" }] };
           if (sql === "PRAGMA table_info(organizations)") return { results: organizationColumns.map(name => ({ name })) };
