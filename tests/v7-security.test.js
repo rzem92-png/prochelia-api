@@ -622,3 +622,30 @@ test("tenant context endpoint is exempt from the business-data tenant gate", asy
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "UNAUTHENTICATED");
 });
+
+
+test("tenant case creation rejects an oversized streamed body before any business write", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]);
+  const request = new Request("https://example.test/api/tenant/cases", {
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:"x".repeat(8193)
+  });
+  const response = await tenantCreateCase(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"BODY_TOO_LARGE");
+  assert.equal(DB.calls.some(x=>/INSERT INTO operational_cases|INSERT INTO copilot_log/.test(x.sql)),false);
+});
+
+test("tenant complaint creation rejects an oversized streamed body before any business write", async () => {
+  const DB = tenantDirectoryDb([{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]);
+  const request = new Request("https://example.test/api/tenant/complaints", {
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:"x".repeat(8193)
+  });
+  const response = await tenantComplaintCreate(request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"BODY_TOO_LARGE");
+  assert.equal(DB.calls.some(x=>/INSERT INTO complaints|INSERT INTO operational_cases|INSERT INTO copilot_log/.test(x.sql)),false);
+});
