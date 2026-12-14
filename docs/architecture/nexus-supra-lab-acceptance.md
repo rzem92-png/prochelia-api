@@ -1,0 +1,98 @@
+# BELYBUZ — NEXUS SUPRA autonomous test laboratory
+
+Status: architecture proposal / draft. This document does not claim that agents, payment flows, or a 24/7 service are deployed.
+
+## Objective
+
+Create an isolated BELYBUZ laboratory in which the executive coordinator NEXUS SUPRA, Éléna, and seven specialist agents can continuously plan, run, compare, and report end-to-end product tests. The existing Stripe account in test mode is the payment simulator for this laboratory; it is not the agent runtime or an authorization to access live money.
+
+## Runtime topology
+
+- NEXUS SUPRA: executive coordinator; prioritizes work, reconciles specialist findings, records decisions, and routes approval requests.
+- Éléna: quality and innovation lead; converts product goals and incidents into reproducible scenarios, coordinates specialists, and verifies evidence.
+- Seven specialist roles:
+  1. Product quality and end-to-end acceptance.
+  2. Security, identity, abuse and tenant isolation.
+  3. Client journeys, accessibility and UX.
+  4. Intervenant operations, scheduling and mission lifecycle.
+  5. Payments, commissions, refunds and accounting ledger.
+  6. Live, gifts, creator tools and feature innovation.
+  7. Legal/compliance, privacy, retention and operational risk.
+- Durable agent identities/state, queues and schedules handle recurring work. Durable Workflows handle multi-step test campaigns, retries, evidence capture, and human approval gates. Agents are event-driven durable entities, not permanently running processes.
+
+## Environment isolation
+
+The lab must be a distinct environment, not a flag over production:
+- Dedicated Preview/Lab Worker deployment and explicit lab-only routes.
+- Dedicated EU D1 database, distinct from both the existing Preview D1 and Production D1.
+- Dedicated private EU R2 bucket/prefix for synthetic fixtures, encrypted snapshots and evidence.
+- Dedicated secrets and least-privilege Cloudflare token.
+- Stripe test-mode credentials only, explicitly pinned to the approved test account/context; never accept live-mode credentials in the lab.
+- Distinct webhook endpoint and signing secret; verify signatures, timestamp tolerance, replay protection and idempotency.
+- Synthetic tenant, manager, client and intervenant identities. No real personal data.
+- External live/video, email, SMS, gifts and payout providers use mocks or provider test modes until separately approved.
+
+Never reuse Production D1, production R2 objects, live Stripe keys, real recipient accounts, or customer data in a test scenario.
+
+## Scenario catalogue
+
+Every scenario has a stable ID, version, owner agent, preconditions, fixtures, actions, expected outcomes, cleanup, risk tier and evidence bundle.
+
+Required suites:
+- Identity: registration, login, MFA/session expiry, role permissions, tenant cross-access denial.
+- Missions: create, quote, accept, assign, reschedule, cancel, complete, dispute and recovery.
+- Payments: test checkout, payment-intent state transitions, duplicate webhook, invalid signature, timeout, declined payment, refund, commission calculation, ledger reconciliation and simulated payout.
+- Live: create/join/leave, permissions, moderation, reports, disconnect/reconnect, recording/retention policy and provider failure.
+- Gifts: simulated purchase, balance limits, anti-fraud, refunds, abuse and ledger reconciliation. No real stored value or cash-out in lab.
+- Tools: feature flags, permission boundaries, availability, error handling and rollback.
+- Quality: accessibility, browser/device coverage, regression, load/soak tests and resilience.
+- AI collaboration: specialist hand-off, conflicting recommendations, evidence comparison, NEXUS decision record, escalation and replay.
+- Privacy/compliance: data minimization, export/deletion workflows, retention, consent and audit trails.
+
+## Decision and permission model
+
+Agents may autonomously create synthetic fixtures, run approved lab scenarios, inspect lab telemetry, open findings, draft patches and propose experiments. They must not:
+- merge or deploy code;
+- change production configuration or secrets;
+- apply remote migrations outside the isolated lab;
+- use live payment methods, transfer real funds, onboard real recipients, or send real gifts;
+- access production personal data;
+- approve their own high-risk actions.
+
+High-risk changes require a human approval record with actor, scope, evidence, expiry and immutable audit trail. NEXUS decisions are recommendations/workflow decisions within granted permissions, not unrestricted authority.
+
+## Continuous operation and observability
+
+Use durable schedules/queues for recurring health checks and Cloudflare Workflows for long campaigns. The system should recover after eviction/restart, retry idempotently, expose cancellation, enforce concurrency/rate/cost budgets, and alert on stuck or repeatedly failing jobs. "24/7" means scheduled/event-driven availability with durable recovery, not an always-running process.
+
+Persist:
+- scenario run ID, version, environment and commit SHA;
+- agent identity, model/provider/version and tool calls;
+- inputs/fixtures hashes and redacted outputs;
+- timestamps, retries, approvals, findings and test evidence;
+- cost/usage budgets and cleanup status.
+
+## Release gates
+
+No Production GO until all are evidenced:
+1. Isolated Lab D1/R2 identity and EU jurisdiction checks pass.
+2. Backup, encryption, restore and cleanup tests pass.
+3. Authentication, manager/client/intervenant journeys pass against real Preview API routes.
+4. Tenant isolation and authorization negative tests pass.
+5. Payment test flow passes end-to-end: test checkout, signed webhook, idempotent settlement, commission, refund, ledger reconciliation and simulated payout.
+6. Live/gifts/tools suites pass using mocks/test providers.
+7. Agent collaboration, durable recovery, retry, cancellation and audit tests pass.
+8. Security, privacy, legal and operational review approved.
+9. Human release approval recorded; production deployment and live payments remain separate explicit steps.
+
+## Current known blockers to close
+
+- Existing visible Stripe context is the New business account with livemode=false; verify the account's exact test-mode capabilities and webhook configuration before relying on it. Do not infer a separate Stripe Sandbox exists.
+- API main currently reports payments not configured and returns pending transactions / PSP-required states rather than proving a completed PSP settlement.
+- The demo client/intervenant routes referenced by frontend work were not found in API main at the last inspection.
+- The Preview migration hard-stop PR is containment only; no migration has been run.
+- NEXUS specialist queue PR and frontend integration PRs remain drafts; no live end-to-end agent runtime/binding has been proven.
+
+## Acceptance evidence format
+
+For each release gate, attach CI run URL, commit SHA, environment identifiers (redacted), scenario IDs, pass/fail counts, relevant logs/artifacts, and reviewer approval. A green unit-test workflow alone is not end-to-end proof.
