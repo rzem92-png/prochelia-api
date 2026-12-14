@@ -455,6 +455,8 @@ test("Preview demo client provisioning creates a tenant-bound client atomically"
     prepare(sql) {
       let values = [];
       return {
+        get sql() { return sql; },
+        get values() { return values; },
         bind(...args) { values = args; return this; },
         async first() {
           if (sql.includes("FROM sessions s")) return {
