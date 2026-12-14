@@ -1,0 +1,12 @@
+{
+  // Dedicated migration-only configuration for the isolated NEXUS EU Lab.
+  // Never use the shared API Preview or Production D1 databases for this workflow.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "belybuz-nexus-supra-lab-eu",
+      "database_id": "55057609-8c35-4d11-a350-49faf24266a0",
+      "migrations_dir": "migrations-preview-canonical"
+    }
+  ]
+}
