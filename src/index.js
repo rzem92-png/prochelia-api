@@ -1341,11 +1341,116 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   });
 }
 
+
+async function demoClientFingerprint(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function handleDemoClientCreate(request, env) {
+  if (env?.BELYBUZ_DEMO_PROVISIONING !== "true") {
+    return json({ ok: false, error: "NOT_FOUND" }, 404);
+  }
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
+  }
+  const auth = await getSessionUser(request, env);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  if (auth.user.role !== "gerante") return json({ ok: false, error: "FORBIDDEN" }, 403);
+  const tenantResult = await resolveTenantContext(request, env, auth);
+  if (!tenantResult.ok) return tenantResult.response;
+  if (!["OWNER", "MANAGER", "ADMIN"].includes(tenantResult.tenant.role)) {
+    return json({ ok: false, error: "TENANT_ROLE_FORBIDDEN" }, 403);
+  }
+  const declared = request.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > 8192) {
+    return json({ ok: false, error: "BODY_TOO_LARGE" }, 413);
+  }
+  let body;
+  try { body = await request.json(); }
+  catch { return json({ ok: false, error: "INVALID_JSON" }, 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ ok: false, error: "INVALID_BODY" }, 400);
+  }
+  const field = (value, max = 240) => typeof value === "string" ? value.trim().slice(0, max) : "";
+  const email = field(body.email, 254).toLowerCase();
+  const firstName = field(body.first_name, 100);
+  const lastName = field(body.last_name, 100);
+  const phone = field(body.phone, 40) || null;
+  const address = field(body.address, 240) || null;
+  const city = field(body.city, 120) || null;
+  const postalCode = field(body.postal_code, 20) || null;
+  const notes = field(body.notes, 1000) || null;
+  const password = body.password;
+  const idempotencyKey = field(request.headers.get("idempotency-key") || body.idempotency_key, 200);
+  if (!/^[^\s@]+@[^\s@]+\.invalid$/.test(email)) {
+    return json({ ok: false, error: "DEMO_EMAIL_MUST_USE_INVALID_DOMAIN" }, 400);
+  }
+  if (!firstName || !lastName) return json({ ok: false, error: "NAME_REQUIRED" }, 400);
+  if (typeof password !== "string" || password.length < 12 || password.length > 200) {
+    return json({ ok: false, error: "PASSWORD_INVALID", password_min_length: 12 }, 400);
+  }
+  if (!idempotencyKey) return json({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+
+  const tenantId = tenantResult.tenant.id;
+  const scope = "demo-client:" + tenantId + ":" + auth.user.id;
+  const fingerprint = await demoClientFingerprint({ email, firstName, lastName, phone, address, city, postalCode, notes });
+  try {
+    const prior = await env.DB.prepare(
+      "SELECT request_hash,response_json FROM idempotency_records WHERE scope=? AND idem_key=? LIMIT 1"
+    ).bind(scope, idempotencyKey).first();
+    if (prior) {
+      if (prior.request_hash !== fingerprint || !prior.response_json) {
+        return json({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+      }
+      return json({ ...JSON.parse(prior.response_json), idempotent_replay: true }, 200);
+    }
+    const userId = crypto.randomUUID();
+    const profileId = crypto.randomUUID();
+    const membershipId = crypto.randomUUID();
+    const resourceLinkId = crypto.randomUUID();
+    const idempotencyId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
+    const responseBody = {
+      ok: true,
+      user: { id: userId, role: "client", email, first_name: firstName, last_name: lastName, phone },
+      client: { id: profileId, tenant_id: tenantId, address, city, postal_code: postalCode },
+      membership: { organization_id: tenantId, role: "CLIENT", status: "active" },
+      idempotent_replay: false
+    };
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO idempotency_records(id,scope,idem_key,request_hash,response_json,status_code) VALUES(?,?,?,?,?,201)"
+      ).bind(idempotencyId, scope, idempotencyKey, fingerprint, JSON.stringify(responseBody)),
+      env.DB.prepare(
+        "INSERT INTO users(id,role,email,first_name,last_name,phone,password_hash,status) VALUES(?,'client',?,?,?,?,?,'active')"
+      ).bind(userId, email, firstName, lastName, phone, passwordHash),
+      env.DB.prepare(
+        "INSERT INTO clients(id,user_id,address,city,postal_code,notes,tenant_id) VALUES(?,?,?,?,?,?,?)"
+      ).bind(profileId, userId, address, city, postalCode, notes, tenantId),
+      env.DB.prepare(
+        "INSERT INTO organization_memberships(id,organization_id,user_id,role,status,invited_by_user_id,activated_at) VALUES(?,?,?,'CLIENT','active',?,CURRENT_TIMESTAMP)"
+      ).bind(membershipId, tenantId, userId, auth.user.id),
+      env.DB.prepare(
+        "INSERT INTO organization_resource_links(id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES(?,?,'client',?,'active',?)"
+      ).bind(resourceLinkId, tenantId, profileId, auth.user.id)
+    ]);
+    return json(responseBody, 201);
+  } catch (error) {
+    console.error("DEMO_CLIENT_PROVISION_FAILED", error?.name || "D1_ERROR");
+    return json({ ok: false, error: "DEMO_CLIENT_PROVISION_CONFLICT" }, 409);
+  }
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
   if (url.pathname === '/api/organizations' || url.pathname === '/api/tenant/context') {
     return handleOrganizationRoute(request, env, getSessionUser);
+  }
+
+  if (url.pathname === '/api/demo/clients') {
+    return handleDemoClientCreate(request, env);
   }
 
   if (url.pathname === '/api/demo/intervenants') {
