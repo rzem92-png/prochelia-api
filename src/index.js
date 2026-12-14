@@ -1194,6 +1194,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 }
 
 async function nexusInternalIdentity(request, env) {
+  if (env.APP_ENV !== "preview") return json({ ok: false, error: "NOT_FOUND" }, 404);
   if (request.method !== "POST") {
     return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   }
@@ -1231,8 +1232,7 @@ async function nexusInternalIdentity(request, env) {
       user_id: auth.user.id,
       organization_id: resolved.tenant.id,
       role,
-      permissions,
-      session_id: auth.session_id
+      permissions
     }
   });
 }
