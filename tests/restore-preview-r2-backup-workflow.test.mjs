@@ -65,5 +65,5 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
   assert.ok(workflow.includes("quick_check is not proven healthy"));
   assert.ok(workflow.includes("foreign_key_check is not proven clean"));
   assert.ok(workflow.includes("len(valid) != 1"));
-  assert.ok(workflow.includes("[.. | objects | select(has(\\"results\\")) | .results[]?] | length == 0"));
+  assert.ok(workflow.includes('[.. | objects | select(has("results")) | .results[]?] | length == 0'));
 });
