@@ -70,7 +70,7 @@ jobs:
             status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
               --output "$RUNNER_TEMP/$label-login.json" --write-out '%{http_code}' \
               -X POST "$PAGES_PREVIEW_URL/api/auth/login" \
-              -H 'Content-Type: application/json' --data "$login_json" -c "$cookie")"
+              -H 'Content-Type: application/json' -H "Origin: $PAGES_PREVIEW_URL" --data "$login_json" -c "$cookie")"
             test "$status" = "200"
             jq -e --arg role "$role" '.ok == true and .user.role == $role' "$RUNNER_TEMP/$label-login.json" >/dev/null
 
@@ -98,7 +98,7 @@ jobs:
             fi
 
             curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
-              -X POST "$PAGES_PREVIEW_URL/api/auth/logout" -b "$cookie" -c "$cookie" >/dev/null
+              -X POST "$PAGES_PREVIEW_URL/api/auth/logout" -H "Origin: $PAGES_PREVIEW_URL" -b "$cookie" -c "$cookie" >/dev/null
             status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
               --output "$RUNNER_TEMP/$label-after-logout.json" --write-out '%{http_code}' \
               "$PAGES_PREVIEW_URL/api/auth/me" -b "$cookie")"
@@ -114,7 +114,7 @@ jobs:
           manager_login="$(jq -cn --arg email "$manager_email" --arg password "$manager_password" '{email:$email,password:$password}')"
           curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
             -X POST "$PAGES_PREVIEW_URL/api/auth/login" -H 'Content-Type: application/json' \
-            --data "$manager_login" -c "$manager_cookie" >/dev/null
+            -H "Origin: $PAGES_PREVIEW_URL" --data "$manager_login" -c "$manager_cookie" >/dev/null
           for directory in clients intervenants; do
             status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
               --output "$RUNNER_TEMP/manager-$directory.json" --write-out '%{http_code}' \
@@ -125,7 +125,7 @@ jobs:
               "$RUNNER_TEMP/manager-$directory.json" >/dev/null
             echo "PASS: manager can read tenant-scoped $directory directory."
           done
-          curl --fail --silent --show-error -X POST "$PAGES_PREVIEW_URL/api/auth/logout" \
+          curl --fail --silent --show-error -X POST "$PAGES_PREVIEW_URL/api/auth/logout" -H "Origin: $PAGES_PREVIEW_URL" \
             -b "$manager_cookie" -c "$manager_cookie" >/dev/null
 
       - name: Record non-secret E2E result
