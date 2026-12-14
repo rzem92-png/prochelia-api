@@ -82,6 +82,16 @@ test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only s
   assert.ok(belybuzWorkflow.includes("secret delete BOOTSTRAP_TOKEN"));
 });
 
+test("demo tenant provisioning passes the global tenant guard only on its authenticated POST routes", () => {
+  assert.match(apiSource, /tenantBusinessExact = new Set\([\s\S]*?'\/api\/demo\/clients',[\s\S]*?'\/api\/demo\/intervenants'/);
+  assert.match(apiSource, /tenantScopedDemoProvision =\s*preflightMethod === 'POST'[\s\S]*?preflightPath === '\/api\/demo\/clients'[\s\S]*?preflightPath === '\/api\/demo\/intervenants'/);
+  assert.match(apiSource, /!tenantScopedDemoProvision/);
+  assert.match(belybuzWorkflow, /organization-directory\.json/);
+  assert.match(belybuzWorkflow, /belybuz-demo-org-primary-v1/);
+  assert.match(belybuzWorkflow, /belybuz-demo-org-secondary-v1/);
+  assert.doesNotMatch(belybuzWorkflow, /belybuz-demo-org-\$GITHUB_RUN_ID/);
+});
+
 test("Preview bootstrap can rotate only the reserved fictitious manager and prints safe provider failure reason", () => {
   assert.ok(apiSource.includes("BOOTSTRAP_DEMO_RESET_NOT_ALLOWED"));
   assert.ok(apiSource.includes('email === "gerante.belybuz@example.invalid"'));
