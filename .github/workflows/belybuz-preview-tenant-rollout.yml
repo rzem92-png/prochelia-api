@@ -437,6 +437,8 @@ jobs:
             printf 'GERANTE_PASSWORD=%s\n' "$manager_password"
             printf 'INTERVENANT_EMAIL=intervenant.belybuz@example.invalid\n'
             printf 'INTERVENANT_PASSWORD=%s\n' "$provider_password"
+            printf 'CLIENT_EMAIL=client.belybuz@example.invalid\n'
+            printf 'CLIENT_PASSWORD=%s\n' "$client_password"
             printf 'ORGANIZATION_ID=%s\n' "$org_id"
             printf 'SECOND_ORGANIZATION_ID=%s\n' "$second_org_id"
           } > "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
