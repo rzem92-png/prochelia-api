@@ -681,3 +681,64 @@ test("case approval cannot resolve a case owned by another organization", async 
   assert.deepEqual(lookup.values,["case-org-b","org-a"]);
   assert.equal(DB.calls.some(x=>/UPDATE operational_cases|INSERT INTO case_actions|UPDATE copilot_log/.test(x.sql)),false);
 });
+
+
+test("tenant case approval writes tenant-scoped action, outbox and audit records", async () => {
+  const calls = [];
+  const caseRow = {
+    id:"case-org-a", tenant_id:"org-a", status:"OPEN", requires_manager:1,
+    context_json:JSON.stringify({refund_cents:1250}),
+    proposed_solution_json:JSON.stringify({
+      action:"REFUND_REQUEST",
+      solution:{steps:["review"],notification:"Review required"}
+    }),
+    case_type:"reclamation_client", mission_id:null, client_id:null, company_id:null
+  };
+  const DB = {
+    calls,
+    prepare(sql) {
+      const call = {sql,values:[]};
+      const query = {
+        bind(...values) { call.values=values; return query; },
+        async all() {
+          calls.push(call);
+          if (sql.includes("sqlite_master")) return {results:[{name:"organizations"},{name:"organization_memberships"}]};
+          if (sql === "PRAGMA table_info(organizations)") return {results:["id","slug","name","legal_name","country_code","status","created_by_user_id"].map(name=>({name}))};
+          if (sql === "PRAGMA table_info(organization_memberships)") return {results:["id","organization_id","user_id","role","status"].map(name=>({name}))};
+          if (sql.includes("FROM organization_memberships")) return {results:[{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"OWNER"}]};
+          throw new Error("Unexpected all query: "+sql);
+        },
+        async first() {
+          calls.push(call);
+          if (sql.includes("FROM operational_cases")) return call.values[1] === "org-a" ? caseRow : null;
+          if (sql.includes("FROM action_outbox")) return null;
+          throw new Error("Unexpected first query: "+sql);
+        },
+        async run() {
+          calls.push(call);
+          return {meta:{changes:1}};
+        }
+      };
+      return query;
+    }
+  };
+  const request = new Request("https://example.test/api/cases/approve", {
+    method:"POST",
+    headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+    body:JSON.stringify({case_id:"case-org-a"})
+  });
+  const response = await approveOperationalCase(
+    request,{DB},async()=>({user:{id:"manager-1",role:"gerante"}})
+  );
+  assert.equal(response.status,200);
+  const inserts = calls.filter(x=>/^INSERT INTO (case_actions|action_outbox|activity_journal)/.test(x.sql));
+  assert.equal(inserts.length,4);
+  for (const insert of inserts) {
+    assert.match(insert.sql,/tenant_id/);
+    assert.ok(insert.values.includes("org-a"));
+  }
+  const actionInsert = inserts.find(x=>x.sql.includes("INSERT INTO case_actions"));
+  const outboxInsert = inserts.find(x=>x.sql.includes("INSERT INTO action_outbox"));
+  assert.ok(actionInsert.values.includes("case-org-a"));
+  assert.ok(outboxInsert.values.includes("case-org-a"));
+});
