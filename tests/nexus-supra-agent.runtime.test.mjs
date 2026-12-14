@@ -73,7 +73,7 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
       expires_at TEXT NOT NULL
     )`).run();
-    // Execute the exact canonical tenant migration against the isolated Workers test D1.
+    // Execute the exact canonical tenant migration (tracked in this PR) against isolated Workers test D1.
     // The test intentionally does not hand-create organizations or memberships.
     const tenantMigrationSql = await readFile(
       new URL("../migrations-preview-canonical/0023_organization_tenant_foundation.sql", import.meta.url),
