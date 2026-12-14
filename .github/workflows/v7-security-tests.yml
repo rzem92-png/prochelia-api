@@ -102,6 +102,13 @@ jobs:
             echo "::add-mask::$password"
           done
 
+          tenant_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+            --output "$RUNNER_TEMP/unauth-tenant.json" --write-out '%{http_code}' \
+            "$PAGES_PREVIEW_URL/api/tenant/context" -H "x-belybuz-organization-id: $organization_id")"
+          echo "SAFE unauthenticated tenant context HTTP=$tenant_status"
+          jq -c '{ok,error}' "$RUNNER_TEMP/unauth-tenant.json" 2>/dev/null || true
+          test "$tenant_status" = "401"
+
           login_and_verify() {
             local label="$1" email="$2" password="$3" role="$4" tenant_role="$5"
             local cookie="$RUNNER_TEMP/$label.cookies"
