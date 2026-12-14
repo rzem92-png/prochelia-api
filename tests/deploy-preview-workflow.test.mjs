@@ -93,6 +93,15 @@ test("NEXUS Preview uses its dedicated EU Lab D1/R2 and the canonical tenant mig
   assert.match(nexusWorkflow, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
   assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
+  assert.match(nexusWorkflow, /migration_run_id:/);
+  assert.match(nexusWorkflow, /apply-nexus-lab-d1-migrations\\.yml/);
+  assert.match(nexusWorkflow, /MIGRATION_RUN_ID/);
+  assert.match(nexusWorkflow, /\\.head_sha == \\$expected_sha/);
+  assert.match(nexusWorkflow, /\\.conclusion == "success"/);
+  assert.match(nexusWorkflow, /NEXUS Lab D1 migration evidence/);
+  const migrationEvidence = nexusWorkflow.indexOf("Require recent successful NEXUS Lab D1 migration evidence");
+  const deployStep = nexusWorkflow.indexOf("Deploy ONLY the isolated NEXUS Preview Worker");
+  assert.ok(migrationEvidence >= 0 && deployStep > migrationEvidence);
 });
 
 
