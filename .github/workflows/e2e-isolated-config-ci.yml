@@ -32,5 +32,4 @@ jobs:
       - name: Validate canonical migration chain locally
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check --quiet sqlparse
-          python -m unittest tests.test_preview_canonical_migrations
+          python tests/test_preview_canonical_migrations.py
