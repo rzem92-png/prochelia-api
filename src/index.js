@@ -3735,3 +3735,5 @@ export async function authorizeNexusSupra(request, env) {
   const tenant = await resolveNexusSupraTenant(request, env);
   return tenant instanceof Response ? tenant : null;
 }
+
+export { securityOriginAllowed };
