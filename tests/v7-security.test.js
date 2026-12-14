@@ -742,3 +742,48 @@ test("tenant case approval writes tenant-scoped action, outbox and audit records
   assert.ok(actionInsert.values.includes("case-org-a"));
   assert.ok(outboxInsert.values.includes("case-org-a"));
 });
+
+
+test("tenant case intake rejects every foreign client, provider, mission, company and replacement reference", async () => {
+  const cases = [
+    {field:"client_id",value:"client-org-b"},
+    {field:"intervenant_id",value:"provider-org-b"},
+    {field:"mission_id",value:"mission-org-b"},
+    {field:"company_id",value:"company-org-b"},
+    {field:"context",value:{replacement_intervenant_id:"provider-org-b"}}
+  ];
+  for (const entry of cases) {
+    const DB = tenantWriteDb({referenceExists:false});
+    const body = {case_type:"litige",[entry.field]:entry.value};
+    const response = await tenantCreateCase(new Request("https://example.test/api/cases",{
+      method:"POST",
+      headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+      body:JSON.stringify(body)
+    }),{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+    assert.equal(response.status,404,entry.field);
+    assert.equal((await response.json()).error,"TENANT_REFERENCE_NOT_FOUND",entry.field);
+    assert.equal(DB.batchCalls.length,0,entry.field);
+    assert.equal(DB.calls.some(x=>x.sql.startsWith("INSERT")),false,entry.field);
+  }
+});
+
+test("tenant complaint intake rejects foreign client, provider, mission and company references before batch writes", async () => {
+  const cases = [
+    {field:"client_id",value:"client-org-b"},
+    {field:"intervenant_id",value:"provider-org-b"},
+    {field:"mission_id",value:"mission-org-b"},
+    {field:"company_id",value:"company-org-b"}
+  ];
+  for (const entry of cases) {
+    const DB = tenantWriteDb({referenceExists:false});
+    const response = await tenantComplaintCreate(new Request("https://example.test/api/complaints",{
+      method:"POST",
+      headers:{"content-type":"application/json","x-belybuz-organization-id":"org-a"},
+      body:JSON.stringify({category:"litige",severity:"HIGH",[entry.field]:entry.value})
+    }),{DB},async()=>({user:{id:"manager-1",role:"gerante"}}));
+    assert.equal(response.status,404,entry.field);
+    assert.equal((await response.json()).error,"TENANT_REFERENCE_NOT_FOUND",entry.field);
+    assert.equal(DB.batchCalls.length,0,entry.field);
+    assert.equal(DB.calls.some(x=>x.sql.startsWith("INSERT")),false,entry.field);
+  }
+});
