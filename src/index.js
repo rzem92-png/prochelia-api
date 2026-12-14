@@ -1811,7 +1811,12 @@ export async function tenantComplaintList(request, env, resolveSession = getSess
 export async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
-  const body = await readJson(request) || {};
+  const parsedBody = await readJsonBodyLimited(request, 8192);
+  if (!parsedBody.ok) return json({ok:false,error:parsedBody.error,version:VERSION},parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ok:false,error:'INVALID_BODY',version:VERSION},400);
+  }
   const caseType = clean(body.case_type).toLowerCase();
   if (!caseType) return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
   if (!/^[a-z0-9_]{2,64}$/.test(caseType)) return json({ok:false,error:'INVALID_CASE_TYPE',version:VERSION},400);
@@ -1843,7 +1848,12 @@ export async function tenantCreateCase(request, env, resolveSession = getSession
 export async function tenantComplaintCreate(request, env, resolveSession = getSessionUser) {
   const context = await resolveDirectoryTenant(request,env,resolveSession);
   if (!context.ok) return context.response;
-  const body = await readJson(request) || {};
+  const parsedBody = await readJsonBodyLimited(request, 8192);
+  if (!parsedBody.ok) return json({ok:false,error:parsedBody.error,version:VERSION},parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ok:false,error:'INVALID_BODY',version:VERSION},400);
+  }
   const category = clean(body.category).toLowerCase();
   if (!category) return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
   if (!/^[a-z0-9_]{2,64}$/.test(category)) return json({ok:false,error:'INVALID_COMPLAINT_CATEGORY',version:VERSION},400);
