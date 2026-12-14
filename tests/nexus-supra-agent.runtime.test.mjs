@@ -517,7 +517,8 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         queue_id: queueId
       }, { id: queueId });
       await invocationStarted;
-      const liveStatus = await instance.readQueuedSpecialistStatus(queueId);
+      const liveResponse = await instance.readQueuedSpecialistStatus(queueId);
+      const liveStatus = await liveResponse.json();
       releaseInvocation();
       await execution;
       return { ...instance.state.queuedSpecialistJobs[queueId], liveStatus: liveStatus.status };
