@@ -4257,6 +4257,7 @@ handle = async function(request,env){
       tenantBusinessPrefixes.some(prefix => preflightPath === prefix || preflightPath.startsWith(prefix + '/'));
     if (
       requiresTenantContext &&
+      !tenantScopedDemoProvision &&
       !request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
       preflightPath !== '/api/organizations'
