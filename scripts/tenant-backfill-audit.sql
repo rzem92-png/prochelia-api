@@ -9,7 +9,7 @@ WITH active_user_orgs AS (
          MIN(m.organization_id) AS only_org_id
     FROM organization_memberships m
     JOIN organizations o ON o.id = m.organization_id
-   WHERE m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+   WHERE m.status = 'active' AND o.status = 'active'
    GROUP BY m.user_id
 )
 SELECT c.id AS record_id, c.user_id AS owner_user_id,
@@ -26,7 +26,7 @@ WITH active_user_orgs AS (
          MIN(m.organization_id) AS only_org_id
     FROM organization_memberships m
     JOIN organizations o ON o.id = m.organization_id
-   WHERE m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+   WHERE m.status = 'active' AND o.status = 'active'
    GROUP BY m.user_id
 )
 SELECT i.id AS record_id, i.user_id AS owner_user_id,
@@ -43,7 +43,7 @@ WITH active_user_orgs AS (
          MIN(m.organization_id) AS only_org_id
     FROM organization_memberships m
     JOIN organizations o ON o.id = m.organization_id
-   WHERE m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+   WHERE m.status = 'active' AND o.status = 'active'
    GROUP BY m.user_id
 ), client_map AS (
   SELECT c.id, a.org_count, a.only_org_id
@@ -73,7 +73,7 @@ WITH active_user_orgs AS (
          MIN(m.organization_id) AS only_org_id
     FROM organization_memberships m
     JOIN organizations o ON o.id = m.organization_id
-   WHERE m.status='ACTIVE' AND o.status='ACTIVE'
+   WHERE m.status='active' AND o.status='active'
    GROUP BY m.user_id
 ), client_map AS (
   SELECT c.id, a.org_count, a.only_org_id FROM clients c
@@ -118,7 +118,7 @@ WITH active_user_orgs AS (
          MIN(m.organization_id) AS only_org_id
     FROM organization_memberships m
     JOIN organizations o ON o.id=m.organization_id
-   WHERE m.status='ACTIVE' AND o.status='ACTIVE'
+   WHERE m.status='active' AND o.status='active'
    GROUP BY m.user_id
 )
 SELECT 'documents' AS source_table, d.id AS record_id,
@@ -143,7 +143,7 @@ WITH active_user_orgs AS (
          MIN(m.organization_id) AS only_org_id
     FROM organization_memberships m
     JOIN organizations o ON o.id=m.organization_id
-   WHERE m.status='ACTIVE' AND o.status='ACTIVE'
+   WHERE m.status='active' AND o.status='active'
    GROUP BY m.user_id
 ), client_map AS (
   SELECT c.id, a.org_count, a.only_org_id FROM clients c
