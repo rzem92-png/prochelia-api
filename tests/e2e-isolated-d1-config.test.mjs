@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const config = JSON.parse(readFileSync(new URL("../wrangler.e2e-preview.jsonc", import.meta.url), "utf8"));
