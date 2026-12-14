@@ -873,6 +873,7 @@ export function paymentsConfigured(env) {
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const provider = paymentProvider(env);
@@ -902,6 +903,7 @@ async function paymentStatus(request, env) {
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
@@ -969,6 +971,7 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -1057,6 +1060,7 @@ async function paymentWebhook(request, env) {
   if (!eventId || !type || typeof event !== 'object' || Array.isArray(event)) {
     return json({ok:false,error:'INVALID_WEBHOOK_EVENT',version:VERSION},400);
   }
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_ADAPTER_NOT_IMPLEMENTED',version:VERSION,retryable:true,write_enabled:false},503);
   // Do not accept financial state transitions until the settlement ledger can
   // atomically deduplicate by transaction/payout, not only by provider event ID.
   if (requiresAtomicFinancialSettlement(type)) {
@@ -1854,6 +1858,18 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  // Do not create an unscoped complaint before its organization and referenced
+  // client/company/mission ownership can be verified. GERANTE is the only
+  // currently authorized platform-level actor for this legacy global workflow.
+  if (!canCreateOperationalCase(gate.auth.user.role)) {
+    return json({
+      ok:false,
+      error:'TENANT_SCOPE_REQUIRED',
+      version:VERSION,
+      write_enabled:false,
+      message:'La création de réclamations pour les organisations reste suspendue jusqu’à la vérification du périmètre organisationnel et des ressources associées.'
+    },503,{'cache-control':'no-store'});
+  }
   const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`).bind(id,String(b.client_type||'B2C'),b.client_id||null,b.company_id||null,b.mission_id||null,b.category,String(b.severity||'LOW'),b.description||null).run();
   const caseType=SIMPLE_CASES.has(b.category)?b.category:'reclamation_client';
@@ -2504,6 +2520,18 @@ async function loyaltyUpdate(request, env) {
 
 async function qualityCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
+  // Quality events contain mission and participant identifiers. Do not write
+  // them until the mission and actor's organization/resource ownership are
+  // checked by the tenant-aware quality workflow.
+  if (!canCreateOperationalCase(gate.auth.user.role)) {
+    return json({
+      ok:false,
+      error:'TENANT_SCOPE_REQUIRED',
+      version:VERSION,
+      write_enabled:false,
+      message:'La création d’évaluations pour les organisations reste suspendue jusqu’à la vérification du périmètre organisationnel et des ressources associées.'
+    },503,{'cache-control':'no-store'});
+  }
   await ensureOperationalSchema(env); const b=await readJson(request)||{};
   if(!b.mission_id)return json({ok:false,error:'MISSION_ID_REQUIRED',version:VERSION},400);
   const id=crypto.randomUUID();
