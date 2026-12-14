@@ -919,23 +919,26 @@ export class NexusSupraAgent extends Agent {
     }
   }
 
-  onError(connectionOrError, error) {
-    const failure = error || connectionOrError;
+  recordSpecialistQueueFailure(failure) {
     const message = String(failure?.message || "");
     const match = message.match(/^NEXUS_SPECIALIST_RETRY:(nexus-specialist-[a-f0-9]{64})$/);
-    if (match) {
-      const queueId = match[1];
-      const jobs = { ...(this.state?.queuedSpecialistJobs || {}) };
-      if (jobs[queueId]) {
-        jobs[queueId] = {
-          ...jobs[queueId],
-          status: "REQUIRES_REVIEW",
-          last_error: "RETRY_BUDGET_EXHAUSTED",
-          failed_at: new Date().toISOString()
-        };
-        this.setState({ ...this.state, queuedSpecialistJobs: jobs });
-      }
-    }
+    if (!match) return false;
+    const queueId = match[1];
+    const jobs = { ...(this.state?.queuedSpecialistJobs || {}) };
+    if (!jobs[queueId]) return false;
+    jobs[queueId] = {
+      ...jobs[queueId],
+      status: "REQUIRES_REVIEW",
+      last_error: "RETRY_BUDGET_EXHAUSTED",
+      failed_at: new Date().toISOString()
+    };
+    this.setState({ ...this.state, queuedSpecialistJobs: jobs });
+    return true;
+  }
+
+  onError(connectionOrError, error) {
+    const failure = error || connectionOrError;
+    if (this.recordSpecialistQueueFailure(failure)) return;
     return super.onError(connectionOrError, error);
   }
 
