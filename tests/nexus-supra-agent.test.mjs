@@ -444,7 +444,8 @@ test("NEXUS queues specialist work durably with stable ids, retries and inspecta
   assert.ok(agent.includes('this.getQueues("queue_type", "NEXUS_SPECIALIST")'));
   assert.ok(agent.includes('queue_type: "NEXUS_SPECIALIST"'));
   assert.ok(agent.includes("return super.onError(connectionOrError, error)"));
-  assert.ok(agent.includes('status = "REQUIRES_REVIEW"'));
+  assert.ok(agent.includes('status: "REQUIRES_REVIEW"'));
+  assert.ok(agent.includes("recordSpecialistQueueFailure(failure)"));
   assert.ok(agent.includes("SPECIALIST_REPORT_ALREADY_RECORDED"));
   assert.ok(agent.includes("QUEUED_TASK_ID_CONFLICT"));
   assert.ok(agent.includes("queuedSpecialistJobs: _privateQueuedSpecialistJobs"));
