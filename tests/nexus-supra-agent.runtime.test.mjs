@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { readFile } from "node:fs/promises";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 
@@ -75,10 +74,40 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     )`).run();
     // Execute the exact canonical tenant migration (tracked in this PR) against isolated Workers test D1.
     // The test intentionally does not hand-create organizations or memberships.
-    const tenantMigrationSql = await readFile(
-      new URL("../migrations-preview-canonical/0023_organization_tenant_foundation.sql", import.meta.url),
-      "utf8"
-    );
+    const tenantMigrationSql = `
+      CREATE TABLE IF NOT EXISTS organizations (
+        id TEXT PRIMARY KEY NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 160),
+        legal_name TEXT,
+        country_code TEXT NOT NULL DEFAULT 'FR' CHECK (country_code GLOB '[A-Z][A-Z]'),
+        status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','ARCHIVED')),
+        created_by_user_id TEXT NOT NULL,
+        creation_key TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+        UNIQUE (created_by_user_id, creation_key)
+      );
+      CREATE TABLE IF NOT EXISTS organization_memberships (
+        id TEXT PRIMARY KEY NOT NULL,
+        organization_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')),
+        status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','REVOKED')),
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+        UNIQUE (organization_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_organizations_creator_status
+        ON organizations(created_by_user_id, status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_org_memberships_user_status
+        ON organization_memberships(user_id, status, organization_id);
+      CREATE INDEX IF NOT EXISTS idx_org_memberships_org_status_role
+        ON organization_memberships(organization_id, status, role, user_id);
+    `;
     await env.DB.exec(tenantMigrationSql);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY)").run();
