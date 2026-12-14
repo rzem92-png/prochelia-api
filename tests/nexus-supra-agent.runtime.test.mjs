@@ -635,12 +635,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         retryError = error;
       }
       const retryStatus = instance.state.queuedSpecialistJobs[retryQueueId]?.status;
-      let terminalError = null;
-      try {
-        await instance.onError(retryError);
-      } catch (error) {
-        terminalError = error?.message || String(error);
-      }
+      const failureRecorded = instance.recordSpecialistQueueFailure(retryError);
       const exhaustedJob = instance.state.queuedSpecialistJobs[retryQueueId];
 
       instance.invokeSpecialist = async () => new Response(JSON.stringify({
@@ -655,14 +650,14 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
       return { retryMessage: retryError?.message, retryStatus,
         exhaustedStatus: exhaustedJob?.status,
         exhaustedError: exhaustedJob?.last_error,
-        terminalError,
+        failureRecorded,
         failureStatus: instance.state.queuedSpecialistJobs[failureQueueId]?.status };
     });
     expect(result.retryMessage).toBe(`NEXUS_SPECIALIST_RETRY:${retryQueueId}`);
     expect(result.retryStatus).toBe("RETRYING");
     expect(result.exhaustedStatus).toBe("REQUIRES_REVIEW");
     expect(result.exhaustedError).toBe("RETRY_BUDGET_EXHAUSTED");
-    expect(result.terminalError).toBe(result.retryMessage);
+    expect(result.failureRecorded).toBe(true);
     expect(result.failureStatus).toBe("FAILED");
   });
 
