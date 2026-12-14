@@ -1,0 +1,134 @@
+name: BELYBUZ Preview BFF authenticated account E2E
+
+on:
+  push:
+    branches:
+      - belybuz/tenant-nullable-schema-20261213
+    paths:
+      - ".github/workflows/preview-bff-accounts-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: belybuz-preview-bff-accounts-e2e-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  authenticated-bff-e2e:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      PAGES_PREVIEW_URL: https://belybuz-auth-bff-body-limit.prochelia.pages.dev
+      API_ARTIFACT_ID: "16707004275"
+    steps:
+      - name: Download one-day Preview demo credentials without printing them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          set +x
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$API_ARTIFACT_ID/zip" \
+            --output "$RUNNER_TEMP/demo-credentials.zip"
+          unzip -p "$RUNNER_TEMP/demo-credentials.zip" '*.txt' > "$RUNNER_TEMP/demo-credentials.txt"
+          test -s "$RUNNER_TEMP/demo-credentials.txt"
+          chmod 600 "$RUNNER_TEMP/demo-credentials.txt"
+
+      - name: Authenticate all three demo roles through the live Pages BFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          credentials="$RUNNER_TEMP/demo-credentials.txt"
+          value() { awk -F= -v key="$1" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$credentials"; }
+          manager_email="$(value GERANTE_EMAIL)"
+          manager_password="$(value GERANTE_PASSWORD)"
+          provider_email="$(value INTERVENANT_EMAIL)"
+          provider_password="$(value INTERVENANT_PASSWORD)"
+          client_email="$(value CLIENT_EMAIL)"
+          client_password="$(value CLIENT_PASSWORD)"
+          organization_id="$(value ORGANIZATION_ID)"
+          second_organization_id="$(value SECOND_ORGANIZATION_ID)"
+          test -n "$manager_email" && test -n "$manager_password"
+          test -n "$provider_email" && test -n "$provider_password"
+          test -n "$client_email" && test -n "$client_password"
+          test -n "$organization_id" && test -n "$second_organization_id"
+          for password in "$manager_password" "$provider_password" "$client_password"; do
+            echo "::add-mask::$password"
+          done
+
+          login_and_verify() {
+            local label="$1" email="$2" password="$3" role="$4" tenant_role="$5"
+            local cookie="$RUNNER_TEMP/$label.cookies"
+            local login_json status
+            login_json="$(jq -cn --arg email "$email" --arg password "$password" '{email:$email,password:$password}')"
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-login.json" --write-out '%{http_code}' \
+              -X POST "$PAGES_PREVIEW_URL/api/auth/login" \
+              -H 'Content-Type: application/json' --data "$login_json" -c "$cookie")"
+            test "$status" = "200"
+            jq -e --arg role "$role" '.ok == true and .user.role == $role' "$RUNNER_TEMP/$label-login.json" >/dev/null
+
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-me.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/auth/me" -b "$cookie")"
+            test "$status" = "200"
+            jq -e --arg role "$role" '.ok == true and .authenticated == true and .user.role == $role' "$RUNNER_TEMP/$label-me.json" >/dev/null
+
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-tenant.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/tenant/context" -b "$cookie" \
+              -H "x-belybuz-organization-id: $organization_id")"
+            test "$status" = "200"
+            jq -e --arg org "$organization_id" --arg role "$tenant_role" \
+              '.ok == true and .tenant.id == $org and .tenant.role == $role' \
+              "$RUNNER_TEMP/$label-tenant.json" >/dev/null
+
+            if [[ "$label" != "manager" ]]; then
+              status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+                --output "$RUNNER_TEMP/$label-cross-tenant.json" --write-out '%{http_code}' \
+                "$PAGES_PREVIEW_URL/api/tenant/context" -b "$cookie" \
+                -H "x-belybuz-organization-id: $second_organization_id")"
+              test "$status" = "403"
+            fi
+
+            curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+              -X POST "$PAGES_PREVIEW_URL/api/auth/logout" -b "$cookie" -c "$cookie" >/dev/null
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-after-logout.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/auth/me" -b "$cookie")"
+            test "$status" = "401"
+            echo "PASS: $label login, /me, tenant membership, logout and session invalidation."
+          }
+
+          login_and_verify manager "$manager_email" "$manager_password" gerante OWNER
+          login_and_verify provider "$provider_email" "$provider_password" intervenant PROVIDER
+          login_and_verify client "$client_email" "$client_password" client CLIENT
+
+          manager_cookie="$RUNNER_TEMP/manager.cookies"
+          manager_login="$(jq -cn --arg email "$manager_email" --arg password "$manager_password" '{email:$email,password:$password}')"
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+            -X POST "$PAGES_PREVIEW_URL/api/auth/login" -H 'Content-Type: application/json' \
+            --data "$manager_login" -c "$manager_cookie" >/dev/null
+          for directory in clients intervenants; do
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/manager-$directory.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/$directory?offset=0" -b "$manager_cookie" \
+              -H "x-belybuz-organization-id: $organization_id")"
+            test "$status" = "200"
+            jq -e '.ok == true and (.items | type == "array")' \
+              "$RUNNER_TEMP/manager-$directory.json" >/dev/null
+            echo "PASS: manager can read tenant-scoped $directory directory."
+          done
+          curl --fail --silent --show-error -X POST "$PAGES_PREVIEW_URL/api/auth/logout" \
+            -b "$manager_cookie" -c "$manager_cookie" >/dev/null
+
+      - name: Record non-secret E2E result
+        if: always()
+        run: |
+          echo "Authenticated Pages BFF E2E completed. No passwords or session cookies are published."
