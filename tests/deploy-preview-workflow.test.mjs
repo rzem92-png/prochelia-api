@@ -73,12 +73,12 @@ test("Preview deployment config generator emits only isolated EU Preview binding
 });
 
 test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only secret propagation", () => {
-  assert.match(belybuzWorkflow, /api\\/health/);
-  assert.match(belybuzWorkflow, /api\\/auth\\/status/);
-  assert.match(belybuzWorkflow, /bootstrap_required == true/);
-  assert.match(belybuzWorkflow, /for attempt in \\{1\\.\\.10\\}/);
-  assert.match(belybuzWorkflow, /BOOTSTRAP_NOT_CONFIGURED/);
-  assert.match(belybuzWorkflow, /bootstrap_created=true/);
-  assert.match(belybuzWorkflow, /refusing to create a duplicate manager/);
-  assert.match(belybuzWorkflow, /secret delete BOOTSTRAP_TOKEN/);
+  assert.ok(belybuzWorkflow.includes("api/health"));
+  assert.ok(belybuzWorkflow.includes("api/auth/status"));
+  assert.ok(belybuzWorkflow.includes("bootstrap_required == true"));
+  assert.ok(belybuzWorkflow.includes("for attempt in {1..10}"));
+  assert.ok(belybuzWorkflow.includes("BOOTSTRAP_NOT_CONFIGURED"));
+  assert.ok(belybuzWorkflow.includes("bootstrap_created=true"));
+  assert.ok(belybuzWorkflow.includes("refusing to create a duplicate manager"));
+  assert.ok(belybuzWorkflow.includes("secret delete BOOTSTRAP_TOKEN"));
 });
