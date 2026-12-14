@@ -7,21 +7,19 @@ function fakeDb(counterValue) {
   return {
     calls,
     prepare(sql) {
-      return {
-        bind(...values) {
-          return {
-            async first() {
-              calls.push({ kind: "first", sql, values });
-              if (sql.includes("RETURNING request_count")) return counterValue;
-              throw new Error("Unexpected first(): " + sql);
-            },
-            async run() {
-              calls.push({ kind: "run", sql, values });
-              return { meta: { changes: 1 } };
-            }
-          };
+      const statement = {
+        bind(...values) { statement.values = values; return statement; },
+        async first() {
+          calls.push({ kind: "first", sql, values: statement.values || [] });
+          if (sql.includes("RETURNING request_count")) return counterValue;
+          throw new Error("Unexpected first(): " + sql);
+        },
+        async run() {
+          calls.push({ kind: "run", sql, values: statement.values || [] });
+          return { meta: { changes: 1 } };
         }
       };
+      return statement;
     }
   };
 }
