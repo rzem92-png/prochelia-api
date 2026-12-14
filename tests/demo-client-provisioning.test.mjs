@@ -21,7 +21,10 @@ function emptyDb() {
       calls.push(sql);
       return {
         bind() { return this; },
-        async first() { return null; },
+        async first() {
+          if (sql.includes("RETURNING request_count")) return { request_count: 1 };
+          return null;
+        },
         async run() { return { success: true, meta: { changes: 1 } }; }
       };
     }
