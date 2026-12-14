@@ -364,6 +364,10 @@ export class NexusSupraAgent extends Agent {
     });
   }
 
+  async queueSpecialistJob(payload, options) {
+    return this.queue("runQueuedSpecialist", payload, options);
+  }
+
   async enqueueSpecialist(request) {
     if (!this.env?.AI || typeof this.env.AI.run !== "function") {
       return response({ ok: false, error: "AI_BINDING_NOT_CONFIGURED" }, 503);
@@ -469,7 +473,7 @@ export class NexusSupraAgent extends Agent {
     this.setState({ ...this.state, queuedSpecialistJobs: boundedJobs });
 
     try {
-      const queueItemId = await this.queue("runQueuedSpecialist", {
+      const queueItemId = await this.queueSpecialistJob({
         queue_type: "NEXUS_SPECIALIST",
         task_id: payload.task_id,
         objective: payload.objective,
