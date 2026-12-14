@@ -102,8 +102,15 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir -p "$RUNNER_TEMP/prochelia-backup"
-          npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
+          export_log="$RUNNER_TEMP/prochelia-backup/wrangler-export.log"
+          if ! npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql" > "$export_log" 2>&1; then
+            echo "::error::Preview D1 export failed. Wrangler output is redacted to prevent short-lived signed download URL disclosure."
+            sed -E 's#https?://[^[:space:]]+#<redacted-url>#g' "$export_log" | tail -n 25
+            exit 1
+          fi
+          rm -f "$export_log"
           test -s "$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
+          echo "Export Preview D1 terminé ; sortie Wrangler sensible masquée."
 
       - name: Chiffrer et vérifier l'export
         shell: bash
