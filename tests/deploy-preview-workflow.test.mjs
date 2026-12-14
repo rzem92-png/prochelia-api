@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 const belybuzWorkflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
+const apiSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -75,18 +76,18 @@ test("Preview deployment config generator emits only isolated EU Preview binding
 test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only secret propagation", () => {
   assert.ok(belybuzWorkflow.includes("api/health"));
   assert.ok(belybuzWorkflow.includes("api/auth/status"));
-  assert.ok(belybuzWorkflow.includes("bootstrap_required == true"));
   assert.ok(belybuzWorkflow.includes("for attempt in {1..10}"));
   assert.ok(belybuzWorkflow.includes("BOOTSTRAP_NOT_CONFIGURED"));
-  assert.ok(belybuzWorkflow.includes("bootstrap_created=true"));
-  assert.ok(belybuzWorkflow.includes("refusing to create a duplicate manager"));
+  assert.ok(belybuzWorkflow.includes("manager_ready=true"));
   assert.ok(belybuzWorkflow.includes("secret delete BOOTSTRAP_TOKEN"));
 });
 
 test("Preview bootstrap can rotate only the reserved fictitious manager and prints safe provider failure reason", () => {
-  assert.ok(belybuzWorkflow.includes("BOOTSTRAP_DEMO_RESET_NOT_ALLOWED"));
+  assert.ok(apiSource.includes("BOOTSTRAP_DEMO_RESET_NOT_ALLOWED"));
+  assert.ok(apiSource.includes('email === "gerante.belybuz@example.invalid"'));
+  assert.ok(apiSource.includes('env.APP_ENV === "preview"'));
+  assert.ok(apiSource.includes("Number(total?.total || 0) !== 1"));
   assert.ok(belybuzWorkflow.includes(".created == true or .reset == true"));
-  assert.ok(belybuzWorkflow.includes("gerante.belybuz@example.invalid"));
   assert.ok(belybuzWorkflow.includes("Preview intervenant provisioning failed"));
   assert.ok(belybuzWorkflow.includes("provider_create_status"));
 });
