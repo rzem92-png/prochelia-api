@@ -429,8 +429,9 @@ export class NexusSupraAgent extends Agent {
     const activeEntries = Object.entries(currentJobs).filter(([, job]) => activeStatuses.has(job?.status));
     const terminalEntries = Object.entries(currentJobs).filter(([, job]) => !activeStatuses.has(job?.status));
     const terminalLimit = Math.max(0, 100 - activeEntries.length - 1);
+    const retainedTerminalEntries = terminalLimit > 0 ? terminalEntries.slice(-terminalLimit) : [];
     const boundedJobs = Object.fromEntries([
-      ...terminalEntries.slice(-terminalLimit),
+      ...retainedTerminalEntries,
       ...activeEntries,
       [queueId, reservation]
     ]);
@@ -458,9 +459,10 @@ export class NexusSupraAgent extends Agent {
         }
         const latestJobs = { ...(this.state?.queuedSpecialistJobs || {}) };
         const latestJob = latestJobs[queueId] || reservation;
-        latestJobs[queueId] = { ...latestJob, queue_item_id: alreadyQueued.id, status: "QUEUED" };
+        const status = latestJob.status === "ENQUEUEING" ? "QUEUED" : latestJob.status;
+        latestJobs[queueId] = { ...latestJob, queue_item_id: alreadyQueued.id, status };
         this.setState({ ...this.state, queuedSpecialistJobs: latestJobs });
-        return response({ ok: true, status: "QUEUED", queue_id: queueId, duplicate: true }, 202);
+        return response({ ok: true, status, queue_id: queueId, duplicate: true }, 202);
       }
 
       const pendingSpecialists = await this.getQueues("queue_type", "NEXUS_SPECIALIST");
