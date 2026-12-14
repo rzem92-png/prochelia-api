@@ -84,9 +84,17 @@ No Production GO until all are evidenced:
 8. Security, privacy, legal and operational review approved.
 9. Human release approval recorded; production deployment and live payments remain separate explicit steps.
 
+## Current lab resources provisioned on 2026-12-14
+
+- Dedicated EU D1 database created: `belybuz-nexus-supra-lab-eu`, ID `55057609-8c35-4d11-a350-49faf24266a0`, jurisdiction `eu`, primary region `EEUR`, read replication disabled. It was verified empty at creation (only Cloudflare's internal `_cf_KV` table was visible).
+- Dedicated EU R2 bucket created: `belybuz-nexus-supra-lab-eu`, jurisdiction `eu`, location `EEUR`, Standard storage class.
+- NEXUS Preview config and deployment gate are being updated to bind only these resources and explicitly reject both Production D1 and the shared API Preview D1.
+- The D1 schema has not yet been migrated, the R2 backup/restore test has not yet been run, and the NEXUS Worker has not been deployed.
+
 ## Current known blockers to close
 
 - Existing visible Stripe context is the New business account with livemode=false; verify the account's exact test-mode capabilities and webhook configuration before relying on it. Do not infer a separate Stripe Sandbox exists.
+- The current canonical Preview migration list stops at 0022, while the NEXUS tenant resolver queries `organizations`, `organization_memberships`, and `organization_resource_links`. The current open tenant-foundation work refers to migration 0023 and later alignment work. Do not apply 0000–0022 alone and claim the tenant runtime is ready; first reconcile the exact reviewed tenant migration chain with the code and CI.
 - API main currently reports payments not configured and returns pending transactions / PSP-required states rather than proving a completed PSP settlement.
 - The demo client/intervenant routes referenced by frontend work were not found in API main at the last inspection.
 - The Preview migration hard-stop PR is containment only; no migration has been run.
