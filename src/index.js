@@ -4249,9 +4249,15 @@ handle = async function(request,env){
       '/api/payments/mission/finalize','/api/payments/payout',
       '/api/payments/dispute','/api/payments/dispute/resolve'
     ]);
+    const tenantDemoProvisionPath =
+      preflightPath === '/api/demo/clients' || preflightPath === '/api/demo/intervenants';
+    // Reject unsupported methods before the tenant-context gate so callers
+    // receive the route contract (405), not a misleading 409 preflight error.
+    if (tenantDemoProvisionPath && preflightMethod !== 'POST') {
+      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
+    }
     const tenantScopedDemoProvision =
-      preflightMethod === 'POST' &&
-      (preflightPath === '/api/demo/clients' || preflightPath === '/api/demo/intervenants');
+      preflightMethod === 'POST' && tenantDemoProvisionPath;
     const requiresTenantContext =
       tenantBusinessExact.has(preflightPath) ||
       tenantBusinessPrefixes.some(prefix => preflightPath === prefix || preflightPath.startsWith(prefix + '/'));
