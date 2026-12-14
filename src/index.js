@@ -4244,10 +4244,14 @@ handle = async function(request,env){
     ];
     const tenantBusinessExact = new Set([
       '/api/clients','/api/intervenants','/api/missions',
+      '/api/demo/clients','/api/demo/intervenants',
       '/api/missions/validate','/api/payments/mission/create',
       '/api/payments/mission/finalize','/api/payments/payout',
       '/api/payments/dispute','/api/payments/dispute/resolve'
     ]);
+    const tenantScopedDemoProvision =
+      preflightMethod === 'POST' &&
+      (preflightPath === '/api/demo/clients' || preflightPath === '/api/demo/intervenants');
     const requiresTenantContext =
       tenantBusinessExact.has(preflightPath) ||
       tenantBusinessPrefixes.some(prefix => preflightPath === prefix || preflightPath.startsWith(prefix + '/'));
@@ -4274,7 +4278,8 @@ handle = async function(request,env){
       !tenantScopedFinanceRead &&
       !tenantScopedOperationsRead &&
       !tenantScopedCaseRead &&
-      !tenantScopedCaseWrite
+      !tenantScopedCaseWrite &&
+      !tenantScopedDemoProvision
     ) {
       return json({
         ok:false,
