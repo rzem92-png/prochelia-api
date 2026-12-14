@@ -170,15 +170,47 @@ jobs:
           local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
           assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
           legacy_0023="0023_organization_membership_foundation.sql"
-          expected_before=local[:23]+[legacy_0023]
-          assert actual == expected_before, (
-              "Preview migration history is not the reviewed legacy-0023 state; refusing all writes. "
-              f"Preview tail={actual[-3:]}, expected tail={expected_before[-3:]}"
-          )
-          # Candidate 0023 now matches the immutable Preview migration name/schema.
-          # It is already applied remotely; the rollout directory keeps a no-op
-          # placeholder for that name and applies only 0024/0025 after backup.
-          print("PASS: Preview has the exact 0000–0022 chain plus its legacy 0023; rollout will apply only candidate 0024/0025.")
+          expected_legacy=local[:23]+[legacy_0023]
+          expected_complete=local[:23]+[legacy_0023]+local[24:]
+          if actual == expected_legacy:
+              print("PASS: Preview has the exact reviewed pre-tenant migration chain; 0024/0025 remain pending.")
+          elif actual == expected_complete:
+              # A prior controlled operation may already have recorded 0024/0025.
+              # Never trust the ledger alone: independently inspect the live schema.
+              token=os.environ["CLOUDFLARE_API_TOKEN"].strip()
+              if token.lower().startswith("bearer "):
+                  token=token[7:].strip()
+              import subprocess
+              query_url=f"https://api.cloudflare.com/client/v4/accounts/{os.environ['EXPECTED_ACCOUNT_ID']}/d1/database/{os.environ['EXPECTED_DB_ID']}/query"
+              schema=subprocess.run([
+                  "curl","--fail","--silent","--show-error","-X","POST",query_url,
+                  "-H",f"Authorization: Bearer {token}","-H","Content-Type: application/json",
+                  "--data",'{"sql":"SELECT name, sql FROM sqlite_master WHERE type = \'table\'"}'
+              ],check=True,capture_output=True,text=True)
+              schema_body=json.loads(schema.stdout)
+              assert schema_body.get("success") is True, "Preview schema introspection failed"
+              rows_schema=schema_body["result"][0]["results"]
+              definitions={row["name"]: (row.get("sql") or "") for row in rows_schema}
+              expected_tenant_tables=[
+                  "clients","intervenants","missions","paiements","disponibilites","evaluations","documents","conflits","journal","business_profiles","pricing_route_estimates","pricing_quotes","wallets","payment_wallet_ledger","copilot_interactions","copilot_action_plans","commercial_prospects","recruitment_candidates","sales_results","finance_workspace_entries","finance_export_log","finance_resolution_cases","promotions","promotion_recommendations","commercial_events","client_value_scores","strategic_alerts","operational_cases","case_actions","copilot_log","activity_journal","commercial_tasks","recruitment_tasks","complaints","accounting_ledger","business_expenses","notification_outbox","compliance_events","support_cases","support_case_events","action_outbox","copilot_briefings","loyalty_events","loyalty_balances","quality_events","b2b_leads","capacity_snapshots","finance_forecasts","mission_security","mission_security_attempts","security_audit","document_security_scans","supra_audit_events","tarifs","trust_verifications","copilot_growth_actions","identity_verifications","payment_transactions","payout_requests","payment_disputes","payment_reconciliation","payment_audit"
+              ]
+              missing=[name for name in expected_tenant_tables if "tenant_id" not in definitions.get(name,"")]
+              assert not missing, f"Preview ledger says 0024/0025 applied but tenant columns are missing: {missing}"
+              index_query=subprocess.run([
+                  "curl","--fail","--silent","--show-error","-X","POST",query_url,
+                  "-H",f"Authorization: Bearer {token}","-H","Content-Type: application/json",
+                  "--data",'{"sql":"SELECT COUNT(*) AS n FROM sqlite_master WHERE type = \'index\' AND name LIKE \'idx_%_tenant_id\'"}'
+              ],check=True,capture_output=True,text=True)
+              index_body=json.loads(index_query.stdout)
+              assert index_body.get("success") is True, "Preview tenant index verification failed"
+              index_count=index_body["result"][0]["results"][0]["n"]
+              assert index_count == 62, f"Expected 62 tenant indexes after 0024/0025, found {index_count}"
+              print("PASS: Preview already has exact 0024/0025 ledger plus all 62 tenant columns and 62 tenant indexes; Wrangler will skip recorded migrations after backup.")
+          else:
+              raise AssertionError(
+                  "Preview migration history is neither the reviewed pre-tenant nor complete tenant state; refusing all writes. "
+                  f"Preview tail={actual[-5:]}, expected pre-tenant tail={expected_legacy[-3:]}, complete tail={expected_complete[-3:]}"
+              )
           PY
 
       - name: Export Preview D1 and verify local restore
