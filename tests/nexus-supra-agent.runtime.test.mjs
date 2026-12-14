@@ -74,8 +74,8 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     )`).run();
     // Execute the exact canonical tenant migration (tracked in this PR) against isolated Workers test D1.
     // The test intentionally does not hand-create organizations or memberships.
-    const tenantMigrationSql = `
-      CREATE TABLE IF NOT EXISTS organizations (
+    const tenantMigrationStatements = [
+      `CREATE TABLE IF NOT EXISTS organizations (
         id TEXT PRIMARY KEY NOT NULL,
         slug TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 160),
@@ -88,8 +88,8 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
         UNIQUE (created_by_user_id, creation_key)
-      );
-      CREATE TABLE IF NOT EXISTS organization_memberships (
+      )`,
+      `CREATE TABLE IF NOT EXISTS organization_memberships (
         id TEXT PRIMARY KEY NOT NULL,
         organization_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
@@ -100,15 +100,12 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
         FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
         UNIQUE (organization_id, user_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_organizations_creator_status
-        ON organizations(created_by_user_id, status, created_at);
-      CREATE INDEX IF NOT EXISTS idx_org_memberships_user_status
-        ON organization_memberships(user_id, status, organization_id);
-      CREATE INDEX IF NOT EXISTS idx_org_memberships_org_status_role
-        ON organization_memberships(organization_id, status, role, user_id);
-    `;
-    await env.DB.exec(tenantMigrationSql);
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_organizations_creator_status ON organizations(created_by_user_id, status, created_at)",
+      "CREATE INDEX IF NOT EXISTS idx_org_memberships_user_status ON organization_memberships(user_id, status, organization_id)",
+      "CREATE INDEX IF NOT EXISTS idx_org_memberships_org_status_role ON organization_memberships(organization_id, status, role, user_id)"
+    ];
+    await env.DB.batch(tenantMigrationStatements.map((sql) => env.DB.prepare(sql)));
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS activity_journal (id TEXT PRIMARY KEY)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_profiles (id TEXT PRIMARY KEY)").run();
