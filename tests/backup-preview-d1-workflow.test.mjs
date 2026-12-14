@@ -23,3 +23,15 @@ test("scheduled backup remains constrained to the exact Preview D1 and encrypted
   assert.match(workflow, /actions\/upload-artifact@v6/);
   assert.doesNotMatch(workflow, /wrangler@4 deploy|d1 migrations apply|aws s3 cp/);
 });
+
+
+test("scheduled backup suppresses and redacts short-lived Wrangler export URLs", () => {
+  const exportStep = workflow.slice(
+    workflow.indexOf("Exporter uniquement la D1 de préproduction"),
+    workflow.indexOf("Chiffrer et vérifier l'export")
+  );
+  assert.ok(exportStep.includes("wrangler-export.log"));
+  assert.ok(exportStep.includes('> "$export_log" 2>&1'));
+  assert.ok(exportStep.includes("sortie Wrangler sensible masquée"));
+  assert.ok(exportStep.includes("sed -E 's#https?://[^[:space:]]+#<redacted-url>#g'"));
+});
