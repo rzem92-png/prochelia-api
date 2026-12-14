@@ -3722,6 +3722,14 @@ handle = async function(request,env){
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     }
+    // The Preview-only internal NEXUS identity bridge authenticates with a
+    // high-entropy shared secret before it touches session D1. Keep this
+    // private service-binding route out of browser-facing rate-limit logic.
+    if (preflightPath === '/api/internal/nexus/identity') {
+      if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
+      if (env.APP_ENV !== 'preview') return json({ok:false,error:'NOT_FOUND',version:VERSION},404);
+      return __procheliaProductionSafetyHandle(request,env);
+    }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
