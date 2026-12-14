@@ -1961,9 +1961,10 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
           'UPDATE missions SET intervenant_id=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM intervenants WHERE id=? AND tenant_id=?)'
         ).bind(replacementId,c.mission_id,tenantId,replacementId,tenantId).run();
         if (Number(result?.meta?.changes || 0) !== 1) {
-          return results.push({action:'ASSIGN_REPLACEMENT',status:'BLOCKED',reason:'TENANT_REFERENCE_NOT_FOUND'});
+          results.push({action:'ASSIGN_REPLACEMENT',status:'BLOCKED',reason:'TENANT_REFERENCE_NOT_FOUND'});
+        } else {
+          results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
         }
-        results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
       } else {
         const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`);
         results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:tenantId?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
