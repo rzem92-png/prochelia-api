@@ -48,9 +48,10 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
   assert.match(agent, /financial_execution: false/);
 });
 
-test("NEXUS executive route is limited to authenticated OWNER membership", async () => {
+test("NEXUS executive identity is resolved only by the API Preview service authority", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
+  const config = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
   assert.ok(worker.includes('pathname.startsWith("/agents/nexus-supra/")'));
   assert.ok(worker.includes('url.pathname === "/agents/nexus-supra"'));
   assert.ok(worker.includes('error: "AGENT_ROUTE_NOT_FOUND"'));
@@ -60,20 +61,27 @@ test("NEXUS executive route is limited to authenticated OWNER membership", async
   assert.ok(worker.includes("routeAgentRequest(tenantRequest, env"));
   assert.ok(worker.includes("onBeforeRequest: authorize"));
   assert.ok(worker.includes("onBeforeConnect: authorize"));
-  assert.ok(api.includes("getSessionUser(request, env)"));
-  assert.ok(api.includes('resolved.tenant.role !== "OWNER"'));
-  assert.ok(api.includes('"NEXUS_OWNER_PERMISSION_REQUIRED"'));
+  assert.ok(api.includes("export async function resolveNexusSupraTenant(request, env)"));
+  assert.ok(api.includes("env.IDENTITY_API.fetch"));
+  assert.ok(api.includes("NEXUS_IDENTITY_SHARED_SECRET"));
+  assert.ok(api.includes("/api/internal/nexus/identity"));
+  assert.ok(api.includes("async function nexusInternalIdentity(request, env)"));
+  assert.ok(api.includes("permissionsByRole"));
+  assert.ok(api.includes('"nexus:approve"'));
   assert.ok(api.includes('"nexus:execute"'));
   assert.ok(api.includes("securityOriginAllowed(request, env)"));
+  assert.deepEqual(config.services, [{ binding: "IDENTITY_API", service: "prochelia-api-preview" }]);
   assert.doesNotMatch(api, /from ["']agents["']/);
 });
 
-test("NEXUS Durable Object identity is derived only from the verified organization membership", async () => {
+test("NEXUS Durable Object identity and writes require an API-authorized tenant and role permission", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
-  assert.ok(api.includes("export async function resolveNexusSupraTenant(request, env)"));
-  assert.ok(api.includes("organization_id: resolved.tenant.id"));
-  assert.ok(api.includes('permissions: Object.freeze(["nexus:execute", "nexus:approve"])'));
+  assert.ok(api.includes("organization_id: payload.identity.organization_id"));
+  assert.ok(api.includes("user_id: payload.identity.user_id"));
+  assert.ok(api.includes('permissions.includes("nexus:read")'));
+  assert.ok(api.includes('permissions.includes("nexus:approve")'));
+  assert.ok(api.includes('permissions.includes("nexus:execute")'));
   assert.ok(worker.includes("const tenant = await resolveNexusSupraTenant(request, env)"));
   assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
   assert.ok(worker.includes("onBeforeRequest: authorize"));
