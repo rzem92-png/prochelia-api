@@ -418,13 +418,22 @@ jobs:
           jq -e '.ok == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-login.json" >/dev/null
           curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/manager-me.json"
           jq -e '.authenticated == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-me.json" >/dev/null
-          org_body="$(jq -n --arg key "belybuz-demo-org-$GITHUB_RUN_ID" '{display_name:"BELYBUZ Organisation Démo",country_code:"FR",idempotency_key:$key}')"
-          curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$org_body" > "$RUNNER_TEMP/organization.json"
-          org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization.json")"
+          # Reuse an existing demo organization on retries; do not create a new tenant per workflow run.
+          curl --fail --silent --show-error "$api/api/organizations" -b "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/organization-directory.json"
+          jq -e '.ok == true and (.organizations | type == "array")' "$RUNNER_TEMP/organization-directory.json" >/dev/null
+          org_id="$(jq -r '[.organizations[] | select(.display_name == "BELYBUZ Organisation Démo" and .role == "OWNER")][0].id // empty' "$RUNNER_TEMP/organization-directory.json")"
+          if [ -z "$org_id" ]; then
+            org_body="$(jq -n '{display_name:"BELYBUZ Organisation Démo",country_code:"FR",idempotency_key:"belybuz-demo-org-primary-v1"}')"
+            curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$org_body" > "$RUNNER_TEMP/organization.json"
+            org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization.json")"
+          fi
           test -n "$org_id" && test "$org_id" != "null"
-          second_org_body="$(jq -n --arg key "belybuz-demo-org-secondary-$GITHUB_RUN_ID" '{display_name:"BELYBUZ Organisation Démo Secondaire",country_code:"FR",idempotency_key:$key}')"
-          curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$second_org_body" > "$RUNNER_TEMP/organization-secondary.json"
-          second_org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization-secondary.json")"
+          second_org_id="$(jq -r '[.organizations[] | select(.display_name == "BELYBUZ Organisation Démo Secondaire" and .role == "OWNER")][0].id // empty' "$RUNNER_TEMP/organization-directory.json")"
+          if [ -z "$second_org_id" ]; then
+            second_org_body="$(jq -n '{display_name:"BELYBUZ Organisation Démo Secondaire",country_code:"FR",idempotency_key:"belybuz-demo-org-secondary-v1"}')"
+            curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$second_org_body" > "$RUNNER_TEMP/organization-secondary.json"
+            second_org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization-secondary.json")"
+          fi
           test -n "$second_org_id" && test "$second_org_id" != "null"
           provider_body="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,first_name:"Intervenant",last_name:"Démo",password:$password,professional_status:"Intervenant de démonstration",service_area:"Yvelines",hourly_rate:25}')"
           provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-provider-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$provider_body" || true)"
