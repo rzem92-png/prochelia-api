@@ -63,23 +63,19 @@ test("organization directory requires an authenticated session", async () => {
   assert.equal(DB.calls.length, 0);
 });
 
-test("organization directory is restricted to the manager role", async () => {
+test("organization directory does not expose memberships before tenant schema is installed", async () => {
   const DB = sessionDb("client");
   const response = await worker.fetch(getOrganizations(), { DB });
-  assert.equal(response.status, 403);
-  assert.equal((await response.json()).error, "FORBIDDEN");
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "ORGANIZATION_SCHEMA_UNAVAILABLE");
   assert.equal(DB.calls.length, 1);
 });
 
-test("organization directory never reports success or writes when the membership schema is absent", () => {
-  const sourcePromise = import("node:fs/promises").then(fs => fs.readFile(new URL("../src/index.js", import.meta.url), "utf8"));
-  return sourcePromise.then(source => {
-    const start = source.indexOf("if (url.pathname === '/api/organizations')");
-    const end = source.indexOf("if (url.pathname === '/api/clients')", start);
-    assert.ok(start >= 0 && end > start);
-    const route = source.slice(start, end);
-    assert.match(route, /ORGANIZATION_SCHEMA_UNAVAILABLE/);
-    assert.match(route, /status|,503/);
-    assert.doesNotMatch(route, /INSERT INTO|UPDATE\s+organizations/i);
-  });
+test("organization directory requires the canonical schema and scopes listings to the authenticated user", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/tenant-context.js", import.meta.url), "utf8");
+  assert.match(source, /ORGANIZATION_SCHEMA_UNAVAILABLE/);
+  assert.match(source, /if \(!\(await schemaReady\(env\)\)\)/);
+  assert.match(source, /WHERE m\.user_id = \?/);
+  assert.match(source, /m\.status = 'ACTIVE' AND o\.status = 'ACTIVE'/);
 });

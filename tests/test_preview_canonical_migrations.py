@@ -27,6 +27,7 @@ EXPECTED = [
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
+    "0023_organization_tenant_foundation.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -49,6 +50,7 @@ required = {
     "users", "sessions", "clients", "intervenants", "missions",
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
+    "organizations", "organization_memberships",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 

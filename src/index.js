@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { handleOrganizationRoute } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1195,22 +1196,8 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
-  if (url.pathname === '/api/organizations') {
-    if (request.method !== 'GET') {
-      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
-    }
-    const auth = await getSessionUser(request, env);
-    if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-    if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-    // The current schema has no organization or membership tables. Never synthesize
-    // tenant memberships or return a successful empty list that could look authoritative.
-    return json({
-      ok:false,
-      error:'ORGANIZATION_SCHEMA_UNAVAILABLE',
-      version:VERSION,
-      write_enabled:false,
-      reason:'Le modèle organisations/membres et ses migrations ne sont pas encore validés.'
-    },503);
+  if (url.pathname === '/api/organizations' || url.pathname === '/api/tenant/context') {
+    return handleOrganizationRoute(request, env, getSessionUser);
   }
 
 
