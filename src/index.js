@@ -1193,8 +1193,54 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   });
 }
 
+async function nexusInternalIdentity(request, env) {
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
+  }
+  const expected = typeof env.NEXUS_IDENTITY_SHARED_SECRET === "string"
+    ? env.NEXUS_IDENTITY_SHARED_SECRET : "";
+  const supplied = request.headers.get("authorization") || "";
+  const expectedHeader = expected ? `Bearer ${expected}` : "";
+  if (expected.length < 32 || supplied.length !== expectedHeader.length) {
+    return json({ ok: false, error: "INTERNAL_AUTH_REQUIRED" }, 401);
+  }
+  let mismatch = 0;
+  for (let i = 0; i < expectedHeader.length; i++) mismatch |= supplied.charCodeAt(i) ^ expectedHeader.charCodeAt(i);
+  if (mismatch !== 0) return json({ ok: false, error: "INTERNAL_AUTH_REQUIRED" }, 401);
+
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const resolved = await resolveTenantContext(request, env, auth);
+  if (!resolved.ok) return resolved.response;
+
+  const role = resolved.tenant.role;
+  const permissionsByRole = {
+    OWNER: ["nexus:read", "nexus:execute", "nexus:approve"],
+    ADMIN: ["nexus:read", "nexus:execute"],
+    MANAGER: ["nexus:read"],
+    FINANCE: ["nexus:read", "nexus:finance:read"],
+    READ_ONLY: ["nexus:read"],
+    ENTREPRISE: ["nexus:read"]
+  };
+  const permissions = permissionsByRole[role];
+  if (!permissions) return json({ ok: false, error: "NEXUS_ROLE_NOT_AUTHORIZED" }, 403);
+
+  return json({
+    ok: true,
+    identity: {
+      user_id: auth.user.id,
+      organization_id: resolved.tenant.id,
+      role,
+      permissions,
+      session_id: auth.session_id
+    }
+  });
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
+
+  if (url.pathname === '/api/internal/nexus/identity') return nexusInternalIdentity(request, env);
 
   if (url.pathname === '/api/organizations' || url.pathname === '/api/tenant/context') {
     return handleOrganizationRoute(request, env, getSessionUser);
