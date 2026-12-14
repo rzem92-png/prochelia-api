@@ -375,6 +375,41 @@ async function bootstrap(request, env) {
   }
 
   const passwordHash = await hashPassword(password);
+
+  // The guarded Preview rollout may be retried after a partial E2E run has
+  // already created its reserved fictitious manager. Allow a credential
+  // rotation only for that exact .invalid fixture, only in Preview, and only
+  // when this is the sole account. Never turn bootstrap into a general reset.
+  if (env.APP_ENV === "preview" &&
+      env.BELYBUZ_DEMO_PROVISIONING === "true" &&
+      email === "gerante.belybuz@example.invalid") {
+    try {
+      const existing = await env.DB.prepare(
+        "SELECT id, role FROM users WHERE email = ? LIMIT 1"
+      ).bind(email).first();
+      if (existing) {
+        const total = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
+        if (existing.role !== "gerante" || Number(total?.total || 0) !== 1) {
+          return json({ok:false,error:"BOOTSTRAP_DEMO_RESET_NOT_ALLOWED",version:VERSION},409);
+        }
+        const update = await env.DB.prepare(
+          "UPDATE users SET password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='gerante' AND email=?"
+        ).bind(passwordHash, existing.id, email).run();
+        if (Number(update?.meta?.changes || 0) !== 1) {
+          return json({ok:false,error:"BOOTSTRAP_DEMO_RESET_CONFLICT",version:VERSION},409);
+        }
+        return json({
+          ok:true, version:VERSION, created:false, reset:true,
+          user:{id:existing.id,role:"gerante",email,first_name:firstName,last_name:lastName,phone},
+          note:"Preview-only reserved fictitious manager credential rotated with the one-time bootstrap token."
+        },200);
+      }
+    } catch (error) {
+      console.error("BOOTSTRAP_DEMO_RESET_FAILED", error?.name || "D1_ERROR");
+      return json({ok:false,error:"BOOTSTRAP_DEMO_RESET_FAILED",version:VERSION},503);
+    }
+  }
+
   const userId = crypto.randomUUID();
 
   let created;
