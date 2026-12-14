@@ -442,6 +442,7 @@ export class NexusSupraAgent extends Agent {
     const report = this.state?.specialistReports?.[job.task_id]?.reports?.[job.agent_id] || null;
     let status = job.status;
     if (report) status = "SUCCEEDED";
+    else if (status === "RUNNING") status = "RUNNING";
     else if (pending) status = "QUEUED";
     else if (status === "RETRYING" || status === "QUEUED") status = "REQUIRES_REVIEW";
     return response({
@@ -459,10 +460,27 @@ export class NexusSupraAgent extends Agent {
     if (!payload || typeof payload !== "object" ||
         payload.queue_type !== "NEXUS_SPECIALIST" ||
         typeof payload.queue_id !== "string" ||
+        !/^nexus-specialist-[a-f0-9]{64}$/.test(payload.queue_id) ||
         typeof payload.task_id !== "string" ||
         typeof payload.agent_id !== "string") {
       throw new Error("INVALID_QUEUED_SPECIALIST_PAYLOAD");
     }
+    const previousJob = this.state?.queuedSpecialistJobs?.[payload.queue_id] || {};
+    this.setState({
+      ...this.state,
+      queuedSpecialistJobs: {
+        ...(this.state?.queuedSpecialistJobs || {}),
+        [payload.queue_id]: {
+          ...previousJob,
+          task_id: payload.task_id,
+          agent_id: payload.agent_id,
+          status: "RUNNING",
+          queue_item_id: queueItem?.id || payload.queue_id,
+          started_at: new Date().toISOString(),
+          last_error: null
+        }
+      }
+    });
     const cleanPayload = {
       task_id: payload.task_id,
       objective: payload.objective,
