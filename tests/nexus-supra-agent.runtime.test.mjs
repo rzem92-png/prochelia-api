@@ -566,7 +566,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
       path: `team/collaborate/queue/${queueId}`
     });
     expect(sameTenant.status).toBe(200);
-    expect((await sameTenant.json()).status).toBe("QUEUED");
+    expect((await sameTenant.json()).status).toBe("REQUIRES_REVIEW");
 
     const publicStatus = await requestAgent({
       token: tokenB,
