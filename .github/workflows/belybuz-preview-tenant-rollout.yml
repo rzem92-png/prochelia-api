@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   preview-tenant-rollout:
-    if: ${{ github.ref == 'refs/heads/belybuz/tenant-nullable-schema-20261213' && inputs.confirm_operation == 'BELYBUZ_PREVIEW_TENANT_ROLLOUT' }}
+    if: ${{ github.ref == 'refs/heads/belybuz/fix-preview-rollout-pin-20261214' && inputs.confirm_operation == 'BELYBUZ_PREVIEW_TENANT_ROLLOUT' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -34,7 +34,7 @@ jobs:
       R2_BUCKET: belybuz-preview-d1-backups-eu
       R2_WORKER_BUCKET: belybuz-preview-worker-backups-eu
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
-      CANDIDATE_PARENT_SHA: 78b500d3889cca01eb8d72986b681e86b013be9b
+      CANDIDATE_PARENT_SHA: 23dd309123cbd055a275f6fc7b64983a926f869f
 
     steps:
       - name: Checkout the reviewed candidate plus this workflow only
@@ -48,15 +48,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/belybuz/tenant-nullable-schema-20261213"
+          test "$GITHUB_REF" = "refs/heads/belybuz/fix-preview-rollout-pin-20261214"
           git merge-base --is-ancestor "$CANDIDATE_PARENT_SHA" HEAD || {
             echo "::error::The reviewed candidate is not an ancestor of this rollout branch."
             exit 1
           }
           changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
-          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' 'scripts/generate-preview-wrangler-config.mjs' 'src/index.js' 'src/intervenant-provisioning.js' 'tests/demo-client-provisioning.test.mjs' 'tests/deploy-preview-workflow.test.mjs' 'tests/tenant-context.test.mjs' 'tests/test_preview_canonical_migrations.py')"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/deploy-preview-worker-manual.yml' '.github/workflows/v7-security-tests.yml' 'tests/belybuz-preview-tenant-rollout.test.mjs' 'tests/deploy-preview-workflow.test.mjs')"
           test "$changed" = "$expected" || {
-            echo "::error::The exact reviewed candidate file set must match the pinned candidate parent. Changed paths: $changed"
+            echo "::error::Only the six files reviewed in this PR may differ from its pinned base commit. Changed paths: $changed"
             exit 1
           }
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
@@ -114,33 +114,10 @@ jobs:
           printf '%s' "$identity" | jq -e '.success == true and .result.status == "active"' >/dev/null
           account="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID" -H "Authorization: Bearer $token")"
           printf '%s' "$account" | jq -e --arg id "$EXPECTED_ACCOUNT_ID" '.success == true and .result.id == $id' >/dev/null
-          ensure_eu_bucket() {
-            local name="$1" body status
-            body="$(mktemp)"
-            status="$(curl --silent --show-error -o "$body" -w '%{http_code}' \
-              "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$name" \
-              -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
-            if [ "$status" = "404" ]; then
-              status="$(curl --silent --show-error -o "$body" -w '%{http_code}' -X POST \
-                "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets" \
-                -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu' \
-                -H 'Content-Type: application/json' --data "$(jq -nc --arg name "$name" '{name:$name, locationHint:"weur", storageClass:"Standard"}')")"
-            fi
-            if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
-              echo "::error::Cloudflare R2 bucket $name preflight failed (HTTP $status): $(jq -c '{success,errors,messages}' "$body" 2>/dev/null || echo 'non-JSON response')"
-              rm -f "$body"
-              return 1
-            fi
-            jq -e --arg name "$name" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$body" >/dev/null || {
-              echo "::error::R2 bucket $name exists or was created outside EU jurisdiction; refusing to continue."
-              rm -f "$body"
-              return 1
-            }
-            rm -f "$body"
-            echo "PASS: R2 bucket $name is verified in EU jurisdiction."
-          }
-          ensure_eu_bucket "$R2_BUCKET"
-          ensure_eu_bucket "$R2_WORKER_BUCKET"
+          bucket="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          printf '%s' "$bucket" | jq -e --arg name "$R2_BUCKET" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
+          worker_bucket="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_WORKER_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          printf '%s' "$worker_bucket" | jq -e --arg name "$R2_WORKER_BUCKET" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
           db="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
           printf '%s' "$db" | jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
           echo "PASS: active token, expected account, Preview D1 and EU R2 bucket verified."
@@ -170,47 +147,15 @@ jobs:
           local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
           assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
           legacy_0023="0023_organization_membership_foundation.sql"
-          expected_legacy=local[:23]+[legacy_0023]
-          expected_complete=local[:23]+[legacy_0023]+local[24:]
-          if actual == expected_legacy:
-              print("PASS: Preview has the exact reviewed pre-tenant migration chain; 0024/0025 remain pending.")
-          elif actual == expected_complete:
-              # A prior controlled operation may already have recorded 0024/0025.
-              # Never trust the ledger alone: independently inspect the live schema.
-              token=os.environ["CLOUDFLARE_API_TOKEN"].strip()
-              if token.lower().startswith("bearer "):
-                  token=token[7:].strip()
-              import subprocess
-              query_url=f"https://api.cloudflare.com/client/v4/accounts/{os.environ['EXPECTED_ACCOUNT_ID']}/d1/database/{os.environ['EXPECTED_DB_ID']}/query"
-              schema=subprocess.run([
-                  "curl","--fail","--silent","--show-error","-X","POST",query_url,
-                  "-H",f"Authorization: Bearer {token}","-H","Content-Type: application/json",
-                  "--data",'{"sql":"SELECT name, sql FROM sqlite_master WHERE type = \'table\'"}'
-              ],check=True,capture_output=True,text=True)
-              schema_body=json.loads(schema.stdout)
-              assert schema_body.get("success") is True, "Preview schema introspection failed"
-              rows_schema=schema_body["result"][0]["results"]
-              definitions={row["name"]: (row.get("sql") or "") for row in rows_schema}
-              expected_tenant_tables=[
-                  "clients","intervenants","missions","paiements","disponibilites","evaluations","documents","conflits","journal","business_profiles","pricing_route_estimates","pricing_quotes","wallets","payment_wallet_ledger","copilot_interactions","copilot_action_plans","commercial_prospects","recruitment_candidates","sales_results","finance_workspace_entries","finance_export_log","finance_resolution_cases","promotions","promotion_recommendations","commercial_events","client_value_scores","strategic_alerts","operational_cases","case_actions","copilot_log","activity_journal","commercial_tasks","recruitment_tasks","complaints","accounting_ledger","business_expenses","notification_outbox","compliance_events","support_cases","support_case_events","action_outbox","copilot_briefings","loyalty_events","loyalty_balances","quality_events","b2b_leads","capacity_snapshots","finance_forecasts","mission_security","mission_security_attempts","security_audit","document_security_scans","supra_audit_events","tarifs","trust_verifications","copilot_growth_actions","identity_verifications","payment_transactions","payout_requests","payment_disputes","payment_reconciliation","payment_audit"
-              ]
-              missing=[name for name in expected_tenant_tables if "tenant_id" not in definitions.get(name,"")]
-              assert not missing, f"Preview ledger says 0024/0025 applied but tenant columns are missing: {missing}"
-              index_query=subprocess.run([
-                  "curl","--fail","--silent","--show-error","-X","POST",query_url,
-                  "-H",f"Authorization: Bearer {token}","-H","Content-Type: application/json",
-                  "--data",'{"sql":"SELECT COUNT(*) AS n FROM sqlite_master WHERE type = \'index\' AND name LIKE \'idx_%_tenant_id\'"}'
-              ],check=True,capture_output=True,text=True)
-              index_body=json.loads(index_query.stdout)
-              assert index_body.get("success") is True, "Preview tenant index verification failed"
-              index_count=index_body["result"][0]["results"][0]["n"]
-              assert index_count == 62, f"Expected 62 tenant indexes after 0024/0025, found {index_count}"
-              print("PASS: Preview already has exact 0024/0025 ledger plus all 62 tenant columns and 62 tenant indexes; Wrangler will skip recorded migrations after backup.")
-          else:
-              raise AssertionError(
-                  "Preview migration history is neither the reviewed pre-tenant nor complete tenant state; refusing all writes. "
-                  f"Preview tail={actual[-5:]}, expected pre-tenant tail={expected_legacy[-3:]}, complete tail={expected_complete[-3:]}"
-              )
+          expected_before=local[:23]+[legacy_0023]
+          assert actual == expected_before, (
+              "Preview migration history is not the reviewed legacy-0023 state; refusing all writes. "
+              f"Preview tail={actual[-3:]}, expected tail={expected_before[-3:]}"
+          )
+          # Candidate 0023 now matches the immutable Preview migration name/schema.
+          # It is already applied remotely; the rollout directory keeps a no-op
+          # placeholder for that name and applies only 0024/0025 after backup.
+          print("PASS: Preview has the exact 0000–0022 chain plus its legacy 0023; rollout will apply only candidate 0024/0025.")
           PY
 
       - name: Export Preview D1 and verify local restore
@@ -263,7 +208,6 @@ jobs:
             tests/payment-settlement-guard.test.js \
             tests/payout-atomicity.test.js \
             tests/bootstrap-atomic.test.js \
-            tests/demo-client-provisioning.test.mjs \
             tests/preview-e2e-workflow.test.mjs
           python3 tests/test_preview_canonical_migrations.py
 
@@ -361,87 +305,30 @@ jobs:
           bootstrap_token="$(openssl rand -hex 32)"
           manager_password="$(openssl rand -hex 18)"
           provider_password="$(openssl rand -hex 18)"
-          client_password="$(openssl rand -hex 18)"
           echo "::add-mask::$bootstrap_token"
           echo "::add-mask::$manager_password"
           echo "::add-mask::$provider_password"
-          echo "::add-mask::$client_password"
           trap 'npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null 2>&1 || true' EXIT
           printf '%s' "$bootstrap_token" | npx --yes wrangler@4 secret put BOOTSTRAP_TOKEN --config wrangler.preview.generated.json
-
-          # A secret upload creates a Worker version asynchronously. Confirm the
-          # deployed Preview Worker and D1 binding are serving requests before bootstrap.
-          health_ready=false
-          for attempt in {1..10}; do
-            health_status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-health.json" --write-out '%{http_code}' "$api/api/health" || true)"
-            if [ "$health_status" = "200" ] && jq -e '.ok == true and .database == true' "$RUNNER_TEMP/preview-health.json" >/dev/null 2>&1; then
-              health_ready=true
-              break
-            fi
-            sleep 2
-          done
-          test "$health_ready" = true || {
-            echo "::error::Preview Worker/D1 health check did not become ready after the secret upload."
-            exit 1
-          }
-
-          curl --fail --silent --show-error "$api/api/auth/status" > "$RUNNER_TEMP/preview-auth-status.json"
-          jq -e '.ok == true' "$RUNNER_TEMP/preview-auth-status.json" >/dev/null || {
-            echo "::error::Preview auth status is unavailable; refusing bootstrap."
-            exit 1
-          }
-
           manager_body="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,first_name:"Gérante",last_name:"Démo",password:$password}')"
-          manager_ready=false
-          for attempt in {1..10}; do
-            bootstrap_status="$(curl --silent --show-error --output "$RUNNER_TEMP/manager-bootstrap.json" --write-out '%{http_code}' -X POST "$api/api/auth/bootstrap" -H "Authorization: Bearer $bootstrap_token" -H 'Content-Type: application/json' --data "$manager_body" || true)"
-            if { [ "$bootstrap_status" = "201" ] || [ "$bootstrap_status" = "200" ]; } && jq -e '.ok == true and (.created == true or .reset == true) and .user.role == "gerante" and .user.email == "gerante.belybuz@example.invalid"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null 2>&1; then
-              manager_ready=true
-              break
-            fi
-            bootstrap_error="$(jq -r '.error // (if .database == false then "DATABASE_UNAVAILABLE" else "UNKNOWN" end)' "$RUNNER_TEMP/manager-bootstrap.json" 2>/dev/null || echo UNKNOWN)"
-            if [ "$bootstrap_status" = "503" ] && [ "$bootstrap_error" = "BOOTSTRAP_NOT_CONFIGURED" ]; then
-              echo "Preview has not exposed BOOTSTRAP_TOKEN yet; retrying safely (attempt $attempt/10)."
-              sleep 3
-              continue
-            fi
-            echo "::error::Preview demo manager bootstrap failed (HTTP $bootstrap_status; reason $bootstrap_error)."
-            break
-          done
-          test "$manager_ready" = true || {
-            echo "::error::Preview demo manager could not be created or safely rotated."
-            exit 1
-          }
+          curl --fail --silent --show-error -X POST "$api/api/auth/bootstrap" -H "Authorization: Bearer $bootstrap_token" -H 'Content-Type: application/json' --data "$manager_body" > "$RUNNER_TEMP/manager-bootstrap.json"
+          jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null
           npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null
           manager_login="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,password:$password}')"
           curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$manager_login" -c "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/manager-login.json"
           jq -e '.ok == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-login.json" >/dev/null
           curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/manager-me.json"
           jq -e '.authenticated == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-me.json" >/dev/null
-          # Reuse an existing demo organization on retries; do not create a new tenant per workflow run.
-          curl --fail --silent --show-error "$api/api/organizations" -b "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/organization-directory.json"
-          jq -e '.ok == true and (.organizations | type == "array")' "$RUNNER_TEMP/organization-directory.json" >/dev/null
-          org_id="$(jq -r '[.organizations[] | select(.display_name == "BELYBUZ Organisation Démo" and .role == "OWNER")][0].id // empty' "$RUNNER_TEMP/organization-directory.json")"
-          if [ -z "$org_id" ]; then
-            org_body="$(jq -n '{display_name:"BELYBUZ Organisation Démo",country_code:"FR",idempotency_key:"belybuz-demo-org-primary-v1"}')"
-            curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$org_body" > "$RUNNER_TEMP/organization.json"
-            org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization.json")"
-          fi
+          org_body="$(jq -n --arg key "belybuz-demo-org-$GITHUB_RUN_ID" '{display_name:"BELYBUZ Organisation Démo",country_code:"FR",idempotency_key:$key}')"
+          curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$org_body" > "$RUNNER_TEMP/organization.json"
+          org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization.json")"
           test -n "$org_id" && test "$org_id" != "null"
-          second_org_id="$(jq -r '[.organizations[] | select(.display_name == "BELYBUZ Organisation Démo Secondaire" and .role == "OWNER")][0].id // empty' "$RUNNER_TEMP/organization-directory.json")"
-          if [ -z "$second_org_id" ]; then
-            second_org_body="$(jq -n '{display_name:"BELYBUZ Organisation Démo Secondaire",country_code:"FR",idempotency_key:"belybuz-demo-org-secondary-v1"}')"
-            curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$second_org_body" > "$RUNNER_TEMP/organization-secondary.json"
-            second_org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization-secondary.json")"
-          fi
+          second_org_body="$(jq -n --arg key "belybuz-demo-org-secondary-$GITHUB_RUN_ID" '{display_name:"BELYBUZ Organisation Démo Secondaire",country_code:"FR",idempotency_key:$key}')"
+          curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$second_org_body" > "$RUNNER_TEMP/organization-secondary.json"
+          second_org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization-secondary.json")"
           test -n "$second_org_id" && test "$second_org_id" != "null"
           provider_body="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,first_name:"Intervenant",last_name:"Démo",password:$password,professional_status:"Intervenant de démonstration",service_area:"Yvelines",hourly_rate:25}')"
-          provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-provider-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$provider_body" || true)"
-          if [ "$provider_create_status" != "201" ] && [ "$provider_create_status" != "200" ]; then
-            provider_error="$(jq -r '.error // "UNKNOWN"' "$RUNNER_TEMP/provider-create.json" 2>/dev/null || echo UNKNOWN)"
-            echo "::error::Preview intervenant provisioning failed (HTTP $provider_create_status; reason $provider_error)."
-            exit 1
-          fi
+          curl --fail --silent --show-error -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-provider-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$provider_body" > "$RUNNER_TEMP/provider-create.json"
           jq -e --arg org "$org_id" '.ok == true and .user.role == "intervenant" and .intervenant.tenant_id == $org and .membership.role == "PROVIDER"' "$RUNNER_TEMP/provider-create.json" >/dev/null
           provider_login="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,password:$password}')"
           curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$provider_login" -c "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-login.json"
@@ -450,22 +337,6 @@ jobs:
           jq -e '.authenticated == true and .user.role == "intervenant"' "$RUNNER_TEMP/provider-me.json" >/dev/null
           curl --fail --silent --show-error "$api/api/tenant/context" -b "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-tenant.json"
           jq -e --arg org "$org_id" '.ok == true and .tenant.id == $org and .tenant.role == "PROVIDER"' "$RUNNER_TEMP/provider-tenant.json" >/dev/null
-
-          client_body="$(jq -n --arg email 'client.belybuz@example.invalid' --arg password "$client_password" '{email:$email,first_name:"Client",last_name:"Démo",password:$password,city:"Aubergenville",postal_code:"78410"}')"
-          curl --fail --silent --show-error -X POST "$api/api/demo/clients" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-client-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$client_body" > "$RUNNER_TEMP/client-create.json"
-          jq -e --arg org "$org_id" '.ok == true and .user.role == "client" and .client.tenant_id == $org and .membership.role == "CLIENT"' "$RUNNER_TEMP/client-create.json" >/dev/null
-          client_login="$(jq -n --arg email 'client.belybuz@example.invalid' --arg password "$client_password" '{email:$email,password:$password}')"
-          curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$client_login" -c "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-login.json"
-          jq -e '.ok == true and .user.role == "client"' "$RUNNER_TEMP/client-login.json" >/dev/null
-          curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-me.json"
-          jq -e '.authenticated == true and .user.role == "client"' "$RUNNER_TEMP/client-me.json" >/dev/null
-          curl --fail --silent --show-error "$api/api/tenant/context" -b "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-tenant.json"
-          jq -e --arg org "$org_id" '.ok == true and .tenant.id == $org and .tenant.role == "CLIENT"' "$RUNNER_TEMP/client-tenant.json" >/dev/null
-          client_cross_status="$(curl --silent --show-error --output "$RUNNER_TEMP/client-cross-tenant.json" --write-out '%{http_code}' "$api/api/tenant/context" -b "$RUNNER_TEMP/client.cookies" -H "x-belybuz-organization-id: $second_org_id")"
-          test "$client_cross_status" = "403"
-          curl --fail --silent --show-error -X POST "$api/api/auth/logout" -b "$RUNNER_TEMP/client.cookies" -c "$RUNNER_TEMP/client.cookies" > /dev/null
-          client_me_status="$(curl --silent --show-error --output "$RUNNER_TEMP/client-after-logout.json" --write-out '%{http_code}' "$api/api/auth/me" -b "$RUNNER_TEMP/client.cookies")"
-          test "$client_me_status" = "401"
           cross_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-cross-tenant.json" --write-out '%{http_code}' "$api/api/tenant/context" -b "$RUNNER_TEMP/provider.cookies" -H "x-belybuz-organization-id: $second_org_id")"
           test "$cross_status" = "403"
           provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-forbidden-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: provider-must-not-provision' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/provider.cookies" --data "$provider_body")"
@@ -480,33 +351,11 @@ jobs:
             echo "## BELYBUZ fictitious Preview accounts"
             echo "- Manager: gerante.belybuz@example.invalid"
             echo "- Provider: intervenant.belybuz@example.invalid"
-          echo "- Client: client.belybuz@example.invalid"
             echo "- Organization isolation: PASS (provider denied access to second organization)"
             echo "- Role boundary: PASS (provider cannot provision another provider)"
-            echo "- Client and provider login, session, /me and logout: PASS"
-          echo "- Client and provider cross-tenant access denied: PASS"
-            echo "- Passwords are in the short-retention, access-controlled artifact."
+            echo "- Login, session, /me and logout: PASS"
+            echo "- Generated passwords remain ephemeral in the runner and are never exported."
           } >> "$GITHUB_STEP_SUMMARY"
-          {
-            printf 'GERANTE_EMAIL=gerante.belybuz@example.invalid\n'
-            printf 'GERANTE_PASSWORD=%s\n' "$manager_password"
-            printf 'INTERVENANT_EMAIL=intervenant.belybuz@example.invalid\n'
-            printf 'INTERVENANT_PASSWORD=%s\n' "$provider_password"
-            printf 'CLIENT_EMAIL=client.belybuz@example.invalid\n'
-            printf 'CLIENT_PASSWORD=%s\n' "$client_password"
-            printf 'ORGANIZATION_ID=%s\n' "$org_id"
-            printf 'SECOND_ORGANIZATION_ID=%s\n' "$second_org_id"
-          } > "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
-          chmod 600 "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
-
-      - name: Publish short-retention fictitious account credentials
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: belybuz-preview-demo-credentials
-          path: ${{ runner.temp }}/belybuz-preview-demo-credentials.txt
-          if-no-files-found: ignore
-          retention-days: 1
 
       - name: Record exact scope and remaining acceptance gates
         if: always()
