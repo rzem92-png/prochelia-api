@@ -13,11 +13,10 @@ on:
       - ".github/workflows/apply-preview-d1-migrations.yml"
       - ".github/workflows/apply-nexus-lab-d1-migrations.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
-      - ".github/workflows/apply-nexus-lab-d1-migrations.yml"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
-      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml .github/workflows/apply-nexus-lab-d1-migrations.yml"
+      - ".github/workflows/restore-preview-r2-backup-isolated-test.yml .github/workflows/apply-nexus-lab-d1-migrations.yml .github/workflows/apply-nexus-lab-d1-migrations.yml"
   push:
     branches: [main]
     paths:
@@ -29,6 +28,7 @@ on:
       - "tests/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
+      - ".github/workflows/apply-nexus-lab-d1-migrations.yml"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
