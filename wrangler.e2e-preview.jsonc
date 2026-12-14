@@ -1,0 +1,22 @@
+{
+  // Dedicated hosted E2E API database. Never reuse production or shared Preview.
+  "name": "belybuz-api-e2e-preview",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "belybuz-e2e-isolated-eu",
+      "database_id": "2367e26d-10b6-4766-8bce-2eb498327f93",
+      "migrations_dir": "migrations-preview-canonical"
+    }
+  ],
+  "vars": {
+    "APP_ENV": "preview",
+    "MISSION_API_ENABLED": "false"
+  },
+  "observability": {
+    "logs": { "enabled": true, "invocation_logs": true }
+  }
+}
