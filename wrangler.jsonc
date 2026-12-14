@@ -17,6 +17,18 @@
       }
     ]
   },
+  "ratelimits": [
+    {
+      "name": "BELYBUZ_EDGE_SENSITIVE_LIMITER",
+      "namespace_id": "981001",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "BELYBUZ_EDGE_GENERAL_LIMITER",
+      "namespace_id": "981002",
+      "simple": { "limit": 120, "period": 60 }
+    }
+  ],
   "observability": {
     "logs": {
       "enabled": true,
