@@ -526,10 +526,26 @@ test("demo intervenant provisioning preserves availability errors as 503 and exp
       const statement = {
         sql, values: [],
         bind(...values) { this.values = values; return this; },
-        async first() {
-          if (sql.includes("FROM organization_memberships")) {
-            return { id: "org-demo", slug: "org-demo", name: "BELYBUZ Démo", country_code: "FR", role: "MANAGER" };
+        async all() {
+          if (sql.includes("sqlite_master")) {
+            return { results: [
+              { name: "organizations" },
+              { name: "organization_memberships" },
+              { name: "organization_creation_requests" }
+            ] };
           }
+          if (sql === "PRAGMA table_info(organizations)") {
+            return { results: ["id","display_name","country_code","status","created_by_user_id"].map(name => ({ name })) };
+          }
+          if (sql === "PRAGMA table_info(organization_memberships)") {
+            return { results: ["id","organization_id","user_id","role","status"].map(name => ({ name })) };
+          }
+          if (sql.includes("FROM organization_memberships")) {
+            return { results: [{ id:"org-demo",slug:"org-demo",name:"BELYBUZ Démo",country_code:"FR",role:"MANAGER" }] };
+          }
+          return { results: [] };
+        },
+        async first() {
           if (sql.includes("FROM idempotency_records")) return null;
           return null;
         }
