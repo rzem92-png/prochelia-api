@@ -518,3 +518,53 @@ test("Preview demo client provisioning creates a tenant-bound client atomically"
   assert.match(batches[0][4].sql, /'client'/);
   assert.equal(batches[0].some(statement => statement.values.includes(password)), false);
 });
+
+test("demo intervenant provisioning preserves availability errors as 503 and exposes safe classification", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const statement = {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (sql.includes("FROM organization_memberships")) {
+            return { id: "org-demo", slug: "org-demo", name: "BELYBUZ Démo", country_code: "FR", role: "MANAGER" };
+          }
+          if (sql.includes("FROM idempotency_records")) return null;
+          return null;
+        }
+      };
+      return statement;
+    },
+    async batch(statements) {
+      calls.push(statements);
+      throw new Error("no such column: intervenants.tenant_id");
+    }
+  };
+  const request = new Request("https://api.test/api/demo/intervenants", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "idempotency-key": "demo-provider-schema-failure",
+      "x-belybuz-organization-id": "org-demo"
+    },
+    body: JSON.stringify({
+      email: "intervenant.fixture@example.invalid",
+      first_name: "Intervenant",
+      last_name: "Test",
+      password: "A-Long-Preview-Only-Password",
+      professional_status: "Intervenant démo",
+      service_area: "Yvelines",
+      hourly_rate: 25
+    })
+  });
+  const response = await handleDemoIntervenantCreate(
+    request,
+    { BELYBUZ_DEMO_PROVISIONING: "true", DB },
+    async () => ({ user: { id: "manager-demo", role: "gerante" } }),
+    async () => "hashed-password"
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "DEMO_INTERVENANT_SCHEMA_UNAVAILABLE");
+  assert.equal(calls.length, 1);
+});
