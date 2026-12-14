@@ -112,7 +112,7 @@ function tenantDirectoryDb(membershipRows, businessRows = [], caseRow = null) {
           if (sql.includes("FROM missions m")) return businessRows[0] || null;
           if (sql.includes("FROM operational_cases")) {
             if (!caseRow) return null;
-            if (!sql.includes("tenant_id = ?")) return caseRow;
+            if (!/tenant_id\\s*=\\s*\\?/.test(sql)) return caseRow;
             return call.values[1] === caseRow.tenant_id ? caseRow : null;
           }
           throw new Error("Unexpected tenant directory SQL: " + sql);
