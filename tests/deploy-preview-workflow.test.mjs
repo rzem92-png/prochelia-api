@@ -73,6 +73,15 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   }
 });
 
+test("Worker build validation never bundles against the production D1 configuration", async () => {
+  const validation = await readFile(new URL("../.github/workflows/worker-build-validation.yml", import.meta.url), "utf8");
+  assert.match(validation, /Assert generated config is isolated to Preview/);
+  assert.match(validation, /wrangler\.preview\.generated\.json/);
+  assert.doesNotMatch(validation, /deploy --dry-run --config wrangler\.jsonc/);
+  assert.match(validation, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
+  assert.match(validation, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+});
+
 test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only secret propagation", () => {
   assert.ok(belybuzWorkflow.includes("api/health"));
   assert.ok(belybuzWorkflow.includes("api/auth/status"));
