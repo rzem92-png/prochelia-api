@@ -80,6 +80,8 @@ jobs:
           if (!allowedOrigins.includes("https://belybuz-nexus-durable-queue.prochelia.pages.dev")) throw Error("Current BELYBUZ Pages Preview origin is not allowlisted by the NEXUS Worker");
           if (preview.workers_dev !== true) throw Error("NEXUS Preview workers.dev endpoint must be enabled");
           if (preview.ai?.binding !== "AI") throw Error("Workers AI binding is missing");
+          const identityBindings = (preview.services || []).filter(binding => binding.binding === "IDENTITY_API" && binding.service === "prochelia-api-preview");
+          if (identityBindings.length !== 1 || preview.services.length !== 1) throw Error("NEXUS must use exactly one API Preview identity service binding");
           if (preview.d1_databases?.length !== 1 ||
               preview.d1_databases[0].binding !== "DB" ||
               preview.d1_databases[0].database_name !== "belybuz-nexus-supra-lab-eu" ||

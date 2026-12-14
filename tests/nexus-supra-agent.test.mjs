@@ -48,9 +48,10 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
   assert.match(agent, /financial_execution: false/);
 });
 
-test("NEXUS executive route is limited to authenticated OWNER membership", async () => {
+test("NEXUS executive identity is resolved only by the API Preview service authority", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
+  const config = JSON.parse(await read("../wrangler.nexus-preview.jsonc"));
   assert.ok(worker.includes('pathname.startsWith("/agents/nexus-supra/")'));
   assert.ok(worker.includes('url.pathname === "/agents/nexus-supra"'));
   assert.ok(worker.includes('error: "AGENT_ROUTE_NOT_FOUND"'));
@@ -60,20 +61,27 @@ test("NEXUS executive route is limited to authenticated OWNER membership", async
   assert.ok(worker.includes("routeAgentRequest(tenantRequest, env"));
   assert.ok(worker.includes("onBeforeRequest: authorize"));
   assert.ok(worker.includes("onBeforeConnect: authorize"));
-  assert.ok(api.includes("getSessionUser(request, env)"));
-  assert.ok(api.includes('resolved.tenant.role !== "OWNER"'));
-  assert.ok(api.includes('"NEXUS_OWNER_PERMISSION_REQUIRED"'));
+  assert.ok(api.includes("export async function resolveNexusSupraTenant(request, env)"));
+  assert.ok(api.includes("env.IDENTITY_API.fetch"));
+  assert.ok(api.includes("NEXUS_IDENTITY_SHARED_SECRET"));
+  assert.ok(api.includes("/api/internal/nexus/identity"));
+  assert.ok(api.includes("async function nexusInternalIdentity(request, env)"));
+  assert.ok(api.includes("permissionsByRole"));
+  assert.ok(api.includes('"nexus:approve"'));
   assert.ok(api.includes('"nexus:execute"'));
   assert.ok(api.includes("securityOriginAllowed(request, env)"));
+  assert.deepEqual(config.services, [{ binding: "IDENTITY_API", service: "prochelia-api-preview" }]);
   assert.doesNotMatch(api, /from ["']agents["']/);
 });
 
-test("NEXUS Durable Object identity is derived only from the verified organization membership", async () => {
+test("NEXUS Durable Object identity and writes require an API-authorized tenant and role permission", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
-  assert.ok(api.includes("export async function resolveNexusSupraTenant(request, env)"));
-  assert.ok(api.includes("organization_id: resolved.tenant.id"));
-  assert.ok(api.includes('permissions: Object.freeze(["nexus:execute", "nexus:approve"])'));
+  assert.ok(api.includes("organization_id: payload.identity.organization_id"));
+  assert.ok(api.includes("user_id: payload.identity.user_id"));
+  assert.ok(api.includes('permissions.includes("nexus:read")'));
+  assert.ok(api.includes('permissions.includes("nexus:approve")'));
+  assert.ok(api.includes('permissions.includes("nexus:execute")'));
   assert.ok(worker.includes("const tenant = await resolveNexusSupraTenant(request, env)"));
   assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
   assert.ok(worker.includes("onBeforeRequest: authorize"));
@@ -123,6 +131,77 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /stripe: "READ_ONLY_TEST_EVIDENCE_ONLY"/);
   assert.match(agent, /business_writes: "DISABLED"/);
   assert.match(agent, /production_actions: "DISABLED"/);
+});
+
+test("NEXUS identity service binding forwards only the authenticated session and enforces role permissions", async () => {
+  const { resolveNexusSupraTenant, authorizeNexusSupra } = await import("../src/index.js");
+  const secret = "unit-test-identity-secret-with-at-least-32-bytes";
+  const origin = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
+  const makeRequest = (path, method = "GET") => new Request(`https://nexus.example.test/agents/nexus-supra/executive/${path}`, {
+    method,
+    headers: {
+      origin,
+      cookie: "prochelia_session=opaque-session",
+      "x-belybuz-organization-id": "tenant-a"
+    }
+  });
+  const bindingFor = (role, permissions) => ({
+    fetch: async (request) => {
+      assert.equal(request.headers.get("cookie"), "prochelia_session=opaque-session");
+      assert.equal(request.headers.get("authorization"), `Bearer ${secret}`);
+      assert.equal(request.headers.get("x-belybuz-organization-id"), "tenant-a");
+      return Response.json({ ok: true, identity: {
+        user_id: "user-1", organization_id: "tenant-a", role, permissions
+      } });
+    }
+  });
+  const ownerEnv = {
+    APP_ENV: "preview",
+    CORS_ORIGIN: origin,
+    IDENTITY_API: bindingFor("OWNER", ["nexus:read", "nexus:execute", "nexus:approve"]),
+    NEXUS_IDENTITY_SHARED_SECRET: secret
+  };
+  const owner = await resolveNexusSupraTenant(makeRequest("status"), ownerEnv);
+  assert.equal(owner.organization_id, "tenant-a");
+  assert.equal(owner.user_id, "user-1");
+  assert.equal(await authorizeNexusSupra(makeRequest("approvals/a/vote", "POST"), ownerEnv), null);
+
+  const adminEnv = {
+    ...ownerEnv,
+    IDENTITY_API: bindingFor("ADMIN", ["nexus:read", "nexus:execute"])
+  };
+  assert.equal(await authorizeNexusSupra(makeRequest("team/collaborate/queue", "POST"), adminEnv), null);
+  const adminVote = await authorizeNexusSupra(makeRequest("approvals/a/vote", "POST"), adminEnv);
+  assert.equal(adminVote.status, 403);
+
+  const managerEnv = {
+    ...ownerEnv,
+    IDENTITY_API: bindingFor("MANAGER", ["nexus:read"])
+  };
+  assert.equal(await authorizeNexusSupra(makeRequest("status"), managerEnv), null);
+  const managerWrite = await authorizeNexusSupra(makeRequest("team/plan", "POST"), managerEnv);
+  assert.equal(managerWrite.status, 403);
+
+  const noBinding = await resolveNexusSupraTenant(makeRequest("status"), {
+    APP_ENV: "preview", CORS_ORIGIN: origin
+  });
+  assert.equal(noBinding.status, 503);
+});
+
+test("API internal NEXUS identity endpoint is Preview-only and requires its shared secret", async () => {
+  const api = (await import("../src/index.js")).default;
+  const url = "https://api.example.test/api/internal/nexus/identity";
+  const request = (authorization) => new Request(url, {
+    method: "POST",
+    headers: authorization ? { authorization } : {}
+  });
+  const secret = "unit-test-identity-secret-with-at-least-32-bytes";
+  const previewEnv = { APP_ENV: "preview", NEXUS_IDENTITY_SHARED_SECRET: secret };
+  assert.equal((await api.fetch(request(null), previewEnv)).status, 401);
+  assert.equal((await api.fetch(request("Bearer wrong-secret"), previewEnv)).status, 401);
+  assert.equal((await api.fetch(request(`Bearer ${secret}`), {
+    APP_ENV: "production", NEXUS_IDENTITY_SHARED_SECRET: secret
+  })).status, 404);
 });
 
 test("NEXUS origin policy requires an exact configured current Preview origin and rejects lookalikes", async () => {
@@ -412,7 +491,10 @@ test("NEXUS approval endpoints are server-bound, tenant-scoped and require indep
   assert.match(entry, /trustedHeaders\.set\("x-nexus-tenant-id", tenant\.organization_id\)/);
   assert.match(entry, /trustedHeaders\.set\("x-nexus-actor-id", tenant\.user_id\)/);
   assert.match(entry, /trustedHeaders\.set\("x-nexus-membership-role", tenant\.role\)/);
-  assert.match(api, /permissions: Object\.freeze\(\["nexus:execute", "nexus:approve"\]\)/);
+  assert.match(api, /permissionsByRole/);
+  assert.match(api, /OWNER: \["nexus:read", "nexus:execute", "nexus:approve"\]/);
+  assert.match(api, /ADMIN: \["nexus:read", "nexus:execute"\]/);
+  assert.match(api, /NEXUS_APPROVAL_PERMISSION_REQUIRED/);
   assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
   assert.match(service, /APPROVAL_REQUEST_NOT_PENDING/);
   assert.match(service, /UNIQUE|supra_approval_votes/);

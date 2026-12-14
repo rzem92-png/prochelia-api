@@ -1,8 +1,17 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
+import api from "../src/index.js";
 
 const worker = exports.default;
+const TEST_IDENTITY_SECRET = "local-workers-test-identity-secret-32-bytes-minimum";
+const apiTestEnv = Object.create(env);
+apiTestEnv.NEXUS_IDENTITY_SHARED_SECRET = TEST_IDENTITY_SECRET;
+const runtimeEnv = Object.create(env);
+runtimeEnv.NEXUS_IDENTITY_SHARED_SECRET = TEST_IDENTITY_SECRET;
+runtimeEnv.IDENTITY_API = {
+  fetch: (request) => api.fetch(request, apiTestEnv)
+};
 const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
 const IMMUTABLE_ORIGIN = "https://201fac7e.prochelia.pages.dev";
 const tokenFor = (id) => `nexus-runtime-${id}-session-token`;
@@ -18,7 +27,7 @@ async function hashToken(token) {
   return base64url(new Uint8Array(digest));
 }
 
-async function seedMember({ userId, organizationId }) {
+async function seedMember({ userId, organizationId, membershipRole = "OWNER" }) {
   const token = tokenFor(userId);
   await env.DB.prepare(
     "INSERT INTO users (id, role, email, first_name, last_name, status) VALUES (?, 'ADMIN', ?, 'NEXUS', 'RUNTIME', 'active')"
@@ -30,8 +39,8 @@ async function seedMember({ userId, organizationId }) {
     "INSERT OR IGNORE INTO organizations (id, slug, name, country_code, status, created_by_user_id, creation_key) VALUES (?, ?, ?, 'FR', 'ACTIVE', ?, ?)"
   ).bind(organizationId, organizationId, organizationId, userId, `creation-${userId}`).run();
   await env.DB.prepare(
-    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'ACTIVE')"
-  ).bind(`membership-${organizationId}-${userId}`, organizationId, userId).run();
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, ?, 'ACTIVE')"
+  ).bind(`membership-${organizationId}-${userId}`, organizationId, userId, membershipRole).run();
   return token;
 }
 
@@ -45,7 +54,7 @@ async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path 
   return worker.fetch(new Request(
     `https://belybuz.test/agents/nexus-supra/executive/${path}`,
     { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }
-  ), env, { waitUntil() {} });
+  ), runtimeEnv, { waitUntil() {} });
 }
 
 async function requestAgent({ token, organizationId, origin = ORIGIN }) {
@@ -699,4 +708,63 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
   });
 
 
+});
+
+
+describe("NEXUS authenticated role matrix through the API identity service binding", () => {
+  const members = new Map();
+
+  beforeAll(async () => {
+    for (const role of ["OWNER", "ADMIN", "MANAGER", "FINANCE", "READ_ONLY", "ENTREPRISE", "CLIENT", "INTERVENANT"]) {
+      const slug = role.toLowerCase().replaceAll("_", "-");
+      const token = await seedMember({
+        userId: `runtime-role-${slug}`,
+        organizationId: `runtime-role-org-${slug}`,
+        membershipRole: role
+      });
+      members.set(role, { token, organizationId: `runtime-role-org-${slug}` });
+    }
+  });
+
+  it("allows OWNER and ADMIN to read and execute NEXUS plans", async () => {
+    for (const role of ["OWNER", "ADMIN"]) {
+      const member = members.get(role);
+      const read = await requestAgentRoute({
+        token: member.token, organizationId: member.organizationId, path: "team"
+      });
+      expect(read.status, `${role} read: ${await read.clone().text()}`).toBe(200);
+      const execute = await requestAgentRoute({
+        token: member.token, organizationId: member.organizationId, path: "team/plan",
+        method: "POST", body: { domains: ["OPERATIONS"], risk: "LOW" }
+      });
+      expect(execute.status, `${role} execute: ${await execute.clone().text()}`).toBe(200);
+    }
+  });
+
+  it("allows read-only organizational roles to read but not execute", async () => {
+    for (const role of ["MANAGER", "FINANCE", "READ_ONLY", "ENTREPRISE"]) {
+      const member = members.get(role);
+      const read = await requestAgentRoute({
+        token: member.token, organizationId: member.organizationId, path: "team"
+      });
+      expect(read.status, `${role} read: ${await read.clone().text()}`).toBe(200);
+      const execute = await requestAgentRoute({
+        token: member.token, organizationId: member.organizationId, path: "team/plan",
+        method: "POST", body: { domains: ["OPERATIONS"], risk: "LOW" }
+      });
+      expect(execute.status).toBe(403);
+      expect((await execute.json()).error).toBe("NEXUS_EXECUTION_PERMISSION_REQUIRED");
+    }
+  });
+
+  it("denies CLIENT and INTERVENANT until a self-scoped capability model exists", async () => {
+    for (const role of ["CLIENT", "INTERVENANT"]) {
+      const member = members.get(role);
+      const response = await requestAgentRoute({
+        token: member.token, organizationId: member.organizationId, path: "team"
+      });
+      expect(response.status).toBe(403);
+      expect((await response.json()).error).toBe("NEXUS_ROLE_NOT_AUTHORIZED");
+    }
+  });
 });

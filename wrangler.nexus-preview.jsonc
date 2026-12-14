@@ -55,5 +55,11 @@
       "enabled": true,
       "invocation_logs": true
     }
-  }
+  },
+  "services": [
+    {
+      "binding": "IDENTITY_API",
+      "service": "prochelia-api-preview"
+    }
+  ]
 }
