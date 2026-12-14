@@ -263,6 +263,7 @@ jobs:
             tests/payment-settlement-guard.test.js \
             tests/payout-atomicity.test.js \
             tests/bootstrap-atomic.test.js \
+            tests/demo-client-provisioning.test.mjs \
             tests/preview-e2e-workflow.test.mjs
           python3 tests/test_preview_canonical_migrations.py
 
@@ -360,9 +361,11 @@ jobs:
           bootstrap_token="$(openssl rand -hex 32)"
           manager_password="$(openssl rand -hex 18)"
           provider_password="$(openssl rand -hex 18)"
+          client_password="$(openssl rand -hex 18)"
           echo "::add-mask::$bootstrap_token"
           echo "::add-mask::$manager_password"
           echo "::add-mask::$provider_password"
+          echo "::add-mask::$client_password"
           trap 'npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null 2>&1 || true' EXIT
           printf '%s' "$bootstrap_token" | npx --yes wrangler@4 secret put BOOTSTRAP_TOKEN --config wrangler.preview.generated.json
           manager_body="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,first_name:"Gérante",last_name:"Démo",password:$password}')"
@@ -392,6 +395,22 @@ jobs:
           jq -e '.authenticated == true and .user.role == "intervenant"' "$RUNNER_TEMP/provider-me.json" >/dev/null
           curl --fail --silent --show-error "$api/api/tenant/context" -b "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-tenant.json"
           jq -e --arg org "$org_id" '.ok == true and .tenant.id == $org and .tenant.role == "PROVIDER"' "$RUNNER_TEMP/provider-tenant.json" >/dev/null
+
+          client_body="$(jq -n --arg email 'client.belybuz@example.invalid' --arg password "$client_password" '{email:$email,first_name:"Client",last_name:"Démo",password:$password,city:"Aubergenville",postal_code:"78410"}')"
+          curl --fail --silent --show-error -X POST "$api/api/demo/clients" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-client-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$client_body" > "$RUNNER_TEMP/client-create.json"
+          jq -e --arg org "$org_id" '.ok == true and .user.role == "client" and .client.tenant_id == $org and .membership.role == "CLIENT"' "$RUNNER_TEMP/client-create.json" >/dev/null
+          client_login="$(jq -n --arg email 'client.belybuz@example.invalid' --arg password "$client_password" '{email:$email,password:$password}')"
+          curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$client_login" -c "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-login.json"
+          jq -e '.ok == true and .user.role == "client"' "$RUNNER_TEMP/client-login.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-me.json"
+          jq -e '.authenticated == true and .user.role == "client"' "$RUNNER_TEMP/client-me.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/tenant/context" -b "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-tenant.json"
+          jq -e --arg org "$org_id" '.ok == true and .tenant.id == $org and .tenant.role == "CLIENT"' "$RUNNER_TEMP/client-tenant.json" >/dev/null
+          client_cross_status="$(curl --silent --show-error --output "$RUNNER_TEMP/client-cross-tenant.json" --write-out '%{http_code}' "$api/api/tenant/context" -b "$RUNNER_TEMP/client.cookies" -H "x-belybuz-organization-id: $second_org_id")"
+          test "$client_cross_status" = "403"
+          curl --fail --silent --show-error -X POST "$api/api/auth/logout" -b "$RUNNER_TEMP/client.cookies" -c "$RUNNER_TEMP/client.cookies" > /dev/null
+          client_me_status="$(curl --silent --show-error --output "$RUNNER_TEMP/client-after-logout.json" --write-out '%{http_code}' "$api/api/auth/me" -b "$RUNNER_TEMP/client.cookies")"
+          test "$client_me_status" = "401"
           cross_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-cross-tenant.json" --write-out '%{http_code}' "$api/api/tenant/context" -b "$RUNNER_TEMP/provider.cookies" -H "x-belybuz-organization-id: $second_org_id")"
           test "$cross_status" = "403"
           provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-forbidden-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: provider-must-not-provision' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/provider.cookies" --data "$provider_body")"
@@ -406,9 +425,11 @@ jobs:
             echo "## BELYBUZ fictitious Preview accounts"
             echo "- Manager: gerante.belybuz@example.invalid"
             echo "- Provider: intervenant.belybuz@example.invalid"
+          echo "- Client: client.belybuz@example.invalid"
             echo "- Organization isolation: PASS (provider denied access to second organization)"
             echo "- Role boundary: PASS (provider cannot provision another provider)"
-            echo "- Login, session, /me and logout: PASS"
+            echo "- Client and provider login, session, /me and logout: PASS"
+          echo "- Client and provider cross-tenant access denied: PASS"
             echo "- Passwords are in the short-retention, access-controlled artifact."
           } >> "$GITHUB_STEP_SUMMARY"
           {
