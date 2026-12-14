@@ -60,3 +60,9 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
   assert.ok(workflow.includes("len(valid) != 1"));
   assert.ok(!workflow.includes("select(has("));
 });
+
+test("Restore uses the dedicated, explicitly EU-jurisdiction Preview bucket provisioned for this project", () => {
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-v2/);
+  assert.match(workflow, /prochelia-preview-backups-eu-v2/);
+  assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-locked/);
+});
