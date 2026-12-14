@@ -357,7 +357,7 @@ test("NEXUS exposes the governed specialist catalog and bounded advisory delegat
   assert.match(agent, /financial_execution: false/);
   assert.match(agent, /legal_commitments: false/);
   assert.match(agent, /production_actions: false/);
-  assert.match(agent, /specialistReports: _privateSpecialistReports, \.\.\.publicAgentState/);
+  assert.match(agent, /specialistReports: _privateSpecialistReports, queuedSpecialistJobs: _privateQueuedSpecialistJobs, \.\.\.publicAgentState/);
   assert.match(agent, /agent: publicAgentState/);
 });
 
@@ -430,4 +430,23 @@ test("NEXUS exposes one-at-a-time specialist model invocation behind the tenant 
   assert.match(agent, /financial_execution: false/);
   assert.match(agent, /legal_commitments: false/);
   assert.match(agent, /production_actions: false/);
+});
+
+
+test("NEXUS queues specialist work durably with stable ids, retries and inspectable status", async () => {
+  const agent = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.ok(agent.includes('url.pathname.endsWith("/team/collaborate/queue")'));
+  assert.ok(agent.includes('this.queue("runQueuedSpecialist"'));
+  assert.ok(agent.includes("id: queueId"));
+  assert.ok(agent.includes("retry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30000 }"));
+  assert.ok(agent.includes("async runQueuedSpecialist(payload, queueItem)"));
+  assert.ok(agent.includes("this.getQueue(queueId)"));
+  assert.ok(agent.includes('this.getQueues("queue_type", "NEXUS_SPECIALIST")'));
+  assert.ok(agent.includes('queue_type: "NEXUS_SPECIALIST"'));
+  assert.ok(agent.includes("return super.onError(connectionOrError, error)"));
+  assert.ok(agent.includes('status = "REQUIRES_REVIEW"'));
+  assert.ok(agent.includes("SPECIALIST_REPORT_ALREADY_RECORDED"));
+  assert.ok(agent.includes("QUEUED_TASK_ID_CONFLICT"));
+  assert.ok(agent.includes("queuedSpecialistJobs: _privateQueuedSpecialistJobs"));
+  assert.ok(agent.includes(".slice(-100)"));
 });
