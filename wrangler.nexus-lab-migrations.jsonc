@@ -1,6 +1,4 @@
 {
-  // Dedicated migration-only configuration for the isolated NEXUS EU Lab.
-  // Never use the shared API Preview or Production D1 databases for this workflow.
   "d1_databases": [
     {
       "binding": "DB",
