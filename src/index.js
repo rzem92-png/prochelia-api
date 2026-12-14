@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { readJsonBodyLimited } from "./request-body.js";
 import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
 import { handleDemoIntervenantCreate } from "./intervenant-provisioning.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
@@ -1397,13 +1398,9 @@ async function handleDemoClientCreate(request, env) {
   if (!["OWNER", "MANAGER", "ADMIN"].includes(tenantResult.tenant.role)) {
     return json({ ok: false, error: "TENANT_ROLE_FORBIDDEN" }, 403);
   }
-  const declared = request.headers.get("content-length");
-  if (declared && /^\d+$/.test(declared) && Number(declared) > 8192) {
-    return json({ ok: false, error: "BODY_TOO_LARGE" }, 413);
-  }
-  let body;
-  try { body = await request.json(); }
-  catch { return json({ ok: false, error: "INVALID_JSON" }, 400); }
+  const parsedBody = await readJsonBodyLimited(request, 8192);
+  if (!parsedBody.ok) return json({ ok: false, error: parsedBody.error }, parsedBody.status);
+  const body = parsedBody.value;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error: "INVALID_BODY" }, 400);
   }
