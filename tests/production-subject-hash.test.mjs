@@ -6,7 +6,7 @@ const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8
 
 test("production rate-limit identity trusts only the Cloudflare edge client-IP header", () => {
   const start = source.indexOf("async function productionSubjectHash(request, route)");
-  const end = source.indexOf("\nasync function productionRateLimit", start);
+  const end = source.indexOf("\nexport async function productionRateLimit", start);
   assert.ok(start >= 0 && end > start, "productionSubjectHash must remain present");
   const implementation = source.slice(start, end);
   assert.match(implementation, /CF-Connecting-IP/);

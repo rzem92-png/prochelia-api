@@ -4206,7 +4206,7 @@ async function productionSubjectHash(request, route){
   return sha256Base64url(`${ip}|${route}`);
 }
 
-async function productionRateLimit(request,env){
+export async function productionRateLimit(request,env){
   if(!isMutatingMethod(request.method)) return {ok:true};
   const path=new URL(request.url).pathname;
   const sensitive =
@@ -4219,23 +4219,26 @@ async function productionRateLimit(request,env){
     path==='/api/system/backup/run';
   const limit=sensitive ? 20 : 120;
   const windowSeconds=60;
-  const bucket=`${sensitive?'SENSITIVE':'GENERAL'}:${path}`;
+  const bucket=(sensitive?'SENSITIVE':'GENERAL')+':'+path;
   const subject=await productionSubjectHash(request,path);
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
   await ensureFinalHardeningSchema(env);
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
-  }
+  // One SQLite UPSERT increments the counter atomically. The previous SELECT-then-UPDATE
+  // sequence could lose increments when concurrent requests arrived in the same window.
+  const counter=await env.DB.prepare(
+    'INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1) ' +
+    'ON CONFLICT(bucket,subject_hash,window_start) DO UPDATE SET request_count=security_rate_limits.request_count+1 ' +
+    'RETURNING request_count'
+  ).bind(crypto.randomUUID(),bucket,subject,start).first();
+  const count=Number(counter?.request_count||0);
+  if(!Number.isInteger(count)||count<1) throw new Error('RATE_LIMIT_COUNTER_UNAVAILABLE');
   if(count>limit){
     await productionSafetySchema(env);
-    await env.DB.prepare(`INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)`)
+    await env.DB.prepare('INSERT INTO production_security_events(id,event_type,route,subject_hash,decision,details_json) VALUES(?,?,?,?,?,?)')
       .bind(crypto.randomUUID(),'RATE_LIMIT',path,subject,'BLOCKED',JSON.stringify({limit,windowSeconds})).run();
-    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:Math.max(1,windowSeconds-(now%windowSeconds))},429,{'retry-after':String(Math.max(1,windowSeconds-(now%windowSeconds)))})};
+    const retryAfter=Math.max(1,windowSeconds-(now%windowSeconds));
+    return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retryAfter},429,{'retry-after':String(retryAfter)})};
   }
   return {ok:true};
 }
