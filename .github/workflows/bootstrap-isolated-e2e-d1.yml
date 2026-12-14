@@ -1,0 +1,78 @@
+name: BELYBUZ — Bootstrap isolated E2E D1 only
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type APPLY_ISOLATED_BELYBUZ_E2E_D1_ONLY"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-isolated-e2e-d1-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.repository == 'rzem92-png/prochelia-api' && github.ref == 'refs/heads/belybuz/e2e-isolated-d1-bootstrap-20261214' && inputs.confirmation == 'APPLY_ISOLATED_BELYBUZ_E2E_D1_ONLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Assert isolated D1 target and migration inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const c = JSON.parse(fs.readFileSync("wrangler.e2e-preview.jsonc", "utf8"));
+          const dbs = c.d1_databases || [];
+          if (c.name !== "belybuz-api-e2e-preview" || c.vars?.APP_ENV !== "preview" || dbs.length !== 1) throw Error("E2E config shape mismatch");
+          const d = dbs[0];
+          if (d.binding !== "DB" || d.database_name !== "belybuz-e2e-isolated-eu" ||
+              d.database_id !== "2367e26d-10b6-4766-8bce-2eb498327f93" ||
+              d.migrations_dir !== "migrations-preview-canonical") throw Error("Dedicated E2E D1 identity mismatch");
+          if (["04f52830-ef5a-4f17-a640-42bbc2381bba","e3cf167c-37e1-4d72-9ac6-b3e27c14b97f","55057609-8c35-4d11-a350-49faf24266a0"].includes(d.database_id)) throw Error("Production/shared Preview/NEXUS Lab target forbidden");
+          const files = fs.readdirSync(d.migrations_dir).filter(x => /^\d+_.*\.sql$/.test(x)).sort();
+          if (files.length !== 24 || files[0] !== "0000_auth_foundation.sql" || files.at(-1) !== "0023_organization_tenant_foundation.sql") throw Error("Canonical migration inventory changed; manual review required");
+          console.log("PASS: isolated E2E D1 target and exact 24-file migration chain.");
+          NODE
+      - name: Require dedicated Cloudflare credential
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BELYBUZ_E2E_CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Missing BELYBUZ_E2E_CLOUDFLARE_API_TOKEN; no remote writes attempted."; exit 1; }
+      - name: Inspect isolated D1 migration state
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BELYBUZ_E2E_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        run: npx --yes wrangler@4 d1 migrations list belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc
+      - name: Apply canonical migrations to isolated E2E D1 only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BELYBUZ_E2E_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        run: npx --yes wrangler@4 d1 migrations apply belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc --yes
+      - name: Verify SQLite, foreign keys and migration ledger
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BELYBUZ_E2E_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc --command "PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
+          jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/quick.json" >/dev/null
+          npx --yes wrangler@4 d1 execute belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc --command "PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
+          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null
+          npx --yes wrangler@4 d1 execute belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc --command "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','organizations','organization_memberships')) AS required_tables, (SELECT COUNT(*) FROM d1_migrations) AS migrations;" --json > "$RUNNER_TEMP/inventory.json"
+          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.required_tables == 4 and .migrations == 24)] | length == 1' "$RUNNER_TEMP/inventory.json" >/dev/null
+          echo "PASS: isolated D1 migration ledger, required tables, quick_check and foreign_key_check." >> "$GITHUB_STEP_SUMMARY"
