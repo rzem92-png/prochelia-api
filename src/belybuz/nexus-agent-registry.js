@@ -63,7 +63,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
   const selected = domains.map((domain) => NEXUS_AGENT_CATALOG.find((agent) => agent.domain === domain));
   const auditor = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "auditor");
   const requiresHumanReview = risk === "HIGH" || risk === "CRITICAL" || domains.some((domain) =>
-    ["FINANCE", "LEGAL", "SECURITY", "CRISIS", "TRUST"].includes(domain));
+    ["FINANCE", "LEGAL", "SECURITY", "SAFETY", "CRISIS", "TRUST"].includes(domain));
 
   const plan = freeze({
     director: "NEXUS SUPRA",
@@ -82,6 +82,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
       "provenance_for_each_claim",
       "independent_audit_review",
       ...(domains.includes("TRUST") ? ["age_assurance_privacy_minimization", "moderation_appeal_and_human_escalation"] : []),
+      ...(domains.includes("SAFETY") ? ["person_safety_human_escalation", "no_autonomous_third_party_contact"] : []),
       ...(requiresHumanReview ? ["human_review_before_any_sensitive_action"] : [])
     ],
     execution: Object.freeze({
