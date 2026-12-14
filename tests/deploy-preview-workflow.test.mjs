@@ -82,3 +82,11 @@ test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only s
   assert.ok(belybuzWorkflow.includes("refusing to create a duplicate manager"));
   assert.ok(belybuzWorkflow.includes("secret delete BOOTSTRAP_TOKEN"));
 });
+
+test("Preview bootstrap can rotate only the reserved fictitious manager and prints safe provider failure reason", () => {
+  assert.ok(belybuzWorkflow.includes("BOOTSTRAP_DEMO_RESET_NOT_ALLOWED"));
+  assert.ok(belybuzWorkflow.includes(".created == true or .reset == true"));
+  assert.ok(belybuzWorkflow.includes("gerante.belybuz@example.invalid"));
+  assert.ok(belybuzWorkflow.includes("Preview intervenant provisioning failed"));
+  assert.ok(belybuzWorkflow.includes("provider_create_status"));
+});
