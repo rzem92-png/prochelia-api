@@ -1154,6 +1154,11 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const auth = await resolveSession(request, env);
   if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  // Tenant context is not yet propagated into legacy business-table queries.
+  // Never return global directories under an organization-scoped request.
+  if (request.headers.has('x-belybuz-organization-id')) {
+    return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
   if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
 
   const url = new URL(request.url);
