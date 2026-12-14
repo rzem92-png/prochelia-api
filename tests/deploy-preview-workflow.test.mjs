@@ -94,3 +94,23 @@ test("NEXUS Preview uses its dedicated EU Lab D1/R2 and the canonical tenant mig
   assert.match(nexusWorkflow, /restore-preview-r2-backup-isolated-test\.yml/);
   assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
 });
+
+
+const labMigrationWorkflow = await readFile(new URL("../.github/workflows/apply-nexus-lab-d1-migrations.yml", import.meta.url), "utf8");
+const labMigrationConfig = JSON.parse(await readFile(new URL("../wrangler.nexus-lab-migrations.jsonc", import.meta.url), "utf8"));
+
+test("NEXUS Lab migrations are separately gated and cannot target shared Preview or Production D1", () => {
+  assert.equal(labMigrationConfig.d1_databases.length, 1);
+  assert.equal(labMigrationConfig.d1_databases[0].binding, "DB");
+  assert.equal(labMigrationConfig.d1_databases[0].database_name, "belybuz-nexus-supra-lab-eu");
+  assert.equal(labMigrationConfig.d1_databases[0].database_id, "55057609-8c35-4d11-a350-49faf24266a0");
+  assert.equal(labMigrationConfig.d1_databases[0].migrations_dir, "migrations-preview-canonical");
+  assert.match(labMigrationWorkflow, /workflow_dispatch:/);
+  assert.match(labMigrationWorkflow, /APPLY_BELYBUZ_NEXUS_LAB_D1_MIGRATIONS_ONLY/);
+  assert.match(labMigrationWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(labMigrationWorkflow, /NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN/);
+  assert.match(labMigrationWorkflow, /d1 migrations list belybuz-nexus-supra-lab-eu --remote --config wrangler\.nexus-lab-migrations\.jsonc/);
+  assert.match(labMigrationWorkflow, /d1 migrations apply belybuz-nexus-supra-lab-eu --remote --config wrangler\.nexus-lab-migrations\.jsonc --yes/);
+  assert.match(labMigrationWorkflow, /organization_memberships/);
+  assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
+});
