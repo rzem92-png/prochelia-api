@@ -131,7 +131,7 @@ jobs:
           if (c.name !== "belybuz-nexus-supra-preview" || c.vars?.APP_ENV !== "preview") throw Error("Preview deployment target mismatch");
           if (c.d1_databases?.[0]?.database_id !== "55057609-8c35-4d11-a350-49faf24266a0") throw Error("Preview D1 target mismatch");
           if (c.vars?.NEXUS_CLOUDFLARE_ACCOUNT_ID !== "f2a79e9fa41566a8ec80fb24c02c60eb") throw Error("Cloudflare read-only evidence account mismatch");
-          if (c.d1_databases?.some(db => ["04f52830-ef5a-4f17-a640-42bbc2381bba", "55057609-8c35-4d11-a350-49faf24266a0"].includes(db.database_id))) throw Error("Production and shared API Preview D1 are forbidden");
+          if (c.d1_databases?.some(db => ["04f52830-ef5a-4f17-a640-42bbc2381bba", "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"].includes(db.database_id))) throw Error("Production and shared API Preview D1 are forbidden");
           if (c.r2_buckets?.length !== 1 || c.r2_buckets[0].bucket_name !== "belybuz-nexus-supra-lab-eu" || c.r2_buckets[0].jurisdiction !== "eu") throw Error("Dedicated NEXUS Lab R2 target mismatch");
           NODE
       - name: Install locked dependencies
