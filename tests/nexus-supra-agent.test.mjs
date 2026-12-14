@@ -48,7 +48,7 @@ test("NEXUS heartbeat and reasoning contain no business or financial write path 
   assert.match(agent, /financial_execution: false/);
 });
 
-test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async () => {
+test("NEXUS executive route is limited to authenticated OWNER membership", async () => {
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
   assert.ok(worker.includes('pathname.startsWith("/agents/nexus-supra/")'));
@@ -61,7 +61,8 @@ test("NEXUS route is limited to authenticated GERANTE and ADMIN sessions", async
   assert.ok(worker.includes("onBeforeRequest: authorize"));
   assert.ok(worker.includes("onBeforeConnect: authorize"));
   assert.ok(api.includes("getSessionUser(request, env)"));
-  assert.ok(api.includes('["GERANTE", "ADMIN"].includes(role)'));
+  assert.ok(api.includes('resolved.tenant.role !== "OWNER"'));
+  assert.ok(api.includes('"NEXUS_OWNER_PERMISSION_REQUIRED"'));
   assert.ok(api.includes('"nexus:execute"'));
   assert.ok(api.includes("securityOriginAllowed(request, env)"));
   assert.doesNotMatch(api, /from ["']agents["']/);
@@ -71,7 +72,8 @@ test("NEXUS Durable Object identity is derived only from the verified organizati
   const worker = await read("../src/nexus-entry.js");
   const api = await read("../src/index.js");
   assert.ok(api.includes("export async function resolveNexusSupraTenant(request, env)"));
-  assert.ok(api.includes("return tenant.tenant"));
+  assert.ok(api.includes("organization_id: resolved.tenant.id"));
+  assert.ok(api.includes('permissions: Object.freeze(["nexus:execute", "nexus:approve"])'));
   assert.ok(worker.includes("const tenant = await resolveNexusSupraTenant(request, env)"));
   assert.ok(worker.includes('segments[3] = `org-${tenant.organization_id}`'));
   assert.ok(worker.includes("onBeforeRequest: authorize"));
@@ -164,7 +166,7 @@ test("Dedicated NEXUS Preview worker uses only isolated EU D1 and R2 resources",
   assert.equal(dedicated.r2_buckets[0].binding, "LAB_BUCKET");
   assert.equal(dedicated.r2_buckets[0].bucket_name, "belybuz-nexus-supra-lab-eu");
   assert.equal(dedicated.r2_buckets[0].jurisdiction, "eu");
-  assert.notEqual(dedicated.d1_databases[0].database_id, "55057609-8c35-4d11-a350-49faf24266a0");
+  assert.notEqual(dedicated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
   assert.ok(dedicated.durable_objects.bindings.some((binding) => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
   assert.ok(dedicated.triggers.crons.includes("0 * * * *"));
 });
@@ -401,7 +403,7 @@ test("NEXUS finance scenario endpoint is bounded, deterministic and cannot move 
 test("NEXUS approval endpoints are server-bound, tenant-scoped and require independent approval permission", async () => {
   const agent = await read("../src/belybuz/nexus-supra-agent.js");
   const entry = await read("../src/nexus-entry.js");
-  const tenant = await read("../src/tenant-context.js");
+  const api = await read("../src/index.js");
   const service = await read("../src/belybuz/nexus-approval-service.js");
   assert.match(agent, /url\.pathname\.endsWith\("\/approvals"\)/);
   assert.match(agent, /approvalPath = url\.pathname\.match/);
@@ -410,7 +412,7 @@ test("NEXUS approval endpoints are server-bound, tenant-scoped and require indep
   assert.match(entry, /trustedHeaders\.set\("x-nexus-tenant-id", tenant\.organization_id\)/);
   assert.match(entry, /trustedHeaders\.set\("x-nexus-actor-id", tenant\.user_id\)/);
   assert.match(entry, /trustedHeaders\.set\("x-nexus-membership-role", tenant\.role\)/);
-  assert.match(tenant, /"nexus:execute", "nexus:approve"/);
+  assert.match(api, /permissions: Object\.freeze\(\["nexus:execute", "nexus:approve"\]\)/);
   assert.match(service, /SELF_APPROVAL_FORBIDDEN/);
   assert.match(service, /APPROVAL_REQUEST_NOT_PENDING/);
   assert.match(service, /UNIQUE|supra_approval_votes/);
