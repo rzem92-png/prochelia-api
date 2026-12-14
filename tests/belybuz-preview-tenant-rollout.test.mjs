@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
 const candidateBranch = "belybuz/fix-preview-rollout-pin-20261214";
-const reviewedBase = "3f92c0c36f53f3bbe7a5637b8ac6e04a00cb1a1c";
+const reviewedBase = "4099b6dddfd561423b193f27287591eecd49b0f5";
 
 test("guarded Preview tenant rollout uses one consistent candidate branch gate", () => {
   assert.match(workflow, new RegExp("github\\.ref == 'refs/heads/" + candidateBranch.replaceAll("/", "\\/") + "'"));
