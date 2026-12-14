@@ -1715,7 +1715,12 @@ async function requireAuthRole(request, env, roles=[]) {
   return { auth };
 }
 
-async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}) {
+async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}, tenantId=null) {
+  if (tenantId) {
+    await env.DB.prepare(`INSERT INTO activity_journal(id,tenant_id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(crypto.randomUUID(),tenantId,actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata)).run();
+    return;
+  }
   await env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata)).run();
 }
@@ -1929,13 +1934,23 @@ async function getTableColumns(env, table) {
   return (r.results || []).map(x => String(x.name));
 }
 
-async function enqueueAction(env, caseId, actionType, payload, idempotencyKey) {
+async function enqueueAction(env, caseId, actionType, payload, idempotencyKey, tenantId=null) {
   const key = clean(idempotencyKey) || `${caseId}:${actionType}`;
   const existing = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
-  if (existing) return { created:false, id:existing.id, status:existing.status };
+  if (existing) {
+    if (tenantId && existing.tenant_id && existing.tenant_id !== tenantId) {
+      return { created:false, id:existing.id, status:'BLOCKED_TENANT_MISMATCH' };
+    }
+    return { created:false, id:existing.id, status:existing.status };
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
-    .bind(id,caseId,actionType,key,JSON.stringify(payload||{})).run();
+  if (tenantId) {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,tenant_id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,?,'PENDING',0)`)
+      .bind(id,tenantId,caseId,actionType,key,JSON.stringify(payload||{})).run();
+  } else {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
+      .bind(id,caseId,actionType,key,JSON.stringify(payload||{})).run();
+  }
   return { created:true, id, status:'PENDING' };
 }
 
@@ -1947,7 +1962,7 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
 
   // Safe, idempotent operational effects that do not require an external PSP/provider.
   if (c.mission_id && (action === 'AUTO_RESOLVE' || action === 'CONTINUITY' || action === 'RESOLVE_CASE')) {
-    const queued = await enqueueAction(env,c.id,'MISSION_VERIFY_AND_NOTIFY',{mission_id:c.mission_id,case_id:c.id,reason:c.case_type},`${c.id}:mission-verify-notify`);
+    const queued = await enqueueAction(env,c.id,'MISSION_VERIFY_AND_NOTIFY',{mission_id:c.mission_id,case_id:c.id,reason:c.case_type},`${c.id}:mission-verify-notify`,c.tenant_id);
     results.push({action:'MISSION_VERIFY_AND_NOTIFY',...queued});
   }
 
@@ -1966,11 +1981,11 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
           results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
         }
       } else {
-        const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`);
+        const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`,c.tenant_id);
         results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:tenantId?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
       }
     } else {
-      const queued=await enqueueAction(env,c.id,'SEARCH_REPLACEMENT',{mission_id:c.mission_id||null,criteria:context.replacement_criteria||{},case_type:c.case_type},`${c.id}:search-replacement`);
+      const queued=await enqueueAction(env,c.id,'SEARCH_REPLACEMENT',{mission_id:c.mission_id||null,criteria:context.replacement_criteria||{},case_type:c.case_type},`${c.id}:search-replacement`,c.tenant_id);
       results.push({action:'SEARCH_REPLACEMENT',...queued});
     }
   }
@@ -1987,23 +2002,23 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
         results.push({action:'RESCHEDULE_MISSION',mission_id:c.mission_id,field:target,status:'EXECUTED'});
       }
     } else {
-      const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{mission_id:c.mission_id,start_at:context.reschedule_start_at},`${c.id}:reschedule:${context.reschedule_start_at}`);
+      const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{mission_id:c.mission_id,start_at:context.reschedule_start_at},`${c.id}:reschedule:${context.reschedule_start_at}`,c.tenant_id);
       results.push({action:'RESCHEDULE_MISSION',...queued,reason:clean(c.tenant_id)?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
     }
   }
 
   if (context.client_notification || c.client_id || c.company_id) {
-    const queued=await enqueueAction(env,c.id,'NOTIFY_CLIENT',{client_id:c.client_id||null,company_id:c.company_id||null,mission_id:c.mission_id||null,message:context.client_notification||solution.notification||`Mise à jour de votre dossier PROCHÉLIA : ${c.case_type}.`},`${c.id}:notify-client`);
+    const queued=await enqueueAction(env,c.id,'NOTIFY_CLIENT',{client_id:c.client_id||null,company_id:c.company_id||null,mission_id:c.mission_id||null,message:context.client_notification||solution.notification||`Mise à jour de votre dossier PROCHÉLIA : ${c.case_type}.`},`${c.id}:notify-client`,c.tenant_id);
     results.push({action:'NOTIFY_CLIENT',...queued});
   }
 
   // Financial actions are deliberately queued for the real PSP adapter; no fake money movement.
   if (context.refund_cents || action === 'REFUND_REQUEST') {
-    const queued=await enqueueAction(env,c.id,'PSP_REFUND_REVIEW',{mission_id:c.mission_id||null,amount_cents:Math.max(0,Number(context.refund_cents||0)),reason:c.description||c.case_type},`${c.id}:psp-refund`);
+    const queued=await enqueueAction(env,c.id,'PSP_REFUND_REVIEW',{mission_id:c.mission_id||null,amount_cents:Math.max(0,Number(context.refund_cents||0)),reason:c.description||c.case_type},`${c.id}:psp-refund`,c.tenant_id);
     results.push({action:'PSP_REFUND_REVIEW',...queued});
   }
 
-  await journal(env,automatic?'copilot':'gerante',actorId,'CASE_BUSINESS_ACTIONS_EXECUTED','operational_case',c.id,'OK',{results});
+  await journal(env,automatic?'copilot':'gerante',actorId,'CASE_BUSINESS_ACTIONS_EXECUTED','operational_case',c.id,'OK',{results},clean(c.tenant_id)||null);
   return results;
 }
 
@@ -2038,8 +2053,13 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
   const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
   const resolution={executed:true,automatic,action:rec.action||'RESOLVE',steps:rec.solution?.steps||[],business_results:businessResults,executed_at:new Date().toISOString()};
-  await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
-    .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
+  if (tenantId) {
+    await env.DB.prepare(`INSERT INTO case_actions(id,tenant_id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
+      .bind(crypto.randomUUID(),tenantId,caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
+  } else {
+    await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
+      .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
+  }
   if (tenantId) {
     await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`)
       .bind(JSON.stringify(resolution),caseId,tenantId).run();
@@ -2049,7 +2069,7 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
     await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
     await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`).bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
   }
-  await journal(env,automatic?'copilot':'gerante',approverId,automatic?'AUTO_CASE_RESOLVED':'CASE_RESOLVED','operational_case',caseId,'OK',resolution);
+  await journal(env,automatic?'copilot':'gerante',approverId,automatic?'AUTO_CASE_RESOLVED':'CASE_RESOLVED','operational_case',caseId,'OK',resolution,tenantId);
   return {ok:true,case_id:caseId,resolution};
 }
 
