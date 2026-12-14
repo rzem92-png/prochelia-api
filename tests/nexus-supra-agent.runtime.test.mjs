@@ -207,7 +207,7 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     expect(crossTenant.status).toBe(403);
 
     await env.DB.prepare(
-      "UPDATE organization_memberships SET status = 'revoked' WHERE organization_id = ? AND user_id = ?"
+      "UPDATE organization_memberships SET status = 'REVOKED' WHERE organization_id = ? AND user_id = ?"
     ).bind("runtime-org-a", "runtime-user-a").run();
 
     const revoked = await requestAgent({ token: tokenA, organizationId: "runtime-org-a" });
