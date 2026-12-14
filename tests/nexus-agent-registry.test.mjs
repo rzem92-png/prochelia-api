@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { buildNexusDelegationPlan, NEXUS_AGENT_CATALOG } from "../src/belybuz/nexus-agent-registry.js";
 
 test("catalog defines the specialist team with no execution authority", () => {
-  assert.equal(NEXUS_AGENT_CATALOG.length, 8);
-  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 8);
+  assert.equal(NEXUS_AGENT_CATALOG.length, 10);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 10);
   assert.ok(NEXUS_AGENT_CATALOG.every((agent) => agent.tools.length === 0 && agent.may_execute === false));
   assert.ok(Object.isFrozen(NEXUS_AGENT_CATALOG));
 });
@@ -49,4 +49,39 @@ test("plans never grant tools, writes, payments, legal commitments or production
   });
   assert.ok(Object.isFrozen(result.plan));
   assert.ok(Object.isFrozen(result.plan.agents));
+});
+
+test("ELENA is the governed trust and LIVE quality specialist under NEXUS SUPRA", () => {
+  const elena = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "elena");
+  assert.ok(elena);
+  assert.equal(elena.domain, "TRUST");
+  assert.match(elena.purpose, /assurance d’âge.*modération.*réclamations.*qualité LIVE/);
+  assert.deepEqual(elena.tools, []);
+  assert.equal(elena.may_execute, false);
+  const plan = buildNexusDelegationPlan({ domains: ["TRUST", "OPERATIONS"] });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["elena", "operations", "auditor"]);
+  assert.ok(plan.plan.required_controls.includes("age_assurance_privacy_minimization"));
+  assert.ok(plan.plan.required_controls.includes("moderation_appeal_and_human_escalation"));
+  assert.ok(plan.plan.required_controls.includes("human_review_before_any_sensitive_action"));
+  assert.equal(plan.plan.execution.writes_enabled, false);
+});
+
+
+test("NEXUS PROTECT is a non-coercive human-escalation safety specialist", () => {
+  const protect = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "protect");
+  assert.ok(protect);
+  assert.equal(protect.domain, "SAFETY");
+  assert.match(protect.purpose, /Prévention des menaces contre les personnes.*escalade/);
+  assert.ok(protect.capabilities.includes("escalate"));
+  assert.deepEqual(protect.tools, []);
+  assert.equal(protect.may_execute, false);
+  const plan = buildNexusDelegationPlan({ domains: ["TRUST", "SAFETY"] });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["elena", "protect", "auditor"]);
+  assert.ok(plan.plan.required_controls.includes("human_review_before_any_sensitive_action"));
+  assert.ok(plan.plan.required_controls.includes("person_safety_human_escalation"));
+  assert.ok(plan.plan.required_controls.includes("no_autonomous_third_party_contact"));
+  assert.equal(plan.plan.execution.writes_enabled, false);
+  assert.equal(plan.plan.execution.production_actions, false);
 });

@@ -204,7 +204,21 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     const payload = await response.json();
     expect(payload.mode).toBe("ADVISORY_ONLY");
     expect(payload.director).toBe("NEXUS SUPRA");
-    expect(payload.agents).toHaveLength(8);
+    expect(payload.agents).toHaveLength(10);
+    const elena = payload.agents.find((agent) => agent.id === "elena");
+    expect(elena.domain).toBe("TRUST");
+    expect(elena.persona.identity).toContain("copilote stratégique");
+    expect(elena.persona.executive_scope).toContain("business_performance");
+    expect(elena.persona.escalation).toContain("CFO_for_financial_validation");
+    expect(elena.persona.escalation).toContain("LEGAL_for_jurisdictional_and_legal_validation");
+    expect(elena.persona.execution_policy).toBe("ADVISORY_ONLY_HUMAN_APPROVAL_FOR_SENSITIVE_ACTIONS");
+    expect(elena.tools).toEqual([]);
+    expect(elena.may_execute).toBe(false);
+    const protect = payload.agents.find((agent) => agent.id === "protect");
+    expect(protect.domain).toBe("SAFETY");
+    expect(protect.tools).toEqual([]);
+    expect(protect.may_execute).toBe(false);
+    expect(protect.capabilities).toContain("escalate");
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
@@ -212,6 +226,21 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
       legal_commitments: false,
       production_actions: false
     });
+  });
+
+  it("routes person-safety planning to PROTECT with mandatory human escalation", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team/plan",
+      method: "POST", body: { domains: ["SAFETY"], risk: "LOW" }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.plan.agents.map((agent) => agent.id)).toEqual(["protect", "auditor"]);
+    expect(payload.plan.required_controls).toContain("person_safety_human_escalation");
+    expect(payload.plan.required_controls).toContain("no_autonomous_third_party_contact");
+    expect(payload.plan.required_controls).toContain("human_review_before_any_sensitive_action");
+    expect(payload.plan.execution.writes_enabled).toBe(false);
+    expect(payload.plan.execution.production_actions).toBe(false);
   });
 
   it("builds a finance plan with an independent auditor and mandatory human review", async () => {
