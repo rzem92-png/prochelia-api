@@ -111,12 +111,16 @@ jobs:
               --output "$RUNNER_TEMP/$label-login.json" --write-out '%{http_code}' \
               -X POST "$PAGES_PREVIEW_URL/api/auth/login" \
               -H 'Content-Type: application/json' -H "Origin: $PAGES_PREVIEW_URL" --data "$login_json" -c "$cookie")"
+            echo "SAFE $label login HTTP=$status"
+            jq -c '{ok,error,authenticated,user_role:(.user.role // null)}' "$RUNNER_TEMP/$label-login.json" 2>/dev/null || true
             test "$status" = "200"
             jq -e --arg role "$role" '.ok == true and .user.role == $role' "$RUNNER_TEMP/$label-login.json" >/dev/null
 
             status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
               --output "$RUNNER_TEMP/$label-me.json" --write-out '%{http_code}' \
               "$PAGES_PREVIEW_URL/api/auth/me" -b "$cookie")"
+            echo "SAFE $label me HTTP=$status"
+            jq -c '{ok,error,authenticated,user_role:(.user.role // null)}' "$RUNNER_TEMP/$label-me.json" 2>/dev/null || true
             test "$status" = "200"
             jq -e --arg role "$role" '.ok == true and .authenticated == true and .user.role == $role' "$RUNNER_TEMP/$label-me.json" >/dev/null
 
@@ -124,6 +128,8 @@ jobs:
               --output "$RUNNER_TEMP/$label-tenant.json" --write-out '%{http_code}' \
               "$PAGES_PREVIEW_URL/api/tenant/context" -b "$cookie" \
               -H "x-belybuz-organization-id: $organization_id")"
+            echo "SAFE $label tenant HTTP=$status"
+            jq -c '{ok,error,tenant_role:(.tenant.role // null),has_tenant:(.tenant.id != null)}' "$RUNNER_TEMP/$label-tenant.json" 2>/dev/null || true
             test "$status" = "200"
             jq -e --arg org "$organization_id" --arg role "$tenant_role" \
               '.ok == true and .tenant.id == $org and .tenant.role == $role' \
@@ -134,6 +140,7 @@ jobs:
                 --output "$RUNNER_TEMP/$label-cross-tenant.json" --write-out '%{http_code}' \
                 "$PAGES_PREVIEW_URL/api/tenant/context" -b "$cookie" \
                 -H "x-belybuz-organization-id: $second_organization_id")"
+              echo "SAFE $label cross-tenant HTTP=$status"
               test "$status" = "403"
             fi
 
@@ -160,6 +167,8 @@ jobs:
               --output "$RUNNER_TEMP/manager-$directory.json" --write-out '%{http_code}' \
               "$PAGES_PREVIEW_URL/api/$directory?offset=0" -b "$manager_cookie" \
               -H "x-belybuz-organization-id: $organization_id")"
+            echo "SAFE manager $directory HTTP=$status"
+            jq -c '{ok,error,item_count:(.items | length? // null)}' "$RUNNER_TEMP/manager-$directory.json" 2>/dev/null || true
             test "$status" = "200"
             jq -e '.ok == true and (.items | type == "array")' \
               "$RUNNER_TEMP/manager-$directory.json" >/dev/null
