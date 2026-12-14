@@ -133,6 +133,77 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
   assert.match(agent, /production_actions: "DISABLED"/);
 });
 
+test("NEXUS identity service binding forwards only the authenticated session and enforces role permissions", async () => {
+  const { resolveNexusSupraTenant, authorizeNexusSupra } = await import("../src/index.js");
+  const secret = "unit-test-identity-secret-with-at-least-32-bytes";
+  const origin = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
+  const makeRequest = (path, method = "GET") => new Request(`https://nexus.example.test/agents/nexus-supra/executive/${path}`, {
+    method,
+    headers: {
+      origin,
+      cookie: "prochelia_session=opaque-session",
+      "x-belybuz-organization-id": "tenant-a"
+    }
+  });
+  const bindingFor = (role, permissions) => ({
+    fetch: async (request) => {
+      assert.equal(request.headers.get("cookie"), "prochelia_session=opaque-session");
+      assert.equal(request.headers.get("authorization"), `Bearer ${secret}`);
+      assert.equal(request.headers.get("x-belybuz-organization-id"), "tenant-a");
+      return Response.json({ ok: true, identity: {
+        user_id: "user-1", organization_id: "tenant-a", role, permissions
+      } });
+    }
+  });
+  const ownerEnv = {
+    APP_ENV: "preview",
+    CORS_ORIGIN: origin,
+    IDENTITY_API: bindingFor("OWNER", ["nexus:read", "nexus:execute", "nexus:approve"]),
+    NEXUS_IDENTITY_SHARED_SECRET: secret
+  };
+  const owner = await resolveNexusSupraTenant(makeRequest("status"), ownerEnv);
+  assert.equal(owner.organization_id, "tenant-a");
+  assert.equal(owner.user_id, "user-1");
+  assert.equal(await authorizeNexusSupra(makeRequest("approvals/a/vote", "POST"), ownerEnv), null);
+
+  const adminEnv = {
+    ...ownerEnv,
+    IDENTITY_API: bindingFor("ADMIN", ["nexus:read", "nexus:execute"])
+  };
+  assert.equal(await authorizeNexusSupra(makeRequest("team/collaborate/queue", "POST"), adminEnv), null);
+  const adminVote = await authorizeNexusSupra(makeRequest("approvals/a/vote", "POST"), adminEnv);
+  assert.equal(adminVote.status, 403);
+
+  const managerEnv = {
+    ...ownerEnv,
+    IDENTITY_API: bindingFor("MANAGER", ["nexus:read"])
+  };
+  assert.equal(await authorizeNexusSupra(makeRequest("status"), managerEnv), null);
+  const managerWrite = await authorizeNexusSupra(makeRequest("team/plan", "POST"), managerEnv);
+  assert.equal(managerWrite.status, 403);
+
+  const noBinding = await resolveNexusSupraTenant(makeRequest("status"), {
+    APP_ENV: "preview", CORS_ORIGIN: origin
+  });
+  assert.equal(noBinding.status, 503);
+});
+
+test("API internal NEXUS identity endpoint is Preview-only and requires its shared secret", async () => {
+  const api = (await import("../src/index.js")).default;
+  const url = "https://api.example.test/api/internal/nexus/identity";
+  const request = (authorization) => new Request(url, {
+    method: "POST",
+    headers: authorization ? { authorization } : {}
+  });
+  const secret = "unit-test-identity-secret-with-at-least-32-bytes";
+  const previewEnv = { APP_ENV: "preview", NEXUS_IDENTITY_SHARED_SECRET: secret };
+  assert.equal((await api.fetch(request(null), previewEnv)).status, 401);
+  assert.equal((await api.fetch(request("Bearer wrong-secret"), previewEnv)).status, 401);
+  assert.equal((await api.fetch(request(`Bearer ${secret}`), {
+    APP_ENV: "production", NEXUS_IDENTITY_SHARED_SECRET: secret
+  })).status, 404);
+});
+
 test("NEXUS origin policy requires an exact configured current Preview origin and rejects lookalikes", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
   const stable = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
