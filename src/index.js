@@ -1394,7 +1394,7 @@ async function handleDemoClientCreate(request, env) {
 
   const tenantId = tenantResult.tenant.id;
   const scope = "demo-client:" + tenantId + ":" + auth.user.id;
-  const fingerprint = await demoClientFingerprint({ email, firstName, lastName, phone, address, city, postalCode, notes });
+  const fingerprint = await demoClientFingerprint({ email, firstName, lastName, phone, address, city, postalCode, notes, passwordFingerprint: await demoClientFingerprint(password) });
   try {
     const prior = await env.DB.prepare(
       "SELECT request_hash,response_json FROM idempotency_records WHERE scope=? AND idem_key=? LIMIT 1"
