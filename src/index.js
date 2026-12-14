@@ -1,5 +1,7 @@
 import { handleV7Route } from "./v7-routes.js";
-import { handleOrganizationRoute } from "./tenant-context.js";
+import { readJsonBodyLimited } from "./request-body.js";
+import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
+import { handleDemoIntervenantCreate } from "./intervenant-provisioning.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -374,6 +376,41 @@ async function bootstrap(request, env) {
   }
 
   const passwordHash = await hashPassword(password);
+
+  // The guarded Preview rollout may be retried after a partial E2E run has
+  // already created its reserved fictitious manager. Allow a credential
+  // rotation only for that exact .invalid fixture, only in Preview, and only
+  // when this is the sole account. Never turn bootstrap into a general reset.
+  if (env.APP_ENV === "preview" &&
+      env.BELYBUZ_DEMO_PROVISIONING === "true" &&
+      email === "gerante.belybuz@example.invalid") {
+    try {
+      const existing = await env.DB.prepare(
+        "SELECT id, role FROM users WHERE email = ? LIMIT 1"
+      ).bind(email).first();
+      if (existing) {
+        const total = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
+        if (existing.role !== "gerante" || Number(total?.total || 0) !== 1) {
+          return json({ok:false,error:"BOOTSTRAP_DEMO_RESET_NOT_ALLOWED",version:VERSION},409);
+        }
+        const update = await env.DB.prepare(
+          "UPDATE users SET password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='gerante' AND email=?"
+        ).bind(passwordHash, existing.id, email).run();
+        if (Number(update?.meta?.changes || 0) !== 1) {
+          return json({ok:false,error:"BOOTSTRAP_DEMO_RESET_CONFLICT",version:VERSION},409);
+        }
+        return json({
+          ok:true, version:VERSION, created:false, reset:true,
+          user:{id:existing.id,role:"gerante",email,first_name:firstName,last_name:lastName,phone},
+          note:"Preview-only reserved fictitious manager credential rotated with the one-time bootstrap token."
+        },200);
+      }
+    } catch (error) {
+      console.error("BOOTSTRAP_DEMO_RESET_FAILED", error?.name || "D1_ERROR");
+      return json({ok:false,error:"BOOTSTRAP_DEMO_RESET_FAILED",version:VERSION},503);
+    }
+  }
+
   const userId = crypto.randomUUID();
 
   let created;
@@ -1150,16 +1187,133 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
+async function resolveDirectoryTenant(request, env, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  // Tenant context is not yet propagated into legacy business-table queries.
-  // Never return global directories under an organization-scoped request.
-  if (request.headers.has('x-belybuz-organization-id')) {
+  if (!auth?.user) return {ok:false,response:json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401)};
+  if (!env.DB) return {ok:false,response:json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503)};
+  const context = await resolveTenantContext(request, env, auth);
+  if (!context.ok) return context;
+  if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+    return {ok:false,response:json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403)};
+  }
+  return {ok:true,tenant:context.tenant};
+}
+
+export async function tenantOperationsDashboard(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  try {
+    const queries = {
+      open_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id = ? AND status NOT IN ('RESOLVED','CLOSED')",
+      auto_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id = ? AND status='RESOLVED' AND auto_mode='AUTO'",
+      complaints:"SELECT COUNT(*) AS n FROM complaints WHERE tenant_id = ? AND status NOT IN ('RESOLVED','CLOSED')",
+      commercial:"SELECT COUNT(*) AS n FROM commercial_tasks WHERE tenant_id = ? AND status='OPEN'",
+      recruitment:"SELECT COUNT(*) AS n FROM recruitment_tasks WHERE tenant_id = ? AND status='OPEN'",
+      notifications:"SELECT COUNT(*) AS n FROM notification_outbox WHERE tenant_id = ? AND status='PENDING'",
+      ledger:"SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger WHERE tenant_id = ?"
+    };
+    const entries = await Promise.all(Object.entries(queries).map(async ([key,sql]) => {
+      const row = await env.DB.prepare(sql).bind(context.tenant.id).first();
+      return [key,Number(row?.n||0)];
+    }));
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,scope:'TENANT',dashboard:Object.fromEntries(entries)});
+  } catch {
+    return json({ok:false,error:'TENANT_OPERATIONS_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantJournal(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const type = new URL(request.url).searchParams.get('type');
+  const tables = {
+    copilot_log:'SELECT * FROM copilot_log WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    activity_journal:'SELECT * FROM activity_journal WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    commercial_tasks:'SELECT * FROM commercial_tasks WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    recruitment_tasks:'SELECT * FROM recruitment_tasks WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200',
+    operational_cases:'SELECT * FROM operational_cases WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200'
+  };
+  if (type && !tables[type]) return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
+  try {
+    if (type) {
+      const result = await env.DB.prepare(tables[type]).bind(context.tenant.id).all();
+      return json({ok:true,version:VERSION,tenant_id:context.tenant.id,type,rows:result.results||[]});
+    }
+    const entries = await Promise.all(Object.entries(tables).map(async ([key,sql]) => {
+      const result = await env.DB.prepare(sql).bind(context.tenant.id).all();
+      return [key,result.results||[]];
+    }));
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,journals:Object.fromEntries(entries)});
+  } catch {
+    return json({ok:false,error:'TENANT_JOURNAL_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantMissionList(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request, env, resolveSession);
+  if (!context.ok) return context.response;
+  const offset = parseDirectoryOffset(new URL(request.url));
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  try {
+    const pageSize = 100;
+    const rows = await env.DB.prepare(
+      `SELECT m.id,m.start_at,m.end_at,m.status,p.name AS prestation_name
+         FROM missions m
+         LEFT JOIN prestations p ON p.id=m.prestation_id
+        WHERE m.tenant_id = ?
+        ORDER BY m.start_at DESC,m.id DESC LIMIT ? OFFSET ?`
+    ).bind(context.tenant.id,pageSize + 1,offset).all();
+    const fetched = rows.results || [];
+    const hasMore = fetched.length > pageSize;
+    const items = fetched.slice(0,pageSize);
+    return json({
+      ok:true,version:VERSION,tenant_id:context.tenant.id,items,
+      pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+pageSize:null},
+      has_more:hasMore,next_offset:hasMore?offset+pageSize:null
+    });
+  } catch {
     return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false},503);
   }
+}
+
+export async function tenantMissionDetail(request, env, missionId, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request, env, resolveSession);
+  if (!context.ok) return context.response;
+  if (typeof missionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(missionId)) {
+    return json({ok:false,error:'INVALID_MISSION_ID',version:VERSION},400);
+  }
+  try {
+    const item = await env.DB.prepare(
+      `SELECT m.id,m.start_at,m.end_at,m.status,p.name AS prestation_name
+         FROM missions m
+         LEFT JOIN prestations p ON p.id=m.prestation_id
+        WHERE m.tenant_id = ? AND m.id = ?
+        LIMIT 1`
+    ).bind(context.tenant.id,missionId).first();
+    if (!item) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,item});
+  } catch {
+    return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+
+  const tenantScoped = true;
+  if (!request.headers.has('x-belybuz-organization-id')) {
+    return json({ok:false,error:'ORGANIZATION_CONTEXT_REQUIRED',version:VERSION,read_enabled:false},409);
+  }
+  // The tenant is derived from the authenticated session's active membership.
+  // The request header is only a selector and is never trusted by itself.
+  const context = await resolveTenantContext(request, env, auth);
+  if (!context.ok) return context.response;
+  if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+    return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+  }
+  const tenantId = context.tenant.id;
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
@@ -1168,21 +1322,45 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const pageSize = 100;
   const limit = pageSize + 1;
   let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  try {
+    if (kind === 'clients') {
+      rows = tenantScoped
+        ? await env.DB.prepare(
+          `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM clients c JOIN users u ON u.id=c.user_id
+            WHERE c.tenant_id = ?
+            ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+        ).bind(tenantId, limit, offset).all()
+        : await env.DB.prepare(
+          `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM clients c JOIN users u ON u.id=c.user_id
+            ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+        ).bind(limit, offset).all();
+    } else if (kind === 'intervenants') {
+      rows = tenantScoped
+        ? await env.DB.prepare(
+          `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                  i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM intervenants i JOIN users u ON u.id=i.user_id
+            WHERE i.tenant_id = ?
+            ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
+        ).bind(tenantId, limit, offset).all()
+        : await env.DB.prepare(
+          `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                  i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                  u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+             FROM intervenants i JOIN users u ON u.id=i.user_id
+            ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
+        ).bind(limit, offset).all();
+    } else {
+      return json({ok:false,error:'DIRECTORY_KIND_UNSUPPORTED',version:VERSION},400);
+    }
+  } catch {
+    // Missing migration/column/index is a service error, never a global fallback.
+    return json({ok:false,error:tenantScoped?'TENANT_DATA_SCOPE_UNAVAILABLE':'DIRECTORY_QUERY_FAILED',version:VERSION,read_enabled:false},503);
   }
 
   const fetched = rows.results || [];
@@ -1191,11 +1369,109 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   return json({
     ok:true,
     version:VERSION,
+    tenant_id:tenantId,
     items,
     pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
     has_more:hasMore,
     next_offset:hasMore ? offset + pageSize : null
   });
+}
+
+
+async function demoClientFingerprint(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function handleDemoClientCreate(request, env) {
+  if (env?.BELYBUZ_DEMO_PROVISIONING !== "true") {
+    return json({ ok: false, error: "NOT_FOUND" }, 404);
+  }
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
+  }
+  const auth = await getSessionUser(request, env);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  if (auth.user.role !== "gerante") return json({ ok: false, error: "FORBIDDEN" }, 403);
+  const tenantResult = await resolveTenantContext(request, env, auth);
+  if (!tenantResult.ok) return tenantResult.response;
+  if (!["OWNER", "MANAGER", "ADMIN"].includes(tenantResult.tenant.role)) {
+    return json({ ok: false, error: "TENANT_ROLE_FORBIDDEN" }, 403);
+  }
+  const parsedBody = await readJsonBodyLimited(request, 8192);
+  if (!parsedBody.ok) return json({ ok: false, error: parsedBody.error }, parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ ok: false, error: "INVALID_BODY" }, 400);
+  }
+  const field = (value, max = 240) => typeof value === "string" ? value.trim().slice(0, max) : "";
+  const email = field(body.email, 254).toLowerCase();
+  const firstName = field(body.first_name, 100);
+  const lastName = field(body.last_name, 100);
+  const phone = field(body.phone, 40) || null;
+  const address = field(body.address, 240) || null;
+  const city = field(body.city, 120) || null;
+  const postalCode = field(body.postal_code, 20) || null;
+  const notes = field(body.notes, 1000) || null;
+  const password = body.password;
+  const idempotencyKey = field(request.headers.get("idempotency-key") || body.idempotency_key, 200);
+  if (!/^[^\s@]+@[^\s@]+\.invalid$/.test(email)) {
+    return json({ ok: false, error: "DEMO_EMAIL_MUST_USE_INVALID_DOMAIN" }, 400);
+  }
+  if (!firstName || !lastName) return json({ ok: false, error: "NAME_REQUIRED" }, 400);
+  if (typeof password !== "string" || password.length < 12 || password.length > 200) {
+    return json({ ok: false, error: "PASSWORD_INVALID", password_min_length: 12 }, 400);
+  }
+  if (!idempotencyKey) return json({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+
+  const tenantId = tenantResult.tenant.id;
+  const scope = "demo-client:" + tenantId + ":" + auth.user.id;
+  const fingerprint = await demoClientFingerprint({ email, firstName, lastName, phone, address, city, postalCode, notes, passwordFingerprint: await demoClientFingerprint(password) });
+  try {
+    const prior = await env.DB.prepare(
+      "SELECT request_hash,response_json FROM idempotency_records WHERE scope=? AND idem_key=? LIMIT 1"
+    ).bind(scope, idempotencyKey).first();
+    if (prior) {
+      if (prior.request_hash !== fingerprint || !prior.response_json) {
+        return json({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+      }
+      return json({ ...JSON.parse(prior.response_json), idempotent_replay: true }, 200);
+    }
+    const userId = crypto.randomUUID();
+    const profileId = crypto.randomUUID();
+    const membershipId = crypto.randomUUID();
+    const resourceLinkId = crypto.randomUUID();
+    const idempotencyId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
+    const responseBody = {
+      ok: true,
+      user: { id: userId, role: "client", email, first_name: firstName, last_name: lastName, phone },
+      client: { id: profileId, tenant_id: tenantId, address, city, postal_code: postalCode },
+      membership: { organization_id: tenantId, role: "CLIENT", status: "active" },
+      idempotent_replay: false
+    };
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO idempotency_records(id,scope,idem_key,request_hash,response_json,status_code) VALUES(?,?,?,?,?,201)"
+      ).bind(idempotencyId, scope, idempotencyKey, fingerprint, JSON.stringify(responseBody)),
+      env.DB.prepare(
+        "INSERT INTO users(id,role,email,first_name,last_name,phone,password_hash,status) VALUES(?,'client',?,?,?,?,?,'active')"
+      ).bind(userId, email, firstName, lastName, phone, passwordHash),
+      env.DB.prepare(
+        "INSERT INTO clients(id,user_id,address,city,postal_code,notes,tenant_id) VALUES(?,?,?,?,?,?,?)"
+      ).bind(profileId, userId, address, city, postalCode, notes, tenantId),
+      env.DB.prepare(
+        "INSERT INTO organization_memberships(id,organization_id,user_id,role,status,invited_by_user_id,activated_at) VALUES(?,?,?,'CLIENT','active',?,CURRENT_TIMESTAMP)"
+      ).bind(membershipId, tenantId, userId, auth.user.id),
+      env.DB.prepare(
+        "INSERT INTO organization_resource_links(id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES(?,?,'client',?,'active',?)"
+      ).bind(resourceLinkId, tenantId, profileId, auth.user.id)
+    ]);
+    return json(responseBody, 201);
+  } catch (error) {
+    console.error("DEMO_CLIENT_PROVISION_FAILED", error?.name || "D1_ERROR");
+    return json({ ok: false, error: "DEMO_CLIENT_PROVISION_CONFLICT" }, 409);
+  }
 }
 
 async function handleBase(request, env) {
@@ -1205,6 +1481,13 @@ async function handleBase(request, env) {
     return handleOrganizationRoute(request, env, getSessionUser);
   }
 
+  if (url.pathname === '/api/demo/clients') {
+    return handleDemoClientCreate(request, env);
+  }
+
+  if (url.pathname === '/api/demo/intervenants') {
+    return handleDemoIntervenantCreate(request, env, getSessionUser, hashPassword);
+  }
 
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
@@ -1278,8 +1561,15 @@ async function handleBase(request, env) {
   }
 
   if (url.pathname === '/api/missions') {
+    if (request.method === 'GET') return tenantMissionList(request,env);
     if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return postMissions(request, env);
+  }
+
+  const missionDetailMatch = url.pathname.match(new RegExp("^/api/missions/([A-Za-z0-9_-]{1,128})$"));
+  if (missionDetailMatch) {
+    if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    return tenantMissionDetail(request,env,missionDetailMatch[1]);
   }
 
   if (url.pathname === '/api/auth/status') {
@@ -1334,9 +1624,10 @@ async function handleBase(request, env) {
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
         '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
+        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/readiness','/api/info'
       ],
-      writes: { missions: false, bootstrap: true },
+      writes: { missions: false, bootstrap: true, payments: false },
+      payments: { enabled: false, status: 'DISABLED', reason: 'PSP_ADAPTER_NOT_IMPLEMENTED' },
       status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
     });
   }
@@ -1424,7 +1715,12 @@ async function requireAuthRole(request, env, roles=[]) {
   return { auth };
 }
 
-async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}) {
+async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}, tenantId=null) {
+  if (tenantId) {
+    await env.DB.prepare(`INSERT INTO activity_journal(id,tenant_id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(crypto.randomUUID(),tenantId,actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata)).run();
+    return;
+  }
   await env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata)).run();
 }
@@ -1449,6 +1745,165 @@ async function copilotRecommend(env, input) {
     solution={steps:['collect_evidence','reconcile_mission','reconcile_finance','calculate_impact','propose_resolution','notify','audit'],automatic:false};
   }
   return { action, mode: solution.automatic ? 'AUTO' : 'MANAGER_APPROVAL', confidence: simple ? 0.95 : 0.82, solution, context, phase };
+}
+
+async function validateTenantReferences(env, tenantId, body) {
+  const references = [
+    ['client_id','clients'],
+    ['intervenant_id','intervenants'],
+    ['mission_id','missions']
+  ];
+  for (const [field,table] of references) {
+    const value = clean(body[field]);
+    if (!value) continue;
+    const row = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND tenant_id = ? LIMIT 1`)
+      .bind(value,tenantId).first();
+    if (!row) return {ok:false,field};
+  }
+  const context = body.context && typeof body.context === 'object' && !Array.isArray(body.context)
+    ? body.context : {};
+  const replacementId = clean(context.replacement_intervenant_id || context.replacement_id);
+  if (replacementId) {
+    const replacement = await env.DB.prepare(
+      'SELECT id FROM intervenants WHERE id = ? AND tenant_id = ? LIMIT 1'
+    ).bind(replacementId,tenantId).first();
+    if (!replacement) return {ok:false,field:'replacement_intervenant_id'};
+  }
+  const companyId = clean(body.company_id);
+  if (companyId) {
+    const company = await env.DB.prepare('SELECT id FROM business_profiles WHERE id = ? AND tenant_id = ? LIMIT 1')
+      .bind(companyId,tenantId).first();
+    if (!company) return {ok:false,field:'company_id'};
+  }
+  return {ok:true};
+}
+
+export async function tenantCaseList(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const offset = parseDirectoryOffset(new URL(request.url));
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,
+              intervenant_id,mission_id,impact_level,description,requires_manager,created_at,updated_at
+         FROM operational_cases WHERE tenant_id = ?
+        ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
+    ).bind(context.tenant.id,101,offset).all();
+    const fetched = rows.results||[];
+    const items = fetched.slice(0,100);
+    const hasMore = fetched.length>100;
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,items,
+      pagination:{offset,limit:100,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+100:null}});
+  } catch {
+    return json({ok:false,error:'TENANT_CASE_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantComplaintList(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const offset = parseDirectoryOffset(new URL(request.url));
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id,client_type,client_id,company_id,mission_id,category,status,severity,
+              description,resolution_case_id,created_at,resolved_at
+         FROM complaints WHERE tenant_id = ?
+        ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
+    ).bind(context.tenant.id,101,offset).all();
+    const fetched = rows.results||[];
+    const items = fetched.slice(0,100);
+    const hasMore = fetched.length>100;
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,items,
+      pagination:{offset,limit:100,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+100:null}});
+  } catch {
+    return json({ok:false,error:'TENANT_COMPLAINT_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false},503);
+  }
+}
+
+export async function tenantCreateCase(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const parsedBody = await readJsonBodyLimited(request, 8192);
+  if (!parsedBody.ok) return json({ok:false,error:parsedBody.error,version:VERSION},parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ok:false,error:'INVALID_BODY',version:VERSION},400);
+  }
+  const caseType = clean(body.case_type).toLowerCase();
+  if (!caseType) return json({ok:false,error:'CASE_TYPE_REQUIRED',version:VERSION},400);
+  if (!/^[a-z0-9_]{2,64}$/.test(caseType)) return json({ok:false,error:'INVALID_CASE_TYPE',version:VERSION},400);
+  const impact = String(body.impact_level||'LOW').toUpperCase();
+  if (!Object.hasOwn(CASE_PRIORITIES,impact)) return json({ok:false,error:'INVALID_IMPACT_LEVEL',version:VERSION},400);
+  if (String(body.description||'').length > 4000) return json({ok:false,error:'DESCRIPTION_TOO_LONG',version:VERSION},400);
+  const refs = await validateTenantReferences(env,context.tenant.id,body);
+  if (!refs.ok) return json({ok:false,error:refs.unsupported?'TENANT_REFERENCE_TYPE_UNSUPPORTED':'TENANT_REFERENCE_NOT_FOUND',field:refs.field,version:VERSION},refs.unsupported?400:404);
+  const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
+  const priority = CASE_PRIORITIES[impact];
+  const recommendation = await copilotRecommend(env,{caseType,impact,phase,context:body.context||{}});
+  const id = crypto.randomUUID();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO operational_cases
+        (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
+        VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
+        .bind(id,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,impact,clean(body.description)||null,JSON.stringify(body.context||{}),JSON.stringify(recommendation)),
+      env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
+        VALUES(?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),context.tenant.id,id,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL')
+    ]);
+  } catch {
+    return json({ok:false,error:'TENANT_CASE_WRITE_FAILED',version:VERSION,write_enabled:false},503);
+  }
+  return json({ok:true,version:VERSION,tenant_id:context.tenant.id,case_id:id,recommendation,status:'WAITING_MANAGER',requires_manager:true},201);
+}
+
+export async function tenantComplaintCreate(request, env, resolveSession = getSessionUser) {
+  const context = await resolveDirectoryTenant(request,env,resolveSession);
+  if (!context.ok) return context.response;
+  const parsedBody = await readJsonBodyLimited(request, 8192);
+  if (!parsedBody.ok) return json({ok:false,error:parsedBody.error,version:VERSION},parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ok:false,error:'INVALID_BODY',version:VERSION},400);
+  }
+  const category = clean(body.category).toLowerCase();
+  if (!category) return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  if (!/^[a-z0-9_]{2,64}$/.test(category)) return json({ok:false,error:'INVALID_COMPLAINT_CATEGORY',version:VERSION},400);
+  const severity = String(body.severity||'LOW').toUpperCase();
+  if (!Object.hasOwn(CASE_PRIORITIES,severity)) return json({ok:false,error:'INVALID_SEVERITY',version:VERSION},400);
+  if (String(body.description||'').length > 4000) return json({ok:false,error:'DESCRIPTION_TOO_LONG',version:VERSION},400);
+  const refs = await validateTenantReferences(env,context.tenant.id,body);
+  if (!refs.ok) return json({ok:false,error:refs.unsupported?'TENANT_REFERENCE_TYPE_UNSUPPORTED':'TENANT_REFERENCE_NOT_FOUND',field:refs.field,version:VERSION},refs.unsupported?400:404);
+  const caseType = SIMPLE_CASES.has(category)?category:'reclamation_client';
+  const recommendation = await copilotRecommend(env,{
+    caseType,impact:severity,
+    phase:String(await getSetting(env,'project_phase','TEST')).toUpperCase(),
+    context:{complaint_category:body.category}
+  });
+  const complaintId = crypto.randomUUID();
+  const caseId = crypto.randomUUID();
+  const phase = String(await getSetting(env,'project_phase','TEST')).toUpperCase();
+  const priority = CASE_PRIORITIES[severity];
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO complaints
+        (id,tenant_id,client_type,client_id,company_id,mission_id,category,severity,description,resolution_case_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`)
+        .bind(complaintId,context.tenant.id,String(body.client_type||'B2C'),clean(body.client_id)||null,clean(body.company_id)||null,clean(body.mission_id)||null,category,severity,clean(body.description)||null,caseId),
+      env.DB.prepare(`INSERT INTO operational_cases
+        (id,tenant_id,case_type,source,phase,priority,status,auto_mode,client_id,company_id,intervenant_id,mission_id,impact_level,description,context_json,proposed_solution_json,requires_manager)
+        VALUES(?,?,?,'API',?,?,'OPEN','MANAGER_APPROVAL',?,?,?,?,?,?,?, ?,1)`)
+        .bind(caseId,context.tenant.id,caseType,phase,priority,clean(body.client_id)||null,clean(body.company_id)||null,clean(body.intervenant_id)||null,clean(body.mission_id)||null,severity,clean(body.description)||null,JSON.stringify({complaint_id:complaintId}),JSON.stringify(recommendation)),
+      env.DB.prepare(`INSERT INTO copilot_log(id,tenant_id,case_id,action_type,recommendation,confidence,mode)
+        VALUES(?,?,?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),context.tenant.id,caseId,'MANAGER_REVIEW',JSON.stringify(recommendation.solution),recommendation.confidence,'MANAGER_APPROVAL')
+    ]);
+  } catch {
+    return json({ok:false,error:'TENANT_COMPLAINT_WRITE_FAILED',version:VERSION,write_enabled:false},503);
+  }
+  return json({ok:true,version:VERSION,tenant_id:context.tenant.id,complaint_id:complaintId,resolution_case_id:caseId,copilot:recommendation,status:'WAITING_MANAGER'},201);
 }
 
 async function createOperationalCase(request, env) {
@@ -1479,13 +1934,23 @@ async function getTableColumns(env, table) {
   return (r.results || []).map(x => String(x.name));
 }
 
-async function enqueueAction(env, caseId, actionType, payload, idempotencyKey) {
+async function enqueueAction(env, caseId, actionType, payload, idempotencyKey, tenantId=null) {
   const key = clean(idempotencyKey) || `${caseId}:${actionType}`;
   const existing = await env.DB.prepare('SELECT * FROM action_outbox WHERE idempotency_key=? LIMIT 1').bind(key).first();
-  if (existing) return { created:false, id:existing.id, status:existing.status };
+  if (existing) {
+    if (tenantId && existing.tenant_id && existing.tenant_id !== tenantId) {
+      return { created:false, id:existing.id, status:'BLOCKED_TENANT_MISMATCH' };
+    }
+    return { created:false, id:existing.id, status:existing.status };
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
-    .bind(id,caseId,actionType,key,JSON.stringify(payload||{})).run();
+  if (tenantId) {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,tenant_id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,?,'PENDING',0)`)
+      .bind(id,tenantId,caseId,actionType,key,JSON.stringify(payload||{})).run();
+  } else {
+    await env.DB.prepare(`INSERT INTO action_outbox(id,case_id,action_type,idempotency_key,payload_json,status,attempts) VALUES(?,?,?,?,?,'PENDING',0)`)
+      .bind(id,caseId,actionType,key,JSON.stringify(payload||{})).run();
+  }
   return { created:true, id, status:'PENDING' };
 }
 
@@ -1497,7 +1962,7 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
 
   // Safe, idempotent operational effects that do not require an external PSP/provider.
   if (c.mission_id && (action === 'AUTO_RESOLVE' || action === 'CONTINUITY' || action === 'RESOLVE_CASE')) {
-    const queued = await enqueueAction(env,c.id,'MISSION_VERIFY_AND_NOTIFY',{mission_id:c.mission_id,case_id:c.id,reason:c.case_type},`${c.id}:mission-verify-notify`);
+    const queued = await enqueueAction(env,c.id,'MISSION_VERIFY_AND_NOTIFY',{mission_id:c.mission_id,case_id:c.id,reason:c.case_type},`${c.id}:mission-verify-notify`,c.tenant_id);
     results.push({action:'MISSION_VERIFY_AND_NOTIFY',...queued});
   }
 
@@ -1505,15 +1970,22 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
     const replacementId = clean(context.replacement_intervenant_id || context.replacement_id);
     if (replacementId && c.mission_id) {
       const cols = await getTableColumns(env,'missions');
-      if (cols.includes('intervenant_id')) {
-        await env.DB.prepare('UPDATE missions SET intervenant_id=? WHERE id=?').bind(replacementId,c.mission_id).run();
-        results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
+      const tenantId = clean(c.tenant_id);
+      if (tenantId && cols.includes('intervenant_id')) {
+        const result = await env.DB.prepare(
+          'UPDATE missions SET intervenant_id=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM intervenants WHERE id=? AND tenant_id=?)'
+        ).bind(replacementId,c.mission_id,tenantId,replacementId,tenantId).run();
+        if (Number(result?.meta?.changes || 0) !== 1) {
+          results.push({action:'ASSIGN_REPLACEMENT',status:'BLOCKED',reason:'TENANT_REFERENCE_NOT_FOUND'});
+        } else {
+          results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
+        }
       } else {
-        const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`);
-        results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:'MISSION_SCHEMA_NEEDS_REVIEW'});
+        const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`,c.tenant_id);
+        results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:tenantId?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
       }
     } else {
-      const queued=await enqueueAction(env,c.id,'SEARCH_REPLACEMENT',{mission_id:c.mission_id||null,criteria:context.replacement_criteria||{},case_type:c.case_type},`${c.id}:search-replacement`);
+      const queued=await enqueueAction(env,c.id,'SEARCH_REPLACEMENT',{mission_id:c.mission_id||null,criteria:context.replacement_criteria||{},case_type:c.case_type},`${c.id}:search-replacement`,c.tenant_id);
       results.push({action:'SEARCH_REPLACEMENT',...queued});
     }
   }
@@ -1521,27 +1993,32 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
   if (context.reschedule_start_at && c.mission_id) {
     const cols=await getTableColumns(env,'missions');
     const target = cols.includes('start_at') ? 'start_at' : (cols.includes('scheduled_at') ? 'scheduled_at' : null);
-    if (target) {
-      await env.DB.prepare(`UPDATE missions SET ${target}=? WHERE id=?`).bind(String(context.reschedule_start_at),c.mission_id).run();
-      results.push({action:'RESCHEDULE_MISSION',mission_id:c.mission_id,field:target,status:'EXECUTED'});
+    if (target && clean(c.tenant_id)) {
+      const result = await env.DB.prepare(`UPDATE missions SET ${target}=? WHERE id=? AND tenant_id=?`)
+        .bind(String(context.reschedule_start_at),c.mission_id,c.tenant_id).run();
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        results.push({action:'RESCHEDULE_MISSION',status:'BLOCKED',reason:'TENANT_MISSION_NOT_FOUND'});
+      } else {
+        results.push({action:'RESCHEDULE_MISSION',mission_id:c.mission_id,field:target,status:'EXECUTED'});
+      }
     } else {
-      const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{mission_id:c.mission_id,start_at:context.reschedule_start_at},`${c.id}:reschedule:${context.reschedule_start_at}`);
-      results.push({action:'RESCHEDULE_MISSION',...queued,reason:'MISSION_SCHEMA_NEEDS_REVIEW'});
+      const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{mission_id:c.mission_id,start_at:context.reschedule_start_at},`${c.id}:reschedule:${context.reschedule_start_at}`,c.tenant_id);
+      results.push({action:'RESCHEDULE_MISSION',...queued,reason:clean(c.tenant_id)?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
     }
   }
 
   if (context.client_notification || c.client_id || c.company_id) {
-    const queued=await enqueueAction(env,c.id,'NOTIFY_CLIENT',{client_id:c.client_id||null,company_id:c.company_id||null,mission_id:c.mission_id||null,message:context.client_notification||solution.notification||`Mise à jour de votre dossier PROCHÉLIA : ${c.case_type}.`},`${c.id}:notify-client`);
+    const queued=await enqueueAction(env,c.id,'NOTIFY_CLIENT',{client_id:c.client_id||null,company_id:c.company_id||null,mission_id:c.mission_id||null,message:context.client_notification||solution.notification||`Mise à jour de votre dossier PROCHÉLIA : ${c.case_type}.`},`${c.id}:notify-client`,c.tenant_id);
     results.push({action:'NOTIFY_CLIENT',...queued});
   }
 
   // Financial actions are deliberately queued for the real PSP adapter; no fake money movement.
   if (context.refund_cents || action === 'REFUND_REQUEST') {
-    const queued=await enqueueAction(env,c.id,'PSP_REFUND_REVIEW',{mission_id:c.mission_id||null,amount_cents:Math.max(0,Number(context.refund_cents||0)),reason:c.description||c.case_type},`${c.id}:psp-refund`);
+    const queued=await enqueueAction(env,c.id,'PSP_REFUND_REVIEW',{mission_id:c.mission_id||null,amount_cents:Math.max(0,Number(context.refund_cents||0)),reason:c.description||c.case_type},`${c.id}:psp-refund`,c.tenant_id);
     results.push({action:'PSP_REFUND_REVIEW',...queued});
   }
 
-  await journal(env,automatic?'copilot':'gerante',actorId,'CASE_BUSINESS_ACTIONS_EXECUTED','operational_case',c.id,'OK',{results});
+  await journal(env,automatic?'copilot':'gerante',actorId,'CASE_BUSINESS_ACTIONS_EXECUTED','operational_case',c.id,'OK',{results},clean(c.tenant_id)||null);
   return results;
 }
 
@@ -1566,26 +2043,54 @@ async function processActionOutbox(request, env) {
   return json({ok:true,version:VERSION,processed},200);
 }
 
-async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {
-  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
+async function executeOperationalCase(env, caseId, approverId=null, automatic=false, tenantId=null) {
+  const c = tenantId
+    ? await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? AND tenant_id=? LIMIT 1').bind(caseId,tenantId).first()
+    : await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
   if(!c)return {ok:false,error:'CASE_NOT_FOUND'};
   if(c.status==='RESOLVED')return {ok:true,already:true};
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
   if(c.requires_manager && !automatic && !approverId) return {ok:false,error:'MANAGER_APPROVAL_REQUIRED'};
   const businessResults = await executeCaseBusinessAction(env,c,rec,approverId,automatic);
   const resolution={executed:true,automatic,action:rec.action||'RESOLVE',steps:rec.solution?.steps||[],business_results:businessResults,executed_at:new Date().toISOString()};
-  await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
-    .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
-  await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`).bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
-  await journal(env,automatic?'copilot':'gerante',approverId,automatic?'AUTO_CASE_RESOLVED':'CASE_RESOLVED','operational_case',caseId,'OK',resolution);
+  if (tenantId) {
+    await env.DB.prepare(`INSERT INTO case_actions(id,tenant_id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
+      .bind(crypto.randomUUID(),tenantId,caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
+  } else {
+    await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
+      .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
+  }
+  if (tenantId) {
+    await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`)
+      .bind(JSON.stringify(resolution),caseId,tenantId).run();
+    await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE tenant_id=? AND case_id=? AND id=(SELECT id FROM copilot_log WHERE tenant_id=? AND case_id=? ORDER BY created_at DESC LIMIT 1)`)
+      .bind(approverId,JSON.stringify(resolution),tenantId,caseId,tenantId,caseId).run();
+  } else {
+    await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
+    await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`).bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
+  }
+  await journal(env,automatic?'copilot':'gerante',approverId,automatic?'AUTO_CASE_RESOLVED':'CASE_RESOLVED','operational_case',caseId,'OK',resolution,tenantId);
   return {ok:true,case_id:caseId,resolution};
 }
 
-async function approveOperationalCase(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
+export async function approveOperationalCase(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request,env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  const context = await resolveTenantContext(request,env,auth);
+  if (!context.ok) return context.response;
+  if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+    return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+  }
+  const parsedBody = await readJsonBodyLimited(request,8192);
+  if (!parsedBody.ok) return json({ok:false,error:parsedBody.error,version:VERSION},parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ok:false,error:'INVALID_BODY',version:VERSION},400);
+  }
+  const caseId = clean(body.case_id);
+  if (!caseId) return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
+  const result = await executeOperationalCase(env,caseId,auth.user.id,false,context.tenant.id);
   return json({...result,version:VERSION},result.ok?200:409);
 }
 
@@ -1824,15 +2329,17 @@ async function handleConsolidated(request, env) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
-  if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
-  if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
-  if(url.pathname==='/api/cases' && request.method==='POST') return createOperationalCase(request,env);
+  if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return tenantOperationsDashboard(request,env);
+  if(url.pathname==='/api/journal' && request.method==='GET') return tenantJournal(request,env);
+  if(url.pathname==='/api/cases' && request.method==='GET') return tenantCaseList(request,env);
+  if(url.pathname==='/api/cases' && request.method==='POST') return tenantCreateCase(request,env);
   if(url.pathname==='/api/cases/approve' && request.method==='POST') return approveOperationalCase(request,env);
   if(url.pathname==='/api/metiers' && request.method==='GET') return metiers(request,env);
   if(url.pathname==='/api/metiers/suggest' && request.method==='POST') return suggestMetier(request,env);
   if(url.pathname==='/api/pricing/quote' && request.method==='POST') return pricingQuote(request,env);
-  if(url.pathname==='/api/finance/summary' && request.method==='GET') return financeSummary(request,env);
-  if(url.pathname==='/api/complaints' && request.method==='POST') return complaintCreate(request,env);
+  if(url.pathname==='/api/finance/summary' && request.method==='GET') return tenantFinanceSummary(request,env);
+  if(url.pathname==='/api/complaints' && request.method==='GET') return tenantComplaintList(request,env);
+  if(url.pathname==='/api/complaints' && request.method==='POST') return tenantComplaintCreate(request,env);
   if(url.pathname==='/api/settings/phase' && request.method==='POST') return setPhase(request,env);
   return handleBase(request,env);
 }
@@ -3031,6 +3538,60 @@ function financeSummaryFromRows(rows,user) {
   };
 }
 
+async function tenantFinanceRows(env, tenantId) {
+  const [paymentRows, ledgerRows, payoutRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id,mission_id,client_id,intervenant_id,type,status,gross_cents,commission_cents,
+              provider_fee_cents,refund_cents,net_intervenant_cents,currency,provider,
+              provider_payment_id,provider_payout_id,reason,created_at,updated_at
+         FROM payment_transactions WHERE tenant_id = ?
+        ORDER BY created_at DESC LIMIT 5000`
+    ).bind(tenantId).all(),
+    env.DB.prepare(
+      `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
+         FROM finance_workspace_entries WHERE tenant_id = ?
+        ORDER BY created_at DESC LIMIT 5000`
+    ).bind(tenantId).all(),
+    env.DB.prepare(
+      `SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at
+         FROM payout_requests WHERE tenant_id = ?
+        ORDER BY requested_at DESC LIMIT 5000`
+    ).bind(tenantId).all()
+  ]);
+  return {payments:paymentRows.results||[],ledger:ledgerRows.results||[],payouts:payoutRows.results||[]};
+}
+
+export async function tenantFinanceDashboard(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request,env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  const context = await resolveTenantContext(request,env,auth);
+  if (!context.ok) return context.response;
+  if (!['OWNER','ADMIN','MANAGER','FINANCE'].includes(context.tenant.role)) {
+    return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+  }
+  if (!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  try {
+    const rows = await tenantFinanceRows(env,context.tenant.id);
+    const summary = financeSummaryFromRows(rows,{...auth.user,role:context.tenant.role});
+    return json({ok:true,version:VERSION,tenant_id:context.tenant.id,workspace:{
+      owner:{id:auth.user.id,role:context.tenant.role,email:auth.user.email},
+      summary,payments:rows.payments,payouts:rows.payouts,ledger:rows.ledger,
+      data_scope:{completeness:'TENANT_SCOPED_ROWS_ONLY',legacy_unassigned_included:false,note:'Les lignes historiques sans tenant_id ne sont jamais incluses dans les données de cette organisation.'},
+      exports:['CSV','JSON','HTML/PDF'],
+      support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
+    }});
+  } catch {
+    return json({ok:false,error:'TENANT_FINANCE_SCHEMA_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
+  }
+}
+
+async function tenantFinanceSummary(request, env) {
+  const response = await tenantFinanceDashboard(request,env);
+  if (!response.ok) return response;
+  const payload = await response.json();
+  return json({ok:true,version:VERSION,tenant_id:payload.tenant_id,finance:payload.workspace.summary,data_scope:payload.workspace.data_scope});
+}
+
 function financeProblemSolution(issueType) {
   const k=String(issueType||'').toUpperCase();
   const map={
@@ -3139,11 +3700,27 @@ async function financeProblemResolve(request,env) {
 
 async function handleFinanceWorkspace(request,env) {
   const u=new URL(request.url);
-  if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return financeDashboard(request,env);
-  if(u.pathname==='/api/finance/export'&&request.method==='GET')return financeExport(request,env);
-  if(u.pathname==='/api/finance/entry'&&request.method==='POST')return financeEntryCreate(request,env);
-  if(u.pathname==='/api/finance/problem'&&request.method==='POST')return financeProblemCreate(request,env);
-  if(u.pathname==='/api/finance/problem/resolve'&&request.method==='POST')return financeProblemResolve(request,env);
+  if(u.pathname==='/api/finance/dashboard'&&request.method==='GET')return tenantFinanceDashboard(request,env);
+
+  // Legacy finance endpoints are user-scoped, not tenant-scoped. Do not expose
+  // exports or writes until they are rebuilt around verified membership,
+  // tenant_id filters, parent-tenant checks and audited authorization.
+  const legacyFinanceRoutes = new Set([
+    '/api/finance/export',
+    '/api/finance/entry',
+    '/api/finance/problem',
+    '/api/finance/problem/resolve'
+  ]);
+  if (legacyFinanceRoutes.has(u.pathname)) {
+    return json({
+      ok:false,
+      error:'TENANT_FINANCE_ROUTE_DISABLED',
+      message:'Cette route financière historique reste désactivée jusqu’à son intégration complète au périmètre de l’organisation authentifiée.',
+      version:VERSION,
+      read_enabled:false,
+      write_enabled:false
+    },503);
+  }
   return null;
 }
 /* ==================== FIN — COMPTABILITÉ MULTI-ESPACE ==================== */
@@ -3159,10 +3736,40 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+// Legacy workspace routes below still use user-level/global records and have not
+// been migrated to the verified tenant ownership model. Deny them before any
+// handler can create schemas, read rows, or perform writes. Re-enable only after
+// tenant_id scoping, membership/RBAC, parent checks and cross-tenant tests exist.
+const LEGACY_UNSCOPED_TENANT_ROUTES = new Map([
+  // Approval and pricing still use legacy user/platform-level records. Keep them
+  // unavailable until every operation is tenant-derived and parent-checked.
+  ['/api/cases/approve', new Set(['POST'])],
+  ['/api/pricing/quote', new Set(['POST'])],
+  ['/api/metiers/suggest', new Set(['POST'])],
+  ['/api/finance/export', new Set(['GET'])],
+  ['/api/finance/entry', new Set(['POST'])],
+  ['/api/finance/problem', new Set(['POST'])],
+  ['/api/finance/problem/resolve', new Set(['POST'])],
+  ['/api/finance/forecast', new Set(['POST'])],
+  ['/api/copilot/commercial/prospect', new Set(['POST'])],
+  ['/api/copilot/commercial/prospect-sheet', new Set(['POST'])],
+  ['/api/copilot/commercial/playbook', new Set(['POST'])],
+  ['/api/copilot/recruitment/candidate', new Set(['POST'])],
+  ['/api/copilot/recruitment/sheet', new Set(['POST'])],
+  ['/api/copilot/growth-dashboard', new Set(['GET'])]
+]);
+
+function legacyTenantRouteBlocked(pathname, method) {
+  return LEGACY_UNSCOPED_TENANT_ROUTES.get(pathname)?.has(method) === true;
+}
+
 async function handle(request,env){
   try {
-    if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    if (legacyTenantRouteBlocked(url.pathname, request.method)) {
+      return json({ok:false,error:'TENANT_DATA_SCOPE_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
+    }
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
@@ -3674,14 +4281,83 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
-    // Until business tables and every handler are tenant-scoped, reject all
-    // organization-scoped business/API requests before rate limiting or D1.
-    // Only the membership-derived tenant context and organization directory
-    // endpoints may receive this header during the foundation phase.
+    // Until each business handler has tenant-filtered queries and ownership
+    // checks, reject organization-scoped requests before rate limiting or D1.
+    // The two directory GET routes are narrowly enabled below because their
+    // handlers derive membership from the session and filter by tenant_id.
+    const tenantScopedDirectoryRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/clients' || preflightPath === '/api/intervenants');
+    const tenantScopedMissionRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/missions' ||
+       (new RegExp("^/api/missions/[A-Za-z0-9_-]{1,128}$").test(preflightPath) &&
+        preflightPath !== '/api/missions/schema' &&
+        preflightPath !== '/api/missions/validate'));
+    const tenantScopedFinanceRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/finance/summary' || preflightPath === '/api/finance/dashboard');
+    const tenantScopedOperationsRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/ops/dashboard' || preflightPath === '/api/journal');
+    const tenantScopedCaseRead =
+      preflightMethod === 'GET' &&
+      (preflightPath === '/api/cases' || preflightPath === '/api/complaints');
+    const tenantScopedCaseWrite =
+      preflightMethod === 'POST' &&
+      (preflightPath === '/api/cases' || preflightPath === '/api/complaints');
+    const tenantBusinessPrefixes = [
+      '/api/ops','/api/journal','/api/cases','/api/pricing','/api/finance',
+      '/api/complaints','/api/strategic','/api/copilot','/api/clients/',
+      '/api/intervenants/','/api/loyalty','/api/quality','/api/capacity',
+      '/api/commercial','/api/recruitment','/api/nexus-supra','/api/support',
+      '/api/security/mission'
+    ];
+    const tenantBusinessExact = new Set([
+      '/api/clients','/api/intervenants','/api/missions',
+      '/api/demo/clients','/api/demo/intervenants',
+      '/api/missions/validate','/api/payments/mission/create',
+      '/api/payments/mission/finalize','/api/payments/payout',
+      '/api/payments/dispute','/api/payments/dispute/resolve'
+    ]);
+    const tenantDemoProvisionPath =
+      preflightPath === '/api/demo/clients' || preflightPath === '/api/demo/intervenants';
+    // Reject unsupported methods before the tenant-context gate so callers
+    // receive the route contract (405), not a misleading 409 preflight error.
+    if (tenantDemoProvisionPath && preflightMethod !== 'POST') {
+      return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
+    }
+    const tenantScopedDemoProvision =
+      preflightMethod === 'POST' && tenantDemoProvisionPath;
+    const requiresTenantContext =
+      tenantBusinessExact.has(preflightPath) ||
+      tenantBusinessPrefixes.some(prefix => preflightPath === prefix || preflightPath.startsWith(prefix + '/'));
+    if (
+      requiresTenantContext &&
+      !tenantScopedDemoProvision &&
+      !request.headers.has('x-belybuz-organization-id') &&
+      preflightPath !== '/api/tenant/context' &&
+      preflightPath !== '/api/organizations'
+    ) {
+      return json({
+        ok:false,
+        error:'ORGANIZATION_CONTEXT_REQUIRED',
+        version:VERSION,
+        read_enabled:false,
+        write_enabled:false
+      },409);
+    }
     if (
       request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
-      preflightPath !== '/api/organizations'
+      preflightPath !== '/api/organizations' &&
+      !tenantScopedDirectoryRead &&
+      !tenantScopedMissionRead &&
+      !tenantScopedFinanceRead &&
+      !tenantScopedOperationsRead &&
+      !tenantScopedCaseRead &&
+      !tenantScopedCaseWrite &&
+      !tenantScopedDemoProvision
     ) {
       return json({
         ok:false,
