@@ -64,8 +64,6 @@ test("ELENA is the governed trust and LIVE quality specialist under NEXUS SUPRA"
   assert.ok(plan.plan.required_controls.includes("age_assurance_privacy_minimization"));
   assert.ok(plan.plan.required_controls.includes("moderation_appeal_and_human_escalation"));
   assert.ok(plan.plan.required_controls.includes("human_review_before_any_sensitive_action"));
-  assert.ok(plan.plan.required_controls.includes("person_safety_human_escalation"));
-  assert.ok(plan.plan.required_controls.includes("no_autonomous_third_party_contact"));
   assert.equal(plan.plan.execution.writes_enabled, false);
 });
 
@@ -82,6 +80,8 @@ test("NEXUS PROTECT is a non-coercive human-escalation safety specialist", () =>
   assert.equal(plan.ok, true);
   assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["elena", "protect", "auditor"]);
   assert.ok(plan.plan.required_controls.includes("human_review_before_any_sensitive_action"));
+  assert.ok(plan.plan.required_controls.includes("person_safety_human_escalation"));
+  assert.ok(plan.plan.required_controls.includes("no_autonomous_third_party_contact"));
   assert.equal(plan.plan.execution.writes_enabled, false);
   assert.equal(plan.plan.execution.production_actions, false);
 });
