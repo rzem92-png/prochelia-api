@@ -1755,6 +1755,15 @@ async function validateTenantReferences(env, tenantId, body) {
       .bind(value,tenantId).first();
     if (!row) return {ok:false,field};
   }
+  const context = body.context && typeof body.context === 'object' && !Array.isArray(body.context)
+    ? body.context : {};
+  const replacementId = clean(context.replacement_intervenant_id || context.replacement_id);
+  if (replacementId) {
+    const replacement = await env.DB.prepare(
+      'SELECT id FROM intervenants WHERE id = ? AND tenant_id = ? LIMIT 1'
+    ).bind(replacementId,tenantId).first();
+    if (!replacement) return {ok:false,field:'replacement_intervenant_id'};
+  }
   const companyId = clean(body.company_id);
   if (companyId) {
     const company = await env.DB.prepare('SELECT id FROM business_profiles WHERE id = ? AND tenant_id = ? LIMIT 1')
@@ -1946,12 +1955,18 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
     const replacementId = clean(context.replacement_intervenant_id || context.replacement_id);
     if (replacementId && c.mission_id) {
       const cols = await getTableColumns(env,'missions');
-      if (cols.includes('intervenant_id')) {
-        await env.DB.prepare('UPDATE missions SET intervenant_id=? WHERE id=?').bind(replacementId,c.mission_id).run();
+      const tenantId = clean(c.tenant_id);
+      if (tenantId && cols.includes('intervenant_id')) {
+        const result = await env.DB.prepare(
+          'UPDATE missions SET intervenant_id=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM intervenants WHERE id=? AND tenant_id=?)'
+        ).bind(replacementId,c.mission_id,tenantId,replacementId,tenantId).run();
+        if (Number(result?.meta?.changes || 0) !== 1) {
+          return results.push({action:'ASSIGN_REPLACEMENT',status:'BLOCKED',reason:'TENANT_REFERENCE_NOT_FOUND'});
+        }
         results.push({action:'ASSIGN_REPLACEMENT',mission_id:c.mission_id,intervenant_id:replacementId,status:'EXECUTED'});
       } else {
         const queued=await enqueueAction(env,c.id,'ASSIGN_REPLACEMENT',{mission_id:c.mission_id,intervenant_id:replacementId},`${c.id}:replacement:${replacementId}`);
-        results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:'MISSION_SCHEMA_NEEDS_REVIEW'});
+        results.push({action:'ASSIGN_REPLACEMENT',...queued,reason:tenantId?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
       }
     } else {
       const queued=await enqueueAction(env,c.id,'SEARCH_REPLACEMENT',{mission_id:c.mission_id||null,criteria:context.replacement_criteria||{},case_type:c.case_type},`${c.id}:search-replacement`);
@@ -1962,12 +1977,17 @@ async function executeCaseBusinessAction(env, c, rec, actorId=null, automatic=fa
   if (context.reschedule_start_at && c.mission_id) {
     const cols=await getTableColumns(env,'missions');
     const target = cols.includes('start_at') ? 'start_at' : (cols.includes('scheduled_at') ? 'scheduled_at' : null);
-    if (target) {
-      await env.DB.prepare(`UPDATE missions SET ${target}=? WHERE id=?`).bind(String(context.reschedule_start_at),c.mission_id).run();
-      results.push({action:'RESCHEDULE_MISSION',mission_id:c.mission_id,field:target,status:'EXECUTED'});
+    if (target && clean(c.tenant_id)) {
+      const result = await env.DB.prepare(`UPDATE missions SET ${target}=? WHERE id=? AND tenant_id=?`)
+        .bind(String(context.reschedule_start_at),c.mission_id,c.tenant_id).run();
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        results.push({action:'RESCHEDULE_MISSION',status:'BLOCKED',reason:'TENANT_MISSION_NOT_FOUND'});
+      } else {
+        results.push({action:'RESCHEDULE_MISSION',mission_id:c.mission_id,field:target,status:'EXECUTED'});
+      }
     } else {
       const queued=await enqueueAction(env,c.id,'RESCHEDULE_MISSION',{mission_id:c.mission_id,start_at:context.reschedule_start_at},`${c.id}:reschedule:${context.reschedule_start_at}`);
-      results.push({action:'RESCHEDULE_MISSION',...queued,reason:'MISSION_SCHEMA_NEEDS_REVIEW'});
+      results.push({action:'RESCHEDULE_MISSION',...queued,reason:clean(c.tenant_id)?'MISSION_SCHEMA_NEEDS_REVIEW':'TENANT_SCOPE_REQUIRED'});
     }
   }
 
@@ -2007,8 +2027,10 @@ async function processActionOutbox(request, env) {
   return json({ok:true,version:VERSION,processed},200);
 }
 
-async function executeOperationalCase(env, caseId, approverId=null, automatic=false) {
-  const c=await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
+async function executeOperationalCase(env, caseId, approverId=null, automatic=false, tenantId=null) {
+  const c = tenantId
+    ? await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? AND tenant_id=? LIMIT 1').bind(caseId,tenantId).first()
+    : await env.DB.prepare('SELECT * FROM operational_cases WHERE id=? LIMIT 1').bind(caseId).first();
   if(!c)return {ok:false,error:'CASE_NOT_FOUND'};
   if(c.status==='RESOLVED')return {ok:true,already:true};
   const rec=c.proposed_solution_json?JSON.parse(c.proposed_solution_json):{};
@@ -2017,16 +2039,37 @@ async function executeOperationalCase(env, caseId, approverId=null, automatic=fa
   const resolution={executed:true,automatic,action:rec.action||'RESOLVE',steps:rec.solution?.steps||[],business_results:businessResults,executed_at:new Date().toISOString()};
   await env.DB.prepare(`INSERT INTO case_actions(id,case_id,action_code,mode,status,payload_json,result_json,completed_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`)
     .bind(crypto.randomUUID(),caseId,rec.action||'RESOLVE',automatic?'AUTO':'MANAGER','COMPLETED',JSON.stringify(rec),JSON.stringify(resolution)).run();
-  await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`).bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
+  if (tenantId) {
+    await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`)
+      .bind(JSON.stringify(resolution),caseId,tenantId).run();
+    await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE tenant_id=? AND case_id=? AND id=(SELECT id FROM copilot_log WHERE tenant_id=? AND case_id=? ORDER BY created_at DESC LIMIT 1)`)
+      .bind(approverId,JSON.stringify(resolution),tenantId,caseId,tenantId,caseId).run();
+  } else {
+    await env.DB.prepare(`UPDATE operational_cases SET status='RESOLVED',resolution_json=?,requires_manager=0,updated_at=CURRENT_TIMESTAMP,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
+    await env.DB.prepare(`UPDATE copilot_log SET approved_by=COALESCE(?,approved_by),result=? WHERE case_id=? AND id=(SELECT id FROM copilot_log WHERE case_id=? ORDER BY created_at DESC LIMIT 1)`).bind(approverId,JSON.stringify(resolution),caseId,caseId).run();
+  }
   await journal(env,automatic?'copilot':'gerante',approverId,automatic?'AUTO_CASE_RESOLVED':'CASE_RESOLVED','operational_case',caseId,'OK',resolution);
   return {ok:true,case_id:caseId,resolution};
 }
 
-async function approveOperationalCase(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const body=await readJson(request)||{}; if(!body.case_id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const result=await executeOperationalCase(env,body.case_id,gate.auth.user.id,false);
+export async function approveOperationalCase(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request,env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+  const context = await resolveTenantContext(request,env,auth);
+  if (!context.ok) return context.response;
+  if (!['OWNER','ADMIN','MANAGER'].includes(context.tenant.role)) {
+    return json({ok:false,error:'ORGANIZATION_PERMISSION_DENIED',version:VERSION},403);
+  }
+  const parsedBody = await readJsonBodyLimited(request,8192);
+  if (!parsedBody.ok) return json({ok:false,error:parsedBody.error,version:VERSION},parsedBody.status);
+  const body = parsedBody.value;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ok:false,error:'INVALID_BODY',version:VERSION},400);
+  }
+  const caseId = clean(body.case_id);
+  if (!caseId) return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
+  const result = await executeOperationalCase(env,caseId,auth.user.id,false,context.tenant.id);
   return json({...result,version:VERSION},result.ok?200:409);
 }
 
