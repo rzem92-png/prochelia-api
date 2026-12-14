@@ -354,26 +354,8 @@ jobs:
             echo "- Organization isolation: PASS (provider denied access to second organization)"
             echo "- Role boundary: PASS (provider cannot provision another provider)"
             echo "- Login, session, /me and logout: PASS"
-            echo "- Passwords are in the short-retention, access-controlled artifact."
+            echo "- Generated passwords remain ephemeral in the runner and are never exported."
           } >> "$GITHUB_STEP_SUMMARY"
-          {
-            printf 'GERANTE_EMAIL=gerante.belybuz@example.invalid\n'
-            printf 'GERANTE_PASSWORD=%s\n' "$manager_password"
-            printf 'INTERVENANT_EMAIL=intervenant.belybuz@example.invalid\n'
-            printf 'INTERVENANT_PASSWORD=%s\n' "$provider_password"
-            printf 'ORGANIZATION_ID=%s\n' "$org_id"
-            printf 'SECOND_ORGANIZATION_ID=%s\n' "$second_org_id"
-          } > "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
-          chmod 600 "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
-
-      - name: Publish short-retention fictitious account credentials
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: belybuz-preview-demo-credentials
-          path: ${{ runner.temp }}/belybuz-preview-demo-credentials.txt
-          if-no-files-found: ignore
-          retention-days: 1
 
       - name: Record exact scope and remaining acceptance gates
         if: always()
