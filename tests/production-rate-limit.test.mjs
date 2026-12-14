@@ -129,3 +129,36 @@ test("edge limiter failure falls back to the durable atomic D1 limiter", async (
   assert.deepEqual(result, { ok: true });
   assert.ok(DB.calls.some(call => call.sql.includes("RETURNING request_count")));
 });
+
+test("general mutations use only the general edge limiter with a derived key", async () => {
+  const DB = fakeDb({ request_count: 1 });
+  let generalCalls = 0;
+  let sensitiveCalls = 0;
+  let observedKey = "";
+  const result = await productionRateLimit(
+    new Request("https://api.example.test/api/organizations", {
+      method: "POST",
+      headers: { "cf-connecting-ip": "203.0.113.30" },
+      body: "{}"
+    }),
+    {
+      BELYBUZ_EDGE_GENERAL_LIMITER: {
+        async limit({ key }) {
+          generalCalls += 1;
+          observedKey = key;
+          return { success: true };
+        }
+      },
+      BELYBUZ_EDGE_SENSITIVE_LIMITER: {
+        async limit() { sensitiveCalls += 1; return { success: true }; }
+      },
+      DB
+    }
+  );
+
+  assert.deepEqual(result, { ok: true });
+  assert.equal(generalCalls, 1);
+  assert.equal(sensitiveCalls, 0);
+  assert.match(observedKey, /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(DB.calls.some(call => call.sql.includes("RETURNING request_count")));
+});
