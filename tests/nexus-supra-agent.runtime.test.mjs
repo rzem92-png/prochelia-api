@@ -665,8 +665,13 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         retryError = error;
       }
       const retryStatus = instance.state.queuedSpecialistJobs[retryQueueId]?.status;
-      const failureRecorded = instance.recordSpecialistQueueFailure(retryError);
+      // Exercise the Agent terminal-error hook, not only its private helper.
+      instance.onError(retryError);
       const exhaustedJob = instance.state.queuedSpecialistJobs[retryQueueId];
+      // The SDK drops an exhausted queue item; the persisted terminal state must remain visible.
+      instance.getQueue = async () => null;
+      const statusResponse = await instance.readQueuedSpecialistStatus(retryQueueId);
+      const statusBody = await statusResponse.json();
 
       instance.invokeSpecialist = async () => new Response(JSON.stringify({
         ok: false, error: "SPECIALIST_INPUT_REJECTED"
@@ -680,7 +685,9 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
       return { retryMessage: retryError?.message, retryStatus,
         exhaustedStatus: exhaustedJob?.status,
         exhaustedError: exhaustedJob?.last_error,
-        failureRecorded,
+        failureRecorded: exhaustedJob?.status === "REQUIRES_REVIEW" && statusBody.status === "REQUIRES_REVIEW",
+        statusCode: statusResponse.status,
+        statusAfterQueueRemoval: statusBody.status,
         failureStatus: instance.state.queuedSpecialistJobs[failureQueueId]?.status };
     });
     expect(result.retryMessage).toBe(`NEXUS_SPECIALIST_RETRY:${retryQueueId}`);
