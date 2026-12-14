@@ -1,8 +1,17 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
+import api from "../src/index.js";
 
 const worker = exports.default;
+const TEST_IDENTITY_SECRET = "local-workers-test-identity-secret-32-bytes-minimum";
+const apiTestEnv = Object.create(env);
+apiTestEnv.NEXUS_IDENTITY_SHARED_SECRET = TEST_IDENTITY_SECRET;
+const runtimeEnv = Object.create(env);
+runtimeEnv.NEXUS_IDENTITY_SHARED_SECRET = TEST_IDENTITY_SECRET;
+runtimeEnv.IDENTITY_API = {
+  fetch: (request) => api.fetch(request, apiTestEnv)
+};
 const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
 const IMMUTABLE_ORIGIN = "https://201fac7e.prochelia.pages.dev";
 const tokenFor = (id) => `nexus-runtime-${id}-session-token`;
@@ -45,7 +54,7 @@ async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path 
   return worker.fetch(new Request(
     `https://belybuz.test/agents/nexus-supra/executive/${path}`,
     { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }
-  ), env, { waitUntil() {} });
+  ), runtimeEnv, { waitUntil() {} });
 }
 
 async function requestAgent({ token, organizationId, origin = ORIGIN }) {
