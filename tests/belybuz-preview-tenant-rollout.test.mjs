@@ -14,7 +14,6 @@ test("guarded Preview tenant rollout uses one consistent candidate branch gate",
 
 test("rollout candidate parent is the reviewed PR base and the changed-file allowlist is exact", () => {
   assert.ok(workflow.includes("CANDIDATE_PARENT_SHA: " + reviewedBase));
-  const exactAllowlist = "' .github/workflows/belybuz-preview-tenant-rollout.yml'";
   const expectedPaths = [
     ".github/workflows/belybuz-preview-tenant-rollout.yml",
     ".github/workflows/deploy-preview-worker-manual.yml",
