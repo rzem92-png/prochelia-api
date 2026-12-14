@@ -1,0 +1,209 @@
+name: BELYBUZ — NEXUS SUPRA Preview validation and guarded deployment
+
+on:
+  pull_request:
+    paths:
+      - "src/nexus-entry.js"
+      - "src/index.js"
+      - "src/tenant-context.js"
+      - "src/belybuz/nexus-supra-*.js"
+      - "src/belybuz/market-readiness.js"
+      - "tests/nexus-supra-agent.test.mjs"
+      - "tests/market-readiness.test.mjs"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "tests/deploy-preview-workflow.test.mjs"
+      - "wrangler.nexus-preview.jsonc"
+      - "wrangler.jsonc"
+      - "vitest.nexus.config.mjs"
+      - ".github/workflows/deploy-nexus-supra-preview.yml"
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY to deploy the isolated NEXUS Preview Worker"
+        required: true
+        type: string
+      restore_run_id:
+        description: "GitHub Actions run ID of a successful isolated Preview R2 restore validation from the last 7 days"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: belybuz-nexus-supra-preview
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Assert exact PR HEAD checkout
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          echo "EXPECTED_HEAD_SHA=$EXPECTED_HEAD_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          test "$actual" = "$EXPECTED_HEAD_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Validate isolated NEXUS Preview configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const preview = JSON.parse(fs.readFileSync("wrangler.nexus-preview.jsonc", "utf8"));
+          const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          const expectedD1 = "55057609-8c35-4d11-a350-49faf24266a0";
+          const expectedAccount = "f2a79e9fa41566a8ec80fb24c02c60eb";
+          if (preview.name !== "belybuz-nexus-supra-preview") throw Error("Unexpected NEXUS Worker name");
+          if (preview.vars?.APP_ENV !== "preview") throw Error("NEXUS must remain in Preview mode");
+          if (preview.vars?.NEXUS_CLOUDFLARE_ACCOUNT_ID !== expectedAccount) throw Error("Unexpected read-only Cloudflare evidence account");
+          const allowedOrigins = (preview.vars?.CORS_ORIGIN || "").split(",").map(value => value.trim()).filter(Boolean);
+          if (!allowedOrigins.includes("https://belybuz-nexus-durable-queue.prochelia.pages.dev")) throw Error("Current BELYBUZ Pages Preview origin is not allowlisted by the NEXUS Worker");
+          if (preview.workers_dev !== true) throw Error("NEXUS Preview workers.dev endpoint must be enabled");
+          if (preview.ai?.binding !== "AI") throw Error("Workers AI binding is missing");
+          if (preview.d1_databases?.length !== 1 ||
+              preview.d1_databases[0].binding !== "DB" ||
+              preview.d1_databases[0].database_name !== "belybuz-nexus-supra-lab-eu" ||
+              preview.d1_databases[0].database_id !== expectedD1) throw Error("Unexpected NEXUS Preview D1 target");
+          if (production.d1_databases?.some(db => db.database_id === expectedD1)) throw Error("Lab D1 is referenced by production config");
+          if (preview.d1_databases?.some(db => db.database_id === "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f")) throw Error("NEXUS lab must not share the API Preview D1 database");
+          if (preview.d1_databases?.[0]?.migrations_dir !== "migrations-preview-canonical") throw Error("Canonical migration directory is missing");
+          if (preview.r2_buckets?.length !== 1 || preview.r2_buckets[0].binding !== "LAB_BUCKET" || preview.r2_buckets[0].bucket_name !== "belybuz-nexus-supra-lab-eu" || preview.r2_buckets[0].jurisdiction !== "eu") throw Error("Dedicated EU NEXUS lab R2 binding is missing");
+          if (production.name === preview.name) throw Error("Preview and production Worker names collide");
+          const bindings = preview.durable_objects?.bindings || [];
+          if (!bindings.some(binding => binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent")) {
+            throw Error("NEXUS Durable Object binding is missing");
+          }
+          if (!preview.migrations?.some(migration => migration.tag === "v1" && migration.new_sqlite_classes?.includes("NexusSupraAgent"))) {
+            throw Error("Initial NEXUS Durable Object migration is missing");
+          }
+          console.log("PASS: isolated Preview Worker, EU D1, Workers AI and tenant Agent binding verified.");
+          NODE
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install pinned Workers runtime test tools without changing lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+      - name: Run NEXUS security and behavior tests
+        run: node --test tests/nexus-supra-agent.test.mjs tests/market-readiness.test.mjs
+      - name: Run two-tenant Workers runtime acceptance
+        run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
+      - name: Build NEXUS Preview Worker without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc
+
+  deploy-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nexus-supra-preview
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Reconfirm exact Preview target before Cloudflare authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_REPOSITORY" = "rzem92-png/prochelia-api"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const c = JSON.parse(fs.readFileSync("wrangler.nexus-preview.jsonc", "utf8"));
+          if (c.name !== "belybuz-nexus-supra-preview" || c.vars?.APP_ENV !== "preview") throw Error("Preview deployment target mismatch");
+          if (c.d1_databases?.[0]?.database_id !== "55057609-8c35-4d11-a350-49faf24266a0") throw Error("Preview D1 target mismatch");
+          if (c.vars?.NEXUS_CLOUDFLARE_ACCOUNT_ID !== "f2a79e9fa41566a8ec80fb24c02c60eb") throw Error("Cloudflare read-only evidence account mismatch");
+          if (c.d1_databases?.some(db => ["04f52830-ef5a-4f17-a640-42bbc2381bba", "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"].includes(db.database_id))) throw Error("Production and shared API Preview D1 are forbidden");
+          if (c.r2_buckets?.length !== 1 || c.r2_buckets[0].bucket_name !== "belybuz-nexus-supra-lab-eu" || c.r2_buckets[0].jurisdiction !== "eu") throw Error("Dedicated NEXUS Lab R2 target mismatch");
+          NODE
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install pinned Workers runtime test tools without changing lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+      - name: Repeat NEXUS acceptance tests before deployment
+        run: |
+          node --test tests/nexus-supra-agent.test.mjs tests/market-readiness.test.mjs
+          ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
+      - name: Require the exact R2 backup bucket in EU jurisdiction before deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "Missing NEXUS_CLOUDFLARE_READ_TOKEN; refusing deployment."; exit 1; }
+          response="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "cf-r2-jurisdiction: eu" \
+            "https://api.cloudflare.com/client/v4/accounts/f2a79e9fa41566a8ec80fb24c02c60eb/r2/buckets/belybuz-nexus-supra-lab-eu")"
+          printf '%s' "$response" | jq --exit-status '
+            .success == true and
+            .result.name == "belybuz-nexus-supra-lab-eu" and
+            .result.jurisdiction == "eu"
+          ' >/dev/null || { echo "Exact BELYBUZ backup bucket is not verified in EU jurisdiction; refusing deployment."; exit 1; }
+          echo "PASS: exact dedicated BELYBUZ NEXUS Lab bucket is verified in EU jurisdiction."
+      - name: Require recent successful isolated Preview R2 restore evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+          EXPECTED_MAIN_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RESTORE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::A numeric isolated-restore Actions run ID is required."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/restore-run.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$RESTORE_RUN_ID")"
+          test "$status" = "200" || { echo "::error::Could not retrieve the isolated-restore Actions run."; exit 1; }
+          jq -e --arg expected_sha "$EXPECTED_MAIN_SHA" '
+            .path == ".github/workflows/restore-preview-r2-backup-isolated-test.yml" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .head_sha == $expected_sha and
+            .status == "completed" and
+            .conclusion == "success"
+          ' "$RUNNER_TEMP/restore-run.json" >/dev/null || {
+            echo "::error::Restore evidence must be a successful manual isolated Preview restore run from main at the exact same commit as this deployment."; exit 1;
+          }
+          created_at="$(jq -r '.created_at' "$RUNNER_TEMP/restore-run.json")"
+          created_epoch="$(date -u -d "$created_at" +%s)"
+          now_epoch="$(date -u +%s)"
+          age_seconds="$((now_epoch - created_epoch))"
+          test "$age_seconds" -ge 0 && test "$age_seconds" -le 604800 || { echo "::error::Isolated restore evidence is older than 7 days or has an invalid timestamp."; exit 1; }
+          {
+            echo "PASS: isolated Preview R2 restore workflow run $RESTORE_RUN_ID succeeded on the exact deployment commit $EXPECTED_MAIN_SHA within the last 7 days."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy ONLY the isolated NEXUS Preview Worker (no D1 migrations)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "Missing NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN; refusing deployment."; exit 1; }
+          npx --yes wrangler@4 deploy --config wrangler.nexus-preview.jsonc
+      - name: Record deployment scope
+        run: |
+          {
+            echo "NEXUS SUPRA Preview Worker deployment requested from main."
+            echo "Target: belybuz-nexus-supra-preview."
+            echo "D1/R2: dedicated NEXUS Lab EU resources only; no D1 SQL migrations were executed."
+            echo "Production Worker, Production D1 and Stripe Live were not touched."
+            echo "The first deployment provisions the declared Durable Object class migration v1."
+          } >> "$GITHUB_STEP_SUMMARY"
