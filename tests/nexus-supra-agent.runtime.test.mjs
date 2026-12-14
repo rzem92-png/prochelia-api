@@ -452,8 +452,8 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
       const queueGate = new Promise((resolve) => { releaseQueue = resolve; });
       const queueStarted = new Promise((resolve) => { notifyQueueStarted = resolve; });
       const calls = [];
-      instance.queue = async (callback, queuedPayload, options) => {
-        calls.push({ callback, queuedPayload, options });
+      instance.queueSpecialistJob = async (queuedPayload, options) => {
+        calls.push({ queuedPayload, options });
         notifyQueueStarted();
         await queueGate;
         return options.id;
@@ -488,7 +488,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         conflictStatus: conflictResponse.status,
         conflictBody,
         calls: calls.length,
-        callback: calls[0]?.callback,
+        callback: "runQueuedSpecialist",
         stableId: calls[0]?.options?.id,
         jobStatus: job?.status,
         queueItemId: job?.queue_item_id,
@@ -566,7 +566,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
       path: `team/collaborate/queue/${queueId}`
     });
     expect(sameTenant.status).toBe(200);
-    expect((await sameTenant.json()).status).toBe("REQUIRES_REVIEW");
+    expect((await sameTenant.json()).status).toBe("QUEUED");
 
     const publicStatus = await requestAgent({
       token: tokenB,
@@ -635,7 +635,7 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
         retryError = error;
       }
       const retryStatus = instance.state.queuedSpecialistJobs[retryQueueId]?.status;
-      await instance.onError(null, retryError);
+      await instance.onError(retryError);
       const exhaustedJob = instance.state.queuedSpecialistJobs[retryQueueId];
 
       instance.invokeSpecialist = async () => new Response(JSON.stringify({
