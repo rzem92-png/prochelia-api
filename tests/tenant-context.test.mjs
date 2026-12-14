@@ -585,3 +585,38 @@ test("demo intervenant provisioning preserves availability errors as 503 and exp
   assert.equal((await response.json()).error, "DEMO_INTERVENANT_SCHEMA_UNAVAILABLE");
   assert.equal(calls.length, 1);
 });
+
+
+test("organization creation rejects an oversized streamed body without Content-Length", async () => {
+  const DB = fakeDb([], { creationRequests: true });
+  const request = new Request("https://api.test/api/organizations", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "x".repeat(8193)
+  });
+  const response = await handleOrganizationRoute(
+    request,
+    { DB },
+    async () => ({ user: { id: "manager-1", role: "gerante" } })
+  );
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "BODY_TOO_LARGE");
+  assert.equal(DB.batches.length, 0);
+});
+
+test("organization creation rejects a declared oversized body before parsing", async () => {
+  const DB = fakeDb([], { creationRequests: true });
+  const request = new Request("https://api.test/api/organizations", {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": "9000" },
+    body: "{}"
+  });
+  const response = await handleOrganizationRoute(
+    request,
+    { DB },
+    async () => ({ user: { id: "manager-1", role: "gerante" } })
+  );
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "BODY_TOO_LARGE");
+  assert.equal(DB.batches.length, 0);
+});
