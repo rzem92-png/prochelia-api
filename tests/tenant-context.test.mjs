@@ -442,3 +442,76 @@ test("demo intervenant provisioning rejects real email domains and idempotency k
   assert.equal((await collision.json()).error, "IDEMPOTENCY_KEY_REUSED");
   assert.equal(collisionDB.batches.length, 0);
 });
+
+
+test("Preview demo client provisioning creates a tenant-bound client atomically", async () => {
+  const { webcrypto } = await import("node:crypto");
+  globalThis.crypto ??= webcrypto;
+  const worker = (await import("../src/index.js")).default;
+  const batches = [];
+  const organizationColumns = ["id", "legal_name", "display_name", "country_code", "status", "created_by_user_id", "created_at", "updated_at"];
+  const membershipColumns = ["id", "organization_id", "user_id", "role", "status", "invited_by_user_id", "created_at", "activated_at", "revoked_at"];
+  const DB = {
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async first() {
+          if (sql.includes("FROM sessions s")) return {
+            id: "demo-manager-001", role: "gerante", email: "manager@example.invalid",
+            first_name: "Demo", last_name: "Manager", phone: null, status: "active",
+            created_at: "2026-01-01", updated_at: "2026-01-01", session_id: "session-1"
+          };
+          if (sql.includes("FROM idempotency_records")) return null;
+          return null;
+        },
+        async all() {
+          if (sql.includes("sqlite_master")) return { results: [{ name: "organizations" }, { name: "organization_memberships" }] };
+          if (sql === "PRAGMA table_info(organizations)") return { results: organizationColumns.map(name => ({ name })) };
+          if (sql === "PRAGMA table_info(organization_memberships)") return { results: membershipColumns.map(name => ({ name })) };
+          if (sql.includes("FROM organization_memberships m")) return { results: [{
+            id: "demo-org-a", slug: "org-demoorga", name: "BELYBUZ Démo",
+            country_code: "FR", organization_status: "active", role: "OWNER", membership_status: "active"
+          }] };
+          return { results: [] };
+        }
+      };
+    },
+    async batch(statements) {
+      batches.push(statements.map(statement => ({ sql: statement.sql, values: statement.values })));
+      return [];
+    }
+  };
+  const password = "Demo-Client-Password-2026!";
+  const request = new Request("https://api.test/api/demo/clients", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=demo-session-token",
+      "content-type": "application/json",
+      "idempotency-key": "demo-client-001"
+    },
+    body: JSON.stringify({
+      email: "client.belybuz@example.invalid",
+      first_name: "Client",
+      last_name: "Démo",
+      password,
+      city: "Aubergenville",
+      postal_code: "78410"
+    })
+  });
+  const response = await worker.fetch(request, { DB, BELYBUZ_DEMO_PROVISIONING: "true" });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.user.role, "client");
+  assert.equal(body.user.email, "client.belybuz@example.invalid");
+  assert.equal(body.client.tenant_id, "demo-org-a");
+  assert.equal(body.membership.role, "CLIENT");
+  assert.equal(body.membership.status, "active");
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 5);
+  assert.match(batches[0][2].sql, /INSERT INTO clients/);
+  assert.match(batches[0][2].sql, /tenant_id/);
+  assert.match(batches[0][3].sql, /'CLIENT'/);
+  assert.match(batches[0][4].sql, /'client'/);
+  assert.equal(batches[0].some(statement => statement.values.includes(password)), false);
+});
