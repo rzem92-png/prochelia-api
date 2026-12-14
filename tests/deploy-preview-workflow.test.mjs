@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 const belybuzWorkflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
+const bffAccountsWorkflow = await readFile(new URL("../.github/workflows/preview-bff-accounts-e2e.yml", import.meta.url), "utf8");
 const apiSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
@@ -110,4 +111,15 @@ test("Preview bootstrap can rotate only the reserved fictitious manager and prin
   assert.ok(belybuzWorkflow.includes(".created == true or .reset == true"));
   assert.ok(belybuzWorkflow.includes("Preview intervenant provisioning failed"));
   assert.ok(belybuzWorkflow.includes("provider_create_status"));
+});
+
+
+test("authenticated Pages BFF E2E selects the newest unexpired credential artifact from the same branch", () => {
+  assert.match(bffAccountsWorkflow, /actions\/artifacts\?name=belybuz-preview-demo-credentials&per_page=100/);
+  assert.match(bffAccountsWorkflow, /workflow_run\.head_branch == \$branch/);
+  assert.match(bffAccountsWorkflow, /\.expired == false/);
+  assert.match(bffAccountsWorkflow, /expires_at/);
+  assert.match(bffAccountsWorkflow, /fromdateiso8601/);
+  assert.doesNotMatch(bffAccountsWorkflow, /API_ARTIFACT_ID:\s*["']\d+/);
+  assert.doesNotMatch(bffAccountsWorkflow, /actions\/artifacts\/16707004275/);
 });
