@@ -58,3 +58,15 @@ test("Preview backup token assignments close the command substitution and quoted
   assert.equal(lines.length, 2);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
 });
+
+
+test("Preview R2 export suppresses and redacts short-lived Wrangler download URLs", () => {
+  const exportStep = workflow.slice(
+    workflow.indexOf("Export preview D1 (read-only)"),
+    workflow.indexOf("Encrypt backup AES-256 and prepare integrity manifest")
+  );
+  assert.ok(exportStep.includes("wrangler-export.log"));
+  assert.ok(exportStep.includes('> "$export_log" 2>&1'));
+  assert.ok(exportStep.includes("sensitive Wrangler output was suppressed"));
+  assert.ok(exportStep.includes("sed -E 's#https?://[^[:space:]]+#<redacted-url>#g'"));
+});
