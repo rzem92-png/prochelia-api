@@ -23,14 +23,20 @@ test("Restore source is pinned to the EU Preview D1 and matching R2 object prefi
   assert.ok(!workflow.includes("6adb95e5-e542-4bec-9008-fbea01042305"));
 });
 
-test("Both source and isolated restore D1 identities and EU jurisdictions are checked", () => {
+test("Restore target is explicitly supplied and strictly validated as a dedicated EU D1", () => {
   assert.ok(workflow.includes("source-d1.json"));
   assert.ok(workflow.includes("restore-d1.json"));
   assert.ok(workflow.includes('result.jurisdiction == "eu"'));
-  assert.ok(workflow.includes("RESTORE_DB_NAME: belybuz-restore-validation-20261213"));
-  assert.ok(workflow.includes("RESTORE_DB_ID: 66aa9d49-355f-40a2-a667-da3e9e1a64d6"));
+  assert.ok(workflow.includes("restore_db_name:"));
+  assert.ok(workflow.includes("restore_db_id:"));
+  assert.ok(workflow.includes("inputs.restore_db_name"));
+  assert.ok(workflow.includes("inputs.restore_db_id"));
+  assert.ok(workflow.includes("belybuz-restore-validation-[0-9]{8}"));
+  assert.ok(workflow.includes("process.env.RESTORE_DB_NAME"));
+  assert.ok(workflow.includes("process.env.RESTORE_DB_ID"));
   assert.ok(workflow.includes("RESTORE_DB_ID") && workflow.includes("PRODUCTION_DB_ID"));
   assert.ok(workflow.includes("RESTORE_DB_ID") && workflow.includes("PREVIEW_DB_ID"));
+  assert.ok(!workflow.includes("66aa9d49-355f-40a2-a667-da3e9e1a64d6"));
 });
 
 test("Restore validates encryption, checksum and SQLite integrity before remote writes", () => {
@@ -44,6 +50,7 @@ test("Restore validates encryption, checksum and SQLite integrity before remote 
 test("Isolated restore target must be empty and is checked after restoration", () => {
   assert.ok(workflow.includes("Confirm isolated restore database is empty before any remote write"));
   assert.ok(workflow.includes("pre-restore.json"));
+  assert.ok(workflow.includes("type IN ('table','index','view','trigger')"));
   assert.ok(workflow.includes("PRAGMA quick_check"));
   assert.ok(workflow.includes("migration_count"));
 });
