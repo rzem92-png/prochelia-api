@@ -29,6 +29,10 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(generator, /bucket_name:\s*"belybuz-preview-worker-backups-eu"/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
+  assert.match(generator, /BELYBUZ_EDGE_SENSITIVE_LIMITER/);
+  assert.match(generator, /BELYBUZ_EDGE_GENERAL_LIMITER/);
+  assert.match(generator, /namespace_id:\s*"981011"/);
+  assert.match(generator, /namespace_id:\s*"981012"/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
@@ -57,7 +61,11 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   try {
     await writeFile(join(directory, "wrangler.jsonc"), JSON.stringify({
       name: "prochelia-api",
-      d1_databases: [{ binding: "DB", database_id: "04f52830-ef5a-4f17-a640-42bbc2381bba" }]
+      d1_databases: [{ binding: "DB", database_id: "04f52830-ef5a-4f17-a640-42bbc2381bba" }],
+      ratelimits: [
+        { name: "BELYBUZ_EDGE_SENSITIVE_LIMITER", namespace_id: "981001", simple: { limit: 20, period: 60 } },
+        { name: "BELYBUZ_EDGE_GENERAL_LIMITER", namespace_id: "981002", simple: { limit: 120, period: 60 } }
+      ]
     }));
     const script = fileURLToPath(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url));
     const result = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8" });
@@ -67,6 +75,12 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
+    assert.deepEqual(generated.ratelimits, [
+      { name: "BELYBUZ_EDGE_SENSITIVE_LIMITER", namespace_id: "981011", simple: { limit: 20, period: 60 } },
+      { name: "BELYBUZ_EDGE_GENERAL_LIMITER", namespace_id: "981012", simple: { limit: 120, period: 60 } }
+    ]);
+    assert.notEqual(generated.ratelimits[0].namespace_id, "981001");
+    assert.notEqual(generated.ratelimits[1].namespace_id, "981002");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
   } finally {
     await rm(directory, { recursive: true, force: true });
