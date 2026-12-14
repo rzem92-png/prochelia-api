@@ -143,8 +143,20 @@ export async function handleDemoIntervenantCreate(request, env, resolveSession, 
 
     return reply(responseBody, 201);
   } catch (error) {
-    // D1 batch is atomic: a uniqueness/FK failure must not leave a partial user.
-    console.error("DEMO_INTERVENANT_PROVISION_FAILED", error?.name || "D1_ERROR");
-    return reply({ ok: false, error: "DEMO_INTERVENANT_PROVISION_CONFLICT" }, 409);
+    // Keep the response fail-closed while logging a classified D1 diagnostic.
+    // Constraint/uniqueness failures are conflicts; schema/binding faults are
+    // service-unavailable and must not be misreported as a duplicate account.
+    const message = String(error?.message || "");
+    const name = String(error?.name || "D1_ERROR");
+    const constraint = /constraint|unique|foreign key/i.test(message);
+    const schema = /no such (table|column)|has no column|no column named|SQLITE_ERROR/i.test(message);
+    console.error("DEMO_INTERVENANT_PROVISION_FAILED", JSON.stringify({
+      name,
+      category: constraint ? "CONSTRAINT" : schema ? "SCHEMA" : "DATABASE",
+      code: typeof error?.code === "string" ? error.code.slice(0, 40) : null
+    }));
+    return constraint
+      ? reply({ ok: false, error: "DEMO_INTERVENANT_PROVISION_CONFLICT" }, 409)
+      : reply({ ok: false, error: schema ? "DEMO_INTERVENANT_SCHEMA_UNAVAILABLE" : "DEMO_INTERVENANT_DATABASE_UNAVAILABLE" }, 503);
   }
 }
