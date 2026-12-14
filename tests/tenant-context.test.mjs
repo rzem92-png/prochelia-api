@@ -461,6 +461,7 @@ test("Preview demo client provisioning creates a tenant-bound client atomically"
         get values() { return values; },
         bind(...args) { values = args; return this; },
         async first() {
+          if (sql.includes("RETURNING request_count")) return { request_count: 1 };
           if (sql.includes("FROM sessions s")) return {
             id: "demo-manager-001", role: "gerante", email: "manager@example.invalid",
             first_name: "Demo", last_name: "Manager", phone: null, status: "active",
