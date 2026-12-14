@@ -80,7 +80,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
         run: npx --yes wrangler@4 d1 migrations apply belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --yes
 
-      - name: Verify migration tracking and required tenant tables
+      - name: Verify migration tracking, schema, SQLite integrity and foreign keys
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
@@ -88,9 +88,25 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 migrations list belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc
-          npx --yes wrangler@4 d1 execute belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','organizations','organization_memberships') ORDER BY name;"
+          npx --yes wrangler@4 d1 execute belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --command "PRAGMA quick_check;" --json > "$RUNNER_TEMP/nexus-lab-quick-check.json"
+          jq -e '[.. | strings] | any(. == "ok")' "$RUNNER_TEMP/nexus-lab-quick-check.json" >/dev/null || {
+            echo "::error::NEXUS Lab SQLite quick_check failed; migration evidence refused."
+            exit 1
+          }
+          npx --yes wrangler@4 d1 execute belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --command "PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/nexus-lab-foreign-keys.json"
+          jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/nexus-lab-foreign-keys.json" >/dev/null || {
+            echo "::error::NEXUS Lab foreign_key_check found violations; migration evidence refused."
+            exit 1
+          }
+          npx --yes wrangler@4 d1 execute belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --command "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','organizations','organization_memberships')) AS required_table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/nexus-lab-inventory.json"
+          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.required_table_count == 4 and .migration_count > 0)] | length == 1' "$RUNNER_TEMP/nexus-lab-inventory.json" >/dev/null || {
+            echo "::error::NEXUS Lab required auth/tenant schema or migration ledger is incomplete."
+            exit 1
+          }
           {
-            echo "Canonical migrations applied only to belybuz-nexus-supra-lab-eu (EU jurisdiction)."
+            echo "PASS: canonical migrations applied only to the isolated NEXUS EU Lab D1."
+            echo "PASS: users/sessions/organizations/organization_memberships and migration ledger verified."
+            echo "PASS: SQLite quick_check=ok and foreign_key_check=empty."
             echo "No shared API Preview D1 or Production D1 was targeted."
             echo "No Worker deployment, payment, transfer, payout, or production mutation was performed."
             echo "Tenant business-table scoping/backfill remains a separate release gate."
