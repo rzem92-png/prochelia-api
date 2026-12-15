@@ -1,6 +1,11 @@
 -- BELYBUZ VTC hardening: enforce safe initial states and preserve vigilance history.
 -- Additive and replay-safe. Apply only through the isolated E2E migration workflow.
 
+-- The prior migration created this index on the table being rebuilt. Drop it first:
+-- otherwise CREATE INDEX IF NOT EXISTS below would see the legacy index name and
+-- skip creating the replacement index on the new table.
+DROP INDEX IF EXISTS idx_vtc_vigilance_org_type_outcome;
+
 -- Rebuild vigilance checks without the lifetime (organization_id, check_type) uniqueness.
 -- Existing rows are retained; new checks can be recorded for each renewal/revalidation.
 ALTER TABLE vtc_operator_vigilance_checks RENAME TO vtc_operator_vigilance_checks_legacy;
@@ -34,7 +39,7 @@ FROM vtc_operator_vigilance_checks_legacy;
 
 DROP TABLE vtc_operator_vigilance_checks_legacy;
 
-CREATE INDEX IF NOT EXISTS idx_vtc_vigilance_org_type_outcome
+CREATE INDEX idx_vtc_vigilance_org_type_outcome
   ON vtc_operator_vigilance_checks(organization_id, check_type, outcome, expires_at);
 
 -- Vigilance evidence is historical: append a new row for each check/renewal.
