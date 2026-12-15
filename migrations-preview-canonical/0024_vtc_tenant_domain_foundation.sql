@@ -5,6 +5,61 @@
 -- Payment provider references only: never store PAN, CVC, or bank credentials here.
 -- Additive, replay-safe migration. Preview only until separately approved.
 
+-- Operator and central-reservation compliance are distinct legal roles.
+-- The platform must not assume a driver's card alone authorizes the operator or the booking intermediary.
+CREATE TABLE IF NOT EXISTS vtc_operator_compliance (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL UNIQUE,
+  legal_entity_name TEXT NOT NULL,
+  revtc_registration_ciphertext TEXT NOT NULL,
+  revtc_registration_lookup_hash TEXT NOT NULL,
+  revtc_status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (revtc_status IN ('PENDING','ACTIVE','SUSPENDED','EXPIRED')),
+  revtc_verified_at TEXT,
+  revtc_valid_until TEXT,
+  professional_liability_policy_ref_ciphertext TEXT NOT NULL,
+  professional_liability_expires_at TEXT NOT NULL,
+  last_registry_check_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_platform_compliance (
+  id TEXT PRIMARY KEY NOT NULL,
+  platform_key TEXT NOT NULL UNIQUE,
+  legal_entity_name TEXT NOT NULL,
+  central_reservation_declaration_status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (central_reservation_declaration_status IN ('PENDING','ACTIVE','SUSPENDED','EXPIRED')),
+  declaration_submitted_at TEXT,
+  annual_renewal_due_at TEXT,
+  professional_liability_policy_ref_ciphertext TEXT NOT NULL,
+  professional_liability_expires_at TEXT NOT NULL,
+  reviewed_at TEXT,
+  reviewed_by_user_id TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS vtc_operator_vigilance_checks (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  check_type TEXT NOT NULL
+    CHECK (check_type IN ('REVTC_REGISTRATION_NOT_LOANED','UNDECLARED_WORK','RIGHT_TO_WORK')),
+  outcome TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (outcome IN ('PENDING','PASS','FAIL','NOT_APPLICABLE')),
+  evidence_object_key TEXT,
+  checked_at TEXT,
+  expires_at TEXT,
+  reviewed_by_user_id TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, check_type)
+);
+
 CREATE TABLE IF NOT EXISTS vtc_driver_profiles (
   id TEXT PRIMARY KEY NOT NULL,
   organization_id TEXT NOT NULL,
@@ -16,6 +71,8 @@ CREATE TABLE IF NOT EXISTS vtc_driver_profiles (
   professional_license_number_ciphertext TEXT,
   professional_license_country TEXT NOT NULL DEFAULT 'FR',
   professional_license_expires_at TEXT,
+  professional_card_verified_at TEXT,
+  professional_card_verification_reference_hash TEXT,
   identity_verified_at TEXT,
   approved_at TEXT,
   approved_by_user_id TEXT,
@@ -229,6 +286,10 @@ CREATE TABLE IF NOT EXISTS vtc_reviews (
   UNIQUE (organization_id, booking_id, author_user_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_vtc_operator_revtc_status
+  ON vtc_operator_compliance(revtc_status, revtc_valid_until);
+CREATE INDEX IF NOT EXISTS idx_vtc_vigilance_org_type_outcome
+  ON vtc_operator_vigilance_checks(organization_id, check_type, outcome, expires_at);
 CREATE INDEX IF NOT EXISTS idx_vtc_driver_org_status
   ON vtc_driver_profiles(organization_id, onboarding_status, user_id);
 CREATE INDEX IF NOT EXISTS idx_vtc_vehicle_org_driver_status
@@ -342,8 +403,47 @@ WHEN NEW.booking_status='ACCEPTED'
       AND v.id=NEW.vehicle_id
       AND d.onboarding_status='APPROVED'
       AND d.identity_verified_at IS NOT NULL
+      AND d.professional_card_verified_at IS NOT NULL
       AND d.professional_license_expires_at IS NOT NULL
       AND date(d.professional_license_expires_at)>=date('now')
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.driver_profile_id=d.id
+           AND dd.document_type='PROFESSIONAL_CARD' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_operator_compliance oc
+         WHERE oc.organization_id=d.organization_id AND oc.revtc_status='ACTIVE'
+           AND oc.revtc_verified_at IS NOT NULL
+           AND oc.revtc_valid_until IS NOT NULL AND date(oc.revtc_valid_until)>=date('now')
+           AND date(oc.professional_liability_expires_at)>=date('now')
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_platform_compliance pc
+         WHERE pc.central_reservation_declaration_status='ACTIVE'
+           AND pc.declaration_submitted_at IS NOT NULL
+           AND pc.annual_renewal_due_at IS NOT NULL AND date(pc.annual_renewal_due_at)>=date('now')
+           AND date(pc.professional_liability_expires_at)>=date('now')
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
+           AND dd.document_type='VEHICLE_REGISTRATION' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
+           AND dd.document_type='INSURANCE' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
+           AND dd.document_type='TECHNICAL_INSPECTION' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
       AND v.status='APPROVED'
       AND date(v.insurance_expires_at)>=date('now')
       AND v.inspection_expires_at IS NOT NULL
