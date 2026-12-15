@@ -171,7 +171,22 @@ db.execute(
        VALUES('hs-check-skill-fail','hs-org-a','hs-provider-a','SKILL','CLEANING','FAIL',
               '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
 )
-db.execute("UPDATE home_service_assignments SET status='REPLACED' WHERE id='hs-assignment-a'")
+db.execute(
+    """INSERT INTO home_service_requests
+       (id,organization_id,client_user_id,service_code,idempotency_key)
+       VALUES('hs-request-b','hs-org-a','hs-client-a','CLEANING','client-request-2')"""
+)
+db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED',safety_reviewed_by_user_id='hs-owner-a' WHERE id='hs-request-b'")
+db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-request-b'")
+db.execute(
+    """INSERT INTO home_service_quotes
+       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor)
+       VALUES('hs-quote-b','hs-org-a','hs-request-b',1,10000,8000,2000)"""
+)
+db.execute("UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id='hs-owner-a' WHERE id='hs-quote-b'")
+db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-request-b'")
+db.execute("UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id='hs-client-a' WHERE id='hs-quote-b'")
+db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-request-b'")
 db.execute(
     """INSERT INTO home_service_availability_slots
        (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
@@ -181,7 +196,7 @@ db.execute(
 db.execute(
     """INSERT INTO home_service_assignments
        (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
-       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a',
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-b','hs-provider-a',
               'hs-slot-blocked','hs-owner-a','blocked-proposal-001')"""
 )
 try:
@@ -281,7 +296,7 @@ except sqlite3.IntegrityError:
 db.execute(
     """INSERT INTO home_service_assignments
        (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
-       VALUES('hs-assignment-proposal','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a',
+       VALUES('hs-assignment-proposal','hs-org-a','hs-request-b','hs-quote-b','hs-provider-a',
               'hs-slot-a','hs-owner-a','proposal-key-001')"""
 )
 assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "HELD"
@@ -289,7 +304,7 @@ try:
     db.execute(
         """INSERT INTO home_service_assignments
            (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
-           VALUES('hs-assignment-second','hs-org-a','hs-request-a','hs-provider-a',
+           VALUES('hs-assignment-second','hs-org-a','hs-request-b','hs-provider-a',
                   'hs-slot-a','hs-owner-a','proposal-key-002')"""
     )
     raise AssertionError("Second active assignment for same request unexpectedly succeeded")
@@ -306,7 +321,7 @@ assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='
 db.execute(
     """INSERT INTO home_service_assignments
        (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
-       VALUES('hs-assignment-proposal-2','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a',
+       VALUES('hs-assignment-proposal-2','hs-org-a','hs-request-b','hs-quote-b','hs-provider-a',
               'hs-slot-a','hs-owner-a','proposal-key-003')"""
 )
 db.execute(
