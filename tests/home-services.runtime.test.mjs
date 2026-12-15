@@ -363,8 +363,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       token: providerToken, organizationId: "hs-runtime-org-b",
       path: "/api/home-services/me/assignments"
     });
-    expect(inboxOtherTenant.status).toBe(200);
-    expect((await inboxOtherTenant.json()).assignments).toHaveLength(0);
+    expect(inboxOtherTenant.status).toBe(403);
 
     const heldSlot = await env.DB.prepare(
       "SELECT status FROM home_service_availability_slots WHERE organization_id=? AND id=?"
