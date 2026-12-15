@@ -50,6 +50,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
   let managerToken;
   let clientToken;
   let otherTenantClientToken;
+  let providerToken;
 
   beforeAll(async () => {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
@@ -110,10 +111,17 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
       FOREIGN KEY (organization_id,actor_user_id) REFERENCES organization_memberships(organization_id,user_id)
     )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_provider_checks (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, provider_user_id TEXT NOT NULL,
+      check_type TEXT NOT NULL, scope_code TEXT NOT NULL DEFAULT '*', outcome TEXT NOT NULL DEFAULT 'PENDING',
+      evidence_object_key TEXT, checked_at TEXT, expires_at TEXT, reviewed_by_user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`).run();
 
     managerToken = await seedUser({ id: "hs-runtime-manager", role: "gerante", organizationId: "hs-runtime-org-a", organizationRole: "OWNER" });
     clientToken = await seedUser({ id: "hs-runtime-client", role: "client", organizationId: "hs-runtime-org-a", organizationRole: "CLIENT" });
     otherTenantClientToken = await seedUser({ id: "hs-runtime-client-b", role: "client", organizationId: "hs-runtime-org-b", organizationRole: "OWNER" });
+    providerToken = await seedUser({ id: "hs-runtime-provider", role: "intervenant", organizationId: "hs-runtime-org-a", organizationRole: "INTERVENANT" });
   });
 
   it("creates an idempotent tenant-bound request and blocks a different tenant", async () => {
@@ -188,5 +196,35 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     expect(final.request_status).toBe("ACCEPTED");
     expect(final.quote_status).toBe("ACCEPTED");
     expect(final.accepted_by_user_id).toBe("hs-runtime-client");
+
+    for (const [checkType, scopeCode, outcome] of [
+      ["SKILL", "CLEANING", "PASS"],
+      ["INSURANCE", "*", "PASS"],
+      ["IDENTITY", "*", "PASS"],
+      ["RIGHT_TO_WORK", "*", "PASS"]
+    ]) {
+      await env.DB.prepare(
+        `INSERT INTO home_service_provider_checks
+          (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+         VALUES (?,?,?,?,?,?,datetime('now'),datetime('now','+30 days'),?)`
+      ).bind(`check-${checkType.toLowerCase()}`, "hs-runtime-org-a", "hs-runtime-provider",
+        checkType, scopeCode, outcome, "hs-runtime-manager").run();
+    }
+
+    const candidates = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/candidates`
+    });
+    expect(candidates.status).toBe(200);
+    const candidateBody = await candidates.json();
+    expect(candidateBody.total).toBe(1);
+    expect(candidateBody.candidates[0].user_id).toBe("hs-runtime-provider");
+    expect(candidateBody.matching_mode).toBe("TENANT_AND_VERIFIED_SCOPE_ONLY");
+
+    const providerDenied = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/candidates`
+    });
+    expect(providerDenied.status).toBe(403);
   });
 });
