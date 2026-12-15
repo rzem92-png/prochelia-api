@@ -13,7 +13,8 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "protect", name: "NEXUS PROTECT", domain: "SAFETY", purpose: "Prévention des menaces contre les personnes, triage des urgences, préservation des signalements et escalade vers les secours ou équipes humaines compétentes", capabilities: ["read", "analyze", "detect", "triage", "recommend", "escalate"], tools: [], may_execute: false },
   { id: "negotiator", name: "NEGOTIATOR", domain: "NEGOTIATION", purpose: "Préparation des négociations, alternatives et limites", capabilities: ["read", "analyze", "draft", "recommend"], tools: [], may_execute: false },
   { id: "crisis", name: "CRISIS", domain: "CRISIS", purpose: "Continuité, scénarios de rupture et plans de reprise", capabilities: ["read", "analyze", "simulate", "recommend"], tools: [], may_execute: false },
-  { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
+  { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité transversale", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
+  { id: "home_services", name: "HOME SERVICES", domain: "HOME_SERVICES", purpose: "Qualification des demandes à domicile, préparation de devis, contrôle documentaire et d’éligibilité, adéquation compétences/prestations, planification, remplacement, coordination, preuve de réalisation, récurrence, qualité et préparation du SAV", capabilities: ["read", "analyze", "qualify", "quote_plan", "match_plan", "schedule_plan", "coordinate", "review_evidence", "recommend", "escalate"], tools: [], may_execute: false },
   {
     id: "elena",
     name: "ELENA",
@@ -63,7 +64,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
   const selected = domains.map((domain) => NEXUS_AGENT_CATALOG.find((agent) => agent.domain === domain));
   const auditor = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "auditor");
   const requiresHumanReview = risk === "HIGH" || risk === "CRITICAL" || domains.some((domain) =>
-    ["FINANCE", "LEGAL", "SECURITY", "SAFETY", "CRISIS", "TRUST"].includes(domain));
+    ["FINANCE", "LEGAL", "SECURITY", "SAFETY", "CRISIS", "TRUST", "HOME_SERVICES"].includes(domain));
 
   const plan = freeze({
     director: "NEXUS SUPRA",
@@ -83,6 +84,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
       "independent_audit_review",
       ...(domains.includes("TRUST") ? ["age_assurance_privacy_minimization", "moderation_appeal_and_human_escalation"] : []),
       ...(domains.includes("SAFETY") ? ["person_safety_human_escalation", "no_autonomous_third_party_contact"] : []),
+      ...(domains.includes("HOME_SERVICES") ? ["provider_eligibility_and_insurance_must_be_verified", "home_access_and_safety_constraints_must_be_reviewed", "human_confirmation_before_booking_or_cancellation", "completion_evidence_and_dispute_traceability"] : []),
       ...(requiresHumanReview ? ["human_review_before_any_sensitive_action"] : [])
     ],
     execution: Object.freeze({
