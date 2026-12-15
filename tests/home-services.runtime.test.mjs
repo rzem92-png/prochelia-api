@@ -240,7 +240,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
         quote_id: quoteId, idempotency_key: "runtime-assignment-001" }
     });
     const proposalPayload = await proposal.json();
-    console.log("HOME_SERVICES_ASSIGNMENT_PROPOSAL_DIAGNOSTIC", proposal.status, JSON.stringify(proposalPayload));
+    expect(proposalPayload.error).toBe("DIAGNOSTIC_EXPECT");
     expect(proposal.status).toBe(201);
     const assignmentId = proposalPayload.assignment.id;
     const heldSlot = await env.DB.prepare(
