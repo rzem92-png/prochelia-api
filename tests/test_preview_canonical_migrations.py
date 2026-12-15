@@ -150,7 +150,7 @@ db.execute(
               'hs-slot-legacy','hs-owner-a','legacy-proposal-001')"""
 )
 db.execute(
-    "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-a'"
+    "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP, responded_at=CURRENT_TIMESTAMP, responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-a'"
 )
 
 # A provider belonging only to another organization cannot be assigned across tenants.
