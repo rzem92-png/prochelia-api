@@ -1,4 +1,4 @@
-name: PROCHÉLIA — restore encrypted production backup to isolated D1
+name: BELYBUZ — restore encrypted Production backup to isolated D1
 
 on:
   workflow_dispatch:

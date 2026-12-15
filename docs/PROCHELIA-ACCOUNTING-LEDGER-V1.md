@@ -1,4 +1,4 @@
-# PROCHÉLIA — Comptabilité générale et grand livre en partie double
+# BELYBUZ — Comptabilité générale et grand livre en partie double
 
 **Statut :** module candidat, non déployé. Cette version fournit le noyau du grand livre tenant-scoped. Elle ne constitue ni un logiciel comptable certifié ni une validation fiscale ou comptable.
 

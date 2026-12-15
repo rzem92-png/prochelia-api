@@ -1,4 +1,4 @@
-name: PROCHÉLIA — intégrité SQLite restore-test-v2 (lecture seule)
+name: BELYBUZ — SQLite restore-test-v2 integrity (read-only)
 
 on:
   workflow_dispatch:

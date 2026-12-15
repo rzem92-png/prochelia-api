@@ -1,4 +1,4 @@
-name: Deploy PROCHÉLIA API preview only (manual)
+name: Deploy BELYBUZ API Preview only (manual)
 
 on:
   workflow_dispatch:

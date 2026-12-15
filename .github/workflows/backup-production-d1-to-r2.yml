@@ -1,4 +1,4 @@
-name: PROCHÉLIA — encrypted production D1 backup to R2
+name: BELYBUZ — encrypted Production D1 backup to R2
 
 on:
   workflow_dispatch:

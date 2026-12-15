@@ -1,5 +1,5 @@
 // =====================================================
-// PROCHÉLIA V7 - MODULE SERVEUR ADDITIF
+// BELYBUZ V7 - MODULE SERVEUR ADDITIF
 // =====================================================
 // Version : 7.0.0
 //
@@ -32,7 +32,7 @@ const V7_VERSION = "7.0.0";
 
 
 // =====================================================
-// STATUTS MISSIONS PROCHÉLIA V2
+// STATUTS MISSIONS BELYBUZ V2
 // =====================================================
 
 const V7_MISSION_STATUSES = [

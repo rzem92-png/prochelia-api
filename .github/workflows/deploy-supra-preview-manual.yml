@@ -1,4 +1,4 @@
-name: Deploy isolated SUPRA API preview (manual only)
+name: Deploy isolated Nexus Supra API Preview (manual only)
 
 on:
   workflow_dispatch:

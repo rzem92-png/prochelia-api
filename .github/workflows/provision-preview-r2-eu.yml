@@ -1,4 +1,4 @@
-name: Provision PROCHÉLIA isolated Preview R2 EU bucket
+name: Provision BELYBUZ isolated Preview R2 EU bucket
 
 on:
   workflow_dispatch:
