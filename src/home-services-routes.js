@@ -469,6 +469,37 @@ async function cancelAvailability(env, auth, tenant, slotId) {
   }
 }
 
+
+async function listProviderAvailability(env, tenant, requestId, providerId) {
+  const candidatesResponse = await listEligibleProviders(env, tenant, requestId);
+  if (!candidatesResponse.ok) return candidatesResponse;
+  const candidatesBody = await candidatesResponse.json();
+  if (!(candidatesBody.candidates || []).some((candidate) => candidate.user_id === providerId)) {
+    return reply({ ok: false, error: "PROVIDER_NOT_ELIGIBLE" }, 409);
+  }
+  try {
+    const target = await env.DB.prepare(
+      `SELECT requested_start_at,requested_end_at,service_code
+         FROM home_service_requests WHERE organization_id=? AND id=? LIMIT 1`
+    ).bind(tenant.id, requestId).first();
+    if (!target) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
+    const clauses = ["organization_id=?", "provider_user_id=?", "status='OPEN'", "starts_at>CURRENT_TIMESTAMP", "(service_code='*' OR service_code=?)"];
+    const values = [tenant.id, providerId, target.service_code];
+    if (target.requested_start_at) { clauses.push("ends_at>?"); values.push(target.requested_start_at); }
+    if (target.requested_end_at) { clauses.push("starts_at<?"); values.push(target.requested_end_at); }
+    const rows = await env.DB.prepare(
+      `SELECT id,service_code,starts_at,ends_at,status
+         FROM home_service_availability_slots
+        WHERE ${clauses.join(" AND ")}
+        ORDER BY starts_at ASC,id ASC LIMIT 100`
+    ).bind(...values).all();
+    return reply({ ok: true, request_id: requestId, provider_user_id: providerId,
+      slots: rows?.results || [], total: rows?.results?.length || 0 });
+  } catch {
+    return reply({ ok: false, error: "PROVIDER_AVAILABILITY_LIST_FAILED" }, 503);
+  }
+}
+
 async function proposeAssignment(request, env, auth, tenant, requestId) {
   const parsed = await readBody(request);
   if (!parsed.ok) return parsed.response;
@@ -613,6 +644,13 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   if (availabilityCancelMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
     return context.ok ? cancelAvailability(env, context.auth, context.tenant, decodeURIComponent(availabilityCancelMatch[1])) : context.response;
+  }
+  const providerAvailabilityMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/providers\\/([^/]+)\\/availability$/);
+  if (providerAvailabilityMatch && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
+    return context.ok
+      ? listProviderAvailability(env, context.tenant, decodeURIComponent(providerAvailabilityMatch[1]), decodeURIComponent(providerAvailabilityMatch[2]))
+      : context.response;
   }
   const assignmentCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
   if (assignmentCreateMatch && method === "POST") {
