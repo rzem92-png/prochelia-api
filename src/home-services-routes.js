@@ -346,6 +346,182 @@ async function acceptQuote(env, auth, tenant, quoteId) {
   }
 }
 
+
+async function listMyAvailability(env, auth, tenant) {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id,service_code,starts_at,ends_at,status,created_at
+         FROM home_service_availability_slots
+        WHERE organization_id=? AND provider_user_id=?
+        ORDER BY starts_at ASC,id ASC LIMIT 100`
+    ).bind(tenant.id, auth.user.id).all();
+    return reply({ ok: true, slots: rows?.results || [], total: rows?.results?.length || 0 });
+  } catch {
+    return reply({ ok: false, error: "HOME_SERVICE_AVAILABILITY_LIST_FAILED" }, 503);
+  }
+}
+
+async function createAvailability(request, env, auth, tenant) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+  if (!hasOnlyKeys(body, new Set(["service_code", "starts_at", "ends_at", "idempotency_key"]))) {
+    return reply({ ok: false, error: "UNKNOWN_FIELDS" }, 400);
+  }
+  const serviceCode = clean(body.service_code || "*", 80).toUpperCase();
+  const start = body.starts_at, end = body.ends_at;
+  const key = clean(request.headers.get("idempotency-key") || body.idempotency_key, 200);
+  const now = Date.now();
+  if (serviceCode !== "*" && !/^[A-Z0-9][A-Z0-9_-]{1,79}$/.test(serviceCode)) return reply({ ok: false, error: "SERVICE_CODE_INVALID" }, 400);
+  if (!isIsoDate(start) || !isIsoDate(end) || Date.parse(end) <= Date.parse(start)) return reply({ ok: false, error: "AVAILABILITY_WINDOW_INVALID" }, 400);
+  if (Date.parse(start) < now + 5 * 60 * 1000 || Date.parse(start) > now + 365 * 24 * 60 * 60 * 1000 ||
+      Date.parse(end) - Date.parse(start) > 24 * 60 * 60 * 1000) {
+    return reply({ ok: false, error: "AVAILABILITY_WINDOW_OUT_OF_RANGE" }, 400);
+  }
+  if (!key || key.length < 8) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  try {
+    const existing = await env.DB.prepare(
+      `SELECT id,service_code,starts_at,ends_at,status FROM home_service_availability_slots
+        WHERE organization_id=? AND provider_user_id=? AND idempotency_key=? LIMIT 1`
+    ).bind(tenant.id, auth.user.id, key).first();
+    if (existing) {
+      const same = existing.service_code === serviceCode && existing.starts_at === start && existing.ends_at === end;
+      return same ? reply({ ok: true, slot: existing, idempotent_replay: true }) :
+        reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+    }
+    const id = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO home_service_availability_slots
+          (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+         VALUES (?,?,?,?,?,?,?)`
+      ).bind(id, tenant.id, auth.user.id, serviceCode, start, end, key)
+    ]);
+    const slot = await env.DB.prepare(
+      `SELECT id,service_code,starts_at,ends_at,status,created_at
+         FROM home_service_availability_slots WHERE organization_id=? AND id=? LIMIT 1`
+    ).bind(tenant.id, id).first();
+    return slot ? reply({ ok: true, slot, idempotent_replay: false }, 201) :
+      reply({ ok: false, error: "AVAILABILITY_CREATE_UNCONFIRMED" }, 503);
+  } catch (error) {
+    const message = String(error?.message || "");
+    return reply({ ok: false, error: message.includes("HOME_SERVICE_AVAILABILITY_OVERLAP") ? "AVAILABILITY_OVERLAP" : "HOME_SERVICE_AVAILABILITY_CREATE_FAILED" }, 409);
+  }
+}
+
+async function proposeAssignment(request, env, auth, tenant, requestId) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+  if (!hasOnlyKeys(body, new Set(["provider_user_id", "availability_slot_id", "quote_id", "idempotency_key"]))) {
+    return reply({ ok: false, error: "UNKNOWN_FIELDS" }, 400);
+  }
+  const providerId = clean(body.provider_user_id, 128);
+  const slotId = clean(body.availability_slot_id, 128);
+  const quoteId = clean(body.quote_id, 128);
+  const key = clean(request.headers.get("idempotency-key") || body.idempotency_key, 200);
+  if (!providerId || !slotId || !quoteId || !key || key.length < 8) {
+    return reply({ ok: false, error: "ASSIGNMENT_FIELDS_REQUIRED" }, 400);
+  }
+  try {
+    const existing = await env.DB.prepare(
+      `SELECT id,provider_user_id,availability_slot_id,quote_id,status
+         FROM home_service_assignments WHERE organization_id=? AND request_id=? AND idempotency_key=? LIMIT 1`
+    ).bind(tenant.id, requestId, key).first();
+    if (existing) {
+      const same = existing.provider_user_id === providerId && existing.availability_slot_id === slotId && existing.quote_id === quoteId;
+      return same ? reply({ ok: true, assignment: existing, idempotent_replay: true }) :
+        reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+    }
+    const target = await env.DB.prepare(
+      `SELECT r.id,r.service_code,r.status,r.safety_review_status,r.requested_start_at,r.requested_end_at,
+              q.id AS accepted_quote_id,q.status AS quote_status
+         FROM home_service_requests r
+         JOIN home_service_quotes q ON q.organization_id=r.organization_id AND q.request_id=r.id
+        WHERE r.organization_id=? AND r.id=? AND q.id=? LIMIT 1`
+    ).bind(tenant.id, requestId, quoteId).first();
+    if (!target) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_OR_QUOTE_NOT_FOUND" }, 404);
+    if (target.status !== "ACCEPTED" || target.safety_review_status !== "CLEARED" || target.quote_status !== "ACCEPTED") {
+      return reply({ ok: false, error: "REQUEST_AND_QUOTE_ACCEPTANCE_REQUIRED" }, 409);
+    }
+    const candidatesResponse = await listEligibleProviders(env, tenant, requestId);
+    const candidatesBody = await candidatesResponse.json();
+    if (!candidatesResponse.ok || !(candidatesBody.candidates || []).some((candidate) => candidate.user_id === providerId)) {
+      return reply({ ok: false, error: "PROVIDER_NOT_ELIGIBLE" }, 409);
+    }
+    const slot = await env.DB.prepare(
+      `SELECT id,service_code,starts_at,ends_at,status FROM home_service_availability_slots
+        WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1`
+    ).bind(tenant.id, slotId, providerId).first();
+    if (!slot || slot.status !== "OPEN" || (slot.service_code !== "*" && slot.service_code !== target.service_code)) {
+      return reply({ ok: false, error: "AVAILABILITY_SLOT_NOT_OPEN_OR_COMPATIBLE" }, 409);
+    }
+    if (target.requested_start_at && Date.parse(slot.ends_at) <= Date.parse(target.requested_start_at)) {
+      return reply({ ok: false, error: "AVAILABILITY_DOES_NOT_MATCH_REQUEST" }, 409);
+    }
+    if (target.requested_end_at && Date.parse(slot.starts_at) >= Date.parse(target.requested_end_at)) {
+      return reply({ ok: false, error: "AVAILABILITY_DOES_NOT_MATCH_REQUEST" }, 409);
+    }
+    const id = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO home_service_assignments
+          (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,
+           proposed_by_user_id,idempotency_key)
+         VALUES (?,?,?,?,?,?,?,?)`
+      ).bind(id, tenant.id, requestId, quoteId, providerId, slotId, auth.user.id, key),
+      eventStatement(env, { organizationId: tenant.id, requestId, actorUserId: auth.user.id,
+        eventType: "ASSIGNMENT_PROPOSED", metadata: { assignment_id: id, provider_user_id: providerId, availability_slot_id: slotId } })
+    ]);
+    return reply({ ok: true, assignment: { id, request_id: requestId, provider_user_id: providerId,
+      availability_slot_id: slotId, quote_id: quoteId, status: "PROPOSED" } }, 201);
+  } catch (error) {
+    const message = String(error?.message || "");
+    return reply({ ok: false, error: message.includes("HOME_SERVICE_ASSIGNMENT_PROPOSAL_INVALID") ? "ASSIGNMENT_PROPOSAL_INVALID" : "HOME_SERVICE_ASSIGNMENT_PROPOSAL_FAILED" }, 409);
+  }
+}
+
+async function respondToAssignment(request, env, auth, tenant, assignmentId) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+  if (!hasOnlyKeys(body, new Set(["decision"])) || !["ACCEPTED", "DECLINED"].includes(body.decision)) {
+    return reply({ ok: false, error: "ASSIGNMENT_DECISION_INVALID" }, 400);
+  }
+  try {
+    const assignment = await env.DB.prepare(
+      `SELECT id,request_id,provider_user_id,status FROM home_service_assignments
+        WHERE organization_id=? AND id=? LIMIT 1`
+    ).bind(tenant.id, assignmentId).first();
+    if (!assignment) return reply({ ok: false, error: "ASSIGNMENT_NOT_FOUND" }, 404);
+    if (assignment.provider_user_id !== auth.user.id) return reply({ ok: false, error: "FORBIDDEN" }, 403);
+    if (assignment.status !== "PROPOSED") return reply({ ok: false, error: "ASSIGNMENT_NOT_AWAITING_RESPONSE" }, 409);
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE home_service_assignments SET status=?,responded_at=CURRENT_TIMESTAMP,
+          responded_by_user_id=? WHERE organization_id=? AND id=? AND provider_user_id=? AND status='PROPOSED'`
+      ).bind(body.decision, auth.user.id, tenant.id, assignmentId, auth.user.id),
+      env.DB.prepare(
+        `INSERT INTO home_service_events (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+         SELECT ?,?,?,?, ?, ? WHERE EXISTS (
+           SELECT 1 FROM home_service_assignments WHERE organization_id=? AND id=?
+             AND status=? AND responded_by_user_id=?
+         )`
+      ).bind(crypto.randomUUID(), tenant.id, assignment.request_id, auth.user.id,
+        body.decision === "ACCEPTED" ? "ASSIGNMENT_ACCEPTED" : "ASSIGNMENT_DECLINED",
+        JSON.stringify({ assignment_id: assignmentId }), tenant.id, assignmentId, body.decision, auth.user.id)
+    ]);
+    const updated = await env.DB.prepare(
+      "SELECT id,status,responded_at FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
+    ).bind(tenant.id, assignmentId, auth.user.id).first();
+    if (!updated || updated.status !== body.decision) return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_NOT_RECORDED" }, 409);
+    return reply({ ok: true, assignment: updated });
+  } catch (error) {
+    const message = String(error?.message || "");
+    return reply({ ok: false, error: message.includes("HOME_SERVICE_PROVIDER_NOT_ELIGIBLE") ? "PROVIDER_NOT_ELIGIBLE" : "ASSIGNMENT_RESPONSE_FAILED" }, 409);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
@@ -359,6 +535,25 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   if (path === "/api/home-services/requests" && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, CLIENT_ROLES);
     return context.ok ? createRequest(request, env, context.auth, context.tenant) : context.response;
+  }
+
+  if (path === "/api/home-services/me/availability" && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? listMyAvailability(env, context.auth, context.tenant) : context.response;
+  }
+  if (path === "/api/home-services/me/availability" && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? createAvailability(request, env, context.auth, context.tenant) : context.response;
+  }
+  const assignmentCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
+  if (assignmentCreateMatch && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
+    return context.ok ? proposeAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentCreateMatch[1])) : context.response;
+  }
+  const assignmentRespondMatch = path.match(/^\/api\/home-services\/assignments\/([^/]+)\/respond$/);
+  if (assignmentRespondMatch && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? respondToAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentRespondMatch[1])) : context.response;
   }
 
   const candidatesMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/candidates$/);
