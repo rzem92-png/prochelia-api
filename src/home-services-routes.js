@@ -483,7 +483,7 @@ async function listProviderAvailability(env, tenant, requestId, providerId) {
          FROM home_service_requests WHERE organization_id=? AND id=? LIMIT 1`
     ).bind(tenant.id, requestId).first();
     if (!target) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
-    const clauses = ["organization_id=?", "provider_user_id=?", "status='OPEN'", "starts_at>CURRENT_TIMESTAMP", "(service_code='*' OR service_code=?)"];
+    const clauses = ["organization_id=?", "provider_user_id=?", "status='OPEN'", "julianday(starts_at)>julianday('now')", "(service_code='*' OR service_code=?)"];
     const values = [tenant.id, providerId, target.service_code];
     if (target.requested_start_at) { clauses.push("ends_at>?"); values.push(target.requested_start_at); }
     if (target.requested_end_at) { clauses.push("starts_at<?"); values.push(target.requested_end_at); }
