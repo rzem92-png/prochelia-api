@@ -67,6 +67,7 @@ BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_AVAILABILITY_TERMINAL_STATE'); END;
 ALTER TABLE home_service_assignments ADD COLUMN availability_slot_id TEXT;
 ALTER TABLE home_service_assignments ADD COLUMN proposed_by_user_id TEXT;
 ALTER TABLE home_service_assignments ADD COLUMN responded_at TEXT;
+ALTER TABLE home_service_assignments ADD COLUMN responded_by_user_id TEXT;
 ALTER TABLE home_service_assignments ADD COLUMN idempotency_key TEXT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_assignment_idempotency
@@ -135,7 +136,8 @@ BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_ASSIGNMENTS_ARE_RETAINED'); END;
 CREATE TRIGGER IF NOT EXISTS trg_home_service_assignment_provider_response
 BEFORE UPDATE OF status ON home_service_assignments
 WHEN NEW.status IN ('ACCEPTED','DECLINED') AND OLD.status='PROPOSED'
- AND (NEW.responded_at IS NULL OR NOT EXISTS (
+ AND (NEW.responded_at IS NULL OR NEW.responded_by_user_id IS NULL
+   OR NEW.responded_by_user_id <> NEW.provider_user_id OR NOT EXISTS (
    SELECT 1 FROM organization_memberships m
     WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.provider_user_id
       AND m.status='ACTIVE' AND m.role='INTERVENANT'
