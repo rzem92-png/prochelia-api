@@ -60,5 +60,15 @@ jobs:
           tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           required = {'users', 'sessions', 'organizations', 'organization_memberships', 'vtc_driver_profiles', 'vtc_vehicles', 'vtc_quotes', 'vtc_bookings', 'vtc_booking_events'}
           assert required <= tables, f'Missing tables: {sorted(required - tables)}'
-          print(f'PASS: {len(files)} migrations applied in ephemeral SQLite; required tenant/VTC tables present; FK and integrity checks clean.')
+          indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+          assert 'idx_vtc_vigilance_org_type_outcome' in indexes, 'Vigilance lookup index missing after table rebuild'
+          triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+          expected_triggers = {
+              'trg_vtc_vigilance_checks_no_update', 'trg_vtc_vigilance_checks_no_delete',
+              'trg_vtc_driver_initial_state', 'trg_vtc_vehicle_initial_state',
+              'trg_vtc_quote_initial_state', 'trg_vtc_booking_initial_state',
+              'trg_vtc_payment_initial_state', 'trg_vtc_incident_initial_state'
+          }
+          assert expected_triggers <= triggers, f'Missing hardening triggers: {sorted(expected_triggers - triggers)}'
+          print(f'PASS: {len(files)} migrations applied in ephemeral SQLite; required tenant/VTC tables, vigilance index, hardening triggers, FK and integrity checks clean.')
           PY
