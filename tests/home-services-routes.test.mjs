@@ -145,6 +145,21 @@ test("provider matching is a read-only tenant-scoped preview and requires a clea
   assert.equal(client.calls.length, 0);
 });
 
+test("provider matching is blocked until the customer has accepted the quote", async () => {
+  const h = harness({ role: "MANAGER", firstRows: {
+    "SELECT id, service_code, status, safety_review_status": {
+      id: "request-1", service_code: "CLEANING", status: "QUOTED", safety_review_status: "CLEARED"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/candidates"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.batches.length, 0);
+});
+
 test("only tenant managers can record the human safety review", async () => {
   const manager = harness({ role: "MANAGER", userId: "manager-a", firstRows: {
     "SELECT id,safety_review_status": { id: "request-1", safety_review_status: "PENDING" }
