@@ -64,11 +64,13 @@ CREATE TABLE IF NOT EXISTS home_service_quotes (
   status TEXT NOT NULL DEFAULT 'DRAFT'
     CHECK (status IN ('DRAFT','ISSUED','ACCEPTED','DECLINED','EXPIRED','CANCELLED')),
   valid_until TEXT,
+  idempotency_key TEXT NOT NULL,
   reviewed_by_user_id TEXT,
   accepted_by_user_id TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (organization_id, id),
   UNIQUE (organization_id, request_id, version),
+  UNIQUE (organization_id, request_id, idempotency_key),
   FOREIGN KEY (organization_id, request_id)
     REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, reviewed_by_user_id)
