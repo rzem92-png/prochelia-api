@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.repository == 'rzem92-png/prochelia-api' && github.ref == 'refs/heads/belybuz/e2e-isolated-vtc-canonical-20261215' && inputs.confirmation == 'APPLY_ISOLATED_BELYBUZ_E2E_D1_ONLY'
+    if: github.repository == 'rzem92-png/prochelia-api' && github.ref == 'refs/heads/belybuz/vtc-schema-hardening-0027-20261215' && inputs.confirmation == 'APPLY_ISOLATED_BELYBUZ_E2E_D1_ONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -48,18 +48,19 @@ jobs:
           ];
           if (forbidden.includes(d.database_id)) throw Error("Production/shared Preview/NEXUS Lab target forbidden");
           const files = fs.readdirSync(d.migrations_dir).filter(x => /^\d{4}_.+\.sql$/.test(x)).sort();
-          if (files.length !== 27) throw Error(`Expected 27 canonical migrations, found ${files.length}`);
-          for (let i = 0; i <= 26; i++) {
+          if (files.length !== 28) throw Error(`Expected 28 canonical migrations, found ${files.length}`);
+          for (let i = 0; i <= 27; i++) {
             const prefix = String(i).padStart(4, "0") + "_";
             if (!files[i]?.startsWith(prefix)) throw Error(`Missing or out-of-order migration ${prefix}`);
           }
           if (files[23] !== "0023_organization_membership_foundation.sql" ||
               files[24] !== "0024_nullable_tenant_scope_columns.sql" ||
               files[25] !== "0025_payment_tenant_scope.sql" ||
-              files[26] !== "0026_vtc_tenant_domain_foundation.sql") {
+              files[26] !== "0026_vtc_tenant_domain_foundation.sql" ||
+              files[27] !== "0027_vtc_initial_state_and_vigilance_history_hardening.sql") {
             throw Error("Canonical tenant/payment/VTC migration sequence mismatch");
           }
-          console.log("PASS: isolated E2E D1 target and exact canonical 0000–0026 migration chain.");
+          console.log("PASS: isolated E2E D1 target and exact canonical 0000–0027 migration chain.");
           NODE
       - name: Require dedicated Cloudflare credential
         env:
@@ -89,5 +90,5 @@ jobs:
           npx --yes wrangler@4 d1 execute belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc --command "PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
           jq -e '[.. | objects | select(has("results")) | .results[]?] | length == 0' "$RUNNER_TEMP/fk.json" >/dev/null
           npx --yes wrangler@4 d1 execute belybuz-e2e-isolated-eu --remote --config wrangler.e2e-preview.jsonc --command "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','organizations','organization_memberships','vtc_driver_profiles','vtc_vehicles','vtc_quotes','vtc_bookings','vtc_booking_events')) AS required_tables, (SELECT COUNT(*) FROM d1_migrations) AS migrations;" --json > "$RUNNER_TEMP/inventory.json"
-          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.required_tables == 9 and .migrations == 27)] | length == 1' "$RUNNER_TEMP/inventory.json" >/dev/null
+          jq -e '[.. | objects | select(has("results")) | .results[]? | select(.required_tables == 9 and .migrations == 28)] | length == 1' "$RUNNER_TEMP/inventory.json" >/dev/null
           echo "PASS: isolated E2E D1 canonical chain, tenant/VTC tables, quick_check and foreign_key_check." >> "$GITHUB_STEP_SUMMARY"
