@@ -1,0 +1,379 @@
+-- BELYBUZ HOME SERVICES — tenant-bound operational foundation v1.
+-- Schema only: no route or booking/payment executor is enabled by this migration.
+-- All evidence binaries and address/access details stay in private object storage;
+-- this database stores opaque object keys and minimal workflow metadata.
+
+CREATE TABLE IF NOT EXISTS home_service_requests (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  client_user_id TEXT NOT NULL,
+  service_code TEXT NOT NULL CHECK (length(trim(service_code)) BETWEEN 2 AND 80),
+  details_object_key TEXT,
+  address_object_key TEXT,
+  requested_start_at TEXT,
+  requested_end_at TEXT,
+  urgency TEXT NOT NULL DEFAULT 'NORMAL'
+    CHECK (urgency IN ('LOW','NORMAL','HIGH','EMERGENCY')),
+  safety_review_status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (safety_review_status IN ('PENDING','CLEARED','ESCALATED')),
+  status TEXT NOT NULL DEFAULT 'SUBMITTED'
+    CHECK (status IN ('SUBMITTED','QUALIFYING','QUOTED','ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED','CANCELLED','DISPUTED')),
+  idempotency_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
+  UNIQUE (organization_id, client_user_id, idempotency_key),
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, client_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  CHECK (requested_end_at IS NULL OR requested_start_at IS NULL OR requested_end_at > requested_start_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_requests_tenant_status
+  ON home_service_requests(organization_id, status, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_requests_client
+  ON home_service_requests(organization_id, client_user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS home_service_quotes (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version > 0),
+  currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency = 'EUR'),
+  total_amount_minor INTEGER NOT NULL CHECK (total_amount_minor >= 0),
+  provider_amount_minor INTEGER NOT NULL CHECK (provider_amount_minor >= 0),
+  platform_fee_minor INTEGER NOT NULL CHECK (platform_fee_minor >= 0),
+  pricing_basis_object_key TEXT,
+  status TEXT NOT NULL DEFAULT 'DRAFT'
+    CHECK (status IN ('DRAFT','ISSUED','ACCEPTED','DECLINED','EXPIRED','CANCELLED')),
+  valid_until TEXT,
+  reviewed_by_user_id TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
+  UNIQUE (organization_id, request_id, version),
+  FOREIGN KEY (organization_id, request_id)
+    REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, reviewed_by_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  CHECK (total_amount_minor = provider_amount_minor + platform_fee_minor)
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_quotes_request
+  ON home_service_quotes(organization_id, request_id, version DESC);
+
+CREATE TABLE IF NOT EXISTS home_service_provider_checks (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  provider_user_id TEXT NOT NULL,
+  check_type TEXT NOT NULL CHECK (check_type IN ('SKILL','INSURANCE','IDENTITY','RIGHT_TO_WORK')),
+  scope_code TEXT NOT NULL DEFAULT '*',
+  outcome TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (outcome IN ('PENDING','PASS','FAIL','NOT_APPLICABLE')),
+  evidence_object_key TEXT,
+  checked_at TEXT,
+  expires_at TEXT,
+  reviewed_by_user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, provider_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, reviewed_by_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_provider_checks_latest
+  ON home_service_provider_checks(organization_id, provider_user_id, check_type, scope_code, checked_at, created_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_roles
+BEFORE INSERT ON home_service_provider_checks
+WHEN NOT EXISTS (
+  SELECT 1 FROM organization_memberships p
+   WHERE p.organization_id=NEW.organization_id AND p.user_id=NEW.provider_user_id
+     AND p.status='ACTIVE' AND p.role='INTERVENANT'
+) OR NOT EXISTS (
+  SELECT 1 FROM organization_memberships r
+   WHERE r.organization_id=NEW.organization_id AND r.user_id=NEW.reviewed_by_user_id
+     AND r.status='ACTIVE' AND r.role IN ('OWNER','ADMIN','MANAGER')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECK_ROLE_DENIED');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_checks_no_update
+BEFORE UPDATE ON home_service_provider_checks
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECKS_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_checks_no_delete
+BEFORE DELETE ON home_service_provider_checks
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECKS_APPEND_ONLY'); END;
+
+CREATE TABLE IF NOT EXISTS home_service_assignments (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  quote_id TEXT,
+  provider_user_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PROPOSED'
+    CHECK (status IN ('PROPOSED','ACCEPTED','DECLINED','CANCELLED','REPLACED')),
+  proposed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  accepted_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
+  FOREIGN KEY (organization_id, request_id)
+    REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, quote_id)
+    REFERENCES home_service_quotes(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, provider_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_assignments_request
+  ON home_service_assignments(organization_id, request_id, status);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_assignment_initial_state
+BEFORE INSERT ON home_service_assignments
+WHEN NEW.status <> 'PROPOSED'
+ OR NOT EXISTS (
+   SELECT 1 FROM organization_memberships m
+    WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.provider_user_id
+      AND m.status='ACTIVE' AND m.role='INTERVENANT'
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_ASSIGNMENT_MUST_START_PROPOSED_FOR_ACTIVE_PROVIDER');
+END;
+
+-- The newest record for each required check type governs eligibility.
+-- Appending a newer FAIL/PENDING/expired check revokes eligibility; older PASS
+-- rows cannot be counted to bypass a missing or failed current check.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_assignment_eligibility
+BEFORE UPDATE OF status ON home_service_assignments
+WHEN NEW.status='ACCEPTED' AND OLD.status<>'ACCEPTED'
+ AND NOT EXISTS (
+   SELECT 1 FROM home_service_requests r
+    WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+      AND r.safety_review_status='CLEARED'
+      AND EXISTS (
+        SELECT 1 FROM home_service_provider_checks c
+         WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+           AND c.check_type='SKILL' AND c.scope_code=r.service_code
+           AND c.outcome='PASS' AND c.checked_at IS NOT NULL
+           AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM home_service_provider_checks n
+              WHERE n.organization_id=c.organization_id AND n.provider_user_id=c.provider_user_id
+                AND n.check_type=c.check_type AND n.scope_code=c.scope_code
+                AND (COALESCE(n.checked_at,n.created_at)>COALESCE(c.checked_at,c.created_at)
+                  OR (COALESCE(n.checked_at,n.created_at)=COALESCE(c.checked_at,c.created_at)
+                    AND (n.created_at>c.created_at OR (n.created_at=c.created_at AND n.id>c.id))))
+           )
+      )
+      AND EXISTS (
+        SELECT 1 FROM home_service_provider_checks c
+         WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+           AND c.check_type='INSURANCE' AND c.scope_code='*'
+           AND c.outcome='PASS' AND c.checked_at IS NOT NULL
+           AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM home_service_provider_checks n
+              WHERE n.organization_id=c.organization_id AND n.provider_user_id=c.provider_user_id
+                AND n.check_type=c.check_type AND n.scope_code=c.scope_code
+                AND (COALESCE(n.checked_at,n.created_at)>COALESCE(c.checked_at,c.created_at)
+                  OR (COALESCE(n.checked_at,n.created_at)=COALESCE(c.checked_at,c.created_at)
+                    AND (n.created_at>c.created_at OR (n.created_at=c.created_at AND n.id>c.id))))
+           )
+      )
+      AND EXISTS (
+        SELECT 1 FROM home_service_provider_checks c
+         WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+           AND c.check_type='IDENTITY' AND c.scope_code='*'
+           AND c.outcome='PASS' AND c.checked_at IS NOT NULL
+           AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM home_service_provider_checks n
+              WHERE n.organization_id=c.organization_id AND n.provider_user_id=c.provider_user_id
+                AND n.check_type=c.check_type AND n.scope_code=c.scope_code
+                AND (COALESCE(n.checked_at,n.created_at)>COALESCE(c.checked_at,c.created_at)
+                  OR (COALESCE(n.checked_at,n.created_at)=COALESCE(c.checked_at,c.created_at)
+                    AND (n.created_at>c.created_at OR (n.created_at=c.created_at AND n.id>c.id))))
+           )
+      )
+      AND EXISTS (
+        SELECT 1 FROM home_service_provider_checks c
+         WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+           AND c.check_type='RIGHT_TO_WORK' AND c.scope_code='*'
+           AND c.outcome IN ('PASS','NOT_APPLICABLE') AND c.checked_at IS NOT NULL
+           AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM home_service_provider_checks n
+              WHERE n.organization_id=c.organization_id AND n.provider_user_id=c.provider_user_id
+                AND n.check_type=c.check_type AND n.scope_code=c.scope_code
+                AND (COALESCE(n.checked_at,n.created_at)>COALESCE(c.checked_at,c.created_at)
+                  OR (COALESCE(n.checked_at,n.created_at)=COALESCE(c.checked_at,c.created_at)
+                    AND (n.created_at>c.created_at OR (n.created_at=c.created_at AND n.id>c.id))))
+           )
+      )
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_NOT_ELIGIBLE_OR_SAFETY_NOT_CLEARED');
+END;
+
+CREATE TABLE IF NOT EXISTS home_service_visits (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  assignment_id TEXT NOT NULL,
+  scheduled_start_at TEXT NOT NULL,
+  scheduled_end_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'SCHEDULED'
+    CHECK (status IN ('SCHEDULED','PROVIDER_ON_SITE','IN_PROGRESS','COMPLETED','CANCELLED','NO_SHOW')),
+  started_at TEXT,
+  completed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
+  FOREIGN KEY (organization_id, request_id)
+    REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, assignment_id)
+    REFERENCES home_service_assignments(organization_id, id) ON DELETE RESTRICT,
+  CHECK (scheduled_end_at > scheduled_start_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_visits_schedule
+  ON home_service_visits(organization_id, status, scheduled_start_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_visit_assignment
+BEFORE INSERT ON home_service_visits
+WHEN NOT EXISTS (
+  SELECT 1 FROM home_service_assignments a
+   WHERE a.organization_id=NEW.organization_id AND a.id=NEW.assignment_id
+     AND a.request_id=NEW.request_id AND a.status='ACCEPTED'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_VISIT_REQUIRES_ACCEPTED_ASSIGNMENT');
+END;
+
+CREATE TABLE IF NOT EXISTS home_service_evidence (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  visit_id TEXT NOT NULL,
+  submitted_by_user_id TEXT NOT NULL,
+  evidence_type TEXT NOT NULL
+    CHECK (evidence_type IN ('BEFORE','AFTER','CLIENT_CONFIRMATION','PROVIDER_NOTE','OTHER')),
+  object_key TEXT NOT NULL,
+  consent_recorded_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, request_id)
+    REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, visit_id)
+    REFERENCES home_service_visits(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, submitted_by_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_evidence_visit
+  ON home_service_evidence(organization_id, visit_id, created_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_no_update
+BEFORE UPDATE ON home_service_evidence
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_no_delete
+BEFORE DELETE ON home_service_evidence
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_APPEND_ONLY'); END;
+
+CREATE TABLE IF NOT EXISTS home_service_disputes (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  opened_by_user_id TEXT NOT NULL,
+  category TEXT NOT NULL
+    CHECK (category IN ('QUALITY','SAFETY','NO_SHOW','DAMAGE','BILLING','OTHER')),
+  description_object_key TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN'
+    CHECK (status IN ('OPEN','INVESTIGATING','RESOLVED','CLOSED')),
+  resolution_object_key TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
+  FOREIGN KEY (organization_id, request_id)
+    REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, opened_by_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_disputes_status
+  ON home_service_disputes(organization_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS home_service_recurring_plans (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  client_user_id TEXT NOT NULL,
+  service_code TEXT NOT NULL,
+  address_object_key TEXT NOT NULL,
+  cadence TEXT NOT NULL CHECK (cadence IN ('WEEKLY','BIWEEKLY','MONTHLY')),
+  next_occurrence_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PAUSED','CANCELLED')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, client_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_recurring_due
+  ON home_service_recurring_plans(organization_id, status, next_occurrence_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_request_client_role
+BEFORE INSERT ON home_service_requests
+WHEN NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.client_user_id
+     AND m.status='ACTIVE' AND m.role IN ('CLIENT','MEMBER','OWNER','ADMIN','MANAGER','ENTREPRISE')
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_CLIENT_MEMBERSHIP_REQUIRED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_recurring_client_role
+BEFORE INSERT ON home_service_recurring_plans
+WHEN NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.client_user_id
+     AND m.status='ACTIVE' AND m.role IN ('CLIENT','MEMBER','OWNER','ADMIN','MANAGER','ENTREPRISE')
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_CLIENT_MEMBERSHIP_REQUIRED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_request_initial_state
+BEFORE INSERT ON home_service_requests
+WHEN NEW.status <> 'SUBMITTED'
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_REQUEST_MUST_START_SUBMITTED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_request_no_delete
+BEFORE DELETE ON home_service_requests
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_REQUESTS_ARE_RETAINED'); END;
+
+CREATE TABLE IF NOT EXISTS home_service_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  actor_user_id TEXT,
+  event_type TEXT NOT NULL CHECK (length(trim(event_type)) BETWEEN 2 AND 80),
+  evidence_hash TEXT CHECK (evidence_hash IS NULL OR length(evidence_hash)=64),
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, request_id)
+    REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, actor_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_events_request
+  ON home_service_events(organization_id, request_id, created_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_events_no_update
+BEFORE UPDATE ON home_service_events
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVENTS_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_events_no_delete
+BEFORE DELETE ON home_service_events
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVENTS_APPEND_ONLY'); END;
