@@ -18,7 +18,7 @@ async function hashToken(token) {
 async function seedUser({ id, role, organizationId, organizationRole }) {
   const token = `home-services-${id}-session-token`;
   await env.DB.prepare(
-    "INSERT INTO users (id,role,email,first_name,last_name,password_hash,status) VALUES (?,?,?,?,?,'unused-test-hash','active')"
+    "INSERT INTO users (id,role,email,first_name,last_name,status) VALUES (?,?,?,?,?,'active')"
   ).bind(id, role, `${id}@example.invalid`, "Home", "Services").run();
   await env.DB.prepare(
     "INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,datetime('now','+1 day'))"
@@ -54,8 +54,8 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
   beforeAll(async () => {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-      first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone TEXT,
-      password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+      first_name TEXT, last_name TEXT, phone TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`).run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
@@ -63,15 +63,19 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`).run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organizations (
-      id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      country_code TEXT NOT NULL DEFAULT 'FR', status TEXT NOT NULL DEFAULT 'ACTIVE',
+      id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 160),
+      legal_name TEXT, country_code TEXT NOT NULL DEFAULT 'FR' CHECK (country_code GLOB '[A-Z][A-Z]'),
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','ARCHIVED')),
       created_by_user_id TEXT NOT NULL, creation_key TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (created_by_user_id) REFERENCES users(id), UNIQUE(created_by_user_id,creation_key)
+      FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+      UNIQUE(created_by_user_id,creation_key)
     )`).run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_memberships (
       id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
-      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE',
+      role TEXT NOT NULL CHECK (role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')),
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','REVOKED')),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (organization_id) REFERENCES organizations(id), FOREIGN KEY (user_id) REFERENCES users(id),
       UNIQUE (organization_id,user_id)
