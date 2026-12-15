@@ -184,7 +184,7 @@ db.execute(
               'hs-slot-blocked','hs-owner-a','blocked-proposal-001')"""
 )
 try:
-    db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
+    db.execute("UPDATE home_service_assignments SET status='ACCEPTED', responded_at=CURRENT_TIMESTAMP, responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-blocked'")
     raise AssertionError("Assignment accepted despite newer failed skill check")
 except sqlite3.IntegrityError as exc:
     assert "HOME_SERVICE_PROVIDER_NOT_ELIGIBLE" in str(exc)
@@ -299,7 +299,7 @@ except sqlite3.IntegrityError:
 
 # Provider explicit decline releases the slot; the history row is retained.
 db.execute(
-    "UPDATE home_service_assignments SET status='DECLINED',responded_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-proposal'"
+    "UPDATE home_service_assignments SET status='DECLINED',responded_at=CURRENT_TIMESTAMP,responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-proposal'"
 )
 assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "OPEN"
 
@@ -311,7 +311,7 @@ db.execute(
               'hs-slot-a','hs-owner-a','proposal-key-003')"""
 )
 db.execute(
-    "UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP,responded_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-proposal-2'"
+    "UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP,responded_at=CURRENT_TIMESTAMP,responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-proposal-2'"
 )
 assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "BOOKED"
 try:
