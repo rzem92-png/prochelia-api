@@ -95,8 +95,18 @@ except sqlite3.IntegrityError:
 
 # Valid same-tenant driver, vehicle and booking fixtures for lifecycle-trigger tests.
 db.execute("INSERT INTO vtc_driver_profiles(id,organization_id,user_id) VALUES('driver-a','org-vtc-a','u-vtc-a')")
-db.execute("INSERT INTO vtc_vehicles(id,organization_id,driver_profile_id,registration_number_ciphertext,registration_lookup_hash,make,model,passenger_capacity,insurance_expires_at) VALUES('vehicle-a','org-vtc-a','driver-a','ciphertext','plate-hash-a','Renault','Espace',4,'2099-01-01')")
+db.execute("INSERT INTO vtc_vehicles(id,organization_id,driver_profile_id,registration_number_ciphertext,registration_lookup_hash,make,model,passenger_capacity,insurance_expires_at,inspection_expires_at) VALUES('vehicle-a','org-vtc-a','driver-a','ciphertext','plate-hash-a','Renault','Espace',4,'2099-01-01','2099-01-01')")
 db.execute("INSERT INTO vtc_bookings(id,organization_id,quote_id,customer_user_id,driver_profile_id,vehicle_id,agreed_fare_minor) VALUES('booking-a','org-vtc-a','quote-a','u-vtc-a','driver-a','vehicle-a',1200)")
+
+try:
+    db.execute("UPDATE vtc_bookings SET booking_status='ACCEPTED' WHERE id='booking-a'")
+    raise AssertionError("VTC booking accepted without approved driver and vehicle")
+except sqlite3.IntegrityError as exc:
+    assert "VTC_DRIVER_OR_VEHICLE_NOT_ELIGIBLE" in str(exc)
+
+db.execute("UPDATE vtc_driver_profiles SET onboarding_status='UNDER_REVIEW' WHERE id='driver-a'")
+db.execute("UPDATE vtc_driver_profiles SET onboarding_status='APPROVED',identity_verified_at=CURRENT_TIMESTAMP,professional_license_expires_at='2099-01-01' WHERE id='driver-a'")
+db.execute("UPDATE vtc_vehicles SET status='APPROVED' WHERE id='vehicle-a'")
 
 try:
     db.execute("UPDATE vtc_bookings SET booking_status='COMPLETED' WHERE id='booking-a'")
