@@ -123,13 +123,19 @@ async function listRequests(request, env, auth, tenant) {
   const privileged = MANAGER_ROLES.has(tenant.role);
   const sql = privileged
     ? `SELECT r.id,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,
-              r.safety_review_status,r.status,r.created_at
+              r.safety_review_status,r.status,r.created_at,
+              (SELECT q.id FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_id,
+              (SELECT q.status FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_status,
+              (SELECT q.total_amount_minor FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_total_minor
          FROM home_service_requests r
         WHERE r.organization_id=?
         ORDER BY r.created_at DESC,r.id DESC LIMIT 100`
     : tenant.role === "INTERVENANT"
       ? `SELECT r.id,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,
-                r.safety_review_status,r.status,r.created_at
+                r.safety_review_status,r.status,r.created_at,
+              (SELECT q.id FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_id,
+              (SELECT q.status FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_status,
+              (SELECT q.total_amount_minor FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_total_minor
            FROM home_service_requests r
           WHERE r.organization_id=? AND EXISTS (
             SELECT 1 FROM home_service_assignments a
@@ -137,7 +143,10 @@ async function listRequests(request, env, auth, tenant) {
           )
           ORDER BY r.created_at DESC,r.id DESC LIMIT 100`
       : `SELECT r.id,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,
-                r.safety_review_status,r.status,r.created_at
+                r.safety_review_status,r.status,r.created_at,
+              (SELECT q.id FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_id,
+              (SELECT q.status FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_status,
+              (SELECT q.total_amount_minor FROM home_service_quotes q WHERE q.organization_id=r.organization_id AND q.request_id=r.id ORDER BY q.version DESC LIMIT 1) AS latest_quote_total_minor
            FROM home_service_requests r
           WHERE r.organization_id=? AND r.client_user_id=?
           ORDER BY r.created_at DESC,r.id DESC LIMIT 100`;
