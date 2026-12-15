@@ -62,7 +62,7 @@ test("manager can list only future open slots of a currently eligible provider w
   assert.match(query.sql, /organization_id=\?/);
   assert.match(query.sql, /provider_user_id=\?/);
   assert.match(query.sql, /status='OPEN'/);
-  assert.match(query.sql, /starts_at>CURRENT_TIMESTAMP/);
+  assert.match(query.sql, /julianday\(starts_at\)>julianday\('now'\)/);
   assert.deepEqual(query.values.slice(0, 3), ["org-a", "provider-a", "CLEANING"]);
 });
 
