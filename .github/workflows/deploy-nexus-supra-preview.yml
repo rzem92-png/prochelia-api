@@ -3,9 +3,10 @@ name: BELYBUZ — NEXUS SUPRA Preview validation and guarded deployment
 on:
   pull_request:
     paths:
+      # Keep generic API/tenant files out of this workflow: their unrelated changes
+      # can occur on parent-stack PRs where the NEXUS config is not present yet.
+      # NEXUS integration changes also touch the dedicated entrypoint or agent modules.
       - "src/nexus-entry.js"
-      - "src/index.js"
-      - "src/tenant-context.js"
       - "src/belybuz/nexus-supra-*.js"
       - "src/belybuz/market-readiness.js"
       - "tests/nexus-supra-agent.test.mjs"
