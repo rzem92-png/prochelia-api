@@ -98,8 +98,9 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       version INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR', total_amount_minor INTEGER NOT NULL,
       provider_amount_minor INTEGER NOT NULL, platform_fee_minor INTEGER NOT NULL,
       pricing_basis_object_key TEXT, status TEXT NOT NULL DEFAULT 'DRAFT', valid_until TEXT,
-      reviewed_by_user_id TEXT, accepted_by_user_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      idempotency_key TEXT NOT NULL, reviewed_by_user_id TEXT, accepted_by_user_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (organization_id,id), UNIQUE (organization_id,request_id,version),
+      UNIQUE (organization_id,request_id,idempotency_key),
       FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
       FOREIGN KEY (organization_id,reviewed_by_user_id) REFERENCES organization_memberships(organization_id,user_id),
       FOREIGN KEY (organization_id,accepted_by_user_id) REFERENCES organization_memberships(organization_id,user_id)
@@ -260,10 +261,17 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     const draft = await callApi({
       token: managerToken, organizationId: "hs-runtime-org-a",
       path: `/api/home-services/requests/${requestRow.id}/quotes`, method: "POST",
-      body: { total_amount_minor: 12000, provider_amount_minor: 9600, platform_fee_minor: 2400 }
+      body: { total_amount_minor: 12000, provider_amount_minor: 9600, platform_fee_minor: 2400, idempotency_key: "runtime-quote-draft-001" }
     });
     expect(draft.status).toBe(201);
     const quoteId = (await draft.json()).quote.id;
+    const draftReplay = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/quotes`, method: "POST",
+      body: { total_amount_minor: 12000, provider_amount_minor: 9600, platform_fee_minor: 2400, idempotency_key: "runtime-quote-draft-001" }
+    });
+    expect(draftReplay.status).toBe(200);
+    expect((await draftReplay.json()).quote.id).toBe(quoteId);
 
     const issue = await callApi({
       token: managerToken, organizationId: "hs-runtime-org-a",
