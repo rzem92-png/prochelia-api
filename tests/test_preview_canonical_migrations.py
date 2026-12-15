@@ -87,6 +87,13 @@ db.execute("INSERT INTO organizations(id,slug,name,created_by_user_id,creation_k
 db.execute("INSERT INTO organizations(id,slug,name,created_by_user_id,creation_key) VALUES('org-vtc-b','vtc-b','VTC B','u-vtc-b','create-b')")
 db.execute("INSERT INTO organization_memberships(id,organization_id,user_id,role,status) VALUES('m-vtc-a','org-vtc-a','u-vtc-a','CLIENT','ACTIVE')")
 db.execute("INSERT INTO organization_memberships(id,organization_id,user_id,role,status) VALUES('m-vtc-b','org-vtc-b','u-vtc-b','CLIENT','ACTIVE')")
+
+# A vigilance reviewer must belong to the same organization as the check.
+try:
+    db.execute("INSERT INTO vtc_operator_vigilance_checks(id,organization_id,check_type,outcome,reviewed_by_user_id) VALUES('check-cross-tenant-reviewer','org-vtc-a','RIGHT_TO_WORK','PASS','u-vtc-b')")
+    raise AssertionError("Cross-tenant vigilance reviewer was unexpectedly accepted")
+except sqlite3.IntegrityError:
+    pass
 db.execute("INSERT INTO vtc_quotes(id,organization_id,customer_user_id,pickup_location_ciphertext,dropoff_location_ciphertext,route_distance_meters,estimated_duration_seconds,estimated_fare_minor,pricing_version,expires_at) VALUES('quote-a','org-vtc-a','u-vtc-a','enc-a','enc-b',1000,300,1200,'v1','2099-01-01T00:00:00Z')")
 try:
     db.execute("INSERT INTO vtc_bookings(id,organization_id,quote_id,customer_user_id,agreed_fare_minor) VALUES('booking-cross','org-vtc-b','quote-a','u-vtc-b',1200)")
