@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
 import { assessPreviewBackupBucket, collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
 import { readRequestTextLimited } from "../src/belybuz/nexus-supra-body.js";
+import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "../src/belybuz/nexus-agent-registry.js";
+import { buildNexusCollaborationRound } from "../src/belybuz/nexus-collaboration.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -460,4 +462,44 @@ test("NEXUS queues specialist work durably with stable ids, retries and inspecta
   assert.ok(agent.includes("request_digest: requestDigest"));
   assert.ok(agent.includes("async queueSpecialistJob(payload, options)"));
   assert.ok(agent.includes("clearReservation"));
+});
+
+
+test("NEXUS home services specialist is registered, safety-bounded and independently audited", async () => {
+  const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "home_services");
+  assert.ok(specialist);
+  assert.equal(specialist.domain, "HOME_SERVICES");
+  assert.equal(specialist.may_execute, false);
+  assert.deepEqual(specialist.tools, []);
+  for (const capability of ["qualify", "quote_plan", "match_plan", "schedule_plan", "review_evidence", "escalate"]) {
+    assert.ok(specialist.capabilities.includes(capability));
+  }
+
+  const plan = buildNexusDelegationPlan({ domains: ["HOME_SERVICES"], risk: "LOW" });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["home_services", "auditor"]);
+  assert.ok(plan.plan.required_controls.includes("provider_eligibility_and_insurance_must_be_verified"));
+  assert.ok(plan.plan.required_controls.includes("home_access_and_safety_constraints_must_be_reviewed"));
+  assert.ok(plan.plan.required_controls.includes("human_confirmation_before_booking_or_cancellation"));
+  assert.equal(plan.plan.execution.tools_enabled, false);
+  assert.equal(plan.plan.execution.writes_enabled, false);
+  assert.equal(plan.plan.execution.financial_execution, false);
+  assert.equal(plan.plan.execution.production_actions, false);
+
+  const round = buildNexusCollaborationRound({
+    task_id: "home-services-contract-001",
+    objective: "Prepare an advisory plan for a recurring household cleaning request",
+    domains: ["HOME_SERVICES"],
+    risk: "MEDIUM"
+  });
+  assert.equal(round.ok, true);
+  assert.ok(round.round.assignments.some((item) => item.agent_id === "home_services" && item.domain === "HOME_SERVICES"));
+  assert.ok(round.round.assignments.some((item) => item.agent_id === "auditor"));
+  assert.equal(round.round.execution.tools_enabled, false);
+  assert.equal(round.round.execution.writes_enabled, false);
+
+  const agentSource = await read("../src/belybuz/nexus-supra-agent.js");
+  assert.match(agentSource, /HOME_SERVICES: "Handle household service requests only as an advisory planner/);
+  assert.match(agentSource, /Do not contact clients or providers/);
+  assert.match(agentSource, /Require explicit human confirmation before any booking/);
 });
