@@ -23,8 +23,15 @@ async function readBody(request) {
   if (declared && /^\d+$/.test(declared) && Number(declared) > 8192) {
     return { ok: false, response: reply({ ok: false, error: "BODY_TOO_LARGE" }, 413) };
   }
+  let raw;
+  try { raw = await request.text(); } catch {
+    return { ok: false, response: reply({ ok: false, error: "INVALID_BODY" }, 400) };
+  }
+  if (new TextEncoder().encode(raw).byteLength > 8192) {
+    return { ok: false, response: reply({ ok: false, error: "BODY_TOO_LARGE" }, 413) };
+  }
   let body;
-  try { body = await request.json(); } catch {
+  try { body = JSON.parse(raw); } catch {
     return { ok: false, response: reply({ ok: false, error: "INVALID_JSON" }, 400) };
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
