@@ -239,8 +239,9 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       body: { provider_user_id: "hs-runtime-provider", availability_slot_id: slotId,
         quote_id: quoteId, idempotency_key: "runtime-assignment-001" }
     });
-    expect(proposal.status).toBe(201);
-    const assignmentId = (await proposal.json()).assignment.id;
+    const proposalPayload = await proposal.json();
+    expect(proposal.status, JSON.stringify(proposalPayload)).toBe(201);
+    const assignmentId = proposalPayload.assignment.id;
     const heldSlot = await env.DB.prepare(
       "SELECT status FROM home_service_availability_slots WHERE organization_id=? AND id=?"
     ).bind("hs-runtime-org-a", slotId).first();
