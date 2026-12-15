@@ -9,14 +9,15 @@ Create an isolated BELYBUZ laboratory in which the executive coordinator NEXUS S
 ## Runtime topology
 
 - NEXUS SUPRA: executive coordinator; prioritizes work, reconciles specialist findings, records decisions, and routes approval requests.
-- Éléna: one of the seven agents alongside NEXUS SUPRA; quality and innovation lead. She converts product goals and incidents into reproducible scenarios, coordinates the other specialists, and verifies evidence.
-- Six other specialist agents:
+- Éléna: quality, trust and innovation lead. She converts product goals and incidents into reproducible scenarios, coordinates specialist hand-offs, verifies evidence, and reports quality findings to NEXUS SUPRA. She is a distinct governance role, not counted among the seven domain specialists.
+- Seven domain specialist agents:
   1. Security, identity, abuse and tenant isolation.
   2. Client journeys, accessibility and UX.
-  3. Intervenant operations, scheduling and mission lifecycle.
+  3. Cross-service intervenant operations, scheduling and mission lifecycle.
   4. Payments, commissions, refunds and accounting ledger.
   5. Live, gifts, creator tools and feature innovation.
   6. Legal/compliance, privacy, retention and operational risk.
+  7. Home services operations: end-to-end qualification, quote preparation, skills/credential and insurance checks, availability and geographic matching, scheduling, replacement and cancellation, customer/intervenant coordination, service completion evidence, quality follow-up, recurring visits, invoicing hand-off, sandbox payment/refund scenarios, complaints and dispute preparation.
 - Durable agent identities/state, queues and schedules handle recurring work. Durable Workflows handle multi-step test campaigns, retries, evidence capture, and human approval gates. Agents are event-driven durable entities, not permanently running processes.
 
 ## Environment isolation
@@ -40,12 +41,14 @@ Every scenario has a stable ID, version, owner agent, preconditions, fixtures, a
 Required suites:
 - Identity: registration, login, MFA/session expiry, role permissions, tenant cross-access denial.
 - Missions: create, quote, accept, assign, reschedule, cancel, complete, dispute and recovery.
+- Home services: classify and qualify household requests; detect missing details and safety constraints; match only appropriately skilled, eligible and insured providers; produce explainable quote inputs; coordinate time windows, access instructions and substitutions; capture customer-approved completion evidence; manage recurring services, no-shows, cancellations, complaints and dispute evidence. The agent may prepare recommendations and sandbox scenarios but cannot independently certify a provider, promise a legal/regulatory clearance, change a real booking, or trigger a real payment.
 - Payments: test checkout, payment-intent state transitions, duplicate webhook, invalid signature, timeout, declined payment, refund, commission calculation, ledger reconciliation and simulated payout.
 - Live: create/join/leave, permissions, moderation, reports, disconnect/reconnect, recording/retention policy and provider failure.
 - Gifts: simulated purchase, balance limits, anti-fraud, refunds, abuse and ledger reconciliation. No real stored value or cash-out in lab.
 - Tools: feature flags, permission boundaries, availability, error handling and rollback.
 - Quality: accessibility, browser/device coverage, regression, load/soak tests and resilience.
 - AI collaboration: specialist hand-off, conflicting recommendations, evidence comparison, NEXUS decision record, escalation and replay.
+- Home-services agent collaboration: hand-off to security for identity/eligibility, to cross-service operations for mission lifecycle, to payments for sandbox accounting, to legal/compliance for regulated or sensitive requests, and to Éléna for quality signals; NEXUS SUPRA resolves priority/conflicts and requests human approval for sensitive actions.
 - Privacy/compliance: data minimization, export/deletion workflows, retention, consent and audit trails.
 
 ## Decision and permission model
@@ -77,12 +80,13 @@ No Production GO until all are evidenced:
 1. Isolated Lab D1/R2 identity and EU jurisdiction checks pass.
 2. Backup, encryption, restore and cleanup tests pass.
 3. Authentication, manager/client/intervenant journeys pass against real Preview API routes.
-4. Tenant isolation and authorization negative tests pass.
-5. Payment test flow passes end-to-end: test checkout, signed webhook, idempotent settlement, commission, refund, ledger reconciliation and simulated payout.
-6. Live/gifts/tools suites pass using mocks/test providers.
-7. Agent collaboration, durable recovery, retry, cancellation and audit tests pass.
-8. Security, privacy, legal and operational review approved.
-9. Human release approval recorded; production deployment and live payments remain separate explicit steps.
+4. Home-services journeys pass with synthetic tenants and providers: request qualification, quote, eligibility rejection, matching, scheduling, substitution, completion proof, recurrence, cancellation, complaint and refund preparation; all tenant boundaries and human approval gates are tested.
+5. Tenant isolation and authorization negative tests pass.
+6. Payment test flow passes end-to-end: test checkout, signed webhook, idempotent settlement, commission, refund, ledger reconciliation and simulated payout.
+7. Live/gifts/tools suites pass using mocks/test providers.
+8. Agent collaboration, durable recovery, retry, cancellation and audit tests pass, including the home-services specialist hand-offs.
+9. Security, privacy, legal and operational review approved.
+10. Human release approval recorded; production deployment and live payments remain separate explicit steps.
 
 ## Current lab resources provisioned on 2026-12-14
 
