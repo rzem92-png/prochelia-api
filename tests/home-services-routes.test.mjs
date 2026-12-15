@@ -258,7 +258,8 @@ test("home-services manager proposes only a verified provider into an open tenan
   );
   assert.equal(response.status, 201);
   assert.match(h.batches[0][0].sql, /INSERT INTO home_service_assignments/);
-  assert.match(h.batches[0][1].sql, /ASSIGNMENT_PROPOSED/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
+  assert.equal(h.batches[0][1].values[4], "ASSIGNMENT_PROPOSED");
   assert.deepEqual(h.batches[0][0].values.slice(1, 5), ["org-a", "request-1", "quote-1", "provider-a"]);
 });
 
