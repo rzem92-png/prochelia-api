@@ -282,6 +282,17 @@ test("tenant-owned business routes fail closed when the organization header is o
   }
 });
 
+test("future VTC API namespace fails closed before any D1 access until tenant-scoped handlers are enabled", async () => {
+  for (const path of ["/api/vtc", "/api/vtc/quotes", "/api/vtc/bookings", "/api/vtc/drivers/onboarding", "/api/vtc/vehicles", "/api/vtc/payments"]) {
+    let reads = 0;
+    const DB = { prepare() { reads += 1; throw new Error("D1 must not be touched"); } };
+    const response = await worker.fetch(new Request("https://example.test" + path), { DB });
+    assert.equal(response.status, 503, path);
+    assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE", path);
+    assert.equal(reads, 0, path);
+  }
+});
+
 test("tenant-owned business routes do not trust a client-supplied organization header", async () => {
   for (const path of ["/api/clients", "/api/missions", "/api/finance/summary", "/api/nexus-supra/status"]) {
     let reads = 0;
