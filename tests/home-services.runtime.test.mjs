@@ -221,6 +221,42 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     expect(candidateBody.candidates[0].user_id).toBe("hs-runtime-provider");
     expect(candidateBody.matching_mode).toBe("TENANT_AND_VERIFIED_SCOPE_ONLY");
 
+    const slotStart = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    slotStart.setUTCMinutes(0, 0, 0);
+    const slotEnd = new Date(slotStart.getTime() + 2 * 60 * 60 * 1000);
+    const availability = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-a",
+      path: "/api/home-services/me/availability", method: "POST",
+      body: { service_code: "CLEANING", starts_at: slotStart.toISOString(),
+        ends_at: slotEnd.toISOString(), idempotency_key: "runtime-provider-slot-001" }
+    });
+    expect(availability.status).toBe(201);
+    const slotId = (await availability.json()).slot.id;
+
+    const proposal = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/assignments`, method: "POST",
+      body: { provider_user_id: "hs-runtime-provider", availability_slot_id: slotId,
+        quote_id: quoteId, idempotency_key: "runtime-assignment-001" }
+    });
+    expect(proposal.status).toBe(201);
+    const assignmentId = (await proposal.json()).assignment.id;
+    const heldSlot = await env.DB.prepare(
+      "SELECT status FROM home_service_availability_slots WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", slotId).first();
+    expect(heldSlot.status).toBe("HELD");
+
+    const providerAccept = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/assignments/${assignmentId}/respond`, method: "POST",
+      body: { decision: "ACCEPTED" }
+    });
+    expect(providerAccept.status).toBe(200);
+    const bookedSlot = await env.DB.prepare(
+      "SELECT status FROM home_service_availability_slots WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", slotId).first();
+    expect(bookedSlot.status).toBe("BOOKED");
+
     await env.DB.prepare(
       `INSERT INTO home_service_provider_checks
         (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
