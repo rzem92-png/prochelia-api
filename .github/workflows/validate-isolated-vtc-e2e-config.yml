@@ -1,0 +1,63 @@
+name: BELYBUZ - Validate isolated VTC E2E schema
+
+on:
+  push:
+    branches:
+      - belybuz/e2e-isolated-vtc-canonical-20261215
+  pull_request:
+    branches:
+      - belybuz/vtc-foundation-canonical-20261215
+    paths:
+      - 'migrations-preview-canonical/**'
+      - 'wrangler.e2e-preview.jsonc'
+      - '.github/workflows/validate-isolated-vtc-e2e-config.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-isolated-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Validate dedicated E2E target and apply all migrations in ephemeral SQLite
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, pathlib, sqlite3
+          config = json.loads(pathlib.Path('wrangler.e2e-preview.jsonc').read_text())
+          dbs = config.get('d1_databases', [])
+          assert config.get('name') == 'belybuz-api-e2e-preview'
+          assert config.get('vars', {}).get('APP_ENV') == 'preview'
+          assert len(dbs) == 1
+          db = dbs[0]
+          assert db.get('binding') == 'DB'
+          assert db.get('database_name') == 'belybuz-e2e-isolated-eu'
+          assert db.get('database_id') == '2367e26d-10b6-4766-8bce-2eb498327f93'
+          assert db.get('migrations_dir') == 'migrations-preview-canonical'
+          forbidden = {'04f52830-ef5a-4f17-a640-42bbc2381bba', 'e3cf167c-37e1-4d72-9ac6-b3e27c14b97f', '55057609-8c35-4d11-a350-49faf24266a0'}
+          assert db['database_id'] not in forbidden
+          files = sorted(pathlib.Path(db['migrations_dir']).glob('[0-9][0-9][0-9][0-9]_*.sql'))
+          assert len(files) == 27, f'Expected 27 migrations, got {len(files)}'
+          for i, path in enumerate(files):
+              assert path.name.startswith(f'{i:04d}_'), f'Missing or out-of-order migration at {i}: {path.name}'
+          expected = ['0023_organization_membership_foundation.sql', '0024_nullable_tenant_scope_columns.sql', '0025_payment_tenant_scope.sql', '0026_vtc_tenant_domain_foundation.sql']
+          assert [p.name for p in files[-4:]] == expected
+          conn = sqlite3.connect(':memory:')
+          conn.execute('PRAGMA foreign_keys=ON')
+          for path in files:
+              conn.executescript(path.read_text())
+          assert conn.execute('PRAGMA quick_check').fetchone()[0] == 'ok'
+          fk_errors = conn.execute('PRAGMA foreign_key_check').fetchall()
+          assert not fk_errors, fk_errors
+          tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          required = {'users', 'sessions', 'organizations', 'organization_memberships', 'vtc_driver_profiles', 'vtc_vehicles', 'vtc_quotes', 'vtc_bookings', 'vtc_booking_events'}
+          assert required <= tables, f'Missing tables: {sorted(required - tables)}'
+          print(f'PASS: {len(files)} migrations applied in ephemeral SQLite; required tenant/VTC tables present; FK and integrity checks clean.')
+          PY
