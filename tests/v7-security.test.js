@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-const workflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
 import worker from "../src/index.js";
+
+const workflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
