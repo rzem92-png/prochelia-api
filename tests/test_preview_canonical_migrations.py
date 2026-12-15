@@ -28,6 +28,7 @@ EXPECTED = [
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
     "0023_organization_tenant_foundation.sql",
+    "0024_home_services_tenant_workflow.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -51,7 +52,150 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships",
+    "home_service_requests", "home_service_quotes", "home_service_provider_checks",
+    "home_service_assignments", "home_service_visits", "home_service_evidence",
+    "home_service_disputes", "home_service_recurring_plans", "home_service_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
+
+
+# Exercise tenant-scoped home-services workflow invariants using synthetic identities only.
+db.executemany(
+    """INSERT INTO users(id,role,email,first_name,last_name,password_hash,status)
+       VALUES(?,?,?,?,?,?, 'active')""",
+    [
+        ("hs-owner-a", "gerante", "owner-a@example.test", "Owner", "A", "test-hash"),
+        ("hs-client-a", "client", "client-a@example.test", "Client", "A", "test-hash"),
+        ("hs-provider-a", "intervenant", "provider-a@example.test", "Provider", "A", "test-hash"),
+        ("hs-provider-b", "intervenant", "provider-b@example.test", "Provider", "B", "test-hash"),
+    ],
+)
+db.executemany(
+    """INSERT INTO organizations(id,slug,name,country_code,status,created_by_user_id,creation_key)
+       VALUES(?,?,?,'FR','ACTIVE',?,?)""",
+    [
+        ("hs-org-a", "hs-org-a", "Home Services A", "hs-owner-a", "create-a"),
+        ("hs-org-b", "hs-org-b", "Home Services B", "hs-owner-a", "create-b"),
+    ],
+)
+db.executemany(
+    """INSERT INTO organization_memberships(id,organization_id,user_id,role,status)
+       VALUES(?,?,?,?,'ACTIVE')""",
+    [
+        ("hs-m-owner-a", "hs-org-a", "hs-owner-a", "OWNER"),
+        ("hs-m-client-a", "hs-org-a", "hs-client-a", "CLIENT"),
+        ("hs-m-provider-a", "hs-org-a", "hs-provider-a", "INTERVENANT"),
+        ("hs-m-provider-b", "hs-org-b", "hs-provider-b", "INTERVENANT"),
+    ],
+)
+
+db.execute(
+    """INSERT INTO home_service_requests
+       (id,organization_id,client_user_id,service_code,safety_review_status,idempotency_key)
+       VALUES('hs-request-a','hs-org-a','hs-client-a','CLEANING','CLEARED','client-request-1')"""
+)
+db.execute(
+    """INSERT INTO home_service_quotes
+       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,status)
+       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'ISSUED')"""
+)
+for check_type, scope in [
+    ("SKILL", "CLEANING"),
+    ("INSURANCE", "*"),
+    ("IDENTITY", "*"),
+    ("RIGHT_TO_WORK", "*"),
+]:
+    db.execute(
+        """INSERT INTO home_service_provider_checks
+           (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+           VALUES(?,?,?,?,?,'PASS',datetime('now'),date('now','+30 day'),'hs-owner-a')""",
+        (f"hs-check-{check_type.lower()}", "hs-org-a", "hs-provider-a", check_type, scope),
+    )
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id)
+       VALUES('hs-assignment-a','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
+)
+db.execute(
+    "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-a'"
+)
+
+# A provider belonging only to another organization cannot be assigned across tenants.
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,provider_user_id)
+           VALUES('hs-cross-tenant','hs-org-a','hs-request-a','hs-provider-b')"""
+    )
+    raise AssertionError("Cross-tenant provider assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# A newer failed check supersedes an older PASS and blocks a later assignment.
+db.execute(
+    """INSERT INTO home_service_provider_checks
+       (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+       VALUES('hs-check-skill-fail','hs-org-a','hs-provider-a','SKILL','CLEANING','FAIL',
+              '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
+)
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,provider_user_id)
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a')"""
+)
+try:
+    db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
+    raise AssertionError("Assignment accepted despite newer failed skill check")
+except sqlite3.IntegrityError as exc:
+    assert "HOME_SERVICE_PROVIDER_NOT_ELIGIBLE" in str(exc)
+
+# Check history is append-only.
+try:
+    db.execute("UPDATE home_service_provider_checks SET outcome='PASS' WHERE id='hs-check-skill-fail'")
+    raise AssertionError("Provider check history unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_provider_checks WHERE id='hs-check-skill-fail'")
+    raise AssertionError("Provider check history unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+
+# Visits require an accepted assignment and evidence/event records are immutable.
+db.execute(
+    """INSERT INTO home_service_visits
+       (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
+       VALUES('hs-visit-a','hs-org-a','hs-request-a','hs-assignment-a',
+              '2099-02-01T09:00:00Z','2099-02-01T10:00:00Z')"""
+)
+db.execute(
+    """INSERT INTO home_service_evidence
+       (id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at)
+       VALUES('hs-evidence-a','hs-org-a','hs-request-a','hs-visit-a','hs-provider-a',
+              'AFTER','private/home-services/evidence-a','2099-02-01T10:00:00Z')"""
+)
+db.execute(
+    """INSERT INTO home_service_events
+       (id,organization_id,request_id,actor_user_id,event_type,evidence_hash)
+       VALUES('hs-event-a','hs-org-a','hs-request-a','hs-owner-a','TEST_EVENT',lower(hex(zeroblob(32))))"""
+)
+try:
+    db.execute("DELETE FROM home_service_evidence WHERE id='hs-evidence-a'")
+    raise AssertionError("Completion evidence unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE home_service_events SET event_type='ALTERED' WHERE id='hs-event-a'")
+    raise AssertionError("Home-services audit event unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    """INSERT INTO home_service_recurring_plans
+       (id,organization_id,client_user_id,service_code,address_object_key,cadence,next_occurrence_at)
+       VALUES('hs-recurring-a','hs-org-a','hs-client-a','CLEANING',
+              'private/home-services/address-a','WEEKLY','2099-02-08T09:00:00Z')"""
+)
+print("PASS: home-services tenant scoping, provider eligibility, latest-check revocation, append-only evidence and recurring-plan schema.")
