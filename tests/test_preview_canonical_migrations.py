@@ -353,6 +353,15 @@ legacy_preview_db.executescript((MIGRATIONS / "0027_vtc_initial_state_and_vigila
 # accepts repeat checks for renewals, preserves history, and rejects mutation.
 vtc_indexes = {row[1] for row in legacy_preview_db.execute('PRAGMA index_list("vtc_operator_vigilance_checks")')}
 assert "idx_vtc_vigilance_org_type_outcome" in vtc_indexes, "0027 must recreate the vigilance lookup index on the rebuilt table"
+assignment_guard = legacy_preview_db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_vtc_booking_assignment_requirements'"
+).fetchone()[0]
+assert "REVTC_REGISTRATION_NOT_LOANED" in assignment_guard
+assert "UNDECLARED_WORK" in assignment_guard
+assert "RIGHT_TO_WORK" in assignment_guard
+assert "COUNT(*)=2" not in assignment_guard.replace(" ", ""), "Renewal history must not be collapsed into an unsafe row count"
+assert assignment_guard.count("AND NOT EXISTS") >= 3, "Each vigilance check type must use its latest historical record"
+
 legacy_preview_db.executemany(
     """INSERT INTO vtc_operator_vigilance_checks
        (id, organization_id, check_type, outcome)
