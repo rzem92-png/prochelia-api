@@ -115,6 +115,36 @@ test("home-services request API rejects unknown fields and malformed time window
   assert.equal(h.batches.length, 0);
 });
 
+test("provider matching is a read-only tenant-scoped preview and requires a cleared accepted request", async () => {
+  const h = harness({ role: "MANAGER", firstRows: {
+    "SELECT id, service_code, status, safety_review_status": {
+      id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/candidates"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.matching_mode, "TENANT_AND_VERIFIED_SCOPE_ONLY");
+  assert.equal(body.total, 0);
+  assert.match(h.calls[1].sql, /ROW_NUMBER\(\) OVER/);
+  assert.match(h.calls[1].sql, /check_type='INSURANCE'/);
+  assert.match(h.calls[1].sql, /check_type='IDENTITY'/);
+  assert.match(h.calls[1].sql, /check_type='RIGHT_TO_WORK'/);
+  assert.match(h.calls[1].sql, /m.organization_id=\?/);
+  assert.equal(h.batches.length, 0);
+
+  const client = harness({ role: "CLIENT" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/candidates"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
 test("only tenant managers can record the human safety review", async () => {
   const manager = harness({ role: "MANAGER", userId: "manager-a", firstRows: {
     "SELECT id,safety_review_status": { id: "request-1", safety_review_status: "PENDING" }
