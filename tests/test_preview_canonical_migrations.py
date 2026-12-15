@@ -31,6 +31,7 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_vtc_tenant_domain_foundation.sql",
+    "0027_vtc_initial_state_and_vigilance_history_hardening.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -345,6 +346,41 @@ print("PASS: legacy Preview 0023 schema preserved; candidate 0023 is idempotent;
 # This uses the legacy display_name/lowercase-status schema and the canonical
 # 0023-0025 migrations before applying the new 0026 VTC domain migration.
 legacy_preview_db.executescript((MIGRATIONS / "0026_vtc_tenant_domain_foundation.sql").read_text(encoding="utf-8"))
+
+legacy_preview_db.executescript((MIGRATIONS / "0027_vtc_initial_state_and_vigilance_history_hardening.sql").read_text(encoding="utf-8"))
+
+# 0027 regression coverage: the rebuilt vigilance table keeps its lookup index,
+# accepts repeat checks for renewals, preserves history, and rejects mutation.
+vtc_indexes = {row[1] for row in legacy_preview_db.execute('PRAGMA index_list("vtc_operator_vigilance_checks")')}
+assert "idx_vtc_vigilance_org_type_outcome" in vtc_indexes, "0027 must recreate the vigilance lookup index on the rebuilt table"
+legacy_preview_db.executemany(
+    """INSERT INTO vtc_operator_vigilance_checks
+       (id, organization_id, check_type, outcome)
+       VALUES (?, 'legacy-org', 'UNDECLARED_WORK', 'PASS')""",
+    [("vtc-vigilance-renewal-1",), ("vtc-vigilance-renewal-2",)],
+)
+assert legacy_preview_db.execute(
+    "SELECT COUNT(*) FROM vtc_operator_vigilance_checks WHERE organization_id='legacy-org' AND check_type='UNDECLARED_WORK'"
+).fetchone()[0] == 2, "Repeated vigilance checks must be retained for renewals"
+for statement in (
+    "UPDATE vtc_operator_vigilance_checks SET outcome='FAIL' WHERE id='vtc-vigilance-renewal-1'",
+    "DELETE FROM vtc_operator_vigilance_checks WHERE id='vtc-vigilance-renewal-1'",
+):
+    try:
+        legacy_preview_db.execute(statement)
+        raise AssertionError("Vigilance history mutation unexpectedly succeeded")
+    except sqlite3.IntegrityError:
+        pass
+
+try:
+    legacy_preview_db.execute(
+        """INSERT INTO vtc_driver_profiles (id, organization_id, user_id, onboarding_status)
+           VALUES ('vtc-driver-bypass', 'legacy-org', 'legacy-manager', 'APPROVED')"""
+    )
+    raise AssertionError("Privileged initial driver state unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
 
 vtc_required = {
     "vtc_operator_compliance", "vtc_platform_compliance", "vtc_operator_vigilance_checks",
