@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS vtc_operator_vigilance_checks (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, reviewed_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, check_type)
 );
 
