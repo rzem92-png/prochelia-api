@@ -361,7 +361,7 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
     return context.ok ? createRequest(request, env, context.auth, context.tenant) : context.response;
   }
 
-  const candidatesMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/candidates$/);
+  const candidatesMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/candidates$/);
   if (candidatesMatch && method === "GET") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
     return context.ok ? listEligibleProviders(env, context.tenant, decodeURIComponent(candidatesMatch[1])) : context.response;
