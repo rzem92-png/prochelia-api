@@ -13,3 +13,8 @@ test("NEXUS Preview validation is triggered by NEXUS-specific code, not generic 
   assert.doesNotMatch(paths, /- "src\/index\.js"/);
   assert.doesNotMatch(paths, /- "src\/tenant-context\.js"/);
 });
+
+test("NEXUS Preview workflow does not self-trigger on its own workflow-file edits", () => {
+  const paths = workflow.split("  workflow_dispatch:")[0];
+  assert.doesNotMatch(paths, /deploy-nexus-supra-preview\\.yml/);
+});
