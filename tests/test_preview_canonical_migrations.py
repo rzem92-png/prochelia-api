@@ -224,6 +224,17 @@ db.execute(
 )
 print("PASS: home-services tenant scoping, provider eligibility, latest-check revocation, append-only evidence and recurring-plan schema.")
 
+# Release the earlier synthetic accepted assignment so the proposal workflow
+# can exercise the single-active-assignment invariant independently.
+db.execute("UPDATE home_service_assignments SET status='REPLACED' WHERE id='hs-assignment-a'")
+# The previous synthetic SKILL check intentionally failed in 2099; append a newer
+# verified record to exercise a valid provider response after re-verification.
+db.execute(
+    """INSERT INTO home_service_provider_checks
+       (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+       VALUES('hs-check-skill-renewed','hs-org-a','hs-provider-a','SKILL','CLEANING','PASS',
+              '2100-01-01T00:00:00Z','2101-12-31','hs-owner-a')"""
+)
 # Availability slots reject overlaps and reserve atomically for a single proposed assignment.
 db.execute(
     """INSERT INTO home_service_availability_slots
