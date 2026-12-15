@@ -108,6 +108,12 @@ try:
 except sqlite3.IntegrityError:
     pass
 db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-request-a'")
+try:
+    db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='hs-client-a' WHERE id='hs-request-a'")
+    raise AssertionError("Client self-cleared home safety review")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='hs-owner-a' WHERE id='hs-request-a'")
 db.execute("UPDATE home_service_quotes SET status='ISSUED', reviewed_by_user_id='hs-owner-a' WHERE id='hs-quote-a'")
 db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-request-a'")
 try:
@@ -117,12 +123,6 @@ except sqlite3.IntegrityError:
     pass
 db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='hs-client-a' WHERE id='hs-quote-a'")
 db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-request-a'")
-try:
-    db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='hs-client-a' WHERE id='hs-request-a'")
-    raise AssertionError("Client self-cleared home safety review")
-except sqlite3.IntegrityError:
-    pass
-db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='hs-owner-a' WHERE id='hs-request-a'")
 for check_type, scope in [
     ("SKILL", "CLEANING"),
     ("INSURANCE", "*"),
