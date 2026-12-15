@@ -352,6 +352,20 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     if (proposal.status !== 201) throw new Error("PROPOSAL_RESPONSE " + proposal.status + " " + JSON.stringify(proposalPayload));
     expect(proposal.status).toBe(201);
     const assignmentId = proposalPayload.assignment.id;
+    const inbox = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-a",
+      path: "/api/home-services/me/assignments"
+    });
+    expect(inbox.status).toBe(200);
+    expect((await inbox.json()).assignments.map((item) => item.id)).toContain(assignmentId);
+
+    const inboxOtherTenant = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-b",
+      path: "/api/home-services/me/assignments"
+    });
+    expect(inboxOtherTenant.status).toBe(200);
+    expect((await inboxOtherTenant.json()).assignments).toHaveLength(0);
+
     const heldSlot = await env.DB.prepare(
       "SELECT status FROM home_service_availability_slots WHERE organization_id=? AND id=?"
     ).bind("hs-runtime-org-a", slotId).first();
