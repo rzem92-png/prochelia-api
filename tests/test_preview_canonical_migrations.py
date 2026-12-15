@@ -112,10 +112,16 @@ except sqlite3.IntegrityError as exc:
 db.execute("UPDATE vtc_driver_profiles SET onboarding_status='UNDER_REVIEW' WHERE id='driver-a'")
 db.execute("UPDATE vtc_driver_profiles SET onboarding_status='APPROVED',identity_verified_at=CURRENT_TIMESTAMP,professional_card_verified_at=CURRENT_TIMESTAMP,professional_license_expires_at='2099-01-01' WHERE id='driver-a'")
 db.execute("INSERT INTO vtc_driver_documents(id,organization_id,driver_profile_id,document_type,private_object_key,content_sha256,status,expires_at,reviewed_by_user_id,reviewed_at) VALUES('doc-card-a','org-vtc-a','driver-a','PROFESSIONAL_CARD','private/card-a','sha-card-a','VERIFIED','2099-01-01','u-vtc-a',CURRENT_TIMESTAMP')")
-for (const [id,type] of [["doc-reg-a","VEHICLE_REGISTRATION"],["doc-ins-a","INSURANCE"],["doc-ct-a","TECHNICAL_INSPECTION"]]) {
-    db.execute("INSERT INTO vtc_driver_documents(id,organization_id,driver_profile_id,vehicle_id,document_type,private_object_key,content_sha256,status,expires_at,reviewed_by_user_id,reviewed_at) VALUES(?, 'org-vtc-a','driver-a','vehicle-a',?,'private/'+?,'sha-'+?,'VERIFIED','2099-01-01','u-vtc-a',CURRENT_TIMESTAMP)", (id,type,id,id))
-}
+for doc_id,doc_type in [("doc-reg-a","VEHICLE_REGISTRATION"),("doc-ins-a","INSURANCE"),("doc-ct-a","TECHNICAL_INSPECTION")]:
+    db.execute("INSERT INTO vtc_driver_documents(id,organization_id,driver_profile_id,vehicle_id,document_type,private_object_key,content_sha256,status,expires_at,reviewed_by_user_id,reviewed_at) VALUES(?, 'org-vtc-a','driver-a','vehicle-a',?,'private/'||?,'sha-'||?,'VERIFIED','2099-01-01','u-vtc-a',CURRENT_TIMESTAMP)", (doc_id,doc_type,doc_id,doc_id))
 db.execute("UPDATE vtc_vehicles SET status='APPROVED' WHERE id='vehicle-a'")
+db.execute("UPDATE vtc_operator_vigilance_checks SET outcome='PENDING' WHERE id='check-UNDECLARED_WORK'")
+try:
+    db.execute("UPDATE vtc_bookings SET booking_status='ACCEPTED' WHERE id='booking-a'")
+    raise AssertionError("VTC booking accepted without required operator vigilance checks")
+except sqlite3.IntegrityError as exc:
+    assert "VTC_DRIVER_OR_VEHICLE_NOT_ELIGIBLE" in str(exc)
+db.execute("UPDATE vtc_operator_vigilance_checks SET outcome='PASS' WHERE id='check-UNDECLARED_WORK'")
 
 try:
     db.execute("UPDATE vtc_bookings SET booking_status='COMPLETED' WHERE id='booking-a'")
