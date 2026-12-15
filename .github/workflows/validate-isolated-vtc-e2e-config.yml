@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - belybuz/e2e-isolated-vtc-canonical-20261215
+      - belybuz/vtc-schema-hardening-0027-20261215
   pull_request:
     branches:
       - belybuz/vtc-foundation-canonical-20261215
@@ -44,10 +45,10 @@ jobs:
           forbidden = {'04f52830-ef5a-4f17-a640-42bbc2381bba', 'e3cf167c-37e1-4d72-9ac6-b3e27c14b97f', '55057609-8c35-4d11-a350-49faf24266a0'}
           assert db['database_id'] not in forbidden
           files = sorted(pathlib.Path(db['migrations_dir']).glob('[0-9][0-9][0-9][0-9]_*.sql'))
-          assert len(files) == 27, f'Expected 27 migrations, got {len(files)}'
+          assert len(files) == 28, f'Expected 28 migrations, got {len(files)}'
           for i, path in enumerate(files):
               assert path.name.startswith(f'{i:04d}_'), f'Missing or out-of-order migration at {i}: {path.name}'
-          expected = ['0023_organization_membership_foundation.sql', '0024_nullable_tenant_scope_columns.sql', '0025_payment_tenant_scope.sql', '0026_vtc_tenant_domain_foundation.sql']
+          expected = ['0024_nullable_tenant_scope_columns.sql', '0025_payment_tenant_scope.sql', '0026_vtc_tenant_domain_foundation.sql', '0027_vtc_initial_state_and_vigilance_history_hardening.sql']
           assert [p.name for p in files[-4:]] == expected
           conn = sqlite3.connect(':memory:')
           conn.execute('PRAGMA foreign_keys=ON')
