@@ -95,6 +95,13 @@ WHEN NEW.proposed_by_user_id IS NULL
       AND m.status='ACTIVE' AND m.role IN ('OWNER','ADMIN','MANAGER')
  )
  OR NOT EXISTS (
+   SELECT 1 FROM home_service_requests r JOIN home_service_quotes q
+     ON q.organization_id=r.organization_id AND q.request_id=r.id
+    WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+      AND r.status='ACCEPTED' AND r.safety_review_status='CLEARED'
+      AND q.id=NEW.quote_id AND q.status='ACCEPTED'
+ )
+ OR NOT EXISTS (
    SELECT 1 FROM home_service_availability_slots s
     WHERE s.organization_id=NEW.organization_id AND s.id=NEW.availability_slot_id
       AND s.provider_user_id=NEW.provider_user_id AND s.status='OPEN'
