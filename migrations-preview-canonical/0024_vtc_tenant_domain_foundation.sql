@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS vtc_vehicles (
     CHECK (status IN ('PENDING','APPROVED','REJECTED','SUSPENDED','RETIRED')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, driver_profile_id)
     REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
   UNIQUE (organization_id, registration_lookup_hash),
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS vtc_driver_documents (
   reviewed_by_user_id TEXT,
   reviewed_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, driver_profile_id)
     REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, vehicle_id)
@@ -132,6 +134,7 @@ CREATE TABLE IF NOT EXISTS vtc_bookings (
   completed_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, quote_id) REFERENCES vtc_quotes(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (customer_user_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, customer_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
@@ -164,6 +167,7 @@ CREATE TABLE IF NOT EXISTS vtc_booking_events (
   event_type TEXT NOT NULL,
   safe_details_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, actor_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
@@ -181,6 +185,7 @@ CREATE TABLE IF NOT EXISTS vtc_payment_intents (
   amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
   UNIQUE (organization_id, id),
   UNIQUE (provider, provider_intent_reference)
@@ -198,6 +203,7 @@ CREATE TABLE IF NOT EXISTS vtc_incidents (
   description_ciphertext TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (opened_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, opened_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
@@ -212,6 +218,7 @@ CREATE TABLE IF NOT EXISTS vtc_reviews (
   rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
   comment_ciphertext TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE RESTRICT,
