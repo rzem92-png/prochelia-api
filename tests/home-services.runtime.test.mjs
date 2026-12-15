@@ -118,6 +118,96 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`).run();
 
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_availability_slots (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, provider_user_id TEXT NOT NULL,
+      service_code TEXT NOT NULL DEFAULT '*', starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN'
+        CHECK (status IN ('OPEN','HELD','BOOKED','CANCELLED')),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id,id), UNIQUE (organization_id,provider_user_id,idempotency_key),
+      FOREIGN KEY (organization_id) REFERENCES organizations(id),
+      FOREIGN KEY (organization_id,provider_user_id) REFERENCES organization_memberships(organization_id,user_id),
+      CHECK (ends_at > starts_at)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_assignments (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
+      quote_id TEXT, provider_user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PROPOSED'
+        CHECK (status IN ('PROPOSED','ACCEPTED','DECLINED','CANCELLED','REPLACED')),
+      proposed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, accepted_at TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, availability_slot_id TEXT,
+      proposed_by_user_id TEXT, responded_at TEXT, responded_by_user_id TEXT, idempotency_key TEXT,
+      UNIQUE (organization_id,id),
+      FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
+      FOREIGN KEY (organization_id,quote_id) REFERENCES home_service_quotes(organization_id,id),
+      FOREIGN KEY (organization_id,provider_user_id) REFERENCES organization_memberships(organization_id,user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS runtime_home_assignment_idempotency
+      ON home_service_assignments(organization_id,request_id,idempotency_key) WHERE idempotency_key IS NOT NULL`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS runtime_home_one_active_assignment
+      ON home_service_assignments(organization_id,request_id) WHERE status IN ('PROPOSED','ACCEPTED')`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS runtime_home_one_active_slot
+      ON home_service_assignments(organization_id,availability_slot_id)
+      WHERE availability_slot_id IS NOT NULL AND status IN ('PROPOSED','ACCEPTED')`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_slot_provider
+      BEFORE INSERT ON home_service_availability_slots
+      WHEN NOT EXISTS (SELECT 1 FROM organization_memberships m
+        WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.provider_user_id
+          AND m.status='ACTIVE' AND m.role='INTERVENANT')
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_AVAILABILITY_ACTIVE_PROVIDER_REQUIRED'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_slot_no_overlap
+      BEFORE INSERT ON home_service_availability_slots
+      WHEN EXISTS (SELECT 1 FROM home_service_availability_slots s
+        WHERE s.organization_id=NEW.organization_id AND s.provider_user_id=NEW.provider_user_id
+          AND s.status<>'CANCELLED' AND NEW.starts_at<s.ends_at AND NEW.ends_at>s.starts_at)
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_AVAILABILITY_OVERLAP'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_slot_transitions
+      BEFORE UPDATE OF status ON home_service_availability_slots
+      WHEN NOT ((OLD.status='OPEN' AND NEW.status IN ('HELD','CANCELLED')) OR
+        (OLD.status='HELD' AND NEW.status IN ('OPEN','BOOKED','CANCELLED')) OR
+        (OLD.status IN ('BOOKED','CANCELLED') AND NEW.status=OLD.status))
+      BEGIN SELECT RAISE(ABORT,'INVALID_HOME_SERVICE_AVAILABILITY_STATUS_TRANSITION'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_slot_no_delete
+      BEFORE DELETE ON home_service_availability_slots
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_AVAILABILITY_HISTORY_RETAINED'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_assignment_proposal_guard
+      BEFORE INSERT ON home_service_assignments
+      WHEN NEW.proposed_by_user_id IS NULL OR NEW.idempotency_key IS NULL
+        OR length(trim(NEW.idempotency_key))<8 OR NEW.availability_slot_id IS NULL
+        OR NOT EXISTS (SELECT 1 FROM organization_memberships m
+          WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.proposed_by_user_id
+            AND m.status='ACTIVE' AND m.role IN ('OWNER','ADMIN','MANAGER'))
+        OR NOT EXISTS (SELECT 1 FROM home_service_requests r JOIN home_service_quotes q
+          ON q.organization_id=r.organization_id AND q.request_id=r.id
+          WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+            AND r.status='ACCEPTED' AND r.safety_review_status='CLEARED'
+            AND q.id=NEW.quote_id AND q.status='ACCEPTED')
+        OR NOT EXISTS (SELECT 1 FROM home_service_availability_slots s
+          WHERE s.organization_id=NEW.organization_id AND s.id=NEW.availability_slot_id
+            AND s.provider_user_id=NEW.provider_user_id AND s.status='OPEN'
+            AND (s.service_code='*' OR s.service_code=(SELECT service_code FROM home_service_requests
+              WHERE organization_id=NEW.organization_id AND id=NEW.request_id)))
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_ASSIGNMENT_PROPOSAL_INVALID'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_assignment_hold_slot
+      AFTER INSERT ON home_service_assignments
+      BEGIN UPDATE home_service_availability_slots SET status='HELD',updated_at=CURRENT_TIMESTAMP
+        WHERE organization_id=NEW.organization_id AND id=NEW.availability_slot_id AND status='OPEN'; END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_assignment_response
+      BEFORE UPDATE OF status ON home_service_assignments
+      WHEN NEW.status IN ('ACCEPTED','DECLINED') AND OLD.status='PROPOSED'
+        AND (NEW.responded_at IS NULL OR NEW.responded_by_user_id IS NULL
+          OR NEW.responded_by_user_id<>NEW.provider_user_id)
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_PROVIDER_RESPONSE_REQUIRED'); END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_assignment_slot_accept
+      AFTER UPDATE OF status ON home_service_assignments
+      WHEN NEW.status='ACCEPTED' AND OLD.status='PROPOSED'
+      BEGIN UPDATE home_service_availability_slots SET status='BOOKED',updated_at=CURRENT_TIMESTAMP
+        WHERE organization_id=NEW.organization_id AND id=NEW.availability_slot_id AND status='HELD'; END`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_assignment_slot_release
+      AFTER UPDATE OF status ON home_service_assignments
+      WHEN NEW.status IN ('DECLINED','CANCELLED','REPLACED') AND OLD.status='PROPOSED'
+      BEGIN UPDATE home_service_availability_slots SET status='OPEN',updated_at=CURRENT_TIMESTAMP
+        WHERE organization_id=NEW.organization_id AND id=NEW.availability_slot_id AND status='HELD'; END`).run();
+
     managerToken = await seedUser({ id: "hs-runtime-manager", role: "gerante", organizationId: "hs-runtime-org-a", organizationRole: "OWNER" });
     clientToken = await seedUser({ id: "hs-runtime-client", role: "client", organizationId: "hs-runtime-org-a", organizationRole: "CLIENT" });
     otherTenantClientToken = await seedUser({ id: "hs-runtime-client-b", role: "client", organizationId: "hs-runtime-org-b", organizationRole: "OWNER" });
