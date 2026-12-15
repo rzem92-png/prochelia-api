@@ -195,8 +195,8 @@ db.execute(
 )
 db.execute(
     """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
-       VALUES('hs-assignment-blocked','hs-org-a','hs-request-b','hs-provider-a',
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-b','hs-quote-b','hs-provider-a',
               'hs-slot-blocked','hs-owner-a','blocked-proposal-001')"""
 )
 try:
