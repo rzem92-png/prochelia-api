@@ -260,9 +260,11 @@ async function createQuote(request, env, auth, tenant, requestId) {
   const parsed = await readBody(request);
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
-  if (!hasOnlyKeys(body, new Set(["total_amount_minor", "provider_amount_minor", "platform_fee_minor", "valid_until"]))) {
+  if (!hasOnlyKeys(body, new Set(["total_amount_minor", "provider_amount_minor", "platform_fee_minor", "valid_until", "idempotency_key"]))) {
     return reply({ ok: false, error: "UNKNOWN_FIELDS" }, 400);
   }
+  const idempotencyKey = clean(request.headers.get("idempotency-key") || body.idempotency_key, 200);
+  if (!idempotencyKey || idempotencyKey.length < 8) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
   const total = body.total_amount_minor, provider = body.provider_amount_minor, fee = body.platform_fee_minor;
   if (![total, provider, fee].every(Number.isSafeInteger) || total < 0 || provider < 0 || fee < 0 || total !== provider + fee) {
     return reply({ ok: false, error: "QUOTE_AMOUNTS_INVALID" }, 400);
@@ -276,6 +278,18 @@ async function createQuote(request, env, auth, tenant, requestId) {
     if (target.status !== "QUALIFYING" || target.safety_review_status !== "CLEARED") {
       return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_QUOTE" }, 409);
     }
+    const prior = await env.DB.prepare(
+      `SELECT id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,valid_until,status
+         FROM home_service_quotes WHERE organization_id=? AND request_id=? AND idempotency_key=? LIMIT 1`
+    ).bind(tenant.id, requestId, idempotencyKey).first();
+    if (prior) {
+      const same = prior.total_amount_minor === total && prior.provider_amount_minor === provider &&
+        prior.platform_fee_minor === fee && (prior.valid_until || null) === (body.valid_until || null);
+      return same ? reply({ ok: true, quote: { id: prior.id, request_id: requestId, version: prior.version,
+        currency: "EUR", total_amount_minor: total, provider_amount_minor: provider,
+        platform_fee_minor: fee, status: prior.status }, idempotent_replay: true }) :
+        reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
+    }
     const versionRow = await env.DB.prepare(
       "SELECT COALESCE(MAX(version),0) AS version FROM home_service_quotes WHERE organization_id=? AND request_id=?"
     ).bind(tenant.id, requestId).first();
@@ -285,9 +299,9 @@ async function createQuote(request, env, auth, tenant, requestId) {
       env.DB.prepare(
         `INSERT INTO home_service_quotes
           (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,
-           status,valid_until,reviewed_by_user_id)
-         VALUES (?,?,?,?,?,?,?,'DRAFT',?,?)`
-      ).bind(id, tenant.id, requestId, version, total, provider, fee, body.valid_until || null, auth.user.id),
+           status,valid_until,idempotency_key,reviewed_by_user_id)
+         VALUES (?,?,?,?,?,?,?,'DRAFT',?,?,?)`
+      ).bind(id, tenant.id, requestId, version, total, provider, fee, body.valid_until || null, idempotencyKey, auth.user.id),
       eventStatement(env, {
         organizationId: tenant.id, requestId, actorUserId: auth.user.id,
         eventType: "QUOTE_DRAFTED", metadata: { quote_id: id, version, total_amount_minor: total }
