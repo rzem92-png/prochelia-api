@@ -138,9 +138,16 @@ for check_type, scope in [
         (f"hs-check-{check_type.lower()}", "hs-org-a", "hs-provider-a", check_type, scope),
     )
 db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+       VALUES('hs-slot-legacy','hs-org-a','hs-provider-a','CLEANING',
+              '2099-02-02T09:00:00Z','2099-02-02T11:00:00Z')"""
+)
+db.execute(
     """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,quote_id,provider_user_id)
-       VALUES('hs-assignment-a','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-a','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a',
+              'hs-slot-legacy','hs-owner-a','legacy-proposal-001')"""
 )
 db.execute(
     "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-a'"
@@ -165,9 +172,16 @@ db.execute(
               '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
 )
 db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+       VALUES('hs-slot-blocked','hs-org-a','hs-provider-a','CLEANING',
+              '2099-02-03T09:00:00Z','2099-02-03T11:00:00Z')"""
+)
+db.execute(
     """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,provider_user_id)
-       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a')"""
+       (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a',
+              'hs-slot-blocked','hs-owner-a','blocked-proposal-001')"""
 )
 try:
     db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
