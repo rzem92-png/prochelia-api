@@ -233,6 +233,25 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     expect(availability.status).toBe(201);
     const slotId = (await availability.json()).slot.id;
 
+    const proposalPreflight = await env.DB.prepare(
+      `SELECT r.status AS request_status,r.safety_review_status,q.status AS quote_status,
+              s.status AS slot_status,s.provider_user_id AS slot_provider,s.service_code AS slot_service,
+              owner.role AS manager_role,owner.status AS manager_membership_status,
+              provider.role AS provider_role,provider.status AS provider_membership_status
+         FROM home_service_requests r
+         JOIN home_service_quotes q ON q.organization_id=r.organization_id AND q.request_id=r.id AND q.id=?
+         JOIN home_service_availability_slots s ON s.organization_id=r.organization_id AND s.id=?
+         JOIN organization_memberships owner ON owner.organization_id=r.organization_id AND owner.user_id=?
+         JOIN organization_memberships provider ON provider.organization_id=r.organization_id AND provider.user_id=?
+        WHERE r.organization_id=? AND r.id=?`
+    ).bind(quoteId, slotId, "hs-runtime-manager", "hs-runtime-provider", "hs-runtime-org-a", requestRow.id).first();
+    expect(proposalPreflight).toEqual({
+      request_status: "ACCEPTED", safety_review_status: "CLEARED", quote_status: "ACCEPTED",
+      slot_status: "OPEN", slot_provider: "hs-runtime-provider", slot_service: "CLEANING",
+      manager_role: "OWNER", manager_membership_status: "ACTIVE",
+      provider_role: "INTERVENANT", provider_membership_status: "ACTIVE"
+    });
+
     const proposal = await callApi({
       token: managerToken, organizationId: "hs-runtime-org-a",
       path: `/api/home-services/requests/${requestRow.id}/assignments`, method: "POST",
