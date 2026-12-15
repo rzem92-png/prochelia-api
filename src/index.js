@@ -3683,7 +3683,7 @@ handle = async function(request,env){
       '/api/payments', '/api/wallet', '/api/payouts',
       '/api/nexus-supra', '/api/ops', '/api/pricing', '/api/quotes',
       '/api/jobs', '/api/creator', '/api/events', '/api/live', '/api/gifts',
-      '/api/transactions'
+      '/api/transactions', '/api/vtc'
     ];
     const tenantBusinessRoute = tenantBusinessRoots.some(root =>
       preflightPath === root || preflightPath.startsWith(root + '/')
