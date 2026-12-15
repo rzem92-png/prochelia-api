@@ -1,0 +1,188 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { env, exports } from "cloudflare:workers";
+
+const worker = exports.default;
+const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
+
+function base64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+}
+
+async function hashToken(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return base64url(new Uint8Array(digest));
+}
+
+async function seedUser({ id, role, organizationId, organizationRole }) {
+  const token = `home-services-${id}-session-token`;
+  await env.DB.prepare(
+    "INSERT INTO users (id,role,email,first_name,last_name,password_hash,status) VALUES (?,?,?,?,?,'unused-test-hash','active')"
+  ).bind(id, role, `${id}@example.invalid`, "Home", "Services").run();
+  await env.DB.prepare(
+    "INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,datetime('now','+1 day'))"
+  ).bind(`home-session-${id}`, id, await hashToken(token)).run();
+  if (organizationRole === "OWNER") {
+    await env.DB.prepare(
+      "INSERT INTO organizations (id,slug,name,country_code,status,created_by_user_id,creation_key) VALUES (?,?,?,'FR','ACTIVE',?,?)"
+    ).bind(organizationId, organizationId, organizationId, id, `create-${id}`).run();
+  }
+  await env.DB.prepare(
+    "INSERT INTO organization_memberships (id,organization_id,user_id,role,status) VALUES (?,?,?,?,'ACTIVE')"
+  ).bind(`home-membership-${id}`, organizationId, id, organizationRole).run();
+  return token;
+}
+
+async function callApi({ token, organizationId, path, method = "GET", body }) {
+  const headers = {
+    cookie: `prochelia_session=${token}`,
+    origin: ORIGIN,
+    "x-belybuz-organization-id": organizationId
+  };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return worker.fetch(new Request(`https://belybuz.test${path}`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+  }), env, { waitUntil() {} });
+}
+
+describe("HOME_SERVICES request and quote journey in the authenticated Workers runtime", () => {
+  let managerToken;
+  let clientToken;
+  let otherTenantClientToken;
+
+  beforeAll(async () => {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+      first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone TEXT,
+      password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      country_code TEXT NOT NULL DEFAULT 'FR', status TEXT NOT NULL DEFAULT 'ACTIVE',
+      created_by_user_id TEXT NOT NULL, creation_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (created_by_user_id) REFERENCES users(id), UNIQUE(created_by_user_id,creation_key)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS organization_memberships (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (organization_id) REFERENCES organizations(id), FOREIGN KEY (user_id) REFERENCES users(id),
+      UNIQUE (organization_id,user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_requests (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, client_user_id TEXT NOT NULL,
+      service_code TEXT NOT NULL, details_object_key TEXT, address_object_key TEXT,
+      requested_start_at TEXT, requested_end_at TEXT, urgency TEXT NOT NULL DEFAULT 'NORMAL',
+      safety_review_status TEXT NOT NULL DEFAULT 'PENDING', safety_reviewed_by_user_id TEXT,
+      status TEXT NOT NULL DEFAULT 'SUBMITTED', idempotency_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id,id), UNIQUE (organization_id,client_user_id,idempotency_key),
+      FOREIGN KEY (organization_id) REFERENCES organizations(id),
+      FOREIGN KEY (organization_id,client_user_id) REFERENCES organization_memberships(organization_id,user_id),
+      FOREIGN KEY (organization_id,safety_reviewed_by_user_id) REFERENCES organization_memberships(organization_id,user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_quotes (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
+      version INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR', total_amount_minor INTEGER NOT NULL,
+      provider_amount_minor INTEGER NOT NULL, platform_fee_minor INTEGER NOT NULL,
+      pricing_basis_object_key TEXT, status TEXT NOT NULL DEFAULT 'DRAFT', valid_until TEXT,
+      reviewed_by_user_id TEXT, accepted_by_user_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id,id), UNIQUE (organization_id,request_id,version),
+      FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
+      FOREIGN KEY (organization_id,reviewed_by_user_id) REFERENCES organization_memberships(organization_id,user_id),
+      FOREIGN KEY (organization_id,accepted_by_user_id) REFERENCES organization_memberships(organization_id,user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_events (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
+      actor_user_id TEXT, event_type TEXT NOT NULL, evidence_hash TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
+      FOREIGN KEY (organization_id,actor_user_id) REFERENCES organization_memberships(organization_id,user_id)
+    )`).run();
+
+    managerToken = await seedUser({ id: "hs-runtime-manager", role: "gerante", organizationId: "hs-runtime-org-a", organizationRole: "OWNER" });
+    clientToken = await seedUser({ id: "hs-runtime-client", role: "client", organizationId: "hs-runtime-org-a", organizationRole: "CLIENT" });
+    otherTenantClientToken = await seedUser({ id: "hs-runtime-client-b", role: "client", organizationId: "hs-runtime-org-b", organizationRole: "OWNER" });
+  });
+
+  it("creates an idempotent tenant-bound request and blocks a different tenant", async () => {
+    const body = { service_code: "CLEANING", urgency: "NORMAL", idempotency_key: "runtime-home-request-001" };
+    const created = await callApi({ token: clientToken, organizationId: "hs-runtime-org-a", path: "/api/home-services/requests", method: "POST", body });
+    expect(created.status).toBe(201);
+    const createdBody = await created.json();
+    expect(createdBody.request.organization_id).toBe("hs-runtime-org-a");
+    expect(createdBody.request.client_user_id).toBe("hs-runtime-client");
+    expect(createdBody.request.safety_review_status).toBe("PENDING");
+
+    const replay = await callApi({ token: clientToken, organizationId: "hs-runtime-org-a", path: "/api/home-services/requests", method: "POST", body });
+    expect(replay.status).toBe(200);
+    expect((await replay.json()).idempotent_replay).toBe(true);
+
+    const crossTenant = await callApi({ token: otherTenantClientToken, organizationId: "hs-runtime-org-a", path: "/api/home-services/requests", method: "POST", body: { ...body, idempotency_key: "runtime-home-request-002" } });
+    expect(crossTenant.status).toBe(403);
+  });
+
+  it("runs human safety review, qualification, quote issue and client acceptance", async () => {
+    const requestRow = await env.DB.prepare(
+      "SELECT id FROM home_service_requests WHERE organization_id=? AND client_user_id=? AND idempotency_key=?"
+    ).bind("hs-runtime-org-a", "hs-runtime-client", "runtime-home-request-001").first();
+    expect(requestRow?.id).toBeTruthy();
+
+    const deniedReview = await callApi({
+      token: clientToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/safety-review`, method: "POST",
+      body: { decision: "CLEARED" }
+    });
+    expect(deniedReview.status).toBe(403);
+
+    const review = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/safety-review`, method: "POST",
+      body: { decision: "CLEARED" }
+    });
+    expect(review.status).toBe(200);
+
+    const qualify = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/qualify`, method: "POST"
+    });
+    expect(qualify.status).toBe(200);
+
+    const draft = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/quotes`, method: "POST",
+      body: { total_amount_minor: 12000, provider_amount_minor: 9600, platform_fee_minor: 2400 }
+    });
+    expect(draft.status).toBe(201);
+    const quoteId = (await draft.json()).quote.id;
+
+    const issue = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/quotes/${quoteId}/issue`, method: "POST"
+    });
+    expect(issue.status).toBe(200);
+
+    const accept = await callApi({
+      token: clientToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/quotes/${quoteId}/accept`, method: "POST", body: {}
+    });
+    expect(accept.status).toBe(200);
+
+    const final = await env.DB.prepare(
+      `SELECT r.status AS request_status,q.status AS quote_status,q.accepted_by_user_id
+         FROM home_service_requests r JOIN home_service_quotes q
+           ON q.organization_id=r.organization_id AND q.request_id=r.id
+        WHERE r.organization_id=? AND r.id=?`
+    ).bind("hs-runtime-org-a", requestRow.id).first();
+    expect(final.request_status).toBe("ACCEPTED");
+    expect(final.quote_status).toBe("ACCEPTED");
+    expect(final.accepted_by_user_id).toBe("hs-runtime-client");
+  });
+});
