@@ -95,7 +95,7 @@ WHEN NEW.status='ACCEPTED' AND (
     SELECT 1 FROM home_service_requests r
      WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
        AND r.client_user_id=NEW.accepted_by_user_id
-       AND r.status='QUOTED'
+       AND r.status='QUOTED' AND r.safety_review_status='CLEARED'
   )
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_QUOTE_REQUIRES_REQUEST_CLIENT_ACCEPTANCE'); END;
