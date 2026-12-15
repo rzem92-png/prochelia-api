@@ -35,6 +35,19 @@ CREATE INDEX IF NOT EXISTS idx_home_service_requests_tenant_status
 CREATE INDEX IF NOT EXISTS idx_home_service_requests_client
   ON home_service_requests(organization_id, client_user_id, created_at);
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_request_status_transitions
+BEFORE UPDATE OF status ON home_service_requests
+WHEN NOT (
+  (OLD.status='SUBMITTED' AND NEW.status IN ('QUALIFYING','CANCELLED')) OR
+  (OLD.status='QUALIFYING' AND NEW.status IN ('QUOTED','CANCELLED')) OR
+  (OLD.status='QUOTED' AND NEW.status IN ('ACCEPTED','CANCELLED')) OR
+  (OLD.status='ACCEPTED' AND NEW.status IN ('SCHEDULED','CANCELLED','DISPUTED')) OR
+  (OLD.status='SCHEDULED' AND NEW.status IN ('IN_PROGRESS','CANCELLED','DISPUTED')) OR
+  (OLD.status='IN_PROGRESS' AND NEW.status IN ('COMPLETED','DISPUTED')) OR
+  (OLD.status='COMPLETED' AND NEW.status='DISPUTED')
+)
+BEGIN SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_REQUEST_STATUS_TRANSITION'); END;
+
 CREATE TABLE IF NOT EXISTS home_service_quotes (
   id TEXT PRIMARY KEY NOT NULL,
   organization_id TEXT NOT NULL,
@@ -49,6 +62,7 @@ CREATE TABLE IF NOT EXISTS home_service_quotes (
     CHECK (status IN ('DRAFT','ISSUED','ACCEPTED','DECLINED','EXPIRED','CANCELLED')),
   valid_until TEXT,
   reviewed_by_user_id TEXT,
+  accepted_by_user_id TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (organization_id, id),
   UNIQUE (organization_id, request_id, version),
@@ -56,11 +70,40 @@ CREATE TABLE IF NOT EXISTS home_service_quotes (
     REFERENCES home_service_requests(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, reviewed_by_user_id)
     REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
-  CHECK (total_amount_minor = provider_amount_minor + platform_fee_minor)
+  FOREIGN KEY (organization_id, accepted_by_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  CHECK (total_amount_minor = provider_amount_minor + platform_fee_minor),
+  CHECK (status <> 'ACCEPTED' OR accepted_by_user_id IS NOT NULL)
 );
 
 CREATE INDEX IF NOT EXISTS idx_home_service_quotes_request
   ON home_service_quotes(organization_id, request_id, version DESC);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_quote_initial_state
+BEFORE INSERT ON home_service_quotes
+WHEN NEW.status <> 'DRAFT'
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_QUOTE_MUST_START_DRAFT'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_quote_acceptance
+BEFORE UPDATE OF status ON home_service_quotes
+WHEN NEW.status='ACCEPTED' AND (
+  OLD.status <> 'ISSUED'
+  OR NOT EXISTS (
+    SELECT 1 FROM home_service_requests r
+     WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+       AND r.client_user_id=NEW.accepted_by_user_id
+       AND r.status='QUOTED'
+  )
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_QUOTE_REQUIRES_REQUEST_CLIENT_ACCEPTANCE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_quote_status_transitions
+BEFORE UPDATE OF status ON home_service_quotes
+WHEN NOT (
+  (OLD.status='DRAFT' AND NEW.status IN ('ISSUED','CANCELLED')) OR
+  (OLD.status='ISSUED' AND NEW.status IN ('ACCEPTED','DECLINED','EXPIRED','CANCELLED'))
+)
+BEGIN SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_QUOTE_STATUS_TRANSITION'); END;
 
 CREATE TABLE IF NOT EXISTS home_service_provider_checks (
   id TEXT PRIMARY KEY NOT NULL,
@@ -131,6 +174,14 @@ CREATE TABLE IF NOT EXISTS home_service_assignments (
 CREATE INDEX IF NOT EXISTS idx_home_service_assignments_request
   ON home_service_assignments(organization_id, request_id, status);
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_assignment_status_transitions
+BEFORE UPDATE OF status ON home_service_assignments
+WHEN NOT (
+  (OLD.status='PROPOSED' AND NEW.status IN ('ACCEPTED','DECLINED','CANCELLED')) OR
+  (OLD.status='ACCEPTED' AND NEW.status IN ('CANCELLED','REPLACED'))
+)
+BEGIN SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_ASSIGNMENT_STATUS_TRANSITION'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_assignment_initial_state
 BEFORE INSERT ON home_service_assignments
 WHEN NEW.status <> 'PROPOSED'
@@ -152,7 +203,17 @@ WHEN NEW.status='ACCEPTED' AND OLD.status<>'ACCEPTED'
  AND NOT EXISTS (
    SELECT 1 FROM home_service_requests r
     WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
-      AND r.safety_review_status='CLEARED'
+      AND r.status='ACCEPTED' AND r.safety_review_status='CLEARED'
+      AND EXISTS (
+        SELECT 1 FROM home_service_quotes q
+         WHERE q.organization_id=NEW.organization_id AND q.id=NEW.quote_id
+           AND q.request_id=NEW.request_id AND q.status='ACCEPTED'
+      )
+      AND EXISTS (
+        SELECT 1 FROM organization_memberships m
+         WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.provider_user_id
+           AND m.status='ACTIVE' AND m.role='INTERVENANT'
+      )
       AND EXISTS (
         SELECT 1 FROM home_service_provider_checks c
          WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
