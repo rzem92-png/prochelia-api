@@ -235,6 +235,9 @@ test("home-services manager proposes only a verified provider into an open tenan
   const h = harness({ role: "MANAGER", userId: "manager-a",
     firstRows: (call) => {
       if (call.sql.includes("idempotency_key")) return null;
+      if (call.sql.includes("SELECT id, service_code, status, safety_review_status")) return {
+        id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED"
+      };
       if (call.sql.includes("FROM home_service_requests r")) return {
         id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED",
         requested_start_at: null, requested_end_at: null, accepted_quote_id: "quote-1", quote_status: "ACCEPTED"
