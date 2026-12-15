@@ -221,6 +221,19 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     expect(candidateBody.candidates[0].user_id).toBe("hs-runtime-provider");
     expect(candidateBody.matching_mode).toBe("TENANT_AND_VERIFIED_SCOPE_ONLY");
 
+    await env.DB.prepare(
+      `INSERT INTO home_service_provider_checks
+        (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+       VALUES ('check-skill-fail-later','hs-runtime-org-a','hs-runtime-provider','SKILL','CLEANING','FAIL',
+               datetime('now','+1 minute'),datetime('now','+30 days'),'hs-runtime-manager')`
+    ).run();
+    const revoked = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/candidates`
+    });
+    expect(revoked.status).toBe(200);
+    expect((await revoked.json()).total).toBe(0);
+
     const providerDenied = await callApi({
       token: providerToken, organizationId: "hs-runtime-org-a",
       path: `/api/home-services/requests/${requestRow.id}/candidates`
