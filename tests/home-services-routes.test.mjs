@@ -20,7 +20,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
           }
           return null;
         },
-        async all() { return { results: allRows }; },
+        async all() { return { results: typeof allRows === "function" ? allRows(call) : allRows }; },
         async run() { return { meta: { changes: 1 } }; }
       };
     },
@@ -45,7 +45,9 @@ function request(path, { method = "GET", body, headers = {} } = {}) {
 
 test("manager can list only future open slots of a currently eligible provider within the request window", async () => {
   const slot = { id: "slot-eligible", service_code: "CLEANING", starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", status: "OPEN" };
-  const h = harness({ role: "MANAGER", allRows: [slot], firstRows: (call) => {
+  const h = harness({ role: "MANAGER", allRows: (call) => call.sql.includes("FROM ranked_checks")
+    ? [{ user_id: "provider-a" }]
+    : call.sql.includes("FROM home_service_availability_slots") ? [slot] : [], firstRows: (call) => {
     if (call.sql.includes("SELECT id, service_code, status, safety_review_status")) return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
     if (call.sql.includes("SELECT requested_start_at,requested_end_at,service_code")) return { requested_start_at: "2027-01-10T08:00:00Z", requested_end_at: "2027-01-10T12:00:00Z", service_code: "CLEANING" };
     return null;
