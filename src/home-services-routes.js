@@ -151,6 +151,54 @@ async function listRequests(request, env, auth, tenant) {
   }
 }
 
+async function listEligibleProviders(env, tenant, requestId) {
+  try {
+    const target = await env.DB.prepare(
+      `SELECT id, service_code, status, safety_review_status
+         FROM home_service_requests WHERE organization_id=? AND id=? LIMIT 1`
+    ).bind(tenant.id, requestId).first();
+    if (!target) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
+    if (target.status !== "ACCEPTED" || target.safety_review_status !== "CLEARED") {
+      return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_PROVIDER_MATCHING" }, 409);
+    }
+    const result = await env.DB.prepare(
+      `WITH ranked_checks AS (
+         SELECT c.organization_id,c.provider_user_id,c.check_type,c.scope_code,c.outcome,
+                c.checked_at,c.expires_at,c.created_at,c.id,
+                ROW_NUMBER() OVER (
+                  PARTITION BY c.organization_id,c.provider_user_id,c.check_type,c.scope_code
+                  ORDER BY COALESCE(c.checked_at,c.created_at) DESC,c.created_at DESC,c.id DESC
+                ) AS rn
+           FROM home_service_provider_checks c WHERE c.organization_id=?
+       )
+       SELECT m.user_id,u.first_name,u.last_name
+         FROM organization_memberships m JOIN users u ON u.id=m.user_id
+        WHERE m.organization_id=? AND m.status='ACTIVE' AND m.role='INTERVENANT'
+          AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
+            AND c.provider_user_id=m.user_id AND c.check_type='SKILL' AND c.scope_code=? AND c.rn=1
+            AND c.outcome='PASS' AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+          AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
+            AND c.provider_user_id=m.user_id AND c.check_type='INSURANCE' AND c.scope_code='*' AND c.rn=1
+            AND c.outcome='PASS' AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+          AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
+            AND c.provider_user_id=m.user_id AND c.check_type='IDENTITY' AND c.scope_code='*' AND c.rn=1
+            AND c.outcome='PASS' AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+          AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
+            AND c.provider_user_id=m.user_id AND c.check_type='RIGHT_TO_WORK' AND c.scope_code='*' AND c.rn=1
+            AND c.outcome IN ('PASS','NOT_APPLICABLE') AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+        ORDER BY u.last_name COLLATE NOCASE,u.first_name COLLATE NOCASE,m.user_id LIMIT 50`
+    ).bind(tenant.id, tenant.id, target.service_code).all();
+    return reply({
+      ok: true, request_id: requestId, service_code: target.service_code,
+      matching_mode: "TENANT_AND_VERIFIED_SCOPE_ONLY",
+      candidates: result?.results || [], total: result?.results?.length || 0,
+      note: "Read-only preview: no assignment or provider notification is created."
+    });
+  } catch {
+    return reply({ ok: false, error: "HOME_SERVICE_PROVIDER_MATCHING_FAILED" }, 503);
+  }
+}
+
 async function reviewSafety(request, env, auth, tenant, requestId) {
   const parsed = await readBody(request);
   if (!parsed.ok) return parsed.response;
@@ -311,6 +359,12 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   if (path === "/api/home-services/requests" && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, CLIENT_ROLES);
     return context.ok ? createRequest(request, env, context.auth, context.tenant) : context.response;
+  }
+
+  const candidatesMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/candidates$/);
+  if (candidatesMatch && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
+    return context.ok ? listEligibleProviders(env, context.tenant, decodeURIComponent(candidatesMatch[1])) : context.response;
   }
 
   const safetyMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/safety-review$/);
