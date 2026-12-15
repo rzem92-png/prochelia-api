@@ -1,0 +1,230 @@
+-- BELYBUZ VTC domain foundation v1.
+-- Tenant-owned records only. No legacy missions table is reused.
+-- All address/location/registration data must be envelope-encrypted by the API before
+-- persistence; this migration intentionally stores ciphertext columns only.
+-- Payment provider references only: never store PAN, CVC, or bank credentials here.
+-- Additive, replay-safe migration. Preview only until separately approved.
+
+CREATE TABLE IF NOT EXISTS vtc_driver_profiles (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  onboarding_status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (onboarding_status IN ('PENDING','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED')),
+  driver_category TEXT NOT NULL DEFAULT 'VTC'
+    CHECK (driver_category IN ('VTC','TAXI','MOTO','OTHER')),
+  professional_license_number_ciphertext TEXT,
+  professional_license_country TEXT NOT NULL DEFAULT 'FR',
+  professional_license_expires_at TEXT,
+  identity_verified_at TEXT,
+  approved_at TEXT,
+  approved_by_user_id TEXT,
+  rejection_reason_code TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (approved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, user_id),
+  UNIQUE (organization_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_vehicles (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  driver_profile_id TEXT NOT NULL,
+  registration_number_ciphertext TEXT NOT NULL,
+  registration_lookup_hash TEXT NOT NULL,
+  make TEXT NOT NULL CHECK (length(trim(make)) BETWEEN 1 AND 80),
+  model TEXT NOT NULL CHECK (length(trim(model)) BETWEEN 1 AND 80),
+  vehicle_category TEXT NOT NULL DEFAULT 'STANDARD'
+    CHECK (vehicle_category IN ('STANDARD','COMFORT','VAN','WHEELCHAIR_ACCESSIBLE','ELECTRIC')),
+  passenger_capacity INTEGER NOT NULL CHECK (passenger_capacity BETWEEN 1 AND 8),
+  insurance_expires_at TEXT NOT NULL,
+  inspection_expires_at TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING','APPROVED','REJECTED','SUSPENDED','RETIRED')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, driver_profile_id)
+    REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, registration_lookup_hash),
+  UNIQUE (organization_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_driver_documents (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  driver_profile_id TEXT NOT NULL,
+  vehicle_id TEXT,
+  document_type TEXT NOT NULL
+    CHECK (document_type IN ('IDENTITY','DRIVER_LICENSE','PROFESSIONAL_CARD','INSURANCE','VEHICLE_REGISTRATION','TECHNICAL_INSPECTION','OTHER')),
+  private_object_key TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING','VERIFIED','REJECTED','EXPIRED')),
+  expires_at TEXT,
+  reviewed_by_user_id TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, driver_profile_id)
+    REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, vehicle_id)
+    REFERENCES vtc_vehicles(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_service_zones (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  zone_name TEXT NOT NULL,
+  country_code TEXT NOT NULL DEFAULT 'FR' CHECK (country_code GLOB '[A-Z][A-Z]'),
+  postal_codes_json TEXT NOT NULL DEFAULT '[]',
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_quotes (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  customer_user_id TEXT NOT NULL,
+  pickup_location_ciphertext TEXT NOT NULL,
+  dropoff_location_ciphertext TEXT NOT NULL,
+  pickup_label_ciphertext TEXT,
+  dropoff_label_ciphertext TEXT,
+  route_distance_meters INTEGER NOT NULL CHECK (route_distance_meters > 0),
+  estimated_duration_seconds INTEGER NOT NULL CHECK (estimated_duration_seconds > 0),
+  currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency = 'EUR'),
+  estimated_fare_minor INTEGER NOT NULL CHECK (estimated_fare_minor >= 0),
+  pricing_version TEXT NOT NULL,
+  quote_status TEXT NOT NULL DEFAULT 'OFFERED'
+    CHECK (quote_status IN ('OFFERED','ACCEPTED','EXPIRED','WITHDRAWN')),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (customer_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_bookings (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  quote_id TEXT NOT NULL,
+  customer_user_id TEXT NOT NULL,
+  driver_profile_id TEXT,
+  vehicle_id TEXT,
+  booking_status TEXT NOT NULL DEFAULT 'REQUESTED'
+    CHECK (booking_status IN ('REQUESTED','ACCEPTED','DRIVER_ARRIVING','IN_PROGRESS','COMPLETED','CANCELLED','DISPUTED')),
+  currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency = 'EUR'),
+  agreed_fare_minor INTEGER NOT NULL CHECK (agreed_fare_minor >= 0),
+  cancellation_reason_code TEXT,
+  cancelled_by_user_id TEXT,
+  scheduled_pickup_at TEXT,
+  accepted_at TEXT,
+  started_at TEXT,
+  completed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, quote_id) REFERENCES vtc_quotes(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (customer_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, driver_profile_id) REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, vehicle_id) REFERENCES vtc_vehicles(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (cancelled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, id),
+  UNIQUE (organization_id, quote_id)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_booking_idempotency (
+  organization_id TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  booking_id TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (organization_id, actor_user_id, idempotency_key),
+  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS vtc_booking_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  booking_id TEXT NOT NULL,
+  actor_user_id TEXT,
+  event_type TEXT NOT NULL,
+  safe_details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS vtc_payment_intents (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  booking_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN ('STRIPE')),
+  provider_intent_reference TEXT,
+  payment_status TEXT NOT NULL DEFAULT 'CREATED'
+    CHECK (payment_status IN ('CREATED','REQUIRES_ACTION','AUTHORIZED','CAPTURED','FAILED','CANCELLED','REFUND_PENDING','REFUNDED')),
+  currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency = 'EUR'),
+  amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, id),
+  UNIQUE (provider, provider_intent_reference)
+);
+
+CREATE TABLE IF NOT EXISTS vtc_incidents (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  booking_id TEXT NOT NULL,
+  opened_by_user_id TEXT NOT NULL,
+  incident_type TEXT NOT NULL
+    CHECK (incident_type IN ('SAFETY','SERVICE_QUALITY','PAYMENT','CANCELLATION','LOST_PROPERTY','OTHER')),
+  severity TEXT NOT NULL DEFAULT 'NORMAL' CHECK (severity IN ('LOW','NORMAL','HIGH','CRITICAL')),
+  incident_status TEXT NOT NULL DEFAULT 'OPEN' CHECK (incident_status IN ('OPEN','UNDER_REVIEW','RESOLVED','CLOSED')),
+  description_ciphertext TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (opened_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS vtc_reviews (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  booking_id TEXT NOT NULL,
+  author_user_id TEXT NOT NULL,
+  target_user_id TEXT NOT NULL,
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment_ciphertext TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  UNIQUE (organization_id, booking_id, author_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vtc_driver_org_status
+  ON vtc_driver_profiles(organization_id, onboarding_status, user_id);
+CREATE INDEX IF NOT EXISTS idx_vtc_vehicle_org_driver_status
+  ON vtc_vehicles(organization_id, driver_profile_id, status);
+CREATE INDEX IF NOT EXISTS idx_vtc_documents_org_driver_status
+  ON vtc_driver_documents(organization_id, driver_profile_id, status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_vtc_quotes_org_customer_expiry
+  ON vtc_quotes(organization_id, customer_user_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_vtc_bookings_org_status_created
+  ON vtc_bookings(organization_id, booking_status, created_at);
+CREATE INDEX IF NOT EXISTS idx_vtc_bookings_org_driver_status
+  ON vtc_bookings(organization_id, driver_profile_id, booking_status, scheduled_pickup_at);
+CREATE INDEX IF NOT EXISTS idx_vtc_booking_events_org_booking_date
+  ON vtc_booking_events(organization_id, booking_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_vtc_payment_org_booking_status
+  ON vtc_payment_intents(organization_id, booking_id, payment_status);
+CREATE INDEX IF NOT EXISTS idx_vtc_incidents_org_status
+  ON vtc_incidents(organization_id, incident_status, severity, created_at);
