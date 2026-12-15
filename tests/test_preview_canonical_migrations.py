@@ -30,6 +30,7 @@ EXPECTED = [
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
+    "0026_vtc_tenant_domain_foundation.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -338,3 +339,80 @@ for table in TENANT_SCOPED_TABLES:
     assert columns["tenant_id"][3] == 0, f"legacy Preview {table}.tenant_id must remain nullable"
 
 print("PASS: legacy Preview 0023 schema preserved; candidate 0023 is idempotent; 0024/0025 add nullable tenant scope without rebuilding existing organizations or memberships.")
+
+
+# VTC foundation compatibility against the existing Preview tenant contract.
+# This uses the legacy display_name/lowercase-status schema and the canonical
+# 0023-0025 migrations before applying the new 0026 VTC domain migration.
+legacy_preview_db.executescript((MIGRATIONS / "0026_vtc_tenant_domain_foundation.sql").read_text(encoding="utf-8"))
+
+vtc_required = {
+    "vtc_operator_compliance", "vtc_platform_compliance", "vtc_operator_vigilance_checks",
+    "vtc_driver_profiles", "vtc_vehicles", "vtc_driver_documents", "vtc_service_zones",
+    "vtc_quotes", "vtc_bookings", "vtc_booking_idempotency", "vtc_booking_events",
+    "vtc_payment_intents", "vtc_incidents", "vtc_reviews",
+}
+vtc_tables = {row[0] for row in legacy_preview_db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'vtc_%'"
+)}
+assert vtc_required <= vtc_tables, f"VTC migration missing tables: {sorted(vtc_required-vtc_tables)}"
+
+for table in sorted(vtc_tables - {"vtc_platform_compliance"}):
+    columns = {row[1] for row in legacy_preview_db.execute(f'PRAGMA table_info("{table}")')}
+    assert "organization_id" in columns, f"{table} missing organization_id"
+    foreign_keys = legacy_preview_db.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    assert any(row[2] == "organizations" for row in foreign_keys), f"{table} lacks organization FK"
+
+for table, forbidden in {
+    "vtc_quotes": {"pickup_address", "dropoff_address", "pickup_latitude", "pickup_longitude", "dropoff_latitude", "dropoff_longitude"},
+    "vtc_vehicles": {"registration_number"},
+    "vtc_incidents": {"description"},
+    "vtc_reviews": {"comment"},
+}.items():
+    columns = {row[1] for row in legacy_preview_db.execute(f'PRAGMA table_info("{table}")')}
+    assert not (columns & forbidden), f"{table} contains unencrypted sensitive fields: {sorted(columns & forbidden)}"
+
+# Add a second tenant and verify that cross-tenant VTC references are rejected.
+legacy_preview_db.execute(
+    "INSERT INTO users (id, role, email, first_name, last_name, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
+    ("legacy-manager-b", "gerante", "legacy-manager-b@example.invalid", "Test", "Manager B", "test-only-hash")
+)
+legacy_preview_db.execute(
+    "INSERT INTO organizations (id, display_name, created_by_user_id) VALUES (?, ?, ?)",
+    ("legacy-org-b", "Legacy Test Organization B", "legacy-manager-b")
+)
+legacy_preview_db.execute(
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')",
+    ("legacy-membership-b", "legacy-org-b", "legacy-manager-b")
+)
+legacy_preview_db.execute(
+    """INSERT INTO vtc_quotes
+       (id, organization_id, customer_user_id, pickup_location_ciphertext,
+        dropoff_location_ciphertext, route_distance_meters, estimated_duration_seconds,
+        estimated_fare_minor, pricing_version, expires_at)
+       VALUES ('vtc-quote-a', 'legacy-org', 'legacy-manager', 'cipher-pickup',
+               'cipher-dropoff', 1000, 300, 1200, 'test-v1', '2099-01-01T00:00:00Z')"""
+)
+try:
+    legacy_preview_db.execute(
+        """INSERT INTO vtc_bookings
+           (id, organization_id, quote_id, customer_user_id, agreed_fare_minor)
+           VALUES ('vtc-booking-cross', 'legacy-org-b', 'vtc-quote-a', 'legacy-manager-b', 1200)"""
+    )
+    raise AssertionError("Cross-tenant VTC quote reference unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+try:
+    legacy_preview_db.execute(
+        """INSERT INTO vtc_operator_vigilance_checks
+           (id, organization_id, check_type, outcome, reviewed_by_user_id)
+           VALUES ('vtc-reviewer-cross', 'legacy-org', 'RIGHT_TO_WORK', 'PASS', 'legacy-manager-b')"""
+    )
+    raise AssertionError("Cross-tenant VTC reviewer unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+assert not legacy_preview_db.execute("PRAGMA foreign_key_check").fetchall()
+assert legacy_preview_db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+print("PASS: VTC 0026 applies after canonical Preview 0023/0024/0025; legacy organization rows preserved; cross-tenant quote and reviewer references rejected.")
