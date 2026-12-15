@@ -20,7 +20,8 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
           }
           return null;
         },
-        async all() { return { results: allRows }; }
+        async all() { return { results: allRows }; },
+        async run() { return { meta: { changes: 1 } }; }
       };
     },
     async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); }
@@ -287,4 +288,31 @@ test("home-services assignment response is restricted to the assigned provider",
   assert.equal(accepted.status, 200);
   assert.match(assignedProvider.batches[0][0].sql, /responded_by_user_id/);
   assert.match(assignedProvider.batches[0][1].sql, /INSERT INTO home_service_events/);
+});
+
+
+test("provider can cancel only their own uncommitted availability slot", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "SELECT id,provider_user_id,status FROM home_service_availability_slots": {
+      id: "slot-1", provider_user_id: "provider-a", status: "OPEN"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/me/availability/slot-1/cancel", { method: "POST" }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.match(h.calls[1].sql, /status='CANCELLED'/);
+
+  const committed = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "SELECT id,provider_user_id,status FROM home_service_availability_slots": {
+      id: "slot-2", provider_user_id: "provider-a", status: "BOOKED"
+    }
+  }});
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/me/availability/slot-2/cancel", { method: "POST" }),
+    committed.env, committed.resolveSession, committed.resolveTenant
+  );
+  assert.equal(denied.status, 409);
+  assert.equal(committed.calls.length, 1);
 });
