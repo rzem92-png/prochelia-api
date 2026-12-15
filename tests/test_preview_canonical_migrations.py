@@ -171,6 +171,7 @@ db.execute(
        VALUES('hs-check-skill-fail','hs-org-a','hs-provider-a','SKILL','CLEANING','FAIL',
               '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
 )
+db.execute("UPDATE home_service_assignments SET status='REPLACED' WHERE id='hs-assignment-a'")
 db.execute(
     """INSERT INTO home_service_availability_slots
        (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
@@ -188,6 +189,7 @@ try:
     raise AssertionError("Assignment accepted despite newer failed skill check")
 except sqlite3.IntegrityError as exc:
     assert "HOME_SERVICE_PROVIDER_NOT_ELIGIBLE" in str(exc)
+db.execute("UPDATE home_service_assignments SET status='CANCELLED' WHERE id='hs-assignment-blocked'")
 
 # Check history is append-only.
 try:
@@ -238,9 +240,6 @@ db.execute(
 )
 print("PASS: home-services tenant scoping, provider eligibility, latest-check revocation, append-only evidence and recurring-plan schema.")
 
-# Release the earlier synthetic accepted assignment so the proposal workflow
-# can exercise the single-active-assignment invariant independently.
-db.execute("UPDATE home_service_assignments SET status='REPLACED' WHERE id='hs-assignment-a'")
 # The previous synthetic SKILL check intentionally failed in 2099; append a newer
 # verified record to exercise a valid provider response after re-verification.
 db.execute(
