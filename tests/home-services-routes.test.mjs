@@ -10,7 +10,9 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {} } = {}) 
       const call = { sql, values: [] };
       calls.push(call);
       return {
-        bind(...values) { call.values = values; return this; },
+        sql,
+        values: [],
+        bind(...values) { call.values = values; this.values = values; return this; },
         async first() {
           if (typeof firstRows === "function") return firstRows(call);
           for (const [needle, row] of Object.entries(firstRows)) {
