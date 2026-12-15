@@ -16,7 +16,6 @@ on:
       - "wrangler.nexus-preview.jsonc"
       - "wrangler.jsonc"
       - "vitest.nexus.config.mjs"
-      - ".github/workflows/deploy-nexus-supra-preview.yml"
   workflow_dispatch:
     inputs:
       confirmation:
