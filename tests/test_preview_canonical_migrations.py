@@ -80,10 +80,12 @@ for table, forbidden in {
 
 # Tenant-composite foreign keys prevent a booking from attaching a quote/driver/vehicle
 # belonging to another organization. A synthetic seed proves cross-tenant FK rejection.
-db.execute("INSERT INTO users(id,role,email,first_name,last_name,status) VALUES('u-vtc-a','client','vtc-a@example.test','A','Client','active')")
-db.execute("INSERT INTO users(id,role,email,first_name,last_name,status) VALUES('u-vtc-b','client','vtc-b@example.test','B','Client','active')")
+db.execute("INSERT INTO users(id,role,email,first_name,last_name,password_hash,status) VALUES('u-vtc-a','client','vtc-a@example.test','A','Client','test-hash-a','active')")
+db.execute("INSERT INTO users(id,role,email,first_name,last_name,password_hash,status) VALUES('u-vtc-b','client','vtc-b@example.test','B','Client','test-hash-b','active')")
 db.execute("INSERT INTO organizations(id,slug,name,created_by_user_id,creation_key) VALUES('org-vtc-a','vtc-a','VTC A','u-vtc-a','create-a')")
 db.execute("INSERT INTO organizations(id,slug,name,created_by_user_id,creation_key) VALUES('org-vtc-b','vtc-b','VTC B','u-vtc-b','create-b')")
+db.execute("INSERT INTO organization_memberships(id,organization_id,user_id,role,status) VALUES('m-vtc-a','org-vtc-a','u-vtc-a','CLIENT','ACTIVE')")
+db.execute("INSERT INTO organization_memberships(id,organization_id,user_id,role,status) VALUES('m-vtc-b','org-vtc-b','u-vtc-b','CLIENT','ACTIVE')")
 db.execute("INSERT INTO vtc_quotes(id,organization_id,customer_user_id,pickup_location_ciphertext,dropoff_location_ciphertext,route_distance_meters,estimated_duration_seconds,estimated_fare_minor,pricing_version,expires_at) VALUES('quote-a','org-vtc-a','u-vtc-a','enc-a','enc-b',1000,300,1200,'v1','2099-01-01T00:00:00Z')")
 try:
     db.execute("INSERT INTO vtc_bookings(id,organization_id,quote_id,customer_user_id,agreed_fare_minor) VALUES('booking-cross','org-vtc-b','quote-a','u-vtc-b',1200)")
