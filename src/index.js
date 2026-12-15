@@ -3674,14 +3674,26 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
-    // Until every business handler and table is tenant-scoped, organization-scoped
-    // requests must not reach legacy global queries. OPTIONS preflights are handled
-    // separately; the actual request is still subject to this gate.
+    // Fail closed for known tenant-owned business APIs even when the client
+    // omits the organization header. Header presence is never an authorization
+    // signal: it is client-controlled and cannot select a legacy unscoped mode.
+    // Until handlers and tables are tenant-scoped, these routes remain unavailable.
+    const tenantBusinessRoots = [
+      '/api/clients', '/api/intervenants', '/api/missions', '/api/finance',
+      '/api/payments', '/api/wallet', '/api/payouts',
+      '/api/nexus-supra', '/api/ops', '/api/pricing', '/api/quotes',
+      '/api/jobs', '/api/creator', '/api/events', '/api/live', '/api/gifts',
+      '/api/transactions'
+    ];
+    const tenantBusinessRoute = tenantBusinessRoots.some(root =>
+      preflightPath === root || preflightPath.startsWith(root + '/')
+    );
+    const tenantHeaderPresent = request.headers.has('x-belybuz-organization-id');
     if (
       preflightMethod !== 'OPTIONS' &&
-      request.headers.has('x-belybuz-organization-id') &&
       preflightPath !== '/api/tenant/context' &&
-      preflightPath !== '/api/organizations'
+      preflightPath !== '/api/organizations' &&
+      (tenantHeaderPresent || tenantBusinessRoute)
     ) {
       return json({
         ok:false,

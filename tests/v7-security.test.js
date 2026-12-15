@@ -263,3 +263,34 @@ test("NEXUS Preview workflow does not self-trigger on its own workflow-file edit
   const paths = workflow.split("  workflow_dispatch:")[0];
   assert.doesNotMatch(paths, /deploy-nexus-supra-preview/);
 });
+
+
+test("tenant-owned business routes fail closed when the organization header is omitted", async () => {
+  for (const path of [
+    "/api/clients", "/api/intervenants", "/api/missions", "/api/finance/summary",
+    "/api/payments/status", "/api/wallet", "/api/payouts",
+    "/api/nexus-supra/status", "/api/ops/case/execute", "/api/pricing",
+    "/api/quotes", "/api/jobs", "/api/creator", "/api/events",
+    "/api/live", "/api/gifts", "/api/transactions"
+  ]) {
+    let reads = 0;
+    const DB = { prepare() { reads += 1; throw new Error("D1 must not be touched"); } };
+    const response = await worker.fetch(new Request("https://example.test" + path), { DB });
+    assert.equal(response.status, 503, path);
+    assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE", path);
+    assert.equal(reads, 0, path);
+  }
+});
+
+test("tenant-owned business routes do not trust a client-supplied organization header", async () => {
+  for (const path of ["/api/clients", "/api/missions", "/api/finance/summary", "/api/nexus-supra/status"]) {
+    let reads = 0;
+    const DB = { prepare() { reads += 1; throw new Error("D1 must not be touched"); } };
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      headers: { "x-belybuz-organization-id": "forged-org" }
+    }), { DB });
+    assert.equal(response.status, 503, path);
+    assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE", path);
+    assert.equal(reads, 0, path);
+  }
+});
