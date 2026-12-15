@@ -3667,6 +3667,13 @@ handle = async function(request,env){
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     }
+    // Direct operational-case creation is temporarily disabled until server-side
+    // ownership, tenant scope, role/type policy and human-approval gates are proven.
+    // This must precede rate limiting and consolidated-schema checks so an unsafe
+    // request cannot trigger runtime DDL, inserts, outbox effects or AUTO_RESOLVE.
+    if (preflightPath === '/api/cases' && preflightMethod === 'POST') {
+      return json({ok:false,error:'CASE_SCOPE_NOT_READY',version:VERSION,write_enabled:false},503);
+    }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
