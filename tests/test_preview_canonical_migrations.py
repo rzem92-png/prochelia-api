@@ -52,6 +52,7 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships",
+    "vtc_operator_compliance", "vtc_platform_compliance", "vtc_operator_vigilance_checks",
     "vtc_driver_profiles", "vtc_vehicles", "vtc_driver_documents",
     "vtc_service_zones", "vtc_quotes", "vtc_bookings",
     "vtc_booking_idempotency", "vtc_booking_events", "vtc_payment_intents",
@@ -63,7 +64,7 @@ print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an emp
 
 # VTC records must all be organization-owned and must not introduce raw address,
 # location, vehicle registration, or incident/review text columns.
-for table in sorted(name for name in tables if name.startswith("vtc_")):
+for table in sorted(name for name in tables if name.startswith("vtc_") and name != "vtc_platform_compliance"):
     columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
     assert "organization_id" in columns, f"{table} is missing organization_id"
     foreign_keys = db.execute(f"PRAGMA foreign_key_list({table})").fetchall()
@@ -94,6 +95,8 @@ except sqlite3.IntegrityError:
     pass
 
 # Valid same-tenant driver, vehicle and booking fixtures for lifecycle-trigger tests.
+db.execute("INSERT INTO vtc_operator_compliance(id,organization_id,legal_entity_name,revtc_registration_ciphertext,revtc_registration_lookup_hash,revtc_status,revtc_verified_at,revtc_valid_until,professional_liability_policy_ref_ciphertext,professional_liability_expires_at) VALUES('operator-a','org-vtc-a','VTC A SAS','enc-revtc','revtc-hash-a','ACTIVE',CURRENT_TIMESTAMP,'2099-01-01','enc-policy','2099-01-01')")
+db.execute("INSERT INTO vtc_platform_compliance(id,platform_key,legal_entity_name,central_reservation_declaration_status,declaration_submitted_at,annual_renewal_due_at,professional_liability_policy_ref_ciphertext,professional_liability_expires_at) VALUES('platform-a','belybuz-fr','BELYBUZ','ACTIVE',CURRENT_TIMESTAMP,'2099-01-01','enc-platform-policy','2099-01-01')")
 db.execute("INSERT INTO vtc_driver_profiles(id,organization_id,user_id) VALUES('driver-a','org-vtc-a','u-vtc-a')")
 db.execute("INSERT INTO vtc_vehicles(id,organization_id,driver_profile_id,registration_number_ciphertext,registration_lookup_hash,make,model,passenger_capacity,insurance_expires_at,inspection_expires_at) VALUES('vehicle-a','org-vtc-a','driver-a','ciphertext','plate-hash-a','Renault','Espace',4,'2099-01-01','2099-01-01')")
 db.execute("INSERT INTO vtc_bookings(id,organization_id,quote_id,customer_user_id,driver_profile_id,vehicle_id,agreed_fare_minor) VALUES('booking-a','org-vtc-a','quote-a','u-vtc-a','driver-a','vehicle-a',1200)")
@@ -105,7 +108,11 @@ except sqlite3.IntegrityError as exc:
     assert "VTC_DRIVER_OR_VEHICLE_NOT_ELIGIBLE" in str(exc)
 
 db.execute("UPDATE vtc_driver_profiles SET onboarding_status='UNDER_REVIEW' WHERE id='driver-a'")
-db.execute("UPDATE vtc_driver_profiles SET onboarding_status='APPROVED',identity_verified_at=CURRENT_TIMESTAMP,professional_license_expires_at='2099-01-01' WHERE id='driver-a'")
+db.execute("UPDATE vtc_driver_profiles SET onboarding_status='APPROVED',identity_verified_at=CURRENT_TIMESTAMP,professional_card_verified_at=CURRENT_TIMESTAMP,professional_license_expires_at='2099-01-01' WHERE id='driver-a'")
+db.execute("INSERT INTO vtc_driver_documents(id,organization_id,driver_profile_id,document_type,private_object_key,content_sha256,status,expires_at,reviewed_by_user_id,reviewed_at) VALUES('doc-card-a','org-vtc-a','driver-a','PROFESSIONAL_CARD','private/card-a','sha-card-a','VERIFIED','2099-01-01','u-vtc-a',CURRENT_TIMESTAMP')")
+for (const [id,type] of [["doc-reg-a","VEHICLE_REGISTRATION"],["doc-ins-a","INSURANCE"],["doc-ct-a","TECHNICAL_INSPECTION"]]) {
+    db.execute("INSERT INTO vtc_driver_documents(id,organization_id,driver_profile_id,vehicle_id,document_type,private_object_key,content_sha256,status,expires_at,reviewed_by_user_id,reviewed_at) VALUES(?, 'org-vtc-a','driver-a','vehicle-a',?,'private/'+?,'sha-'+?,'VERIFIED','2099-01-01','u-vtc-a',CURRENT_TIMESTAMP)", (id,type,id,id))
+}
 db.execute("UPDATE vtc_vehicles SET status='APPROVED' WHERE id='vehicle-a'")
 
 try:
