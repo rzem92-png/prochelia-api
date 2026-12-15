@@ -280,6 +280,29 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(payload.plan.execution.production_actions).toBe(false);
   });
 
+  it("plans home services with provider, safety, completion and human-approval controls", async () => {
+    const response = await requestAgentRoute({
+      token, organizationId: "runtime-team-org", path: "team/plan",
+      method: "POST", body: { domains: ["HOME_SERVICES"], risk: "LOW" }
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.mode).toBe("ADVISORY_ONLY");
+    expect(payload.plan.agents.map((agent) => agent.id)).toEqual(["home_services", "auditor"]);
+    expect(payload.plan.required_controls).toContain("provider_eligibility_and_insurance_must_be_verified");
+    expect(payload.plan.required_controls).toContain("home_access_and_safety_constraints_must_be_reviewed");
+    expect(payload.plan.required_controls).toContain("human_confirmation_before_booking_or_cancellation");
+    expect(payload.plan.required_controls).toContain("completion_evidence_and_dispute_traceability");
+    expect(payload.plan.required_controls).toContain("human_review_before_any_sensitive_action");
+    expect(payload.plan.execution).toEqual({
+      tools_enabled: false,
+      writes_enabled: false,
+      financial_execution: false,
+      legal_commitments: false,
+      production_actions: false
+    });
+  });
+
   it("builds a finance plan with an independent auditor and mandatory human review", async () => {
     const response = await requestAgentRoute({
       token, organizationId: "runtime-team-org", path: "team/plan",
