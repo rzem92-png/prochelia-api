@@ -245,3 +245,82 @@ CREATE INDEX IF NOT EXISTS idx_vtc_payment_org_booking_status
   ON vtc_payment_intents(organization_id, booking_id, payment_status);
 CREATE INDEX IF NOT EXISTS idx_vtc_incidents_org_status
   ON vtc_incidents(organization_id, incident_status, severity, created_at);
+
+-- Database-level state-machine guards. API authorization remains mandatory;
+-- these triggers are defense-in-depth against invalid or out-of-order transitions.
+CREATE TRIGGER IF NOT EXISTS trg_vtc_driver_status_transition
+BEFORE UPDATE OF onboarding_status ON vtc_driver_profiles
+WHEN OLD.onboarding_status <> NEW.onboarding_status
+ AND NOT (
+   (OLD.onboarding_status='PENDING' AND NEW.onboarding_status IN ('UNDER_REVIEW','REJECTED')) OR
+   (OLD.onboarding_status='UNDER_REVIEW' AND NEW.onboarding_status IN ('APPROVED','REJECTED')) OR
+   (OLD.onboarding_status='APPROVED' AND NEW.onboarding_status='SUSPENDED') OR
+   (OLD.onboarding_status='SUSPENDED' AND NEW.onboarding_status='APPROVED')
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_INVALID_DRIVER_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_vehicle_status_transition
+BEFORE UPDATE OF status ON vtc_vehicles
+WHEN OLD.status <> NEW.status
+ AND NOT (
+   (OLD.status='PENDING' AND NEW.status IN ('APPROVED','REJECTED')) OR
+   (OLD.status='APPROVED' AND NEW.status IN ('SUSPENDED','RETIRED')) OR
+   (OLD.status='SUSPENDED' AND NEW.status IN ('APPROVED','RETIRED'))
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_INVALID_VEHICLE_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_quote_status_transition
+BEFORE UPDATE OF quote_status ON vtc_quotes
+WHEN OLD.quote_status <> NEW.quote_status
+ AND NOT (OLD.quote_status='OFFERED' AND NEW.quote_status IN ('ACCEPTED','EXPIRED','WITHDRAWN'))
+BEGIN SELECT RAISE(ABORT, 'VTC_INVALID_QUOTE_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_booking_status_transition
+BEFORE UPDATE OF booking_status ON vtc_bookings
+WHEN OLD.booking_status <> NEW.booking_status
+ AND NOT (
+   (OLD.booking_status='REQUESTED' AND NEW.booking_status IN ('ACCEPTED','CANCELLED')) OR
+   (OLD.booking_status='ACCEPTED' AND NEW.booking_status IN ('DRIVER_ARRIVING','CANCELLED')) OR
+   (OLD.booking_status='DRIVER_ARRIVING' AND NEW.booking_status IN ('IN_PROGRESS','CANCELLED')) OR
+   (OLD.booking_status='IN_PROGRESS' AND NEW.booking_status IN ('COMPLETED','DISPUTED')) OR
+   (OLD.booking_status='COMPLETED' AND NEW.booking_status='DISPUTED')
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_INVALID_BOOKING_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_payment_status_transition
+BEFORE UPDATE OF payment_status ON vtc_payment_intents
+WHEN OLD.payment_status <> NEW.payment_status
+ AND NOT (
+   (OLD.payment_status='CREATED' AND NEW.payment_status IN ('REQUIRES_ACTION','AUTHORIZED','FAILED','CANCELLED')) OR
+   (OLD.payment_status='REQUIRES_ACTION' AND NEW.payment_status IN ('AUTHORIZED','FAILED','CANCELLED')) OR
+   (OLD.payment_status='AUTHORIZED' AND NEW.payment_status IN ('CAPTURED','FAILED','CANCELLED')) OR
+   (OLD.payment_status='CAPTURED' AND NEW.payment_status='REFUND_PENDING') OR
+   (OLD.payment_status='REFUND_PENDING' AND NEW.payment_status IN ('REFUNDED','FAILED'))
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_INVALID_PAYMENT_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_incident_status_transition
+BEFORE UPDATE OF incident_status ON vtc_incidents
+WHEN OLD.incident_status <> NEW.incident_status
+ AND NOT (
+   (OLD.incident_status='OPEN' AND NEW.incident_status IN ('UNDER_REVIEW','RESOLVED')) OR
+   (OLD.incident_status='UNDER_REVIEW' AND NEW.incident_status IN ('RESOLVED','CLOSED')) OR
+   (OLD.incident_status='RESOLVED' AND NEW.incident_status='CLOSED')
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_INVALID_INCIDENT_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_booking_events_no_update
+BEFORE UPDATE ON vtc_booking_events
+BEGIN SELECT RAISE(ABORT, 'VTC_BOOKING_EVENTS_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_booking_events_no_delete
+BEFORE DELETE ON vtc_booking_events
+BEGIN SELECT RAISE(ABORT, 'VTC_BOOKING_EVENTS_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_reviews_no_update
+BEFORE UPDATE ON vtc_reviews
+BEGIN SELECT RAISE(ABORT, 'VTC_REVIEWS_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_reviews_no_delete
+BEFORE DELETE ON vtc_reviews
+BEGIN SELECT RAISE(ABORT, 'VTC_REVIEWS_IMMUTABLE'); END;
