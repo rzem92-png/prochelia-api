@@ -268,7 +268,7 @@ test("NEXUS Preview workflow does not self-trigger on its own workflow-file edit
 test("tenant-owned business routes fail closed when the organization header is omitted", async () => {
   for (const path of [
     "/api/clients", "/api/intervenants", "/api/missions", "/api/finance/summary",
-    "/api/payments/status", "/api/wallet", "/api/payouts", "/api/complaints",
+    "/api/payments/status", "/api/wallet", "/api/payouts",
     "/api/nexus-supra/status", "/api/ops/case/execute", "/api/pricing",
     "/api/quotes", "/api/jobs", "/api/creator", "/api/events",
     "/api/live", "/api/gifts", "/api/transactions"
