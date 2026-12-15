@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS home_service_requests (
     CHECK (urgency IN ('LOW','NORMAL','HIGH','EMERGENCY')),
   safety_review_status TEXT NOT NULL DEFAULT 'PENDING'
     CHECK (safety_review_status IN ('PENDING','CLEARED','ESCALATED')),
+  safety_reviewed_by_user_id TEXT,
   status TEXT NOT NULL DEFAULT 'SUBMITTED'
     CHECK (status IN ('SUBMITTED','QUALIFYING','QUOTED','ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED','CANCELLED','DISPUTED')),
   idempotency_key TEXT NOT NULL,
@@ -25,6 +26,8 @@ CREATE TABLE IF NOT EXISTS home_service_requests (
   UNIQUE (organization_id, client_user_id, idempotency_key),
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, client_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, safety_reviewed_by_user_id)
     REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   CHECK (requested_end_at IS NULL OR requested_start_at IS NULL OR requested_end_at > requested_start_at)
 );
@@ -100,7 +103,12 @@ BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_QUOTE_REQUIRES_REQUEST_CLIENT_ACCEPTANCE
 CREATE TRIGGER IF NOT EXISTS trg_home_service_quote_status_transitions
 BEFORE UPDATE OF status ON home_service_quotes
 WHEN NOT (
-  (OLD.status='DRAFT' AND NEW.status IN ('ISSUED','CANCELLED')) OR
+  (OLD.status='DRAFT' AND NEW.status IN ('ISSUED','CANCELLED') AND
+    (NEW.status <> 'ISSUED' OR (NEW.reviewed_by_user_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM organization_memberships m
+       WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.reviewed_by_user_id
+         AND m.status='ACTIVE' AND m.role IN ('OWNER','ADMIN','MANAGER')
+    )))) OR
   (OLD.status='ISSUED' AND NEW.status IN ('ACCEPTED','DECLINED','EXPIRED','CANCELLED'))
 )
 BEGIN SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_QUOTE_STATUS_TRANSITION'); END;
@@ -335,6 +343,15 @@ CREATE TABLE IF NOT EXISTS home_service_evidence (
 CREATE INDEX IF NOT EXISTS idx_home_service_evidence_visit
   ON home_service_evidence(organization_id, visit_id, created_at);
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_active_actor
+BEFORE INSERT ON home_service_evidence
+WHEN NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.submitted_by_user_id
+     AND m.status='ACTIVE'
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_ACTIVE_MEMBERSHIP_REQUIRED'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_no_update
 BEFORE UPDATE ON home_service_evidence
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_APPEND_ONLY'); END;
@@ -365,6 +382,15 @@ CREATE TABLE IF NOT EXISTS home_service_disputes (
 
 CREATE INDEX IF NOT EXISTS idx_home_service_disputes_status
   ON home_service_disputes(organization_id, status, created_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_dispute_active_actor
+BEFORE INSERT ON home_service_disputes
+WHEN NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.opened_by_user_id
+     AND m.status='ACTIVE'
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_DISPUTE_ACTIVE_MEMBERSHIP_REQUIRED'); END;
 
 CREATE TABLE IF NOT EXISTS home_service_recurring_plans (
   id TEXT PRIMARY KEY NOT NULL,
@@ -404,10 +430,24 @@ WHEN NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_CLIENT_MEMBERSHIP_REQUIRED'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_safety_review
+BEFORE UPDATE OF safety_review_status ON home_service_requests
+WHEN NEW.safety_review_status <> OLD.safety_review_status AND (
+  OLD.safety_review_status <> 'PENDING'
+  OR NEW.safety_review_status NOT IN ('CLEARED','ESCALATED')
+  OR NEW.safety_reviewed_by_user_id IS NULL
+  OR NOT EXISTS (
+    SELECT 1 FROM organization_memberships m
+     WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.safety_reviewed_by_user_id
+       AND m.status='ACTIVE' AND m.role IN ('OWNER','ADMIN','MANAGER')
+  )
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_SAFETY_REVIEW_REQUIRES_ACTIVE_MANAGER'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_request_initial_state
 BEFORE INSERT ON home_service_requests
-WHEN NEW.status <> 'SUBMITTED'
-BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_REQUEST_MUST_START_SUBMITTED'); END;
+WHEN NEW.status <> 'SUBMITTED' OR NEW.safety_review_status <> 'PENDING' OR NEW.safety_reviewed_by_user_id IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_REQUEST_MUST_START_SUBMITTED_PENDING_REVIEW'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_request_no_delete
 BEFORE DELETE ON home_service_requests
@@ -430,6 +470,15 @@ CREATE TABLE IF NOT EXISTS home_service_events (
 
 CREATE INDEX IF NOT EXISTS idx_home_service_events_request
   ON home_service_events(organization_id, request_id, created_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_event_active_actor
+BEFORE INSERT ON home_service_events
+WHEN NEW.actor_user_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.actor_user_id
+     AND m.status='ACTIVE'
+)
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVENT_ACTIVE_MEMBERSHIP_REQUIRED'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_events_no_update
 BEFORE UPDATE ON home_service_events
