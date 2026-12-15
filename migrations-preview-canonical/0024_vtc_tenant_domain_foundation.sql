@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS vtc_vehicles (
   FOREIGN KEY (organization_id, driver_profile_id)
     REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
   UNIQUE (organization_id, registration_lookup_hash),
-  UNIQUE (organization_id, id)
+  UNIQUE (organization_id, id),
+  UNIQUE (organization_id, driver_profile_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS vtc_driver_documents (
@@ -140,6 +141,7 @@ CREATE TABLE IF NOT EXISTS vtc_bookings (
   FOREIGN KEY (organization_id, customer_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, driver_profile_id) REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, vehicle_id) REFERENCES vtc_vehicles(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, driver_profile_id, vehicle_id) REFERENCES vtc_vehicles(organization_id, driver_profile_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (cancelled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, cancelled_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, id),
@@ -324,3 +326,90 @@ BEGIN SELECT RAISE(ABORT, 'VTC_REVIEWS_IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS trg_vtc_reviews_no_delete
 BEFORE DELETE ON vtc_reviews
 BEGIN SELECT RAISE(ABORT, 'VTC_REVIEWS_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_booking_assignment_requirements
+BEFORE UPDATE OF booking_status ON vtc_bookings
+WHEN NEW.booking_status='ACCEPTED'
+ AND OLD.booking_status<>'ACCEPTED'
+ AND NOT EXISTS (
+   SELECT 1
+     FROM vtc_driver_profiles d
+     JOIN vtc_vehicles v
+       ON v.organization_id=d.organization_id
+      AND v.driver_profile_id=d.id
+    WHERE d.organization_id=NEW.organization_id
+      AND d.id=NEW.driver_profile_id
+      AND v.id=NEW.vehicle_id
+      AND d.onboarding_status='APPROVED'
+      AND d.identity_verified_at IS NOT NULL
+      AND d.professional_license_expires_at IS NOT NULL
+      AND date(d.professional_license_expires_at)>=date('now')
+      AND v.status='APPROVED'
+      AND date(v.insurance_expires_at)>=date('now')
+      AND v.inspection_expires_at IS NOT NULL
+      AND date(v.inspection_expires_at)>=date('now')
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_DRIVER_OR_VEHICLE_NOT_ELIGIBLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_quote_snapshot_immutable
+BEFORE UPDATE OF organization_id, customer_user_id, pickup_location_ciphertext,
+  dropoff_location_ciphertext, pickup_label_ciphertext, dropoff_label_ciphertext,
+  route_distance_meters, estimated_duration_seconds, currency, estimated_fare_minor,
+  pricing_version, expires_at ON vtc_quotes
+WHEN OLD.organization_id IS NOT NEW.organization_id
+  OR OLD.customer_user_id IS NOT NEW.customer_user_id
+  OR OLD.pickup_location_ciphertext IS NOT NEW.pickup_location_ciphertext
+  OR OLD.dropoff_location_ciphertext IS NOT NEW.dropoff_location_ciphertext
+  OR OLD.pickup_label_ciphertext IS NOT NEW.pickup_label_ciphertext
+  OR OLD.dropoff_label_ciphertext IS NOT NEW.dropoff_label_ciphertext
+  OR OLD.route_distance_meters IS NOT NEW.route_distance_meters
+  OR OLD.estimated_duration_seconds IS NOT NEW.estimated_duration_seconds
+  OR OLD.currency IS NOT NEW.currency
+  OR OLD.estimated_fare_minor IS NOT NEW.estimated_fare_minor
+  OR OLD.pricing_version IS NOT NEW.pricing_version
+  OR OLD.expires_at IS NOT NEW.expires_at
+BEGIN SELECT RAISE(ABORT, 'VTC_QUOTE_SNAPSHOT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_booking_fare_matches_quote
+BEFORE INSERT ON vtc_bookings
+WHEN NOT EXISTS (
+  SELECT 1 FROM vtc_quotes q
+   WHERE q.organization_id=NEW.organization_id
+     AND q.id=NEW.quote_id
+     AND q.customer_user_id=NEW.customer_user_id
+     AND q.currency=NEW.currency
+     AND q.estimated_fare_minor=NEW.agreed_fare_minor
+     AND q.quote_status='OFFERED'
+     AND q.expires_at>CURRENT_TIMESTAMP
+)
+BEGIN SELECT RAISE(ABORT, 'VTC_QUOTE_NOT_VALID_FOR_BOOKING'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_booking_fare_immutable
+BEFORE UPDATE OF organization_id, quote_id, customer_user_id, currency, agreed_fare_minor ON vtc_bookings
+WHEN OLD.organization_id IS NOT NEW.organization_id
+  OR OLD.quote_id IS NOT NEW.quote_id
+  OR OLD.customer_user_id IS NOT NEW.customer_user_id
+  OR OLD.currency IS NOT NEW.currency
+  OR OLD.agreed_fare_minor IS NOT NEW.agreed_fare_minor
+BEGIN SELECT RAISE(ABORT, 'VTC_BOOKING_FARE_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_payment_amount_matches_booking
+BEFORE INSERT ON vtc_payment_intents
+WHEN NOT EXISTS (
+  SELECT 1 FROM vtc_bookings b
+   WHERE b.organization_id=NEW.organization_id
+     AND b.id=NEW.booking_id
+     AND b.currency=NEW.currency
+     AND b.agreed_fare_minor=NEW.amount_minor
+     AND b.booking_status='COMPLETED'
+)
+BEGIN SELECT RAISE(ABORT, 'VTC_PAYMENT_NOT_VALID_FOR_COMPLETED_BOOKING'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_vtc_payment_amount_immutable
+BEFORE UPDATE OF organization_id, booking_id, provider, currency, amount_minor ON vtc_payment_intents
+WHEN OLD.organization_id IS NOT NEW.organization_id
+  OR OLD.booking_id IS NOT NEW.booking_id
+  OR OLD.provider IS NOT NEW.provider
+  OR OLD.currency IS NOT NEW.currency
+  OR OLD.amount_minor IS NOT NEW.amount_minor
+BEGIN SELECT RAISE(ABORT, 'VTC_PAYMENT_AMOUNT_IMMUTABLE'); END;
