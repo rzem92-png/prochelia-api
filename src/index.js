@@ -1781,13 +1781,38 @@ async function financeSummary(request, env) {
 
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
-  const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
-  const id=crypto.randomUUID();await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`).bind(id,String(b.client_type||'B2C'),b.client_id||null,b.company_id||null,b.mission_id||null,b.category,String(b.severity||'LOW'),b.description||null).run();
-  const caseType=SIMPLE_CASES.has(b.category)?b.category:'reclamation_client';
-  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({case_type:caseType,client_id:b.client_id,company_id:b.company_id,mission_id:b.mission_id,description:b.description,impact_level:b.severity||'LOW',context:{complaint_id:id}})});
+  const b=await readJson(request)||{};
+  const category=clean(b.category);
+  if(!category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
+  if(category.length>64)return json({ok:false,error:'CATEGORY_INVALID',version:VERSION},400);
+  const description=clean(b.description);
+  if(description&&description.length>4000)return json({ok:false,error:'DESCRIPTION_TOO_LONG',version:VERSION},400);
+  const severity=['LOW','MEDIUM','HIGH','CRITICAL'].includes(String(b.severity||'LOW').toUpperCase())?String(b.severity||'LOW').toUpperCase():'LOW';
+
+  // Ownership is not yet backed by a verified tenant/membership relation.
+  // Do not trust entity IDs supplied by clients/companies; keep the complaint
+  // unlinked until a server-side ownership resolver is implemented and tested.
+  const isManager=gate.auth.user.role==='gerante';
+  const clientType=isManager?String(b.client_type||'B2C'):(gate.auth.user.role==='entreprise'?'B2B':'B2C');
+  const clientId=isManager?clean(b.client_id)||null:null;
+  const companyId=isManager?clean(b.company_id)||null:null;
+  const missionId=isManager?clean(b.mission_id)||null:null;
+
+  const id=crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO complaints(id,client_type,client_id,company_id,mission_id,category,severity,description) VALUES(?,?,?,?,?,?,?,?)`)
+    .bind(id,clientType,clientId,companyId,missionId,category,severity,description||null).run();
+
+  // Complaints must never trigger an arbitrary SIMPLE_CASES auto-resolution
+  // path based on a user-controlled category.
+  const fakeReq=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({
+    case_type:'reclamation_client',client_id:clientId,company_id:companyId,mission_id:missionId,
+    description,impact_level:severity,context:{complaint_id:id}
+  })});
   const caseResponse=await createOperationalCase(fakeReq,env);const caseJson=await caseResponse.json();
   if(caseJson.case_id)await env.DB.prepare('UPDATE complaints SET resolution_case_id=? WHERE id=?').bind(caseJson.case_id,id).run();
-  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,copilot:caseJson.recommendation||null},201);
+  return json({ok:true,version:VERSION,complaint_id:id,resolution_case_id:caseJson.case_id||null,
+    association_status:isManager?'MANAGER_LINKED':'UNLINKED_PENDING_OWNERSHIP_VERIFICATION',
+    copilot:caseJson.recommendation||null},201);
 }
 
 async function setPhase(request, env) {
