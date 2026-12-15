@@ -152,3 +152,23 @@ WHEN NEW.status IN ('ACCEPTED','DECLINED') AND OLD.status='PROPOSED'
       AND m.status='ACTIVE' AND m.role='INTERVENANT'
  ))
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_RESPONSE_REQUIRED'); END;
+
+
+-- A provider may cancel an unused OPEN slot, but cannot rewrite a held/booked commitment.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_availability_status_transitions
+BEFORE UPDATE OF status ON home_service_availability_slots
+WHEN NOT (
+  (OLD.status='OPEN' AND NEW.status IN ('HELD','CANCELLED')) OR
+  (OLD.status='HELD' AND NEW.status IN ('OPEN','BOOKED','CANCELLED')) OR
+  (OLD.status IN ('BOOKED','CANCELLED') AND NEW.status=OLD.status)
+)
+BEGIN SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_AVAILABILITY_STATUS_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_availability_commitment_immutable
+BEFORE UPDATE OF provider_user_id,service_code,starts_at,ends_at,idempotency_key ON home_service_availability_slots
+WHEN OLD.status <> 'OPEN'
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_AVAILABILITY_COMMITMENT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_availability_no_delete
+BEFORE DELETE ON home_service_availability_slots
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_AVAILABILITY_HISTORY_RETAINED'); END;
