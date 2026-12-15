@@ -224,6 +224,31 @@ test("tenant-scoped intervenant directory fails closed before any unscoped datab
 });
 
 
+
+test("tenant-scoped business API requests fail closed before rate limiting or any D1 access", async () => {
+  for (const path of ["/api/nexus-supra/status", "/api/missions", "/api/finance/summary", "/api/ops/case/execute"]) {
+    let reads = 0;
+    const DB = { prepare() { reads += 1; throw new Error("D1 must not be touched"); } };
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method: "GET",
+      headers: { "x-belybuz-organization-id": "org-a" }
+    }), { DB });
+    assert.equal(response.status, 503, path);
+    assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE", path);
+    assert.equal(reads, 0, path);
+  }
+});
+
+test("tenant context endpoint remains available for membership-derived resolution", async () => {
+  const DB = { prepare() { throw new Error("No session cookie means no membership lookup should occur"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/tenant/context", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  }), { DB });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "UNAUTHENTICATED");
+});
+
+
 test("NEXUS Preview validation is triggered by NEXUS-specific code, not generic tenant foundation edits", () => {
   const paths = workflow.split("  workflow_dispatch:")[0];
   assert.match(paths, /- "src\/nexus-entry\.js"/);
