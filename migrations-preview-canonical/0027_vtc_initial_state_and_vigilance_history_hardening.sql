@@ -81,3 +81,130 @@ CREATE TRIGGER IF NOT EXISTS trg_vtc_incident_initial_state
 BEFORE INSERT ON vtc_incidents
 WHEN NEW.incident_status <> 'OPEN'
 BEGIN SELECT RAISE(ABORT, 'VTC_INCIDENT_MUST_START_OPEN'); END;
+
+-- Rebuild the assignment eligibility guard for append-only vigilance history.
+-- A raw COUNT(*)=2 is unsafe after allowing renewals: two PASS rows for one
+-- check type could satisfy the count while the other required check is absent.
+-- Always evaluate the newest record per required check type, so a newer FAIL or
+-- expired renewal revokes eligibility instead of leaving an older PASS effective.
+DROP TRIGGER IF EXISTS trg_vtc_booking_assignment_requirements;
+
+CREATE TRIGGER trg_vtc_booking_assignment_requirements
+BEFORE UPDATE OF booking_status ON vtc_bookings
+WHEN NEW.booking_status='ACCEPTED'
+ AND OLD.booking_status<>'ACCEPTED'
+ AND NOT EXISTS (
+   SELECT 1
+     FROM vtc_driver_profiles d
+     JOIN vtc_vehicles v
+       ON v.organization_id=d.organization_id
+      AND v.driver_profile_id=d.id
+    WHERE d.organization_id=NEW.organization_id
+      AND d.id=NEW.driver_profile_id
+      AND v.id=NEW.vehicle_id
+      AND d.onboarding_status='APPROVED'
+      AND d.identity_verified_at IS NOT NULL
+      AND d.professional_card_verified_at IS NOT NULL
+      AND d.professional_license_expires_at IS NOT NULL
+      AND date(d.professional_license_expires_at)>=date('now')
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.driver_profile_id=d.id
+           AND dd.document_type='PROFESSIONAL_CARD' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_operator_compliance oc
+         WHERE oc.organization_id=d.organization_id AND oc.revtc_status='ACTIVE'
+           AND oc.revtc_verified_at IS NOT NULL
+           AND oc.revtc_valid_until IS NOT NULL AND date(oc.revtc_valid_until)>=date('now')
+           AND date(oc.professional_liability_expires_at)>=date('now')
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_platform_compliance pc
+         WHERE pc.central_reservation_declaration_status='ACTIVE'
+           AND pc.declaration_submitted_at IS NOT NULL
+           AND pc.annual_renewal_due_at IS NOT NULL AND date(pc.annual_renewal_due_at)>=date('now')
+           AND date(pc.professional_liability_expires_at)>=date('now')
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_operator_vigilance_checks vc
+         WHERE vc.organization_id=d.organization_id
+           AND vc.check_type='REVTC_REGISTRATION_NOT_LOANED'
+           AND vc.outcome='PASS'
+           AND vc.checked_at IS NOT NULL
+           AND vc.expires_at IS NOT NULL AND date(vc.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM vtc_operator_vigilance_checks newer
+              WHERE newer.organization_id=vc.organization_id
+                AND newer.check_type=vc.check_type
+                AND (
+                  COALESCE(newer.checked_at,newer.created_at)>COALESCE(vc.checked_at,vc.created_at)
+                  OR (COALESCE(newer.checked_at,newer.created_at)=COALESCE(vc.checked_at,vc.created_at)
+                      AND (newer.created_at>vc.created_at OR
+                           (newer.created_at=vc.created_at AND newer.id>vc.id)))
+                )
+           )
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_operator_vigilance_checks vc
+         WHERE vc.organization_id=d.organization_id
+           AND vc.check_type='UNDECLARED_WORK'
+           AND vc.outcome='PASS'
+           AND vc.checked_at IS NOT NULL
+           AND vc.expires_at IS NOT NULL AND date(vc.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM vtc_operator_vigilance_checks newer
+              WHERE newer.organization_id=vc.organization_id
+                AND newer.check_type=vc.check_type
+                AND (
+                  COALESCE(newer.checked_at,newer.created_at)>COALESCE(vc.checked_at,vc.created_at)
+                  OR (COALESCE(newer.checked_at,newer.created_at)=COALESCE(vc.checked_at,vc.created_at)
+                      AND (newer.created_at>vc.created_at OR
+                           (newer.created_at=vc.created_at AND newer.id>vc.id)))
+                )
+           )
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_operator_vigilance_checks vc
+         WHERE vc.organization_id=d.organization_id
+           AND vc.check_type='RIGHT_TO_WORK'
+           AND vc.outcome IN ('PASS','NOT_APPLICABLE')
+           AND vc.checked_at IS NOT NULL
+           AND vc.expires_at IS NOT NULL AND date(vc.expires_at)>=date('now')
+           AND NOT EXISTS (
+             SELECT 1 FROM vtc_operator_vigilance_checks newer
+              WHERE newer.organization_id=vc.organization_id
+                AND newer.check_type=vc.check_type
+                AND (
+                  COALESCE(newer.checked_at,newer.created_at)>COALESCE(vc.checked_at,vc.created_at)
+                  OR (COALESCE(newer.checked_at,newer.created_at)=COALESCE(vc.checked_at,vc.created_at)
+                      AND (newer.created_at>vc.created_at OR
+                           (newer.created_at=vc.created_at AND newer.id>vc.id)))
+                )
+           )
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
+           AND dd.document_type='VEHICLE_REGISTRATION' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
+           AND dd.document_type='INSURANCE' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND EXISTS (
+        SELECT 1 FROM vtc_driver_documents dd
+         WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
+           AND dd.document_type='TECHNICAL_INSPECTION' AND dd.status='VERIFIED'
+           AND (dd.expires_at IS NULL OR date(dd.expires_at)>=date('now'))
+      )
+      AND v.status='APPROVED'
+      AND date(v.insurance_expires_at)>=date('now')
+      AND v.inspection_expires_at IS NOT NULL
+      AND date(v.inspection_expires_at)>=date('now')
+ )
+BEGIN SELECT RAISE(ABORT, 'VTC_DRIVER_OR_VEHICLE_NOT_ELIGIBLE'); END;
