@@ -92,3 +92,35 @@ try:
     raise AssertionError("Cross-tenant VTC quote reference was unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
+
+# Valid same-tenant driver, vehicle and booking fixtures for lifecycle-trigger tests.
+db.execute("INSERT INTO vtc_driver_profiles(id,organization_id,user_id) VALUES('driver-a','org-vtc-a','u-vtc-a')")
+db.execute("INSERT INTO vtc_vehicles(id,organization_id,driver_profile_id,registration_number_ciphertext,registration_lookup_hash,make,model,passenger_capacity,insurance_expires_at) VALUES('vehicle-a','org-vtc-a','driver-a','ciphertext','plate-hash-a','Renault','Espace',4,'2099-01-01')")
+db.execute("INSERT INTO vtc_bookings(id,organization_id,quote_id,customer_user_id,driver_profile_id,vehicle_id,agreed_fare_minor) VALUES('booking-a','org-vtc-a','quote-a','u-vtc-a','driver-a','vehicle-a',1200)")
+
+try:
+    db.execute("UPDATE vtc_bookings SET booking_status='COMPLETED' WHERE id='booking-a'")
+    raise AssertionError("Out-of-order VTC booking transition was unexpectedly accepted")
+except sqlite3.IntegrityError as exc:
+    assert "VTC_INVALID_BOOKING_STATUS_TRANSITION" in str(exc)
+
+for next_status in ("ACCEPTED", "DRIVER_ARRIVING", "IN_PROGRESS", "COMPLETED"):
+    db.execute("UPDATE vtc_bookings SET booking_status=? WHERE id='booking-a'", (next_status,))
+
+db.execute("INSERT INTO vtc_payment_intents(id,organization_id,booking_id,provider,amount_minor) VALUES('payment-a','org-vtc-a','booking-a','STRIPE',1200)")
+try:
+    db.execute("UPDATE vtc_payment_intents SET payment_status='CAPTURED' WHERE id='payment-a'")
+    raise AssertionError("VTC payment capture without authorization was unexpectedly accepted")
+except sqlite3.IntegrityError as exc:
+    assert "VTC_INVALID_PAYMENT_STATUS_TRANSITION" in str(exc)
+db.execute("UPDATE vtc_payment_intents SET payment_status='AUTHORIZED' WHERE id='payment-a'")
+db.execute("UPDATE vtc_payment_intents SET payment_status='CAPTURED' WHERE id='payment-a'")
+
+db.execute("INSERT INTO vtc_booking_events(id,organization_id,booking_id,actor_user_id,event_type) VALUES('event-a','org-vtc-a','booking-a','u-vtc-a','TRIP_COMPLETED')")
+try:
+    db.execute("UPDATE vtc_booking_events SET event_type='ALTERED' WHERE id='event-a'")
+    raise AssertionError("VTC audit event mutation was unexpectedly accepted")
+except sqlite3.IntegrityError as exc:
+    assert "VTC_BOOKING_EVENTS_APPEND_ONLY" in str(exc)
+
+print("PASS: VTC tenant FKs, booking/payment state transitions and append-only event journal verified.")
