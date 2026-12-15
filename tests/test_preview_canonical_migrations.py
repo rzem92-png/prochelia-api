@@ -100,8 +100,8 @@ db.execute(
 )
 db.execute(
     """INSERT INTO home_service_quotes
-       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,status)
-       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'DRAFT')"""
+       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,status,idempotency_key)
+       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'DRAFT','quote-key-a-0001')"""
 )
 # Request and quote transitions are explicit; clients must accept their own quote.
 try:
@@ -180,8 +180,8 @@ db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED',safe
 db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-request-b'")
 db.execute(
     """INSERT INTO home_service_quotes
-       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor)
-       VALUES('hs-quote-b','hs-org-a','hs-request-b',1,10000,8000,2000)"""
+       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,idempotency_key)
+       VALUES('hs-quote-b','hs-org-a','hs-request-b',1,10000,8000,2000,'quote-key-b-0001')"""
 )
 db.execute("UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id='hs-owner-a' WHERE id='hs-quote-b'")
 db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-request-b'")
