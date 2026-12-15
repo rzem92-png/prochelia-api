@@ -414,7 +414,7 @@ async function createAvailability(request, env, auth, tenant) {
 async function listMyAssignments(env, auth, tenant) {
   try {
     const rows = await env.DB.prepare(
-      `SELECT a.id,a.request_id,a.quote_id,a.availability_slot_id,a.status,a.proposed_at,
+      `SELECT a.id,a.request_id,a.quote_id,a.availability_slot_id,a.status,a.proposed_at,a.responded_at,
               r.service_code,r.urgency,r.requested_start_at,r.requested_end_at
          FROM home_service_assignments a
          JOIN home_service_requests r
