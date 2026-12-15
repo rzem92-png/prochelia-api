@@ -99,8 +99,24 @@ db.execute(
 db.execute(
     """INSERT INTO home_service_quotes
        (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,status)
-       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'ISSUED')"""
+       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'DRAFT')"""
 )
+# Request and quote transitions are explicit; clients must accept their own quote.
+try:
+    db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-request-a'")
+    raise AssertionError("Invalid direct request transition unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-request-a'")
+db.execute("UPDATE home_service_quotes SET status='ISSUED' WHERE id='hs-quote-a'")
+db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-request-a'")
+try:
+    db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='hs-owner-a' WHERE id='hs-quote-a'")
+    raise AssertionError("Non-client quote acceptance unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='hs-client-a' WHERE id='hs-quote-a'")
+db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-request-a'")
 for check_type, scope in [
     ("SKILL", "CLEANING"),
     ("INSURANCE", "*"),
