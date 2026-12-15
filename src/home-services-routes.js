@@ -409,6 +409,25 @@ async function createAvailability(request, env, auth, tenant) {
   }
 }
 
+
+async function cancelAvailability(env, auth, tenant, slotId) {
+  try {
+    const slot = await env.DB.prepare(
+      "SELECT id,provider_user_id,status FROM home_service_availability_slots WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id, slotId).first();
+    if (!slot) return reply({ ok: false, error: "AVAILABILITY_SLOT_NOT_FOUND" }, 404);
+    if (slot.provider_user_id !== auth.user.id) return reply({ ok: false, error: "FORBIDDEN" }, 403);
+    if (slot.status !== "OPEN") return reply({ ok: false, error: "AVAILABILITY_SLOT_ALREADY_COMMITTED" }, 409);
+    const result = await env.DB.prepare(
+      "UPDATE home_service_availability_slots SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND provider_user_id=? AND status='OPEN'"
+    ).bind(tenant.id, slotId, auth.user.id).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return reply({ ok: false, error: "AVAILABILITY_SLOT_STATE_CONFLICT" }, 409);
+    return reply({ ok: true, slot_id: slotId, status: "CANCELLED" });
+  } catch {
+    return reply({ ok: false, error: "AVAILABILITY_SLOT_CANCEL_FAILED" }, 409);
+  }
+}
+
 async function proposeAssignment(request, env, auth, tenant, requestId) {
   const parsed = await readBody(request);
   if (!parsed.ok) return parsed.response;
@@ -544,6 +563,11 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   if (path === "/api/home-services/me/availability" && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
     return context.ok ? createAvailability(request, env, context.auth, context.tenant) : context.response;
+  }
+  const availabilityCancelMatch = path.match(/^\/api\/home-services\/me\/availability\/([^/]+)\/cancel$/);
+  if (availabilityCancelMatch && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? cancelAvailability(env, context.auth, context.tenant, decodeURIComponent(availabilityCancelMatch[1])) : context.response;
   }
   const assignmentCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
   if (assignmentCreateMatch && method === "POST") {
