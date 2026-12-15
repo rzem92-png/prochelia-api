@@ -139,9 +139,9 @@ for check_type, scope in [
     )
 db.execute(
     """INSERT INTO home_service_availability_slots
-       (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
        VALUES('hs-slot-legacy','hs-org-a','hs-provider-a','CLEANING',
-              '2099-02-02T09:00:00Z','2099-02-02T11:00:00Z')"""
+              '2099-02-02T09:00:00Z','2099-02-02T11:00:00Z','legacy-slot-key-001')"""
 )
 db.execute(
     """INSERT INTO home_service_assignments
@@ -189,9 +189,9 @@ db.execute("UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id
 db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-request-b'")
 db.execute(
     """INSERT INTO home_service_availability_slots
-       (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
        VALUES('hs-slot-blocked','hs-org-a','hs-provider-a','CLEANING',
-              '2099-02-03T09:00:00Z','2099-02-03T11:00:00Z')"""
+              '2099-02-03T09:00:00Z','2099-02-03T11:00:00Z','blocked-slot-key-001')"""
 )
 db.execute(
     """INSERT INTO home_service_assignments
@@ -266,16 +266,16 @@ db.execute(
 # Availability slots reject overlaps and reserve atomically for a single proposed assignment.
 db.execute(
     """INSERT INTO home_service_availability_slots
-       (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
        VALUES('hs-slot-a','hs-org-a','hs-provider-a','CLEANING',
-              '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
+              '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z','slot-key-0001')"""
 )
 try:
     db.execute(
         """INSERT INTO home_service_availability_slots
-           (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
            VALUES('hs-slot-overlap','hs-org-a','hs-provider-a','CLEANING',
-                  '2099-03-01T10:00:00Z','2099-03-01T12:00:00Z')"""
+                  '2099-03-01T10:00:00Z','2099-03-01T12:00:00Z','slot-key-0002')"""
     )
     raise AssertionError("Overlapping provider availability unexpectedly succeeded")
 except sqlite3.IntegrityError as exc:
