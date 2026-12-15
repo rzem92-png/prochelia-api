@@ -426,6 +426,22 @@ WHEN NEW.booking_status='ACCEPTED'
            AND pc.annual_renewal_due_at IS NOT NULL AND date(pc.annual_renewal_due_at)>=date('now')
            AND date(pc.professional_liability_expires_at)>=date('now')
       )
+      AND (
+        SELECT COUNT(*) FROM vtc_operator_vigilance_checks vc
+         WHERE vc.organization_id=d.organization_id
+           AND vc.outcome='PASS'
+           AND vc.checked_at IS NOT NULL
+           AND vc.expires_at IS NOT NULL AND date(vc.expires_at)>=date('now')
+           AND vc.check_type IN ('REVTC_REGISTRATION_NOT_LOANED','UNDECLARED_WORK')
+      )=2
+      AND EXISTS (
+        SELECT 1 FROM vtc_operator_vigilance_checks vc
+         WHERE vc.organization_id=d.organization_id
+           AND vc.check_type='RIGHT_TO_WORK'
+           AND vc.outcome IN ('PASS','NOT_APPLICABLE')
+           AND vc.checked_at IS NOT NULL
+           AND vc.expires_at IS NOT NULL AND date(vc.expires_at)>=date('now')
+      )
       AND EXISTS (
         SELECT 1 FROM vtc_driver_documents dd
          WHERE dd.organization_id=d.organization_id AND dd.vehicle_id=v.id
