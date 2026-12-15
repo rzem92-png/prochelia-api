@@ -410,6 +410,24 @@ async function createAvailability(request, env, auth, tenant) {
 }
 
 
+
+async function listMyAssignments(env, auth, tenant) {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT a.id,a.request_id,a.quote_id,a.availability_slot_id,a.status,a.proposed_at,
+              r.service_code,r.urgency,r.requested_start_at,r.requested_end_at
+         FROM home_service_assignments a
+         JOIN home_service_requests r
+           ON r.organization_id=a.organization_id AND r.id=a.request_id
+        WHERE a.organization_id=? AND a.provider_user_id=?
+        ORDER BY a.proposed_at DESC,a.id DESC LIMIT 100`
+    ).bind(tenant.id, auth.user.id).all();
+    return reply({ ok: true, assignments: rows?.results || [], total: rows?.results?.length || 0 });
+  } catch {
+    return reply({ ok: false, error: "HOME_SERVICE_ASSIGNMENT_LIST_FAILED" }, 503);
+  }
+}
+
 async function cancelAvailability(env, auth, tenant, slotId) {
   try {
     const slot = await env.DB.prepare(
@@ -556,6 +574,10 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
     return context.ok ? createRequest(request, env, context.auth, context.tenant) : context.response;
   }
 
+  if (path === "/api/home-services/me/assignments" && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? listMyAssignments(env, context.auth, context.tenant) : context.response;
+  }
   if (path === "/api/home-services/me/availability" && method === "GET") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
     return context.ok ? listMyAvailability(env, context.auth, context.tenant) : context.response;
