@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS vtc_driver_profiles (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   FOREIGN KEY (approved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, approved_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, user_id),
   UNIQUE (organization_id, id)
 );
@@ -72,6 +74,7 @@ CREATE TABLE IF NOT EXISTS vtc_driver_documents (
   FOREIGN KEY (organization_id, vehicle_id)
     REFERENCES vtc_vehicles(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, reviewed_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, id)
 );
 
@@ -106,6 +109,7 @@ CREATE TABLE IF NOT EXISTS vtc_quotes (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (customer_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, customer_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, id)
 );
 
@@ -130,9 +134,11 @@ CREATE TABLE IF NOT EXISTS vtc_bookings (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id, quote_id) REFERENCES vtc_quotes(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (customer_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, customer_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, driver_profile_id) REFERENCES vtc_driver_profiles(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, vehicle_id) REFERENCES vtc_vehicles(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (cancelled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, cancelled_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, id),
   UNIQUE (organization_id, quote_id)
 );
@@ -159,7 +165,8 @@ CREATE TABLE IF NOT EXISTS vtc_booking_events (
   safe_details_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
-  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT
+  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, actor_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS vtc_payment_intents (
@@ -192,7 +199,8 @@ CREATE TABLE IF NOT EXISTS vtc_incidents (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
-  FOREIGN KEY (opened_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+  FOREIGN KEY (opened_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, opened_by_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS vtc_reviews (
@@ -207,6 +215,8 @@ CREATE TABLE IF NOT EXISTS vtc_reviews (
   FOREIGN KEY (organization_id, booking_id) REFERENCES vtc_bookings(organization_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE RESTRICT,
   FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, author_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, target_user_id) REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
   UNIQUE (organization_id, booking_id, author_user_id)
 );
 
