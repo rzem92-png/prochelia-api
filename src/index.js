@@ -3680,7 +3680,7 @@ handle = async function(request,env){
     // Until handlers and tables are tenant-scoped, these routes remain unavailable.
     const tenantBusinessRoots = [
       '/api/clients', '/api/intervenants', '/api/missions', '/api/finance',
-      '/api/payments', '/api/wallet', '/api/payouts', '/api/complaints',
+      '/api/payments', '/api/wallet', '/api/payouts',
       '/api/nexus-supra', '/api/ops', '/api/pricing', '/api/quotes',
       '/api/jobs', '/api/creator', '/api/events', '/api/live', '/api/gifts',
       '/api/transactions'
