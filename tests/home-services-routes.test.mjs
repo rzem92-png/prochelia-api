@@ -316,3 +316,24 @@ test("provider can cancel only their own uncommitted availability slot", async (
   assert.equal(denied.status, 409);
   assert.equal(committed.calls.length, 1);
 });
+
+
+test("home-services assignment inbox is restricted to the authenticated provider and tenant", async () => {
+  const rows = [{ id: "assignment-a", request_id: "request-a", provider_user_id: "provider-a", status: "PROPOSED" }];
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", allRows: rows });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/me/assignments"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).assignments, rows);
+  assert.match(h.calls[0].sql, /a\.organization_id=\? AND a\.provider_user_id=\?/);
+  assert.deepEqual(h.calls[0].values, ["org-a", "provider-a"]);
+
+  const manager = harness({ role: "MANAGER", userId: "manager-a" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/me/assignments"),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+});
