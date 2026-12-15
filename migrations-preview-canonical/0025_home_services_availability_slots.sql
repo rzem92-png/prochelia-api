@@ -8,11 +8,13 @@ CREATE TABLE IF NOT EXISTS home_service_availability_slots (
   service_code TEXT NOT NULL DEFAULT '*',
   starts_at TEXT NOT NULL,
   ends_at TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'OPEN'
     CHECK (status IN ('OPEN','HELD','BOOKED','CANCELLED')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (organization_id, id),
+  UNIQUE (organization_id, provider_user_id, idempotency_key),
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, provider_user_id)
     REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
