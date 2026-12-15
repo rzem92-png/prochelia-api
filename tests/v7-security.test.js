@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { handleV7Route } from "../src/v7-routes.js";
 import { directoryList } from "../src/index.js";
 import worker from "../src/index.js";
+
+const workflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -193,4 +196,45 @@ test("complaint creation fails closed for a company before any complaint insert"
   assert.equal(response.status,403);
   assert.equal((await response.json()).error,"RESOURCE_OWNERSHIP_REQUIRED");
   assert.equal(DB.calls.some(x=>/INSERT INTO complaints/i.test(x.sql)),false);
+});
+
+
+test("tenant-scoped client directory fails closed before any unscoped database query", async () => {
+  let reads = 0;
+  const env = { DB: { prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; } } };
+  const request = new Request("https://example.test/api/clients", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  });
+  const response = await directoryList(request, env, "clients", async () => ({ user: { id: "manager", role: "gerante" } }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE");
+  assert.equal(reads, 0);
+});
+
+test("tenant-scoped intervenant directory fails closed before any unscoped database query", async () => {
+  let reads = 0;
+  const env = { DB: { prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; } } };
+  const request = new Request("https://example.test/api/intervenants", {
+    headers: { "x-belybuz-organization-id": "org-a" }
+  });
+  const response = await directoryList(request, env, "intervenants", async () => ({ user: { id: "manager", role: "gerante" } }));
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "TENANT_DATA_SCOPE_UNAVAILABLE");
+  assert.equal(reads, 0);
+});
+
+
+test("NEXUS Preview validation is triggered by NEXUS-specific code, not generic tenant foundation edits", () => {
+  const paths = workflow.split("  workflow_dispatch:")[0];
+  assert.match(paths, /- "src\/nexus-entry\.js"/);
+  assert.match(paths, /- "src\/belybuz\/nexus-supra-\*\.js"/);
+  assert.match(paths, /- "wrangler\.nexus-preview\.jsonc"/);
+  assert.match(paths, /- "tests\/nexus-supra-agent\.runtime\.test\.mjs"/);
+  assert.doesNotMatch(paths, /- "src\/index\.js"/);
+  assert.doesNotMatch(paths, /- "src\/tenant-context\.js"/);
+});
+
+test("NEXUS Preview workflow does not self-trigger on its own workflow-file edits", () => {
+  const paths = workflow.split("  workflow_dispatch:")[0];
+  assert.doesNotMatch(paths, /deploy-nexus-supra-preview/);
 });
