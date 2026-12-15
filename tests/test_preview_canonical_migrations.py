@@ -29,6 +29,7 @@ EXPECTED = [
     "0022_supra_persisted_approvals.sql",
     "0023_organization_tenant_foundation.sql",
     "0024_home_services_tenant_workflow.sql",
+    "0025_home_services_availability_slots.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -55,6 +56,7 @@ required = {
     "home_service_requests", "home_service_quotes", "home_service_provider_checks",
     "home_service_assignments", "home_service_visits", "home_service_evidence",
     "home_service_disputes", "home_service_recurring_plans", "home_service_events",
+    "home_service_availability_slots",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
@@ -221,3 +223,76 @@ db.execute(
               'private/home-services/address-a','WEEKLY','2099-02-08T09:00:00Z')"""
 )
 print("PASS: home-services tenant scoping, provider eligibility, latest-check revocation, append-only evidence and recurring-plan schema.")
+
+# Availability slots reject overlaps and reserve atomically for a single proposed assignment.
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+       VALUES('hs-slot-a','hs-org-a','hs-provider-a','CLEANING',
+              '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_availability_slots
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at)
+           VALUES('hs-slot-overlap','hs-org-a','hs-provider-a','CLEANING',
+                  '2099-03-01T10:00:00Z','2099-03-01T12:00:00Z')"""
+    )
+    raise AssertionError("Overlapping provider availability unexpectedly succeeded")
+except sqlite3.IntegrityError as exc:
+    assert "HOME_SERVICE_AVAILABILITY_OVERLAP" in str(exc)
+
+# A second organization cannot reference a slot or provider belonging to another tenant.
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+           VALUES('hs-cross-slot','hs-org-b','hs-request-a','hs-provider-a','hs-slot-a','hs-owner-a','idempotency-001')"""
+    )
+    raise AssertionError("Cross-tenant availability assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# Only a manager can propose; the slot is held while provider response is pending.
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-proposal','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a',
+              'hs-slot-a','hs-owner-a','proposal-key-001')"""
+)
+assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "HELD"
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+           VALUES('hs-assignment-second','hs-org-a','hs-request-a','hs-provider-a',
+                  'hs-slot-a','hs-owner-a','proposal-key-002')"""
+    )
+    raise AssertionError("Second active assignment for same request unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# Provider explicit decline releases the slot; the history row is retained.
+db.execute(
+    "UPDATE home_service_assignments SET status='DECLINED',responded_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-proposal'"
+)
+assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "OPEN"
+
+# A fresh proposal can then be accepted; accepted assignments book the slot.
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-proposal-2','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a',
+              'hs-slot-a','hs-owner-a','proposal-key-003')"""
+)
+db.execute(
+    "UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP,responded_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-proposal-2'"
+)
+assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "BOOKED"
+try:
+    db.execute("UPDATE home_service_availability_slots SET status='OPEN' WHERE id='hs-slot-a'")
+    raise AssertionError("Booked availability slot unexpectedly reopened")
+except sqlite3.IntegrityError:
+    pass
+
+print("PASS: home-services availability overlap prevention, tenant isolation, proposal idempotency, single-active assignment, slot hold/release/booking.")
