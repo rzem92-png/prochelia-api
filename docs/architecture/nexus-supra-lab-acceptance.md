@@ -4,20 +4,14 @@ Status: architecture proposal / draft. This document does not claim that agents,
 
 ## Objective
 
-Create an isolated BELYBUZ laboratory in which the executive coordinator NEXUS SUPRA, Éléna, and seven specialist agents can continuously plan, run, compare, and report end-to-end product tests. The existing Stripe account in test mode is the payment simulator for this laboratory; it is not the agent runtime or an authorization to access live money.
+Create an isolated BELYBUZ laboratory in which the executive coordinator NEXUS SUPRA, Éléna, nine domain specialists, and an independent auditor can continuously plan, run, compare, and report end-to-end product tests. The existing Stripe account in test mode is the payment simulator for this laboratory; it is not the agent runtime or an authorization to access live money.
 
 ## Runtime topology
 
 - NEXUS SUPRA: executive coordinator; prioritizes work, reconciles specialist findings, records decisions, and routes approval requests.
 - Éléna: quality, trust and innovation lead. She converts product goals and incidents into reproducible scenarios, coordinates specialist hand-offs, verifies evidence, and reports quality findings to NEXUS SUPRA. She is a distinct governance role, not counted among the seven domain specialists.
-- Seven domain specialist agents:
-  1. Security, identity, abuse and tenant isolation.
-  2. Client journeys, accessibility and UX.
-  3. Cross-service intervenant operations, scheduling and mission lifecycle.
-  4. Payments, commissions, refunds and accounting ledger.
-  5. Live, gifts, creator tools and feature innovation.
-  6. Legal/compliance, privacy, retention and operational risk.
-  7. Home services operations: end-to-end qualification, quote preparation, skills/credential and insurance checks, availability and geographic matching, scheduling, replacement and cancellation, customer/intervenant coordination, service completion evidence, quality follow-up, recurring visits, invoicing hand-off, sandbox payment/refund scenarios, complaints and dispute preparation.
+- Nine domain specialists, matching the runtime registry: CFO (finance, cash-flow and ledger analysis); LEGAL (jurisdictional compliance, privacy and retention); CYBER (security, identity, abuse and tenant isolation); NEXUS PROTECT (person safety, safeguarding and human escalation); NEGOTIATOR (negotiation preparation); CRISIS (continuity and recovery); OPERATIONS (client journeys, accessibility hand-offs, intervenant scheduling and mission lifecycle); HOME SERVICES (household request qualification, quote planning, provider skill/credential/insurance checks, matching, scheduling, replacement/cancellation planning, service evidence, recurring visits, invoicing hand-off, sandbox payment/refund preparation, complaints and dispute evidence); INNOVATION (LIVE, gifts, creator tools and product differentiation).
+- AUDITOR: independent reviewer that challenges evidence, contradictions and unresolved risks; it is not counted as a domain specialist and cannot authorize execution.
 - Durable agent identities/state, queues and schedules handle recurring work. Durable Workflows handle multi-step test campaigns, retries, evidence capture, and human approval gates. Agents are event-driven durable entities, not permanently running processes.
 
 ## Environment isolation
