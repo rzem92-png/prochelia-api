@@ -224,13 +224,13 @@ db.execute(
     """INSERT INTO home_service_visits
        (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
        VALUES('hs-visit-a','hs-org-a','hs-request-a','hs-assignment-a',
-              '2099-02-01T09:00:00Z','2099-02-01T10:00:00Z')"""
+              '2099-02-02T09:00:00Z','2099-02-02T11:00:00Z')"""
 )
 db.execute(
     """INSERT INTO home_service_evidence
        (id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at)
        VALUES('hs-evidence-a','hs-org-a','hs-request-a','hs-visit-a','hs-provider-a',
-              'AFTER','private/home-services/evidence-a','2099-02-01T10:00:00Z')"""
+              'AFTER','private/home-services/evidence-a','2099-02-02T11:00:00Z')"""
 )
 db.execute(
     """INSERT INTO home_service_events
