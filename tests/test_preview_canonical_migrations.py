@@ -420,6 +420,11 @@ db.execute(
 )
 assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-a'").fetchone()[0] == "COMPLETED"
 try:
+    db.execute("UPDATE home_service_visits SET scheduled_start_at='2099-03-01T10:00:00Z' WHERE id='hs-visit-a'")
+    raise AssertionError("Visit schedule unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
     db.execute("DELETE FROM home_service_visits WHERE id='hs-visit-a'")
     raise AssertionError("Completed visit history unexpectedly deletable")
 except sqlite3.IntegrityError:
