@@ -485,8 +485,8 @@ async function listProviderAvailability(env, tenant, requestId, providerId) {
     if (!target) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     const clauses = ["organization_id=?", "provider_user_id=?", "status='OPEN'", "julianday(starts_at)>julianday('now')", "(service_code='*' OR service_code=?)"];
     const values = [tenant.id, providerId, target.service_code];
-    if (target.requested_start_at) { clauses.push("ends_at>?"); values.push(target.requested_start_at); }
-    if (target.requested_end_at) { clauses.push("starts_at<?"); values.push(target.requested_end_at); }
+    if (target.requested_start_at) { clauses.push("julianday(ends_at)>julianday(?)"); values.push(target.requested_start_at); }
+    if (target.requested_end_at) { clauses.push("julianday(starts_at)<julianday(?)"); values.push(target.requested_end_at); }
     const rows = await env.DB.prepare(
       `SELECT id,service_code,starts_at,ends_at,status
          FROM home_service_availability_slots
