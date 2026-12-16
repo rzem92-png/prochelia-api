@@ -14,10 +14,10 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
 
 test("Preview E2E pins its own D1, Worker and Pages deployment", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /PAGES_DEPLOYMENT_ID: 83a36d32-4880-4417-a684-f9247e42debf/);
-  assert.match(workflow, /PAGES_PREVIEW_URL: https:\/\/83a36d32\.prochelia\.pages\.dev/);
+  assert.match(workflow, /PAGES_DEPLOYMENT_ID: 6dcf993a-4b84-47f2-918a-3c8b6cdde0da/);
+  assert.match(workflow, /PAGES_PREVIEW_URL: https:\/\/6dcf993a\.prochelia\.pages\.dev/);
   assert.match(workflow, /prochelia-api-preview/);
-  assert.match(workflow, /3846562300e97a1816b2aa7e317448449270c2bc/);
+  assert.match(workflow, /60e6ce442a6b75423618f782f8fc3535355feb5a/);
   assert.doesNotMatch(workflow, /PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
 
@@ -44,8 +44,10 @@ test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", ()
 });
 
 
-test("Preview directory acceptance exercises the deployed Worker and deterministic synthetic ordering", () => {
-  assert.match(workflow, /https:\/\/prochelia-api-preview\.rzem92\.workers\.dev/);
+test("Preview directory acceptance exercises the deployed Pages BFF and deterministic synthetic ordering", () => {
+  assert.match(workflow, /const base = process\.env\.PAGES_PREVIEW_URL/);
+  assert.match(workflow, /Pinned Pages Preview URL mismatch/);
+  assert.doesNotMatch(workflow, /https:\/\/prochelia-api-preview\.rzem92\.workers\.dev/);
   assert.match(workflow, /created_at,updated_at/);
   assert.match(workflow, /9999-12-31 23:59:59/);
   assert.match(workflow, /offset=not-a-number/);
