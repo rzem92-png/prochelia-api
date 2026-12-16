@@ -174,6 +174,8 @@ test("provider matching is a read-only tenant-scoped preview and requires a clea
   assert.match(h.calls[1].sql, /check_type='INSURANCE'/);
   assert.match(h.calls[1].sql, /check_type='IDENTITY'/);
   assert.match(h.calls[1].sql, /check_type='RIGHT_TO_WORK'/);
+  assert.equal((h.calls[1].sql.match(/julianday\\(c\\.checked_at\\)<=julianday\\('now'\\)/g)||[]).length,4);
+  assert.equal((h.calls[1].sql.match(/julianday\\(c\\.expires_at\\)>julianday\\('now'\\)/g)||[]).length,4);
   assert.match(h.calls[1].sql, /m.organization_id=\?/);
   assert.equal(h.batches.length, 0);
 
