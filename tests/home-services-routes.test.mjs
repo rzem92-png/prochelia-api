@@ -416,6 +416,103 @@ test("only managers can inspect tenant assignment state before scheduling a visi
   assert.equal(client.calls.length, 0);
 });
 
+
+test("only the request client can grant or revoke append-only visual evidence consent", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const client = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
+  });
+  const granted = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent", { method: "POST", body: { action: "GRANTED" } }),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(granted.status, 201);
+  assert.match(client.batches[0][0].sql, /INSERT INTO home_service_visit_evidence_consents/);
+  assert.match(client.batches[0][1].sql, /VISUAL_EVIDENCE_CONSENT_GRANTED/);
+
+  const provider = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
+  });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent", { method: "POST", body: { action: "GRANTED" } }),
+    provider.env, provider.resolveSession, provider.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(provider.batches.length, 0);
+});
+
+test("provider photo evidence uploads only to private R2 after current client consent", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+      if (call.sql.includes("FROM home_service_visit_evidence_consents")) return {
+        id: "consent-1", action: "GRANTED", created_at: "2026-12-16 08:00:00"
+      };
+      return null;
+    }
+  });
+  const puts = [];
+  const deletes = [];
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = {
+    async put(key, bytes, options) { puts.push({ key, bytes: [...bytes], options }); },
+    async delete(key) { deletes.push(key); }
+  };
+  const png = new Uint8Array([137,80,78,71,13,10,26,10]);
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" }, body: png
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal(puts.length, 1);
+  assert.match(puts[0].key, /^home-services\/evidence\/[0-9a-f-]{36}$/);
+  assert.equal(puts[0].options.httpMetadata.cacheControl, "private, no-store");
+  assert.equal(puts[0].options.customMetadata.visitId, "visit-1");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_evidence/);
+  assert.match(h.batches[0][0].sql, /WHERE EXISTS/);
+  assert.deepEqual(deletes, []);
+});
+
+test("photo evidence fails closed when consent is absent or has been revoked", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : { id: "consent-2", action: "REVOKED" }
+  });
+  let putCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async put() { putCount++; }, async delete() {} };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "BEFORE" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "VISUAL_EVIDENCE_CONSENT_REQUIRED");
+  assert.equal(putCount, 0);
+});
+
+test("visit evidence download conceals files from unrelated tenant actors", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-b" });
+  h.DB.prepare = (sql) => ({
+    bind() { return this; },
+    async first() { return { id: "evidence-1", provider_user_id: "provider-a", client_user_id: "client-a",
+      evidence_type: "AFTER", visit_id: "visit-1", object_key: "home-services/evidence/private",
+      content_type: "image/png" }; }
+  });
+  let getCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() { getCount++; return null; } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal(getCount, 0);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
