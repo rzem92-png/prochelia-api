@@ -645,13 +645,13 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
     if (assignment.status !== "ACCEPTED" || assignment.slot_status !== "BOOKED") {
       return reply({ ok: false, error: "ACCEPTED_BOOKED_ASSIGNMENT_REQUIRED" }, 409);
     }
-    if (assignment.request_status !== "ACCEPTED") {
-      return reply({ ok: false, error: "REQUEST_NOT_SCHEDULABLE" }, 409);
-    }
     const existing = await env.DB.prepare(
       "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND assignment_id=? LIMIT 1"
     ).bind(tenant.id, assignmentId).first();
     if (existing) return reply({ ok: true, visit: existing, idempotent_replay: true });
+    if (assignment.request_status !== "ACCEPTED") {
+      return reply({ ok: false, error: "REQUEST_NOT_SCHEDULABLE" }, 409);
+    }
     const id = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
@@ -675,6 +675,12 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
     return visit ? reply({ ok: true, visit, idempotent_replay: false }, 201)
       : reply({ ok: false, error: "VISIT_CREATE_UNCONFIRMED" }, 503);
   } catch {
+    try {
+      const existing = await env.DB.prepare(
+        "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND assignment_id=? LIMIT 1"
+      ).bind(tenant.id, assignmentId).first();
+      if (existing) return reply({ ok: true, visit: existing, idempotent_replay: true });
+    } catch {}
     return reply({ ok: false, error: "VISIT_SCHEDULE_FAILED" }, 409);
   }
 }
