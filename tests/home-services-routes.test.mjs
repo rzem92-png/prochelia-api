@@ -619,6 +619,79 @@ test("client and assigned provider can read the latest append-only evidence cons
   assert.match(consentQuery.sql, /ORDER BY rowid DESC/);
 });
 
+
+test("request owner opens a tenant-scoped dispute and request state is changed atomically", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a", firstRows: (call) => {
+    if (call.sql.includes("SELECT r.id,r.status")) return {
+      id: "request-1", status: "COMPLETED", client_user_id: "client-a", assigned_to_actor: 0
+    };
+    if (call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")) {
+      return { id: "dispute-1", category: "QUALITY", status: "OPEN" };
+    }
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "QUALITY" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).dispute.status, "OPEN");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_disputes/);
+  assert.match(h.batches[0][1].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
+  assert.match(h.batches[0][2].sql, /changes\(\)=1/);
+  assert.equal(h.batches[0][2].values[4], "DISPUTE_OPENED");
+});
+
+test("unrelated provider and manager cannot open a participant dispute", async () => {
+  const provider = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: { "SELECT r.id,r.status": {
+      id: "request-1", status: "ACCEPTED", client_user_id: "client-a", assigned_to_actor: 0
+    } }
+  });
+  const deniedProvider = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "SAFETY" } }),
+    provider.env, provider.resolveSession, provider.resolveTenant
+  );
+  assert.equal(deniedProvider.status, 404);
+  assert.equal(provider.batches.length, 0);
+
+  const manager = harness({ role: "MANAGER", userId: "manager-a" });
+  const deniedManager = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "OTHER" } }),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(deniedManager.status, 403);
+  assert.equal(manager.calls.length, 0);
+});
+
+test("only managers advance dispute status through the allowed lifecycle", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
+    if (call.sql.includes("SELECT id,request_id,status FROM home_service_disputes")) {
+      return { id: "dispute-1", request_id: "request-1", status: "OPEN" };
+    }
+    if (call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")) {
+      return { id: "dispute-1", category: "QUALITY", status: "INVESTIGATING" };
+    }
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/disputes/dispute-1/status", { method: "POST", body: { status: "INVESTIGATING" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).dispute.status, "INVESTIGATING");
+  assert.match(h.batches[0][0].sql, /WHERE organization_id=\? AND id=\? AND status=\?/);
+  assert.equal(h.batches[0][1].values[4], "DISPUTE_INVESTIGATING");
+
+  const client = harness({ role: "CLIENT", userId: "client-a" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/disputes/dispute-1/status", { method: "POST", body: { status: "CLOSED" } }),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
