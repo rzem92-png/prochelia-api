@@ -1,5 +1,7 @@
 export const HOSA_AGENT_ID = "HOSA";
 export const HOSA_SUPERVISOR_AGENT_ID = "NEXUS_SUPRA";
+export const HOSA_READ_CAPABILITIES = Object.freeze(["READ_TENANT_REQUESTS","READ_ASSIGNMENTS","READ_VISITS","READ_DISPUTES"]);
+export const HOSA_FORBIDDEN_CAPABILITIES = Object.freeze(["WRITE_D1","CHANGE_PRICING","APPROVE_CREDENTIALS","RESOLVE_DISPUTES","AUTHORIZE_PAYMENT","EXECUTE_PAYOUT"]);
 
 const ACTIONS = Object.freeze({
   REVIEW_SAFETY: "REVIEW_SAFETY",
@@ -148,6 +150,8 @@ export function buildHomeServicesAgentBriefing({
     mode: "PROPOSE_ONLY",
     execution_allowed: false,
     approval_required: true,
+    read_capabilities: HOSA_READ_CAPABILITIES,
+    forbidden_capabilities: HOSA_FORBIDDEN_CAPABILITIES,
     proposals,
     total: proposals.length,
     actions: ACTIONS
