@@ -33,6 +33,7 @@ EXPECTED = [
     "0026_home_services_visit_lifecycle.sql",
     "0027_home_services_evidence_consent.sql",
     "0028_home_services_dispute_lifecycle.sql",
+    "0029_home_services_request_visit_state_sync.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -413,19 +414,23 @@ try:
 except sqlite3.IntegrityError:
     pass
 
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "SCHEDULED"
 db.execute(
     "UPDATE home_service_visits SET status='PROVIDER_ON_SITE',started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
 )
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "SCHEDULED"
 try:
     db.execute("UPDATE home_service_visits SET status='NO_SHOW' WHERE id='hs-visit-lifecycle-a'")
     raise AssertionError("Visit marked NO_SHOW after provider arrival")
 except sqlite3.IntegrityError:
     pass
 db.execute("UPDATE home_service_visits SET status='IN_PROGRESS' WHERE id='hs-visit-lifecycle-a'")
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "IN_PROGRESS"
 db.execute(
     "UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
 )
 assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-lifecycle-a'").fetchone()[0] == "COMPLETED"
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "COMPLETED"
 try:
     db.execute("UPDATE home_service_visits SET scheduled_start_at='2099-03-01T10:00:00Z' WHERE id='hs-visit-lifecycle-a'")
     raise AssertionError("Visit schedule unexpectedly mutable")
@@ -437,7 +442,7 @@ try:
 except sqlite3.IntegrityError:
     pass
 
-print("PASS: home-services visit uniqueness, booked-slot integrity, guarded lifecycle transitions and retained visit history.")
+print("PASS: home-services visit uniqueness, booked-slot integrity, synchronized request/visit states, guarded transitions and retained visit history.")
 
 
 # Visual evidence consent is explicit, client-owned and append-only.
