@@ -697,7 +697,7 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
       env.DB.prepare(
         `INSERT INTO home_service_events
           (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
-         SELECT ?,?,?,?,?,? WHERE EXISTS (
+         SELECT ?,?,?,?,?,? WHERE changes()=1 AND EXISTS (
            SELECT 1 FROM home_service_visits
             WHERE organization_id=? AND id=? AND status=?
          )`
