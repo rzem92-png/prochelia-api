@@ -429,7 +429,7 @@ test("only the request client can grant or revoke append-only visual evidence co
   );
   assert.equal(granted.status, 201);
   assert.match(client.batches[0][0].sql, /INSERT INTO home_service_visit_evidence_consents/);
-  assert.match(client.batches[0][1].sql, /VISUAL_EVIDENCE_CONSENT_GRANTED/);
+  assert.equal(client.batches[0][1].values[4], "VISUAL_EVIDENCE_CONSENT_GRANTED");
 
   const provider = harness({ role: "INTERVENANT", userId: "provider-a",
     firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
