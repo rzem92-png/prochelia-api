@@ -633,7 +633,7 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
   try {
     const assignment = await env.DB.prepare(
       `SELECT a.id,a.request_id,a.provider_user_id,a.status,a.availability_slot_id,
-              s.starts_at,s.ends_at,s.status AS slot_status,r.client_user_id
+              s.starts_at,s.ends_at,s.status AS slot_status,r.client_user_id,r.status AS request_status
          FROM home_service_assignments a
          JOIN home_service_availability_slots s
            ON s.organization_id=a.organization_id AND s.id=a.availability_slot_id
@@ -644,6 +644,9 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
     if (!assignment) return reply({ ok: false, error: "ASSIGNMENT_NOT_FOUND" }, 404);
     if (assignment.status !== "ACCEPTED" || assignment.slot_status !== "BOOKED") {
       return reply({ ok: false, error: "ACCEPTED_BOOKED_ASSIGNMENT_REQUIRED" }, 409);
+    }
+    if (assignment.request_status !== "ACCEPTED") {
+      return reply({ ok: false, error: "REQUEST_NOT_SCHEDULABLE" }, 409);
     }
     const existing = await env.DB.prepare(
       "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND assignment_id=? LIMIT 1"
@@ -686,7 +689,7 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
   }
   try {
     const visit = await env.DB.prepare(
-      `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id
+      `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id,r.status AS request_status
          FROM home_service_visits v
          JOIN home_service_assignments a
            ON a.organization_id=v.organization_id AND a.id=v.assignment_id
@@ -707,6 +710,15 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
       IN_PROGRESS: manager ? ["CANCELLED"] : ["COMPLETED"]
     };
     if (!(allowed[visit.status] || []).includes(body.status)) return reply({ ok: false, error: "VISIT_STATUS_TRANSITION_INVALID" }, 409);
+    if (["PROVIDER_ON_SITE", "IN_PROGRESS"].includes(body.status) && visit.request_status !== "SCHEDULED") {
+      return reply({ ok: false, error: "REQUEST_NOT_IN_SCHEDULED_STATE" }, 409);
+    }
+    if (body.status === "COMPLETED" && visit.request_status !== "IN_PROGRESS") {
+      return reply({ ok: false, error: "REQUEST_NOT_IN_PROGRESS" }, 409);
+    }
+    if (visit.request_status === "DISPUTED" && !["CANCELLED", "NO_SHOW"].includes(body.status)) {
+      return reply({ ok: false, error: "REQUEST_DISPUTED" }, 409);
+    }
     const stamp = body.status === "PROVIDER_ON_SITE" || body.status === "IN_PROGRESS" ? "started_at"
       : body.status === "COMPLETED" ? "completed_at" : null;
     const sql = stamp
