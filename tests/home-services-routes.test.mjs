@@ -333,6 +333,48 @@ test("visit lifecycle rejects skipped or repeated transitions", async () => {
   assert.equal(h.batches.length, 0);
 });
 
+
+test("client visit history is limited to the authenticated request owner", async () => {
+  const owner = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT id,client_user_id")
+      ? { id: "request-1", client_user_id: "client-a" } : null,
+    allRows: [{ id: "visit-1", status: "SCHEDULED" }]
+  });
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits"),
+    owner.env, owner.resolveSession, owner.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).total, 1);
+  const query = owner.calls.find((call) => call.sql.includes("FROM home_service_visits v"));
+  assert.match(query.sql, /v\.organization_id=\?/);
+  assert.deepEqual(query.values, ["org-a", "request-1"]);
+
+  const other = harness({ role: "CLIENT", userId: "client-b",
+    firstRows: { "SELECT id,client_user_id": { id: "request-1", client_user_id: "client-a" } }
+  });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits"),
+    other.env, other.resolveSession, other.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(other.calls.length, 1);
+});
+
+test("provider visit history is scoped to the provider's own assignment", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: { "SELECT id,client_user_id": { id: "request-1", client_user_id: "client-a" } }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const query = h.calls.find((call) => call.sql.includes("FROM home_service_visits v"));
+  assert.match(query.sql, /a\.provider_user_id=\?/);
+  assert.deepEqual(query.values, ["org-a", "request-1", "provider-a"]);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
