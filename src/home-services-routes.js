@@ -1026,6 +1026,22 @@ async function downloadVisitEvidence(env, auth, tenant, evidenceId) {
   }
 }
 
+async function getVisitEvidenceConsent(env, auth, tenant, visitId) {
+  const access = await getVisitAccess(env, tenant, auth, visitId);
+  if (!access.ok) return access.response;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT action,created_at FROM home_service_visit_evidence_consents
+        WHERE organization_id=? AND visit_id=? AND scope='VISUAL_EVIDENCE'
+        ORDER BY rowid DESC LIMIT 1`
+    ).bind(tenant.id,visitId).first();
+    return reply({ ok: true, visit_id: visitId,
+      consent: { status: row?.action || "NOT_GRANTED", recorded_at: row?.created_at || null } });
+  } catch {
+    return reply({ ok: false, error: "CONSENT_STATUS_FAILED" }, 503);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
@@ -1066,6 +1082,10 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
       : context.response;
   }
   const visitConsentMatch = path.match(/^\/api\/home-services\/visits\/([^/]+)\/evidence-consent$/);
+  if (visitConsentMatch && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
+    return context.ok ? getVisitEvidenceConsent(env, context.auth, context.tenant, decodeURIComponent(visitConsentMatch[1])) : context.response;
+  }
   if (visitConsentMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, CLIENT_ROLES);
     return context.ok ? setVisitEvidenceConsent(request, env, context.auth, context.tenant, decodeURIComponent(visitConsentMatch[1])) : context.response;
