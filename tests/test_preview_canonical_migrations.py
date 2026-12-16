@@ -414,6 +414,11 @@ except sqlite3.IntegrityError:
 db.execute(
     "UPDATE home_service_visits SET status='PROVIDER_ON_SITE',started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
 )
+try:
+    db.execute("UPDATE home_service_visits SET status='NO_SHOW' WHERE id='hs-visit-lifecycle-a'")
+    raise AssertionError("Visit marked NO_SHOW after provider arrival")
+except sqlite3.IntegrityError:
+    pass
 db.execute("UPDATE home_service_visits SET status='IN_PROGRESS' WHERE id='hs-visit-lifecycle-a'")
 db.execute(
     "UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
