@@ -20,7 +20,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
           }
           return null;
         },
-        async all() { return { results: allRows }; },
+        async all() { return { results: typeof allRows === "function" ? allRows(call) : allRows }; },
         async run() { return { meta: { changes: 1 } }; }
       };
     },
@@ -42,6 +42,46 @@ function request(path, { method = "GET", body, headers = {} } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
 }
+
+test("manager can list only future open slots of a currently eligible provider within the request window", async () => {
+  const slot = { id: "slot-eligible", service_code: "CLEANING", starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", status: "OPEN" };
+  const h = harness({ role: "MANAGER", allRows: (call) => call.sql.includes("FROM ranked_checks")
+    ? [{ user_id: "provider-a" }]
+    : call.sql.includes("FROM home_service_availability_slots") ? [slot] : [], firstRows: (call) => {
+    if (call.sql.includes("SELECT id, service_code, status, safety_review_status")) return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
+    if (call.sql.includes("SELECT requested_start_at,requested_end_at,service_code")) return { requested_start_at: "2027-01-10T10:00:00+02:00", requested_end_at: "2027-01-10T11:00:00+02:00", service_code: "CLEANING" };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-a/availability"), h.env, h.resolveSession, h.resolveTenant);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.slots[0].id, "slot-eligible");
+  const query = h.calls.find((call) => call.sql.includes("FROM home_service_availability_slots"));
+  assert.ok(query);
+  assert.match(query.sql, /organization_id=\?/);
+  assert.match(query.sql, /provider_user_id=\?/);
+  assert.match(query.sql, /status='OPEN'/);
+  assert.match(query.sql, /julianday\(starts_at\)>julianday\('now'\)/);
+  assert.match(query.sql, /julianday\(ends_at\)>julianday\(\?\)/);
+  assert.match(query.sql, /julianday\(starts_at\)<julianday\(\?\)/);
+  assert.deepEqual(query.values, ["org-a", "provider-a", "CLEANING", "2027-01-10T10:00:00+02:00", "2027-01-10T11:00:00+02:00"]);
+});
+
+test("manager availability lookup refuses providers who fail current eligibility", async () => {
+  const h = harness({ role: "MANAGER", firstRows: { "SELECT id, service_code, status, safety_review_status": { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" } } });
+  const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-unverified/availability"), h.env, h.resolveSession, h.resolveTenant);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "PROVIDER_NOT_ELIGIBLE");
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
+});
+
+test("clients cannot inspect provider availability through manager route", async () => {
+  const h = harness({ role: "CLIENT" });
+  const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-a/availability"), h.env, h.resolveSession, h.resolveTenant);
+  assert.equal(response.status, 403);
+  assert.equal(h.calls.length, 0);
+});
 
 test("home-services routes reject anonymous requests before touching D1", async () => {
   const h = harness();
