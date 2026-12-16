@@ -251,6 +251,88 @@ test("quote acceptance is restricted to the client attached to that tenant reque
   assert.equal(h.batches.length, 0);
 });
 
+
+test("manager schedules a visit only from an accepted assignment and its booked slot", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
+    if (call.sql.includes("JOIN home_service_availability_slots")) return {
+      id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a",
+      status: "ACCEPTED", availability_slot_id: "slot-1",
+      starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
+    };
+    if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND assignment_id=?")) return null;
+    if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND id=?")) return {
+      id: "visit-1", status: "SCHEDULED", scheduled_start_at: "2027-01-10T09:00:00Z",
+      scheduled_end_at: "2027-01-10T11:00:00Z"
+    };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).visit.status, "SCHEDULED");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_visits/);
+  assert.match(h.batches[0][1].sql, /VISIT_SCHEDULED/);
+});
+
+test("visit scheduling refuses a proposed assignment or an unbooked slot", async () => {
+  const h = harness({ role: "MANAGER", firstRows: {
+    "JOIN home_service_availability_slots": {
+      id: "assignment-1", request_id: "request-1", status: "PROPOSED", slot_status: "HELD"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ACCEPTED_BOOKED_ASSIGNMENT_REQUIRED");
+  assert.equal(h.batches.length, 0);
+});
+
+test("only the assigned provider can advance a visit through its lifecycle", async () => {
+  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+    status: "SCHEDULED", provider_user_id: "provider-a" };
+  const wrong = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    wrong.env, wrong.resolveSession, wrong.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(wrong.batches.length, 0);
+
+  const provider = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: (call) => {
+    if (call.sql.includes("FROM home_service_visits v")) return visit;
+    if (call.sql.includes("SELECT id,status,started_at,completed_at")) return {
+      id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00"
+    };
+    return null;
+  }});
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    provider.env, provider.resolveSession, provider.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.match(provider.batches[0][0].sql, /started_at=COALESCE/);
+  assert.match(provider.batches[0][1].sql, /VISIT_/);
+});
+
+test("visit lifecycle rejects skipped or repeated transitions", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "FROM home_service_visits v": { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+      status: "SCHEDULED", provider_user_id: "provider-a" }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "COMPLETED" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISIT_STATUS_TRANSITION_INVALID");
+  assert.equal(h.batches.length, 0);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
