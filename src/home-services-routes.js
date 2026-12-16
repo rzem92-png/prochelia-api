@@ -1115,7 +1115,7 @@ async function listHomeServiceDisputes(env,auth,tenant,requestId) {
          FROM home_service_disputes WHERE organization_id=? AND request_id=?
         ORDER BY created_at DESC,id DESC LIMIT 50`
     ).bind(tenant.id,requestId).all();
-    return reply({ok:true,request_id:requestId,disputes:rows?.results||[],total:rows?.results?.length||0});
+    return reply({ok:true,request_id:requestId,request_status:access.row.status,disputes:rows?.results||[],total:rows?.results?.length||0});
   } catch {
     return reply({ok:false,error:"DISPUTE_LIST_FAILED"},503);
   }
