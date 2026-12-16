@@ -632,10 +632,12 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
   try {
     const assignment = await env.DB.prepare(
       `SELECT a.id,a.request_id,a.provider_user_id,a.status,a.availability_slot_id,
-              s.starts_at,s.ends_at,s.status AS slot_status
+              s.starts_at,s.ends_at,s.status AS slot_status,r.client_user_id
          FROM home_service_assignments a
          JOIN home_service_availability_slots s
            ON s.organization_id=a.organization_id AND s.id=a.availability_slot_id
+         JOIN home_service_requests r
+           ON r.organization_id=a.organization_id AND r.id=a.request_id
         WHERE a.organization_id=? AND a.request_id=? AND a.id=? LIMIT 1`
     ).bind(tenant.id, requestId, assignmentId).first();
     if (!assignment) return reply({ ok: false, error: "ASSIGNMENT_NOT_FOUND" }, 404);
@@ -655,6 +657,13 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
       ).bind(id, tenant.id, requestId, assignmentId, assignment.starts_at, assignment.ends_at),
       eventStatement(env, { organizationId: tenant.id, requestId, actorUserId: auth.user.id,
         eventType: "VISIT_SCHEDULED", metadata: { visit_id: id, assignment_id: assignmentId } })
+      ,
+      notificationStatement(env, { recipientUserId: assignment.provider_user_id,
+        template: "HOME_SERVICE_VISIT_SCHEDULED",
+        payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" } }),
+      notificationStatement(env, { recipientUserId: assignment.client_user_id,
+        template: "HOME_SERVICE_VISIT_SCHEDULED",
+        payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" } })
     ]);
     const visit = await env.DB.prepare(
       "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
@@ -676,10 +685,12 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
   }
   try {
     const visit = await env.DB.prepare(
-      `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id
+      `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id
          FROM home_service_visits v
          JOIN home_service_assignments a
            ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+         JOIN home_service_requests r
+           ON r.organization_id=v.organization_id AND r.id=v.request_id
         WHERE v.organization_id=? AND v.id=? LIMIT 1`
     ).bind(tenant.id, visitId).first();
     if (!visit) return reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404);
@@ -711,6 +722,12 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
          )`
       ).bind(crypto.randomUUID(), tenant.id, visit.request_id, auth.user.id, "VISIT_" + body.status,
         JSON.stringify({ visit_id: visitId }), tenant.id, visitId, body.status)
+      ,
+      notificationStatement(env, {
+        recipientUserId: tenant.role === "INTERVENANT" ? visit.client_user_id : visit.provider_user_id,
+        template: "HOME_SERVICE_VISIT_STATUS_UPDATED",
+        payload: { organization_id: tenant.id, request_id: visit.request_id, visit_id: visitId, status: body.status }
+      })
     ]);
     const updated = await env.DB.prepare(
       "SELECT id,status,started_at,completed_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
