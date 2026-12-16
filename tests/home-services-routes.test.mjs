@@ -699,6 +699,41 @@ test("only managers advance dispute status through the allowed lifecycle", async
   assert.equal(client.calls.length, 0);
 });
 
+
+test("HOSA briefing is tenant-scoped, manager-only and proposal-only", async () => {
+  const h = harness({ role: "MANAGER", allRows: (call) => {
+    if (call.sql.includes("FROM home_service_requests")) return [
+      { id: "request-1", status: "SUBMITTED", safety_review_status: "PENDING" },
+      { id: "request-2", status: "ACCEPTED", safety_review_status: "CLEARED" }
+    ];
+    if (call.sql.includes("FROM home_service_assignments")) return [];
+    if (call.sql.includes("FROM home_service_visits")) return [];
+    if (call.sql.includes("FROM home_service_disputes")) return [];
+    return [];
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/agent/briefing"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.agent_id, "HOSA");
+  assert.equal(result.supervisor_agent_id, "NEXUS_SUPRA");
+  assert.equal(result.execution_allowed, false);
+  assert.equal(result.approval_required, true);
+  assert.deepEqual(result.proposals.map(x => x.action), ["REVIEW_SAFETY","MATCH_ELIGIBLE_PROVIDER"]);
+  assert.ok(h.calls.every(call => call.values.length === 1 && call.values[0] === "org-a"));
+  assert.ok(h.calls.every(call => /organization_id=\?/.test(call.sql)));
+
+  const client = harness({ role: "CLIENT" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/agent/briefing"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
