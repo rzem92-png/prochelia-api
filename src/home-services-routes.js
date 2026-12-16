@@ -1066,9 +1066,10 @@ async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
       !["QUALITY","SAFETY","NO_SHOW","DAMAGE","BILLING","OTHER"].includes(parsed.body.category)) {
     return reply({ ok: false, error: "DISPUTE_CATEGORY_INVALID" }, 400);
   }
+  if (MANAGER_ROLES.has(tenant.role)) return reply({ ok: false, error: "REQUEST_PARTICIPANT_REQUIRED" }, 403);
   const access = await getDisputeRequestAccess(env,auth,tenant,requestId);
   if (!access.ok) return access.response;
-  if (access.manager || (!access.client && !access.provider)) return reply({ ok: false, error: "REQUEST_PARTICIPANT_REQUIRED" }, 403);
+  if (!access.client && !access.provider) return reply({ ok: false, error: "REQUEST_PARTICIPANT_REQUIRED" }, 403);
   if (!["ACCEPTED","SCHEDULED","IN_PROGRESS","COMPLETED"].includes(access.row.status)) {
     return reply({ ok: false, error: "REQUEST_NOT_DISPUTABLE" }, 409);
   }
