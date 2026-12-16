@@ -808,22 +808,22 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
       ? listProviderAvailability(env, context.tenant, decodeURIComponent(providerAvailabilityMatch[1]), decodeURIComponent(providerAvailabilityMatch[2]))
       : context.response;
   }
-  const visitListMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/visits$/);
+  const visitListMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/visits$/);
   if (visitListMatch && method === "GET") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
     return context.ok ? listRequestVisits(env, context.auth, context.tenant, decodeURIComponent(visitListMatch[1])) : context.response;
   }
-  const visitCreateMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/visits$/);
+  const visitCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/visits$/);
   if (visitCreateMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
     return context.ok ? scheduleVisit(request, env, context.auth, context.tenant, decodeURIComponent(visitCreateMatch[1])) : context.response;
   }
-  const visitStatusMatch = path.match(/^\\/api\\/home-services\\/visits\\/([^/]+)\\/status$/);
+  const visitStatusMatch = path.match(/^\/api\/home-services\/visits\/([^/]+)\/status$/);
   if (visitStatusMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...MANAGER_ROLES, "INTERVENANT"]));
     return context.ok ? updateVisitStatus(request, env, context.auth, context.tenant, decodeURIComponent(visitStatusMatch[1])) : context.response;
   }
-  const assignmentListMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/assignments$/);
+  const assignmentListMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
   if (assignmentListMatch && method === "GET") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
     return context.ok ? listRequestAssignments(env, context.tenant, decodeURIComponent(assignmentListMatch[1])) : context.response;
