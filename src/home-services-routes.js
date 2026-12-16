@@ -1,3 +1,4 @@
+import { buildHomeServicesAgentBriefing } from "./home-services-agent.js";
 const MANAGER_ROLES = new Set(["OWNER", "ADMIN", "MANAGER"]);
 const CLIENT_ROLES = new Set(["CLIENT", "MEMBER", "OWNER", "ADMIN", "MANAGER", "ENTREPRISE"]);
 
@@ -1201,12 +1202,45 @@ async function updateHomeServiceDispute(request,env,auth,tenant,disputeId) {
   }
 }
 
+async function getHomeServicesAgentBriefing(env,tenant) {
+  try {
+    const [requests,assignments,visits,disputes]=await Promise.all([
+      env.DB.prepare(
+        `SELECT id,status,safety_review_status FROM home_service_requests
+          WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT 200`
+      ).bind(tenant.id).all(),
+      env.DB.prepare(
+        `SELECT request_id,status FROM home_service_assignments
+          WHERE organization_id=? AND status IN ('PROPOSED','ACCEPTED')`
+      ).bind(tenant.id).all(),
+      env.DB.prepare(
+        `SELECT request_id,status FROM home_service_visits
+          WHERE organization_id=? AND status NOT IN ('CANCELLED','NO_SHOW')`
+      ).bind(tenant.id).all(),
+      env.DB.prepare(
+        `SELECT request_id,status FROM home_service_disputes
+          WHERE organization_id=? AND status IN ('OPEN','INVESTIGATING')`
+      ).bind(tenant.id).all()
+    ]);
+    return reply(buildHomeServicesAgentBriefing({
+      requests:requests?.results||[],assignments:assignments?.results||[],
+      visits:visits?.results||[],disputes:disputes?.results||[],actorRole:tenant.role
+    }));
+  } catch {
+    return reply({ok:false,error:"HOSA_BRIEFING_UNAVAILABLE",agent_id:"HOSA",supervisor_agent_id:"NEXUS_SUPRA",execution_allowed:false},503);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
   const path = url.pathname.replace(/\/+$/, "");
   const method = request.method;
 
+  if (path === "/api/home-services/agent/briefing" && method === "GET") {
+    const context = await tenantAuth(request,env,resolveSession,resolveTenant,MANAGER_ROLES);
+    return context.ok ? getHomeServicesAgentBriefing(env,context.tenant) : context.response;
+  }
   if (path === "/api/home-services/requests" && method === "GET") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
     return context.ok ? listRequests(request, env, context.auth, context.tenant) : context.response;
