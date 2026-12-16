@@ -44,6 +44,14 @@ function hasOnlyKeys(body, allowed) {
   return Object.keys(body).every((key) => allowed.has(key));
 }
 
+function notificationStatement(env, { recipientUserId, template, payload }) {
+  return env.DB.prepare(
+    `INSERT INTO notification_outbox
+      (id,channel,recipient_ref,template,payload_json,status)
+     VALUES (?,'IN_APP',?,?,?,'PENDING')`
+  ).bind(crypto.randomUUID(),recipientUserId,template,JSON.stringify(payload));
+}
+
 function eventStatement(env, { organizationId, requestId, actorUserId, eventType, metadata = {} }) {
   return env.DB.prepare(
     `INSERT INTO home_service_events
@@ -1047,7 +1055,10 @@ async function getDisputeRequestAccess(env, auth, tenant, requestId) {
     `SELECT r.id,r.status,r.client_user_id,
             EXISTS (SELECT 1 FROM home_service_assignments a
                      WHERE a.organization_id=r.organization_id AND a.request_id=r.id
-                       AND a.provider_user_id=? AND a.status='ACCEPTED') AS assigned_to_actor
+                       AND a.provider_user_id=? AND a.status='ACCEPTED') AS assigned_to_actor,
+            (SELECT a.provider_user_id FROM home_service_assignments a
+              WHERE a.organization_id=r.organization_id AND a.request_id=r.id AND a.status='ACCEPTED'
+              ORDER BY a.accepted_at DESC,a.id DESC LIMIT 1) AS assigned_provider_user_id
        FROM home_service_requests r
       WHERE r.organization_id=? AND r.id=? LIMIT 1`
   ).bind(auth.user.id,tenant.id,requestId).first();
@@ -1095,6 +1106,12 @@ async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
          SELECT ?,?,?,?,?,? WHERE changes()=1`
       ).bind(crypto.randomUUID(),tenant.id,requestId,auth.user.id,"DISPUTE_OPENED",
         JSON.stringify({dispute_id:id,category:parsed.body.category}))
+      ,
+      notificationStatement(env, {
+        recipientUserId: access.client ? access.row.assigned_provider_user_id : access.row.client_user_id,
+        template: "HOME_SERVICE_DISPUTE_OPENED",
+        payload: { organization_id: tenant.id, request_id: requestId, dispute_id: id, category: parsed.body.category }
+      })
     ]);
     if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED"},409);
     const dispute=await env.DB.prepare(
@@ -1131,7 +1148,7 @@ async function updateHomeServiceDispute(request,env,auth,tenant,disputeId) {
   if(!MANAGER_ROLES.has(tenant.role)) return reply({ok:false,error:"FORBIDDEN"},403);
   try {
     const current=await env.DB.prepare(
-      "SELECT id,request_id,status FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
+      "SELECT id,request_id,opened_by_user_id,status FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id,disputeId).first();
     if(!current) return reply({ok:false,error:"DISPUTE_NOT_FOUND"},404);
     const allowed={
@@ -1150,6 +1167,12 @@ async function updateHomeServiceDispute(request,env,auth,tenant,disputeId) {
          SELECT ?,?,?,?,?,? WHERE changes()=1`
       ).bind(crypto.randomUUID(),tenant.id,current.request_id,auth.user.id,"DISPUTE_"+parsed.body.status,
         JSON.stringify({dispute_id:disputeId}))
+      ,
+      notificationStatement(env, {
+        recipientUserId: current.opened_by_user_id,
+        template: "HOME_SERVICE_DISPUTE_STATUS_UPDATED",
+        payload: { organization_id: tenant.id, request_id: current.request_id, dispute_id: disputeId, status: parsed.body.status }
+      })
     ]);
     if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"DISPUTE_STATE_CONFLICT"},409);
     const updated=await env.DB.prepare(
