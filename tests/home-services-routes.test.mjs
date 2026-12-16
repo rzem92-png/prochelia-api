@@ -337,6 +337,21 @@ test("visit lifecycle rejects skipped or repeated transitions", async () => {
 });
 
 
+
+test("manager cannot label a visit as no-show after provider arrival", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: {
+    "FROM home_service_visits v": { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+      status: "PROVIDER_ON_SITE", provider_user_id: "provider-a" }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "NO_SHOW" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISIT_STATUS_TRANSITION_INVALID");
+  assert.equal(h.batches.length, 0);
+});
+
 test("client visit history is limited to the authenticated request owner", async () => {
   const owner = harness({ role: "CLIENT", userId: "client-a",
     firstRows: (call) => call.sql.includes("client_user_id")
