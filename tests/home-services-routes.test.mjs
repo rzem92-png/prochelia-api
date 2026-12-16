@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
-function harness({ role = "CLIENT", userId = "client-a", firstRows = {} } = {}) {
+function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [] } = {}) {
   const calls = [];
   const batches = [];
   const DB = {
@@ -20,7 +20,8 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {} } = {}) 
           }
           return null;
         },
-        async all() { return { results: [] }; }
+        async all() { return { results: allRows }; },
+        async run() { return { meta: { changes: 1 } }; }
       };
     },
     async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); }
@@ -203,4 +204,136 @@ test("unknown home-services API routes fail closed", async () => {
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 404);
+});
+
+
+test("home-services providers can publish future availability idempotently", async () => {
+  const slot = { id: "slot-1", service_code: "CLEANING", starts_at: "2027-01-10T09:00:00Z",
+    ends_at: "2027-01-10T11:00:00Z", status: "OPEN" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: (call) => {
+    if (call.sql.includes("idempotency_key")) return null;
+    if (call.sql.includes("FROM home_service_availability_slots WHERE organization_id=? AND id=?")) return slot;
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/me/availability", { method: "POST",
+      body: { service_code: "CLEANING", starts_at: slot.starts_at, ends_at: slot.ends_at, idempotency_key: "provider-slot-0001" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_availability_slots/);
+  assert.deepEqual(h.batches[0][0].values.slice(1, 4), ["org-a", "provider-a", "CLEANING"]);
+
+  const manager = harness({ role: "MANAGER" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/me/availability"),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+});
+
+test("home-services manager proposes only a verified provider into an open tenant slot", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a",
+    firstRows: (call) => {
+      if (call.sql.includes("idempotency_key")) return null;
+      if (call.sql.includes("SELECT id, service_code, status, safety_review_status")) return {
+        id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED"
+      };
+      if (call.sql.includes("FROM home_service_requests r")) return {
+        id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED",
+        requested_start_at: null, requested_end_at: null, accepted_quote_id: "quote-1", quote_status: "ACCEPTED"
+      };
+      if (call.sql.includes("FROM home_service_availability_slots")) return {
+        id: "slot-1", service_code: "CLEANING", starts_at: "2027-01-10T09:00:00Z",
+        ends_at: "2027-01-10T11:00:00Z", status: "OPEN"
+      };
+      return null;
+    },
+    allRows: [{ user_id: "provider-a", first_name: "Test", last_name: "Provider" }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments", { method: "POST",
+      body: { provider_user_id: "provider-a", availability_slot_id: "slot-1",
+        quote_id: "quote-1", idempotency_key: "assignment-key-001" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_assignments/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
+  assert.equal(h.batches[0][1].values[4], "ASSIGNMENT_PROPOSED");
+  assert.deepEqual(h.batches[0][0].values.slice(1, 5), ["org-a", "request-1", "quote-1", "provider-a"]);
+});
+
+test("home-services assignment response is restricted to the assigned provider", async () => {
+  const assignment = { id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", status: "PROPOSED" };
+  const wrongProvider = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: (call) => call.sql.includes("SELECT id,request_id,provider_user_id,status") ? assignment : null });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/respond", { method: "POST", body: { decision: "ACCEPTED" } }),
+    wrongProvider.env, wrongProvider.resolveSession, wrongProvider.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(wrongProvider.batches.length, 0);
+
+  const assignedProvider = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT id,request_id,provider_user_id,status")) return assignment;
+      if (call.sql.includes("SELECT id,status,responded_at")) return { id: "assignment-1", status: "ACCEPTED", responded_at: "2027-01-01T00:00:00Z" };
+      return null;
+    }});
+  const accepted = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/respond", { method: "POST", body: { decision: "ACCEPTED" } }),
+    assignedProvider.env, assignedProvider.resolveSession, assignedProvider.resolveTenant
+  );
+  assert.equal(accepted.status, 200);
+  assert.match(assignedProvider.batches[0][0].sql, /responded_by_user_id/);
+  assert.match(assignedProvider.batches[0][1].sql, /INSERT INTO home_service_events/);
+});
+
+
+test("provider can cancel only their own uncommitted availability slot", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "SELECT id,provider_user_id,status FROM home_service_availability_slots": {
+      id: "slot-1", provider_user_id: "provider-a", status: "OPEN"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/me/availability/slot-1/cancel", { method: "POST" }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.match(h.calls[1].sql, /status='CANCELLED'/);
+
+  const committed = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "SELECT id,provider_user_id,status FROM home_service_availability_slots": {
+      id: "slot-2", provider_user_id: "provider-a", status: "BOOKED"
+    }
+  }});
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/me/availability/slot-2/cancel", { method: "POST" }),
+    committed.env, committed.resolveSession, committed.resolveTenant
+  );
+  assert.equal(denied.status, 409);
+  assert.equal(committed.calls.length, 1);
+});
+
+
+test("home-services assignment inbox is restricted to the authenticated provider and tenant", async () => {
+  const rows = [{ id: "assignment-a", request_id: "request-a", provider_user_id: "provider-a", status: "PROPOSED" }];
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", allRows: rows });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/me/assignments"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).assignments, rows);
+  assert.match(h.calls[0].sql, /a\.organization_id=\? AND a\.provider_user_id=\?/);
+  assert.deepEqual(h.calls[0].values, ["org-a", "provider-a"]);
+
+  const manager = harness({ role: "MANAGER", userId: "manager-a" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/me/assignments"),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(denied.status, 403);
 });

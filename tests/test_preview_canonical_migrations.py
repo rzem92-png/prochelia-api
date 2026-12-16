@@ -29,6 +29,7 @@ EXPECTED = [
     "0022_supra_persisted_approvals.sql",
     "0023_organization_tenant_foundation.sql",
     "0024_home_services_tenant_workflow.sql",
+    "0025_home_services_availability_slots.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -55,6 +56,7 @@ required = {
     "home_service_requests", "home_service_quotes", "home_service_provider_checks",
     "home_service_assignments", "home_service_visits", "home_service_evidence",
     "home_service_disputes", "home_service_recurring_plans", "home_service_events",
+    "home_service_availability_slots",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
@@ -98,8 +100,8 @@ db.execute(
 )
 db.execute(
     """INSERT INTO home_service_quotes
-       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,status)
-       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'DRAFT')"""
+       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,status,idempotency_key)
+       VALUES('hs-quote-a','hs-org-a','hs-request-a',1,10000,8000,2000,'DRAFT','quote-key-a-0001')"""
 )
 # Request and quote transitions are explicit; clients must accept their own quote.
 try:
@@ -136,12 +138,19 @@ for check_type, scope in [
         (f"hs-check-{check_type.lower()}", "hs-org-a", "hs-provider-a", check_type, scope),
     )
 db.execute(
-    """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,quote_id,provider_user_id)
-       VALUES('hs-assignment-a','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-legacy','hs-org-a','hs-provider-a','CLEANING',
+              '2099-02-02T09:00:00Z','2099-02-02T11:00:00Z','legacy-slot-key-001')"""
 )
 db.execute(
-    "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-a'"
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-a','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a',
+              'hs-slot-legacy','hs-owner-a','legacy-proposal-001')"""
+)
+db.execute(
+    "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP, responded_at=CURRENT_TIMESTAMP, responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-a'"
 )
 
 # A provider belonging only to another organization cannot be assigned across tenants.
@@ -163,15 +172,39 @@ db.execute(
               '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
 )
 db.execute(
+    """INSERT INTO home_service_requests
+       (id,organization_id,client_user_id,service_code,idempotency_key)
+       VALUES('hs-request-b','hs-org-a','hs-client-a','CLEANING','client-request-2')"""
+)
+db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED',safety_reviewed_by_user_id='hs-owner-a' WHERE id='hs-request-b'")
+db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-request-b'")
+db.execute(
+    """INSERT INTO home_service_quotes
+       (id,organization_id,request_id,version,total_amount_minor,provider_amount_minor,platform_fee_minor,idempotency_key)
+       VALUES('hs-quote-b','hs-org-a','hs-request-b',1,10000,8000,2000,'quote-key-b-0001')"""
+)
+db.execute("UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id='hs-owner-a' WHERE id='hs-quote-b'")
+db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-request-b'")
+db.execute("UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id='hs-client-a' WHERE id='hs-quote-b'")
+db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-request-b'")
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-blocked','hs-org-a','hs-provider-a','CLEANING',
+              '2099-02-03T09:00:00Z','2099-02-03T11:00:00Z','blocked-slot-key-001')"""
+)
+db.execute(
     """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,provider_user_id)
-       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a')"""
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-b','hs-quote-b','hs-provider-a',
+              'hs-slot-blocked','hs-owner-a','blocked-proposal-001')"""
 )
 try:
-    db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
+    db.execute("UPDATE home_service_assignments SET status='ACCEPTED', responded_at=CURRENT_TIMESTAMP, responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-blocked'")
     raise AssertionError("Assignment accepted despite newer failed skill check")
 except sqlite3.IntegrityError as exc:
     assert "HOME_SERVICE_PROVIDER_NOT_ELIGIBLE" in str(exc)
+db.execute("UPDATE home_service_assignments SET status='CANCELLED' WHERE id='hs-assignment-blocked'")
 
 # Check history is append-only.
 try:
@@ -221,3 +254,122 @@ db.execute(
               'private/home-services/address-a','WEEKLY','2099-02-08T09:00:00Z')"""
 )
 print("PASS: home-services tenant scoping, provider eligibility, latest-check revocation, append-only evidence and recurring-plan schema.")
+
+# The previous synthetic SKILL check intentionally failed in 2099; append a newer
+# verified record to exercise a valid provider response after re-verification.
+db.execute(
+    """INSERT INTO home_service_provider_checks
+       (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+       VALUES('hs-check-skill-renewed','hs-org-a','hs-provider-a','SKILL','CLEANING','PASS',
+              '2100-01-01T00:00:00Z','2101-12-31','hs-owner-a')"""
+)
+# Availability slots reject overlaps and reserve atomically for a single proposed assignment.
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-a','hs-org-a','hs-provider-a','CLEANING',
+              '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z','slot-key-0001')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_availability_slots
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+           VALUES('hs-slot-overlap','hs-org-a','hs-provider-a','CLEANING',
+                  '2099-03-01T10:00:00Z','2099-03-01T12:00:00Z','slot-key-0002')"""
+    )
+    raise AssertionError("Overlapping provider availability unexpectedly succeeded")
+except sqlite3.IntegrityError as exc:
+    assert "HOME_SERVICE_AVAILABILITY_OVERLAP" in str(exc)
+
+# Database-level checks reject unparseable timestamps as well as reversed windows.
+try:
+    db.execute(
+        """INSERT INTO home_service_availability_slots
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+           VALUES('hs-slot-invalid-time','hs-org-a','hs-provider-a','CLEANING',
+                  'not-a-date','2099-03-01T12:00:00Z','slot-invalid-time-001')"""
+    )
+    raise AssertionError("Unparseable availability timestamps unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# ISO timestamps with different offsets are compared as instants, not text.
+# 09:00–11:00 at +02:00 equals 07:00–09:00 UTC.
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-offset-a','hs-org-a','hs-provider-a','CLEANING',
+              '2099-03-02T09:00:00+02:00','2099-03-02T11:00:00+02:00','slot-offset-a-001')"""
+)
+# Exactly adjacent at 09:00 UTC is allowed (half-open intervals).
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-adjacent','hs-org-a','hs-provider-a','CLEANING',
+              '2099-03-02T09:00:00Z','2099-03-02T10:00:00Z','slot-adjacent-001')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_availability_slots
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+           VALUES('hs-slot-offset-overlap','hs-org-a','hs-provider-a','CLEANING',
+                  '2099-03-02T08:30:00Z','2099-03-02T09:30:00Z','slot-offset-overlap-001')"""
+    )
+    raise AssertionError("Offset-equivalent overlapping provider availability unexpectedly succeeded")
+except sqlite3.IntegrityError as exc:
+    assert "HOME_SERVICE_AVAILABILITY_OVERLAP" in str(exc)
+
+# A second organization cannot reference a slot or provider belonging to another tenant.
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+           VALUES('hs-cross-slot','hs-org-b','hs-request-a','hs-provider-a','hs-slot-a','hs-owner-a','idempotency-001')"""
+    )
+    raise AssertionError("Cross-tenant availability assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# Only a manager can propose; the slot is held while provider response is pending.
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-proposal','hs-org-a','hs-request-b','hs-quote-b','hs-provider-a',
+              'hs-slot-a','hs-owner-a','proposal-key-001')"""
+)
+assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "HELD"
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+           VALUES('hs-assignment-second','hs-org-a','hs-request-b','hs-provider-a',
+                  'hs-slot-a','hs-owner-a','proposal-key-002')"""
+    )
+    raise AssertionError("Second active assignment for same request unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# Provider explicit decline releases the slot; the history row is retained.
+db.execute(
+    "UPDATE home_service_assignments SET status='DECLINED',responded_at=CURRENT_TIMESTAMP,responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-proposal'"
+)
+assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "OPEN"
+
+# A fresh proposal can then be accepted; accepted assignments book the slot.
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id,availability_slot_id,proposed_by_user_id,idempotency_key)
+       VALUES('hs-assignment-proposal-2','hs-org-a','hs-request-b','hs-quote-b','hs-provider-a',
+              'hs-slot-a','hs-owner-a','proposal-key-003')"""
+)
+db.execute(
+    "UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP,responded_at=CURRENT_TIMESTAMP,responded_by_user_id='hs-provider-a' WHERE id='hs-assignment-proposal-2'"
+)
+assert db.execute("SELECT status FROM home_service_availability_slots WHERE id='hs-slot-a'").fetchone()[0] == "BOOKED"
+try:
+    db.execute("UPDATE home_service_availability_slots SET status='OPEN' WHERE id='hs-slot-a'")
+    raise AssertionError("Booked availability slot unexpectedly reopened")
+except sqlite3.IntegrityError:
+    pass
+
+print("PASS: home-services availability overlap prevention, tenant isolation, proposal idempotency, single-active assignment, slot hold/release/booking.")
