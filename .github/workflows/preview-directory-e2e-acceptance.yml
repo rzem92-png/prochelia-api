@@ -95,7 +95,7 @@ jobs:
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
             echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "e69fde70fb28405aa8117eaf041aed618d3da664" '
+            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "3846562300e97a1816b2aa7e317448449270c2bc" '
               {
                 expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
                 observed: {
@@ -124,23 +124,14 @@ jobs:
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Exact isolated Preview D1 identity verified."
 
-      - name: Read current directory offsets without reading personal rows
+      - name: Pin synthetic tenant directory offsets
         shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          payload='{"sql":"SELECT (SELECT COUNT(*) FROM clients) AS clients, (SELECT COUNT(*) FROM intervenants) AS intervenants"}'
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-counts.json" --write-out '%{http_code}' \
-            -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
-            --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
-          [[ "$status" == "200" ]]
-          jq -e '.success == true' "$RUNNER_TEMP/preview-counts.json" >/dev/null
-          clients="$(jq -r '.result[0].results[0].clients' "$RUNNER_TEMP/preview-counts.json")"
-          intervenants="$(jq -r '.result[0].results[0].intervenants' "$RUNNER_TEMP/preview-counts.json")"
-          [[ "$clients" =~ ^[0-9]+$ && "$intervenants" =~ ^[0-9]+$ ]]
-          printf 'E2E_CLIENT_OFFSET=%s\nE2E_INTERVENANT_OFFSET=%s\n' "$clients" "$intervenants" >> "$GITHUB_ENV"
-          echo "Existing row counts captured; no personal row data read."
+          # The dedicated synthetic organization contains only this run's linked fixtures.
+          # Global table counts are not valid offsets for tenant-scoped directory queries.
+          printf 'E2E_CLIENT_OFFSET=0\nE2E_INTERVENANT_OFFSET=0\n' >> "$GITHUB_ENV"
+          echo "Synthetic tenant directory offsets pinned to zero."
 
       - name: Generate synthetic test fixtures and guaranteed cleanup SQL
         shell: bash
@@ -180,20 +171,48 @@ jobs:
             [prefix+'manager-session',managerId,hash(managerToken)],
             [prefix+'client-session',clientUsers[0].id,hash(clientToken)]
           ].map(x=>'('+[...x.map(q),"datetime('now','+2 hours')"].join(',')+')').join(',\n');
+          const organizationId = prefix + 'organization';
+          const organizationValues = '(' + [
+            q(organizationId), 'NULL', q('Synthetic E2E organization'), q('FR'),
+            q('active'), q(managerId)
+          ].join(',') + ')';
+          const membershipValues = '(' + [
+            q(prefix+'manager-membership'), q(organizationId), q(managerId),
+            q('OWNER'), q('active'), q(managerId), 'CURRENT_TIMESTAMP'
+          ].join(',') + ')';
+          const resourceLinkValues = [
+            ...clientUsers.map((u,i) => [
+              q(prefix+'link-client-'+String(i).padStart(3,'0')), q(organizationId), q('client'),
+              q(prefix+'client-'+String(i).padStart(3,'0')), q('active'), q(managerId)
+            ]),
+            [
+              q(prefix+'link-intervenant'), q(organizationId), q('intervenant'),
+              q(prefix+'intervenant'), q('active'), q(managerId)
+            ]
+          ].map(values => '(' + values.join(',') + ')').join(',\n');
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
+            'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id) VALUES',
+            organizationValues + ';',
+            'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,activated_at) VALUES',
+            membershipValues + ';',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at) VALUES',
             clientValues + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+');',
+            'INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES',
+            resourceLinkValues + ';',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
           ].join('\n');
           const cleanup = [
             `DELETE FROM sessions WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_resource_links WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_memberships WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM clients WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organizations WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM users WHERE id LIKE ${q(prefix+'%')};`
           ].join('\n');
           const seedPath = process.env.RUNNER_TEMP + '/preview-e2e-seed.sql';
@@ -223,14 +242,20 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const base = 'https://prochelia-api-preview.rzem92.workers.dev';
+          const base = process.env.PAGES_PREVIEW_URL;
+          if (!base || new URL(base).hostname !== '83a36d32.prochelia.pages.dev') {
+            throw new Error('Pinned Pages Preview URL is missing or unexpected');
+          }
           const prefix = process.env.E2E_PREFIX;
           const manager = process.env.E2E_MANAGER_TOKEN;
           const client = process.env.E2E_CLIENT_TOKEN;
           const clientOffset = Number(process.env.E2E_CLIENT_OFFSET);
           const providerOffset = Number(process.env.E2E_INTERVENANT_OFFSET);
           async function request(path, token) {
-            const headers = { accept: 'application/json' };
+            const headers = {
+              accept: 'application/json',
+              'x-belybuz-organization-id': prefix + 'organization'
+            };
             if (token) headers.cookie = 'prochelia_session=' + token;
             return fetch(base + path, { headers, redirect: 'manual' });
           }
@@ -281,10 +306,10 @@ jobs:
           fi
           [[ "$PREVIEW_DB_ID" == "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f" ]]
           npx --yes wrangler@4 d1 execute "$PREVIEW_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.preview.json" --file="$RUNNER_TEMP/preview-e2e-cleanup.sql" --yes
-          payload="{\"sql\":\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants\"}"
+          payload="{\"sql\":\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants, (SELECT COUNT(*) FROM organizations WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS organizations, (SELECT COUNT(*) FROM organization_memberships WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS memberships, (SELECT COUNT(*) FROM organization_resource_links WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS resource_links\"}"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/cleanup-check.json" --write-out '%{http_code}' \
             -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
             --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
           [[ "$status" == "200" ]]
-          jq -e '.success == true and .result[0].results[0].users == 0 and .result[0].results[0].sessions == 0 and .result[0].results[0].clients == 0 and .result[0].results[0].intervenants == 0' "$RUNNER_TEMP/cleanup-check.json" >/dev/null
+          jq -e '.success == true and .result[0].results[0].users == 0 and .result[0].results[0].sessions == 0 and .result[0].results[0].clients == 0 and .result[0].results[0].intervenants == 0 and .result[0].results[0].organizations == 0 and .result[0].results[0].memberships == 0 and .result[0].results[0].resource_links == 0' "$RUNNER_TEMP/cleanup-check.json" >/dev/null
           echo "PASS: all synthetic Preview test rows and sessions removed."
