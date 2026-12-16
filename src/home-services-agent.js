@@ -16,9 +16,11 @@ const ACTIONS = Object.freeze({
 });
 
 const activeAssignment = (rows, requestId) =>
-  rows.find((row) => row.request_id === requestId && ["PROPOSED", "ACCEPTED"].includes(row.status));
+  rows.filter((row) => row.request_id === requestId && ["PROPOSED", "ACCEPTED"].includes(row.status))
+    .sort((a,b) => Number(b.status === "ACCEPTED") - Number(a.status === "ACCEPTED"))[0];
 const activeVisit = (rows, requestId) =>
-  rows.find((row) => row.request_id === requestId && !["CANCELLED", "NO_SHOW"].includes(row.status));
+  rows.filter((row) => row.request_id === requestId && !["CANCELLED", "NO_SHOW"].includes(row.status))
+    .sort((a,b) => String(b.scheduled_start_at || "").localeCompare(String(a.scheduled_start_at || "")))[0];
 const activeDispute = (rows, requestId) =>
   rows.find((row) => row.request_id === requestId && ["OPEN", "INVESTIGATING"].includes(row.status));
 
