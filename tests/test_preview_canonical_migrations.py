@@ -30,6 +30,7 @@ EXPECTED = [
     "0023_organization_tenant_foundation.sql",
     "0024_home_services_tenant_workflow.sql",
     "0025_home_services_availability_slots.sql",
+    "0026_home_services_visit_lifecycle.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -383,3 +384,45 @@ except sqlite3.IntegrityError:
     pass
 
 print("PASS: home-services availability overlap prevention, tenant isolation, proposal idempotency, single-active assignment, slot hold/release/booking.")
+
+
+# A visit can be created only once for an accepted assignment and its exact booked slot.
+db.execute(
+    """INSERT INTO home_service_visits
+       (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
+       VALUES('hs-visit-a','hs-org-a','hs-request-b','hs-assignment-proposal-2',
+              '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visits
+           (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
+           VALUES('hs-visit-duplicate','hs-org-a','hs-request-b','hs-assignment-proposal-2',
+                  '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
+    )
+    raise AssertionError("Second visit for one assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# The database rejects skipped transitions and incomplete completion timestamps.
+try:
+    db.execute("UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-a'")
+    raise AssertionError("Visit skipped directly to COMPLETED")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    "UPDATE home_service_visits SET status='PROVIDER_ON_SITE',started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-a'"
+)
+db.execute("UPDATE home_service_visits SET status='IN_PROGRESS' WHERE id='hs-visit-a'")
+db.execute(
+    "UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-a'"
+)
+assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-a'").fetchone()[0] == "COMPLETED"
+try:
+    db.execute("DELETE FROM home_service_visits WHERE id='hs-visit-a'")
+    raise AssertionError("Completed visit history unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+
+print("PASS: home-services visit uniqueness, booked-slot integrity, guarded lifecycle transitions and retained visit history.")
