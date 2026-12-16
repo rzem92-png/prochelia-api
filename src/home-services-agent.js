@@ -1,0 +1,135 @@
+export const HOSA_AGENT_ID = "HOSA";
+export const HOSA_SUPERVISOR_AGENT_ID = "NEXUS_SUPRA";
+
+const ACTIONS = Object.freeze({
+  REVIEW_SAFETY: "REVIEW_SAFETY",
+  PREPARE_QUOTE: "PREPARE_QUOTE",
+  AWAIT_CLIENT_ACCEPTANCE: "AWAIT_CLIENT_ACCEPTANCE",
+  MATCH_ELIGIBLE_PROVIDER: "MATCH_ELIGIBLE_PROVIDER",
+  AWAIT_PROVIDER_RESPONSE: "AWAIT_PROVIDER_RESPONSE",
+  SCHEDULE_VISIT: "SCHEDULE_VISIT",
+  MONITOR_VISIT: "MONITOR_VISIT",
+  COLLECT_COMPLETION_EVIDENCE: "COLLECT_COMPLETION_EVIDENCE",
+  VERIFY_COMPLETION: "VERIFY_COMPLETION",
+  REVIEW_DISPUTE: "REVIEW_DISPUTE"
+});
+
+const activeAssignment = (rows, requestId) =>
+  rows.find((row) => row.request_id === requestId && ["PROPOSED", "ACCEPTED"].includes(row.status));
+const activeVisit = (rows, requestId) =>
+  rows.find((row) => row.request_id === requestId && !["CANCELLED", "NO_SHOW"].includes(row.status));
+const activeDispute = (rows, requestId) =>
+  rows.find((row) => row.request_id === requestId && ["OPEN", "INVESTIGATING"].includes(row.status));
+
+function proposal(request, action, reason, priority) {
+  return {
+    agent_id: HOSA_AGENT_ID,
+    supervisor_agent_id: HOSA_SUPERVISOR_AGENT_ID,
+    request_id: request.id,
+    action,
+    reason,
+    priority,
+    approval_required: true,
+    execution_allowed: false
+  };
+}
+
+/**
+ * HOSA is a deterministic home-services workflow coordinator.
+ * It only proposes the next safe operational step; it never writes to D1,
+ * changes prices, approves credentials, resolves disputes or triggers payments.
+ */
+export function buildHomeServicesAgentBriefing({
+  requests = [],
+  assignments = [],
+  visits = [],
+  disputes = [],
+  actorRole = "MANAGER"
+} = {}) {
+  if (!["OWNER", "ADMIN", "MANAGER"].includes(actorRole)) {
+    return {
+      ok: false,
+      error: "HOSA_MANAGER_SCOPE_REQUIRED",
+      agent_id: HOSA_AGENT_ID,
+      supervisor_agent_id: HOSA_SUPERVISOR_AGENT_ID,
+      execution_allowed: false,
+      proposals: []
+    };
+  }
+  if (![requests, assignments, visits, disputes].every(Array.isArray)) {
+    return {
+      ok: false,
+      error: "HOSA_CONTEXT_INVALID",
+      agent_id: HOSA_AGENT_ID,
+      supervisor_agent_id: HOSA_SUPERVISOR_AGENT_ID,
+      execution_allowed: false,
+      proposals: []
+    };
+  }
+
+  const proposals = [];
+  for (const request of requests) {
+    if (!request || typeof request.id !== "string" || !request.id) continue;
+    if (activeDispute(disputes, request.id) || request.status === "DISPUTED") {
+      proposals.push(proposal(request, ACTIONS.REVIEW_DISPUTE,
+        "Un litige actif exige une revue humaine et une décision traçable.", 100));
+      continue;
+    }
+    if (request.status === "SUBMITTED" || request.safety_review_status === "PENDING") {
+      proposals.push(proposal(request, ACTIONS.REVIEW_SAFETY,
+        "La revue de sécurité doit être réalisée avant qualification et affectation.", 95));
+      continue;
+    }
+    if (request.status === "QUALIFYING") {
+      proposals.push(proposal(request, ACTIONS.PREPARE_QUOTE,
+        "Préparer un devis explicite à partir du périmètre validé.", 80));
+      continue;
+    }
+    if (request.status === "QUOTED") {
+      proposals.push(proposal(request, ACTIONS.AWAIT_CLIENT_ACCEPTANCE,
+        "Le client doit accepter le devis avant toute affectation.", 75));
+      continue;
+    }
+    if (request.status === "ACCEPTED") {
+      const assignment = activeAssignment(assignments, request.id);
+      if (!assignment) {
+        proposals.push(proposal(request, ACTIONS.MATCH_ELIGIBLE_PROVIDER,
+          "Rechercher un intervenant dont les contrôles et créneaux sont valides.", 85));
+      } else if (assignment.status === "PROPOSED") {
+        proposals.push(proposal(request, ACTIONS.AWAIT_PROVIDER_RESPONSE,
+          "Attendre la réponse de l’intervenant proposé.", 65));
+      } else if (!activeVisit(visits, request.id)) {
+        proposals.push(proposal(request, ACTIONS.SCHEDULE_VISIT,
+          "L’affectation est acceptée ; planifier la visite sur le créneau réservé.", 70));
+      }
+      continue;
+    }
+    if (request.status === "SCHEDULED") {
+      proposals.push(proposal(request, ACTIONS.MONITOR_VISIT,
+        "Suivre l’arrivée de l’intervenant et les éventuels retards.", 60));
+      continue;
+    }
+    if (request.status === "IN_PROGRESS") {
+      proposals.push(proposal(request, ACTIONS.COLLECT_COMPLETION_EVIDENCE,
+        "Suivre la visite et recueillir les preuves autorisées avec consentement.", 55));
+      continue;
+    }
+    if (request.status === "COMPLETED") {
+      proposals.push(proposal(request, ACTIONS.VERIFY_COMPLETION,
+        "Vérifier la clôture opérationnelle et les éventuelles contestations.", 45));
+    }
+  }
+
+  proposals.sort((a, b) => b.priority - a.priority || a.request_id.localeCompare(b.request_id));
+  return {
+    ok: true,
+    agent_id: HOSA_AGENT_ID,
+    supervisor_agent_id: HOSA_SUPERVISOR_AGENT_ID,
+    mode: "PROPOSE_ONLY",
+    execution_allowed: false,
+    approval_required: true,
+    proposals,
+    total: proposals.length,
+    actions: ACTIONS
+  };
+}
