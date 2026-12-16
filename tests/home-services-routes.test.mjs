@@ -600,6 +600,25 @@ test("evidence download rejects an R2 object whose tenant metadata does not matc
   assert.equal((await response.json()).error, "EVIDENCE_OBJECT_INTEGRITY_MISMATCH");
 });
 
+
+test("client and assigned provider can read the latest append-only evidence consent state", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const client = harness({ role: "CLIENT", userId: "client-a", firstRows: (call) => {
+    if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+    if (call.sql.includes("FROM home_service_visit_evidence_consents")) return { action: "REVOKED", created_at: "2026-12-16 08:15:00" };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).consent.status, "REVOKED");
+  const consentQuery = client.calls.find((call) => call.sql.includes("FROM home_service_visit_evidence_consents"));
+  assert.match(consentQuery.sql, /ORDER BY rowid DESC/);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
