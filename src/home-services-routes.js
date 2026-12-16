@@ -49,7 +49,7 @@ function notificationStatement(env, { recipientUserId, template, payload }) {
     `INSERT INTO notification_outbox
       (id,channel,recipient_ref,template,payload_json,status)
      SELECT ?,'IN_APP',?,?,?,'PENDING' WHERE ? IS NOT NULL`
-  ).bind(crypto.randomUUID(),recipientUserId,template,JSON.stringify(payload),recipientUserId);
+  ).bind(crypto.randomUUID(),recipientUserId ?? null,template,JSON.stringify(payload),recipientUserId ?? null);
 }
 
 function eventStatement(env, { organizationId, requestId, actorUserId, eventType, metadata = {} }) {
