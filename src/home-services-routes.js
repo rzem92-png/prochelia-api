@@ -140,6 +140,7 @@ async function listRequests(request, env, auth, tenant) {
           WHERE r.organization_id=? AND EXISTS (
             SELECT 1 FROM home_service_assignments a
              WHERE a.organization_id=r.organization_id AND a.request_id=r.id AND a.provider_user_id=?
+               AND a.status IN ('PROPOSED','ACCEPTED')
           )
           ORDER BY r.created_at DESC,r.id DESC LIMIT 100`
       : `SELECT r.id,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,
