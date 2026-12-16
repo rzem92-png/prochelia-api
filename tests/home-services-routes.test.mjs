@@ -640,6 +640,8 @@ test("request owner opens a tenant-scoped dispute and request state is changed a
   assert.match(h.batches[0][1].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
   assert.match(h.batches[0][2].sql, /changes\(\)=1/);
   assert.equal(h.batches[0][2].values[4], "DISPUTE_OPENED");
+  assert.match(h.batches[0][3].sql, /INSERT INTO notification_outbox/);
+  assert.equal(h.batches[0][3].values[2], "HOME_SERVICE_DISPUTE_OPENED");
 });
 
 test("unrelated provider and manager cannot open a participant dispute", async () => {
@@ -666,8 +668,8 @@ test("unrelated provider and manager cannot open a participant dispute", async (
 
 test("only managers advance dispute status through the allowed lifecycle", async () => {
   const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
-    if (call.sql.includes("SELECT id,request_id,status FROM home_service_disputes")) {
-      return { id: "dispute-1", request_id: "request-1", status: "OPEN" };
+    if (call.sql.includes("SELECT id,request_id,opened_by_user_id,status FROM home_service_disputes")) {
+      return { id: "dispute-1", request_id: "request-1", opened_by_user_id: "client-a", status: "OPEN" };
     }
     if (call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")) {
       return { id: "dispute-1", category: "QUALITY", status: "INVESTIGATING" };
@@ -682,6 +684,8 @@ test("only managers advance dispute status through the allowed lifecycle", async
   assert.equal((await response.json()).dispute.status, "INVESTIGATING");
   assert.match(h.batches[0][0].sql, /WHERE organization_id=\? AND id=\? AND status=\?/);
   assert.equal(h.batches[0][1].values[4], "DISPUTE_INVESTIGATING");
+  assert.match(h.batches[0][2].sql, /INSERT INTO notification_outbox/);
+  assert.equal(h.batches[0][2].values[2], "HOME_SERVICE_DISPUTE_STATUS_UPDATED");
 
   const client = harness({ role: "CLIENT", userId: "client-a" });
   const denied = await handleHomeServicesRoute(
