@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS home_service_availability_slots (
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, provider_user_id)
     REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
-  CHECK (ends_at > starts_at)
+  CHECK (julianday(ends_at) > julianday(starts_at))
 );
 
 CREATE INDEX IF NOT EXISTS idx_home_service_availability_lookup
@@ -47,7 +47,8 @@ WHEN EXISTS (
    WHERE s.organization_id=NEW.organization_id
      AND s.provider_user_id=NEW.provider_user_id
      AND s.status <> 'CANCELLED'
-     AND NEW.starts_at < s.ends_at AND NEW.ends_at > s.starts_at
+     AND julianday(NEW.starts_at) < julianday(s.ends_at)
+     AND julianday(NEW.ends_at) > julianday(s.starts_at)
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_AVAILABILITY_OVERLAP'); END;
 
@@ -57,7 +58,8 @@ WHEN NEW.status <> 'CANCELLED' AND EXISTS (
   SELECT 1 FROM home_service_availability_slots s
    WHERE s.organization_id=NEW.organization_id AND s.provider_user_id=NEW.provider_user_id
      AND s.id <> NEW.id AND s.status <> 'CANCELLED'
-     AND NEW.starts_at < s.ends_at AND NEW.ends_at > s.starts_at
+     AND julianday(NEW.starts_at) < julianday(s.ends_at)
+     AND julianday(NEW.ends_at) > julianday(s.starts_at)
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_AVAILABILITY_OVERLAP'); END;
 
