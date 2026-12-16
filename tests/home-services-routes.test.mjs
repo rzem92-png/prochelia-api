@@ -83,6 +83,18 @@ test("clients cannot inspect provider availability through manager route", async
   assert.equal(h.calls.length, 0);
 });
 
+test("intervenants only see requests with a current proposed or accepted assignment", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests"), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const query = h.calls.find((call) => call.sql.includes("home_service_assignments"));
+  assert.ok(query);
+  assert.match(query.sql, /a\.status IN \('PROPOSED','ACCEPTED'\)/);
+  assert.deepEqual(query.values, ["org-a", "provider-a"]);
+});
+
 test("home-services routes reject anonymous requests before touching D1", async () => {
   const h = harness();
   h.resolveSession = async () => null;
