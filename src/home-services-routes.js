@@ -1042,6 +1042,124 @@ async function getVisitEvidenceConsent(env, auth, tenant, visitId) {
   }
 }
 
+async function getDisputeRequestAccess(env, auth, tenant, requestId) {
+  const row = await env.DB.prepare(
+    `SELECT r.id,r.status,r.client_user_id,
+            EXISTS (SELECT 1 FROM home_service_assignments a
+                     WHERE a.organization_id=r.organization_id AND a.request_id=r.id
+                       AND a.provider_user_id=? AND a.status='ACCEPTED') AS assigned_to_actor
+       FROM home_service_requests r
+      WHERE r.organization_id=? AND r.id=? LIMIT 1`
+  ).bind(auth.user.id,tenant.id,requestId).first();
+  if (!row) return { ok: false, response: reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404) };
+  const manager = MANAGER_ROLES.has(tenant.role);
+  const client = CLIENT_ROLES.has(tenant.role) && row.client_user_id === auth.user.id;
+  const provider = tenant.role === "INTERVENANT" && Number(row.assigned_to_actor) === 1;
+  if (!manager && !client && !provider) return { ok: false, response: reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404) };
+  return { ok: true, row, manager, client, provider };
+}
+
+async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  if (!hasOnlyKeys(parsed.body,new Set(["category"])) ||
+      !["QUALITY","SAFETY","NO_SHOW","DAMAGE","BILLING","OTHER"].includes(parsed.body.category)) {
+    return reply({ ok: false, error: "DISPUTE_CATEGORY_INVALID" }, 400);
+  }
+  const access = await getDisputeRequestAccess(env,auth,tenant,requestId);
+  if (!access.ok) return access.response;
+  if (access.manager || (!access.client && !access.provider)) return reply({ ok: false, error: "REQUEST_PARTICIPANT_REQUIRED" }, 403);
+  if (!["ACCEPTED","SCHEDULED","IN_PROGRESS","COMPLETED"].includes(access.row.status)) {
+    return reply({ ok: false, error: "REQUEST_NOT_DISPUTABLE" }, 409);
+  }
+  const id=crypto.randomUUID();
+  try {
+    const results=await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO home_service_disputes
+          (id,organization_id,request_id,opened_by_user_id,category)
+         SELECT ?,?,?,?,? WHERE EXISTS (
+           SELECT 1 FROM home_service_requests
+            WHERE organization_id=? AND id=? AND status IN ('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED')
+         )`
+      ).bind(id,tenant.id,requestId,auth.user.id,parsed.body.category,tenant.id,requestId),
+      env.DB.prepare(
+        `UPDATE home_service_requests SET status='DISPUTED'
+          WHERE organization_id=? AND id=? AND status IN ('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED')
+            AND EXISTS (SELECT 1 FROM home_service_disputes WHERE organization_id=? AND id=?)`
+      ).bind(tenant.id,requestId,tenant.id,id),
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+         SELECT ?,?,?,?,?,? WHERE changes()=1`
+      ).bind(crypto.randomUUID(),tenant.id,requestId,auth.user.id,"DISPUTE_OPENED",
+        JSON.stringify({dispute_id:id,category:parsed.body.category}))
+    ]);
+    if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED"},409);
+    const dispute=await env.DB.prepare(
+      "SELECT id,category,status,created_at,updated_at FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id,id).first();
+    return dispute?reply({ok:true,dispute},201):reply({ok:false,error:"DISPUTE_CREATE_UNCONFIRMED"},503);
+  } catch {
+    return reply({ok:false,error:"DISPUTE_OPEN_FAILED"},409);
+  }
+}
+
+async function listHomeServiceDisputes(env,auth,tenant,requestId) {
+  const access=await getDisputeRequestAccess(env,auth,tenant,requestId);
+  if(!access.ok) return access.response;
+  try {
+    const rows=await env.DB.prepare(
+      `SELECT id,category,status,created_at,updated_at
+         FROM home_service_disputes WHERE organization_id=? AND request_id=?
+        ORDER BY created_at DESC,id DESC LIMIT 50`
+    ).bind(tenant.id,requestId).all();
+    return reply({ok:true,request_id:requestId,disputes:rows?.results||[],total:rows?.results?.length||0});
+  } catch {
+    return reply({ok:false,error:"DISPUTE_LIST_FAILED"},503);
+  }
+}
+
+async function updateHomeServiceDispute(request,env,auth,tenant,disputeId) {
+  const parsed=await readBody(request);
+  if(!parsed.ok) return parsed.response;
+  if(!hasOnlyKeys(parsed.body,new Set(["status"])) ||
+     !["INVESTIGATING","RESOLVED","CLOSED"].includes(parsed.body.status)) {
+    return reply({ok:false,error:"DISPUTE_STATUS_INVALID"},400);
+  }
+  if(!MANAGER_ROLES.has(tenant.role)) return reply({ok:false,error:"FORBIDDEN"},403);
+  try {
+    const current=await env.DB.prepare(
+      "SELECT id,request_id,status FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id,disputeId).first();
+    if(!current) return reply({ok:false,error:"DISPUTE_NOT_FOUND"},404);
+    const allowed={
+      OPEN:["INVESTIGATING","RESOLVED","CLOSED"],
+      INVESTIGATING:["RESOLVED","CLOSED"],
+      RESOLVED:["CLOSED"]
+    };
+    if(!(allowed[current.status]||[]).includes(parsed.body.status)) return reply({ok:false,error:"DISPUTE_STATUS_TRANSITION_INVALID"},409);
+    const results=await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE home_service_disputes SET status=? WHERE organization_id=? AND id=? AND status=?"
+      ).bind(parsed.body.status,tenant.id,disputeId,current.status),
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+         SELECT ?,?,?,?,?,? WHERE changes()=1`
+      ).bind(crypto.randomUUID(),tenant.id,current.request_id,auth.user.id,"DISPUTE_"+parsed.body.status,
+        JSON.stringify({dispute_id:disputeId}))
+    ]);
+    if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"DISPUTE_STATE_CONFLICT"},409);
+    const updated=await env.DB.prepare(
+      "SELECT id,category,status,created_at,updated_at FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id,disputeId).first();
+    return updated?reply({ok:true,dispute:updated}):reply({ok:false,error:"DISPUTE_UPDATE_UNCONFIRMED"},503);
+  } catch {
+    return reply({ok:false,error:"DISPUTE_UPDATE_FAILED"},409);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
@@ -1080,6 +1198,20 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
     return context.ok
       ? listProviderAvailability(env, context.tenant, decodeURIComponent(providerAvailabilityMatch[1]), decodeURIComponent(providerAvailabilityMatch[2]))
       : context.response;
+  }
+  const disputeListMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/disputes$/);
+  if (disputeListMatch && method === "GET") {
+    const context = await tenantAuth(request,env,resolveSession,resolveTenant,new Set([...CLIENT_ROLES,"INTERVENANT"]));
+    return context.ok?listHomeServiceDisputes(env,context.auth,context.tenant,decodeURIComponent(disputeListMatch[1])):context.response;
+  }
+  if (disputeListMatch && method === "POST") {
+    const context = await tenantAuth(request,env,resolveSession,resolveTenant,new Set([...CLIENT_ROLES,"INTERVENANT"]));
+    return context.ok?openHomeServiceDispute(request,env,context.auth,context.tenant,decodeURIComponent(disputeListMatch[1])):context.response;
+  }
+  const disputeStatusMatch = path.match(/^\/api\/home-services\/disputes\/([^/]+)\/status$/);
+  if (disputeStatusMatch && method === "POST") {
+    const context = await tenantAuth(request,env,resolveSession,resolveTenant,MANAGER_ROLES);
+    return context.ok?updateHomeServiceDispute(request,env,context.auth,context.tenant,decodeURIComponent(disputeStatusMatch[1])):context.response;
   }
   const visitConsentMatch = path.match(/^\/api\/home-services\/visits\/([^/]+)\/evidence-consent$/);
   if (visitConsentMatch && method === "GET") {
