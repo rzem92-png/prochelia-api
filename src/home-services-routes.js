@@ -45,11 +45,12 @@ function hasOnlyKeys(body, allowed) {
   return Object.keys(body).every((key) => allowed.has(key));
 }
 
-function notificationStatement(env, { recipientUserId, template, payload }) {
+function notificationStatement(env, { recipientUserId, template, payload, onlyIfPreviousChange = false }) {
+  const transitionGuard = onlyIfPreviousChange ? " AND changes()=1" : "";
   return env.DB.prepare(
     `INSERT INTO notification_outbox
       (id,channel,recipient_ref,template,payload_json,status)
-     SELECT ?,'IN_APP',?,?,?,'PENDING' WHERE ? IS NOT NULL`
+     SELECT ?,'IN_APP',?,?,?,'PENDING' WHERE ? IS NOT NULL${transitionGuard}`
   ).bind(crypto.randomUUID(),recipientUserId ?? null,template,JSON.stringify(payload),recipientUserId ?? null);
 }
 
@@ -730,7 +731,7 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     const sql = stamp
       ? `UPDATE home_service_visits SET status=?,${stamp}=COALESCE(${stamp},CURRENT_TIMESTAMP) WHERE organization_id=? AND id=? AND status=?`
       : "UPDATE home_service_visits SET status=? WHERE organization_id=? AND id=? AND status=?";
-    await env.DB.batch([
+    const batchResults = await env.DB.batch([
       env.DB.prepare(sql).bind(body.status, tenant.id, visitId, visit.status),
       env.DB.prepare(
         `INSERT INTO home_service_events
@@ -745,9 +746,13 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
       notificationStatement(env, {
         recipientUserId: tenant.role === "INTERVENANT" ? visit.client_user_id : visit.provider_user_id,
         template: "HOME_SERVICE_VISIT_STATUS_UPDATED",
-        payload: { organization_id: tenant.id, request_id: visit.request_id, visit_id: visitId, status: body.status }
+        payload: { organization_id: tenant.id, request_id: visit.request_id, visit_id: visitId, status: body.status },
+        onlyIfPreviousChange: true
       })
     ]);
+    if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
+      return reply({ ok: false, error: "VISIT_STATE_CONFLICT" }, 409);
+    }
     const updated = await env.DB.prepare(
       "SELECT id,status,started_at,completed_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id, visitId).first();
