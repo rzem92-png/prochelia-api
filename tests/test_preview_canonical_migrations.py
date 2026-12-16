@@ -31,6 +31,7 @@ EXPECTED = [
     "0024_home_services_tenant_workflow.sql",
     "0025_home_services_availability_slots.sql",
     "0026_home_services_visit_lifecycle.sql",
+    "0027_home_services_evidence_consent.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -436,3 +437,42 @@ except sqlite3.IntegrityError:
     pass
 
 print("PASS: home-services visit uniqueness, booked-slot integrity, guarded lifecycle transitions and retained visit history.")
+
+
+# Visual evidence consent is explicit, client-owned and append-only.
+db.execute(
+    """INSERT INTO home_service_visit_evidence_consents
+       (id,organization_id,request_id,visit_id,actor_user_id,action,scope)
+       VALUES('hs-consent-grant-a','hs-org-a','hs-request-b','hs-visit-lifecycle-a',
+              'hs-client-a','GRANTED','VISUAL_EVIDENCE')"""
+)
+assert db.execute(
+    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY created_at DESC,id DESC LIMIT 1"
+).fetchone()[0] == "GRANTED"
+try:
+    db.execute(
+        """INSERT INTO home_service_visit_evidence_consents
+           (id,organization_id,request_id,visit_id,actor_user_id,action,scope)
+           VALUES('hs-consent-provider-a','hs-org-a','hs-request-b','hs-visit-lifecycle-a',
+                  'hs-provider-a','GRANTED','VISUAL_EVIDENCE')"""
+    )
+    raise AssertionError("Provider unexpectedly granted client photo consent")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """INSERT INTO home_service_visit_evidence_consents
+       (id,organization_id,request_id,visit_id,actor_user_id,action,scope)
+       VALUES('hs-consent-revoke-a','hs-org-a','hs-request-b','hs-visit-lifecycle-a',
+              'hs-client-a','REVOKED','VISUAL_EVIDENCE')"""
+)
+assert db.execute(
+    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY created_at DESC,id DESC LIMIT 1"
+).fetchone()[0] == "REVOKED"
+try:
+    db.execute("UPDATE home_service_visit_evidence_consents SET action='GRANTED' WHERE id='hs-consent-grant-a'")
+    raise AssertionError("Consent history unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT content_type,byte_size FROM home_service_evidence WHERE id='hs-evidence-a'").fetchone() == ("application/octet-stream", 0)
+
+print("PASS: client-owned visual evidence consent grant/revocation is append-only; evidence metadata columns exist.")
