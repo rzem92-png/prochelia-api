@@ -7,6 +7,54 @@
 
 import { procheliaV7 } from "./v7.js";
 
+const V7_MAX_JSON_BYTES = 16 * 1024;
+
+async function readV7Json(request) {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const length = Number(declaredLength);
+    if (!Number.isSafeInteger(length) || length < 0) {
+      throw new Error("INVALID_CONTENT_LENGTH");
+    }
+    if (length > V7_MAX_JSON_BYTES) {
+      const error = new Error("PAYLOAD_TOO_LARGE");
+      error.code = "PAYLOAD_TOO_LARGE";
+      throw error;
+    }
+  }
+
+  if (!request.body) return {};
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > V7_MAX_JSON_BYTES) {
+        await reader.cancel();
+        const error = new Error("PAYLOAD_TOO_LARGE");
+        error.code = "PAYLOAD_TOO_LARGE";
+        throw error;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
+
+
 export async function handleV7Route(
   request,
   env,
@@ -62,7 +110,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const valid =
         procheliaV7.isValidEmail(
@@ -109,7 +157,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkAccount(
@@ -153,7 +201,7 @@ export async function handleV7Route(
         );
       }
 
-      const body = await request.json();
+      const body = await readV7Json(request);
       const result = procheliaV7.checkPermissions({
         role: auth.user.role,
         permission: body?.permission,
@@ -174,7 +222,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkIntervenantProfile(
@@ -205,7 +253,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkDocument(
@@ -236,7 +284,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkExpiration(
@@ -266,7 +314,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkTransport(
@@ -297,7 +345,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkMission(
@@ -328,7 +376,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkMissionTransition(
@@ -363,7 +411,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkAvailability(
@@ -394,7 +442,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkConflict(
@@ -425,7 +473,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkPricing(
@@ -456,7 +504,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkQr(
@@ -491,7 +539,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkPayment(
@@ -522,7 +570,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.calculateFinance(
@@ -545,7 +593,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.preMissionCheck(
@@ -576,7 +624,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.checkIdempotency(
@@ -621,7 +669,7 @@ export async function handleV7Route(
         );
       }
 
-      const body = await request.json();
+      const body = await readV7Json(request);
       if (!body || typeof body.action !== "string" || !body.action.trim()) {
         return Response.json(
           { ok: false, version: procheliaV7.version, error: "INVALID_AUDIT_EVENT" },
@@ -649,7 +697,7 @@ export async function handleV7Route(
     ) {
 
       const body =
-        await request.json();
+        await readV7Json(request);
 
       const result =
         procheliaV7.strategicIndicators(
@@ -677,17 +725,19 @@ export async function handleV7Route(
 
   } catch (error) {
 
+    if (error?.code === "PAYLOAD_TOO_LARGE") {
+      return Response.json(
+        { ok: false, version: procheliaV7.version, error: "PAYLOAD_TOO_LARGE" },
+        { status: 413 }
+      );
+    }
+
     return Response.json(
 
       {
         ok: false,
-
-        version:
-          procheliaV7.version,
-
-        error:
-          error?.message ||
-          "Erreur V7"
+        version: procheliaV7.version,
+        error: "INTERNAL_SERVER_ERROR"
       },
 
       {

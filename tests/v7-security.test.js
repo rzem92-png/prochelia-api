@@ -117,3 +117,50 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
 });
+
+
+test("V7 handler does not disclose parser or internal exception messages", async () => {
+  const malformed = new Request("https://example.test/api/v7/check/account", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{invalid-json"
+  });
+  const response = await handleV7Route(malformed, {}, "/api/v7/check/account", null);
+  assert.equal(response.status, 500);
+  const body = await response.json();
+  assert.equal(body.error, "INTERNAL_SERVER_ERROR");
+  assert.equal(JSON.stringify(body).includes("Unexpected"), false);
+});
+
+
+test("V7 rejects declared JSON bodies above the bounded request limit", async () => {
+  const response = await handleV7Route(
+    new Request("https://example.test/api/v7/check/account", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": "16385" },
+      body: "{}"
+    }),
+    {},
+    "/api/v7/check/account",
+    null
+  );
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "PAYLOAD_TOO_LARGE");
+});
+
+test("V7 rejects streamed JSON bodies above the bounded request limit", async () => {
+  const payload = new Uint8Array(16385).fill(32);
+  const response = await handleV7Route(
+    new Request("https://example.test/api/v7/check/account", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: new ReadableStream({ start(controller) { controller.enqueue(payload); controller.close(); } }),
+      duplex: "half"
+    }),
+    {},
+    "/api/v7/check/account",
+    null
+  );
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "PAYLOAD_TOO_LARGE");
+});
