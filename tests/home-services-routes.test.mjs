@@ -377,6 +377,29 @@ test("provider visit history is scoped to the provider's own assignment", async 
   assert.deepEqual(query.values, ["org-a", "request-1", "provider-a"]);
 });
 
+
+test("only managers can inspect tenant assignment state before scheduling a visit", async () => {
+  const manager = harness({ role: "MANAGER", allRows: [{ id: "assignment-1", status: "ACCEPTED", provider_user_id: "provider-a" }] });
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments"),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).assignments[0].id, "assignment-1");
+  const query = manager.calls[0];
+  assert.match(query.sql, /organization_id=\?/);
+  assert.match(query.sql, /request_id=\?/);
+  assert.deepEqual(query.values, ["org-a", "request-1"]);
+
+  const client = harness({ role: "CLIENT" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
