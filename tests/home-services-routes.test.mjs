@@ -255,7 +255,7 @@ test("quote acceptance is restricted to the client attached to that tenant reque
 test("manager schedules a visit only from an accepted assignment and its booked slot", async () => {
   const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
     if (call.sql.includes("JOIN home_service_availability_slots")) return {
-      id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a",
+      id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", client_user_id: "client-a",
       status: "ACCEPTED", availability_slot_id: "slot-1",
       starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
     };
