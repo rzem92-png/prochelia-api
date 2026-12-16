@@ -20,7 +20,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
           }
           return null;
         },
-        async all() { return { results: allRows }; },
+        async all() { return { results: typeof allRows === "function" ? allRows(call) : allRows }; },
         async run() { return { meta: { changes: 1 } }; }
       };
     },
@@ -42,6 +42,58 @@ function request(path, { method = "GET", body, headers = {} } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
 }
+
+test("manager can list only future open slots of a currently eligible provider within the request window", async () => {
+  const slot = { id: "slot-eligible", service_code: "CLEANING", starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", status: "OPEN" };
+  const h = harness({ role: "MANAGER", allRows: (call) => call.sql.includes("FROM ranked_checks")
+    ? [{ user_id: "provider-a" }]
+    : call.sql.includes("FROM home_service_availability_slots") ? [slot] : [], firstRows: (call) => {
+    if (call.sql.includes("SELECT id, service_code, status, safety_review_status")) return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
+    if (call.sql.includes("SELECT requested_start_at,requested_end_at,service_code")) return { requested_start_at: "2027-01-10T10:00:00+02:00", requested_end_at: "2027-01-10T11:00:00+02:00", service_code: "CLEANING" };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-a/availability"), h.env, h.resolveSession, h.resolveTenant);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.slots[0].id, "slot-eligible");
+  const query = h.calls.find((call) => call.sql.includes("FROM home_service_availability_slots"));
+  assert.ok(query);
+  assert.match(query.sql, /organization_id=\?/);
+  assert.match(query.sql, /provider_user_id=\?/);
+  assert.match(query.sql, /status='OPEN'/);
+  assert.match(query.sql, /julianday\(starts_at\)>julianday\('now'\)/);
+  assert.match(query.sql, /julianday\(ends_at\)>julianday\(\?\)/);
+  assert.match(query.sql, /julianday\(starts_at\)<julianday\(\?\)/);
+  assert.deepEqual(query.values, ["org-a", "provider-a", "CLEANING", "2027-01-10T10:00:00+02:00", "2027-01-10T11:00:00+02:00"]);
+});
+
+test("manager availability lookup refuses providers who fail current eligibility", async () => {
+  const h = harness({ role: "MANAGER", firstRows: { "SELECT id, service_code, status, safety_review_status": { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" } } });
+  const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-unverified/availability"), h.env, h.resolveSession, h.resolveTenant);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "PROVIDER_NOT_ELIGIBLE");
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
+});
+
+test("clients cannot inspect provider availability through manager route", async () => {
+  const h = harness({ role: "CLIENT" });
+  const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-a/availability"), h.env, h.resolveSession, h.resolveTenant);
+  assert.equal(response.status, 403);
+  assert.equal(h.calls.length, 0);
+});
+
+test("intervenants only see requests with a current proposed or accepted assignment", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests"), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const query = h.calls.find((call) => call.sql.includes("home_service_assignments"));
+  assert.ok(query);
+  assert.match(query.sql, /a\.status IN \('PROPOSED','ACCEPTED'\)/);
+  assert.deepEqual(query.values, ["org-a", "provider-a"]);
+});
 
 test("home-services routes reject anonymous requests before touching D1", async () => {
   const h = harness();
@@ -134,6 +186,8 @@ test("provider matching is a read-only tenant-scoped preview and requires a clea
   assert.match(h.calls[1].sql, /check_type='INSURANCE'/);
   assert.match(h.calls[1].sql, /check_type='IDENTITY'/);
   assert.match(h.calls[1].sql, /check_type='RIGHT_TO_WORK'/);
+  assert.equal((h.calls[1].sql.match(/julianday\(c\.checked_at\)<=julianday\('now'\)/g)||[]).length,4);
+  assert.equal((h.calls[1].sql.match(/julianday\(c\.expires_at\)>julianday\('now'\)/g)||[]).length,4);
   assert.match(h.calls[1].sql, /m.organization_id=\?/);
   assert.equal(h.batches.length, 0);
 
@@ -194,6 +248,546 @@ test("quote acceptance is restricted to the client attached to that tenant reque
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 403);
+  assert.equal(h.batches.length, 0);
+});
+
+
+test("manager schedules a visit only from an accepted assignment and its booked slot", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
+    if (call.sql.includes("JOIN home_service_availability_slots")) return {
+      id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", client_user_id: "client-a",
+      status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "ACCEPTED",
+      starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
+    };
+    if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND assignment_id=?")) return null;
+    if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND id=?")) return {
+      id: "visit-1", status: "SCHEDULED", scheduled_start_at: "2027-01-10T09:00:00Z",
+      scheduled_end_at: "2027-01-10T11:00:00Z"
+    };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).visit.status, "SCHEDULED");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_visits/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
+  assert.equal(h.batches[0][1].values[4], "VISIT_SCHEDULED");
+});
+
+
+test("repeated visit scheduling returns the existing visit after request state advanced", async () => {
+  const h = harness({ role: "MANAGER", firstRows: (call) => {
+    if (call.sql.includes("JOIN home_service_availability_slots")) return {
+      id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a",
+      status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "SCHEDULED",
+      starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
+    };
+    if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND assignment_id=?")) return {
+      id: "visit-1", status: "SCHEDULED", scheduled_start_at: "2027-01-10T09:00:00Z",
+      scheduled_end_at: "2027-01-10T11:00:00Z"
+    };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.idempotent_replay, true);
+  assert.equal(body.visit.id, "visit-1");
+  assert.equal(h.batches.length, 0);
+});
+
+test("visit scheduling refuses a proposed assignment or an unbooked slot", async () => {
+  const h = harness({ role: "MANAGER", firstRows: {
+    "JOIN home_service_availability_slots": {
+      id: "assignment-1", request_id: "request-1", status: "PROPOSED", slot_status: "HELD"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ACCEPTED_BOOKED_ASSIGNMENT_REQUIRED");
+  assert.equal(h.batches.length, 0);
+});
+
+test("only the assigned provider can advance a visit through its lifecycle", async () => {
+  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+    status: "SCHEDULED", provider_user_id: "provider-a", request_status: "SCHEDULED" };
+  const wrong = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    wrong.env, wrong.resolveSession, wrong.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(wrong.batches.length, 0);
+
+  const provider = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: (call) => {
+    if (call.sql.includes("FROM home_service_visits v")) return visit;
+    if (call.sql.includes("SELECT id,status,started_at,completed_at")) return {
+      id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00"
+    };
+    return null;
+  }});
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    provider.env, provider.resolveSession, provider.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.match(provider.batches[0][0].sql, /started_at=COALESCE/);
+  assert.match(provider.batches[0][1].sql, /INSERT INTO home_service_events/);
+  assert.match(provider.batches[0][1].sql, /changes\(\)=1 AND EXISTS/);
+  assert.equal(provider.batches[0][1].values[8], "PROVIDER_ON_SITE");
+  assert.match(provider.batches[0][2].sql, /INSERT INTO notification_outbox/);
+  assert.equal(provider.batches[0][2].values[2], "HOME_SERVICE_VISIT_STATUS_UPDATED");
+});
+
+test("visit lifecycle rejects skipped or repeated transitions", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "FROM home_service_visits v": { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+      status: "SCHEDULED", provider_user_id: "provider-a" }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "COMPLETED" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISIT_STATUS_TRANSITION_INVALID");
+  assert.equal(h.batches.length, 0);
+});
+
+
+
+test("manager cannot label a visit as no-show after provider arrival", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: {
+    "FROM home_service_visits v": { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+      status: "PROVIDER_ON_SITE", provider_user_id: "provider-a" }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "NO_SHOW" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISIT_STATUS_TRANSITION_INVALID");
+  assert.equal(h.batches.length, 0);
+});
+
+test("client visit history is limited to the authenticated request owner", async () => {
+  const owner = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => call.sql.includes("client_user_id")
+      ? { id: "request-1", client_user_id: "client-a" } : null,
+    allRows: [{ id: "visit-1", status: "SCHEDULED" }]
+  });
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits"),
+    owner.env, owner.resolveSession, owner.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).total, 1);
+  const query = owner.calls.find((call) => call.sql.includes("FROM home_service_visits v"));
+  assert.match(query.sql, /v\.organization_id=\?/);
+  assert.deepEqual(query.values, ["org-a", "request-1"]);
+
+  const other = harness({ role: "CLIENT", userId: "client-b",
+    firstRows: { "client_user_id": { id: "request-1", client_user_id: "client-a" } }
+  });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits"),
+    other.env, other.resolveSession, other.resolveTenant
+  );
+  assert.equal(denied.status, 404);
+  assert.equal(other.calls.length, 1);
+});
+
+test("provider visit history is scoped to the provider's own assignment", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: { "client_user_id": { id: "request-1", client_user_id: "client-a", assigned_to_actor: 1 } }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const query = h.calls.find((call) => call.sql.includes("FROM home_service_visits v"));
+  assert.match(query.sql, /a\.provider_user_id=\?/);
+  assert.deepEqual(query.values, ["org-a", "request-1", "provider-a"]);
+});
+
+
+test("only managers can inspect tenant assignment state before scheduling a visit", async () => {
+  const manager = harness({ role: "MANAGER", allRows: [{ id: "assignment-1", status: "ACCEPTED", provider_user_id: "provider-a" }] });
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments"),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).assignments[0].id, "assignment-1");
+  const query = manager.calls[0];
+  assert.match(query.sql, /organization_id=\?/);
+  assert.match(query.sql, /request_id=\?/);
+  assert.deepEqual(query.values, ["org-a", "request-1"]);
+
+  const client = harness({ role: "CLIENT" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
+
+test("only the request client can grant or revoke append-only visual evidence consent", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const client = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
+  });
+  const granted = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent", { method: "POST", body: { action: "GRANTED" } }),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(granted.status, 201);
+  assert.match(client.batches[0][0].sql, /INSERT INTO home_service_visit_evidence_consents/);
+  assert.equal(client.batches[0][1].values[4], "VISUAL_EVIDENCE_CONSENT_GRANTED");
+
+  const provider = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
+  });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent", { method: "POST", body: { action: "GRANTED" } }),
+    provider.env, provider.resolveSession, provider.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(provider.batches.length, 0);
+});
+
+test("provider photo evidence uploads only to private R2 after current client consent", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+      if (call.sql.includes("FROM home_service_visit_evidence_consents")) return {
+        id: "consent-1", action: "GRANTED", created_at: "2026-12-16 08:00:00"
+      };
+      return null;
+    }
+  });
+  const puts = [];
+  const deletes = [];
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = {
+    async put(key, bytes, options) { puts.push({ key, bytes: [...bytes], options }); },
+    async delete(key) { deletes.push(key); }
+  };
+  const png = new Uint8Array([137,80,78,71,13,10,26,10]);
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" }, body: png
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal(puts.length, 1);
+  assert.match(puts[0].key, /^home-services\/evidence\/[0-9a-f-]{36}$/);
+  assert.equal(puts[0].options.httpMetadata.cacheControl, "private, no-store");
+  assert.equal(puts[0].options.customMetadata.visitId, "visit-1");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_evidence/);
+  assert.match(h.batches[0][0].sql, /WHERE EXISTS/);
+  assert.deepEqual(deletes, []);
+});
+
+test("photo evidence fails closed when consent is absent or has been revoked", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : { id: "consent-2", action: "REVOKED" }
+  });
+  let putCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async put() { putCount++; }, async delete() {} };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "BEFORE" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "VISUAL_EVIDENCE_CONSENT_REQUIRED");
+  assert.equal(putCount, 0);
+});
+
+test("visit evidence download conceals files from unrelated tenant actors", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-b" });
+  h.DB.prepare = (sql) => ({
+    bind() { return this; },
+    async first() { return { id: "evidence-1", provider_user_id: "provider-a", client_user_id: "client-a",
+      evidence_type: "AFTER", visit_id: "visit-1", object_key: "home-services/evidence/private",
+      content_type: "image/png" }; }
+  });
+  let getCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() { getCount++; return null; } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal(getCount, 0);
+});
+
+
+test("AFTER photo evidence is rejected until the visit has started", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id")
+      ? { id: "visit-1", organization_id: "org-a", request_id: "request-1", assignment_id: "assignment-1",
+          status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a" }
+      : { id: "consent-1", action: "GRANTED", created_at: "2026-12-16 08:00:00" }
+  });
+  let putCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async put() { putCount++; }, async delete() {} };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "AFTER_EVIDENCE_NOT_READY");
+  assert.equal(putCount, 0);
+});
+
+test("R2 evidence object is deleted if the D1 evidence and audit batch fails", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id")
+      ? { id: "visit-1", organization_id: "org-a", request_id: "request-1", assignment_id: "assignment-1",
+          status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" }
+      : { id: "consent-1", action: "GRANTED", created_at: "2026-12-16 08:00:00" }
+  });
+  const deleted = [];
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async put() {}, async delete(key) { deleted.push(key); } };
+  h.DB.batch = async () => { throw new Error("D1 unavailable"); };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal(deleted.length, 1);
+  assert.match(deleted[0], /^home-services\/evidence\//);
+});
+
+
+test("authorized client downloads only a matching private evidence object", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a" });
+  h.DB.prepare = () => ({
+    bind() { return this; },
+    async first() { return { id: "evidence-1", visit_id: "visit-1", request_id: "request-1",
+      object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
+      provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123" }; }
+  });
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() {
+    return { body: new Blob(["png"]).stream(), customMetadata: {
+      organizationId: "org-a", visitId: "visit-1", evidenceId: "evidence-1", sha256: "abc123"
+    } };
+  } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(await response.text(), "png");
+});
+
+test("evidence download rejects an R2 object whose tenant metadata does not match D1", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a" });
+  h.DB.prepare = () => ({
+    bind() { return this; },
+    async first() { return { id: "evidence-1", visit_id: "visit-1", request_id: "request-1",
+      object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
+      provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123" }; }
+  });
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() {
+    return { body: new Blob(["png"]).stream(), customMetadata: {
+      organizationId: "org-b", visitId: "visit-1", evidenceId: "evidence-1", sha256: "abc123"
+    } };
+  } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "EVIDENCE_OBJECT_INTEGRITY_MISMATCH");
+});
+
+
+test("client and assigned provider can read the latest append-only evidence consent state", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const client = harness({ role: "CLIENT", userId: "client-a", firstRows: (call) => {
+    if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+    if (call.sql.includes("FROM home_service_visit_evidence_consents")) return { action: "REVOKED", created_at: "2026-12-16 08:15:00" };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).consent.status, "REVOKED");
+  const consentQuery = client.calls.find((call) => call.sql.includes("FROM home_service_visit_evidence_consents"));
+  assert.match(consentQuery.sql, /ORDER BY rowid DESC/);
+});
+
+
+test("request owner opens a tenant-scoped dispute and request state is changed atomically", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a", firstRows: (call) => {
+    if (call.sql.includes("SELECT r.id,r.status")) return {
+      id: "request-1", status: "COMPLETED", client_user_id: "client-a", assigned_to_actor: 0, assigned_provider_user_id: "provider-a"
+    };
+    if (call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")) {
+      return { id: "dispute-1", category: "QUALITY", status: "OPEN" };
+    }
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "QUALITY" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).dispute.status, "OPEN");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_disputes/);
+  assert.match(h.batches[0][1].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
+  assert.match(h.batches[0][2].sql, /changes\(\)=1/);
+  assert.equal(h.batches[0][2].values[4], "DISPUTE_OPENED");
+  assert.match(h.batches[0][3].sql, /INSERT INTO notification_outbox/);
+  assert.equal(h.batches[0][3].values[1], "provider-a");
+  assert.equal(h.batches[0][3].values[2], "HOME_SERVICE_DISPUTE_OPENED");
+});
+
+test("unrelated provider and manager cannot open a participant dispute", async () => {
+  const provider = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: { "SELECT r.id,r.status": {
+      id: "request-1", status: "ACCEPTED", client_user_id: "client-a", assigned_to_actor: 0
+    } }
+  });
+  const deniedProvider = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "SAFETY" } }),
+    provider.env, provider.resolveSession, provider.resolveTenant
+  );
+  assert.equal(deniedProvider.status, 404);
+  assert.equal(provider.batches.length, 0);
+
+  const manager = harness({ role: "MANAGER", userId: "manager-a" });
+  const deniedManager = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "OTHER" } }),
+    manager.env, manager.resolveSession, manager.resolveTenant
+  );
+  assert.equal(deniedManager.status, 403);
+  assert.equal(manager.calls.length, 0);
+});
+
+test("only managers advance dispute status through the allowed lifecycle", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
+    if (call.sql.includes("SELECT id,request_id,opened_by_user_id,status FROM home_service_disputes")) {
+      return { id: "dispute-1", request_id: "request-1", opened_by_user_id: "client-a", status: "OPEN" };
+    }
+    if (call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")) {
+      return { id: "dispute-1", category: "QUALITY", status: "INVESTIGATING" };
+    }
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/disputes/dispute-1/status", { method: "POST", body: { status: "INVESTIGATING" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).dispute.status, "INVESTIGATING");
+  assert.match(h.batches[0][0].sql, /WHERE organization_id=\? AND id=\? AND status=\?/);
+  assert.equal(h.batches[0][1].values[4], "DISPUTE_INVESTIGATING");
+  assert.match(h.batches[0][2].sql, /INSERT INTO notification_outbox/);
+  assert.equal(h.batches[0][2].values[2], "HOME_SERVICE_DISPUTE_STATUS_UPDATED");
+
+  const client = harness({ role: "CLIENT", userId: "client-a" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/disputes/dispute-1/status", { method: "POST", body: { status: "CLOSED" } }),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
+
+test("HOSA briefing is tenant-scoped, manager-only and proposal-only", async () => {
+  const h = harness({ role: "MANAGER", allRows: (call) => {
+    if (call.sql.includes("FROM home_service_requests")) return [
+      { id: "request-1", status: "SUBMITTED", safety_review_status: "PENDING" },
+      { id: "request-2", status: "ACCEPTED", safety_review_status: "CLEARED" }
+    ];
+    if (call.sql.includes("FROM home_service_assignments")) return [];
+    if (call.sql.includes("FROM home_service_visits")) return [];
+    if (call.sql.includes("FROM home_service_disputes")) return [];
+    return [];
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/agent/briefing"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.agent_id, "HOSA");
+  assert.equal(result.supervisor_agent_id, "NEXUS_SUPRA");
+  assert.equal(result.execution_allowed, false);
+  assert.equal(result.approval_required, true);
+  assert.deepEqual(result.proposals.map(x => x.action), ["REVIEW_SAFETY","MATCH_ELIGIBLE_PROVIDER"]);
+  assert.ok(h.calls.every(call => call.values.length === 1 && call.values[0] === "org-a"));
+  assert.ok(h.calls.every(call => /organization_id=\?/.test(call.sql)));
+
+  const client = harness({ role: "CLIENT" });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/agent/briefing"),
+    client.env, client.resolveSession, client.resolveTenant
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(client.calls.length, 0);
+});
+
+
+test("visit progression is blocked when the request is disputed", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "FROM home_service_visits v": { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+      status: "SCHEDULED", provider_user_id: "provider-a", request_status: "DISPUTED" }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_NOT_IN_SCHEDULED_STATE");
+  assert.equal(h.batches.length, 0);
+});
+
+
+test("manager cannot schedule a visit after the request entered DISPUTED", async () => {
+  const h = harness({ role: "MANAGER", firstRows: (call) => call.sql.includes("JOIN home_service_availability_slots")
+    ? { id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a",
+        status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "DISPUTED",
+        starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED" }
+    : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_NOT_SCHEDULABLE");
   assert.equal(h.batches.length, 0);
 });
 
@@ -336,4 +930,21 @@ test("home-services assignment inbox is restricted to the authenticated provider
     manager.env, manager.resolveSession, manager.resolveTenant
   );
   assert.equal(denied.status, 403);
+});
+
+
+test("manager availability lookup refuses requests before acceptance or safety clearance", async () => {
+  const h = harness({ role: "MANAGER", firstRows: {
+    "SELECT id, service_code, status, safety_review_status": {
+      id: "request-pending", service_code: "CLEANING", status: "SUBMITTED", safety_review_status: "PENDING"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-pending/providers/provider-a/availability"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_NOT_READY_FOR_PROVIDER_MATCHING");
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM ranked_checks")), false);
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
 });

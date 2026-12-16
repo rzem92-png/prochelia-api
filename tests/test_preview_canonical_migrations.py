@@ -30,6 +30,10 @@ EXPECTED = [
     "0023_organization_tenant_foundation.sql",
     "0024_home_services_tenant_workflow.sql",
     "0025_home_services_availability_slots.sql",
+    "0026_home_services_visit_lifecycle.sql",
+    "0027_home_services_evidence_consent.sql",
+    "0028_home_services_dispute_lifecycle.sql",
+    "0029_home_services_request_visit_state_sync.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -223,19 +227,24 @@ db.execute(
     """INSERT INTO home_service_visits
        (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
        VALUES('hs-visit-a','hs-org-a','hs-request-a','hs-assignment-a',
-              '2099-02-01T09:00:00Z','2099-02-01T10:00:00Z')"""
+              '2099-02-02T09:00:00Z','2099-02-02T11:00:00Z')"""
 )
 db.execute(
     """INSERT INTO home_service_evidence
        (id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at)
        VALUES('hs-evidence-a','hs-org-a','hs-request-a','hs-visit-a','hs-provider-a',
-              'AFTER','private/home-services/evidence-a','2099-02-01T10:00:00Z')"""
+              'AFTER','private/home-services/evidence-a','2099-02-02T11:00:00Z')"""
 )
 db.execute(
     """INSERT INTO home_service_events
        (id,organization_id,request_id,actor_user_id,event_type,evidence_hash)
        VALUES('hs-event-a','hs-org-a','hs-request-a','hs-owner-a','TEST_EVENT',lower(hex(zeroblob(32))))"""
 )
+try:
+    db.execute("UPDATE home_service_evidence SET object_key='private/altered' WHERE id='hs-evidence-a'")
+    raise AssertionError("Completion evidence unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
 try:
     db.execute("DELETE FROM home_service_evidence WHERE id='hs-evidence-a'")
     raise AssertionError("Completion evidence unexpectedly deletable")
@@ -244,6 +253,11 @@ except sqlite3.IntegrityError:
 try:
     db.execute("UPDATE home_service_events SET event_type='ALTERED' WHERE id='hs-event-a'")
     raise AssertionError("Home-services audit event unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_events WHERE id='hs-event-a'")
+    raise AssertionError("Home-services audit event unexpectedly deletable")
 except sqlite3.IntegrityError:
     pass
 
@@ -373,3 +387,140 @@ except sqlite3.IntegrityError:
     pass
 
 print("PASS: home-services availability overlap prevention, tenant isolation, proposal idempotency, single-active assignment, slot hold/release/booking.")
+
+
+# A visit can be created only once for an accepted assignment and its exact booked slot.
+db.execute(
+    """INSERT INTO home_service_visits
+       (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
+       VALUES('hs-visit-lifecycle-a','hs-org-a','hs-request-b','hs-assignment-proposal-2',
+              '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visits
+           (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
+           VALUES('hs-visit-duplicate','hs-org-a','hs-request-b','hs-assignment-proposal-2',
+                  '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
+    )
+    raise AssertionError("Second visit for one assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# The database rejects skipped transitions and incomplete completion timestamps.
+try:
+    db.execute("UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'")
+    raise AssertionError("Visit skipped directly to COMPLETED")
+except sqlite3.IntegrityError:
+    pass
+
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "SCHEDULED"
+db.execute(
+    "UPDATE home_service_visits SET status='PROVIDER_ON_SITE',started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
+)
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "SCHEDULED"
+try:
+    db.execute("UPDATE home_service_visits SET status='NO_SHOW' WHERE id='hs-visit-lifecycle-a'")
+    raise AssertionError("Visit marked NO_SHOW after provider arrival")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_visits SET status='IN_PROGRESS' WHERE id='hs-visit-lifecycle-a'")
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "IN_PROGRESS"
+db.execute(
+    "UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
+)
+assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-lifecycle-a'").fetchone()[0] == "COMPLETED"
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-request-b'").fetchone()[0] == "COMPLETED"
+try:
+    db.execute("UPDATE home_service_visits SET scheduled_start_at='2099-03-01T10:00:00Z' WHERE id='hs-visit-lifecycle-a'")
+    raise AssertionError("Visit schedule unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_visits WHERE id='hs-visit-lifecycle-a'")
+    raise AssertionError("Completed visit history unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+
+print("PASS: home-services visit uniqueness, booked-slot integrity, synchronized request/visit states, guarded transitions and retained visit history.")
+
+
+# Visual evidence consent is explicit, client-owned and append-only.
+db.execute(
+    """INSERT INTO home_service_visit_evidence_consents
+       (id,organization_id,request_id,visit_id,actor_user_id,action,scope)
+       VALUES('hs-consent-grant-a','hs-org-a','hs-request-b','hs-visit-lifecycle-a',
+              'hs-client-a','GRANTED','VISUAL_EVIDENCE')"""
+)
+assert db.execute(
+    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY rowid DESC LIMIT 1"
+).fetchone()[0] == "GRANTED"
+try:
+    db.execute(
+        """INSERT INTO home_service_visit_evidence_consents
+           (id,organization_id,request_id,visit_id,actor_user_id,action,scope)
+           VALUES('hs-consent-provider-a','hs-org-a','hs-request-b','hs-visit-lifecycle-a',
+                  'hs-provider-a','GRANTED','VISUAL_EVIDENCE')"""
+    )
+    raise AssertionError("Provider unexpectedly granted client photo consent")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """INSERT INTO home_service_visit_evidence_consents
+       (id,organization_id,request_id,visit_id,actor_user_id,action,scope)
+       VALUES('hs-consent-revoke-a','hs-org-a','hs-request-b','hs-visit-lifecycle-a',
+              'hs-client-a','REVOKED','VISUAL_EVIDENCE')"""
+)
+assert db.execute(
+    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY rowid DESC LIMIT 1"
+).fetchone()[0] == "REVOKED"
+try:
+    db.execute("UPDATE home_service_visit_evidence_consents SET action='GRANTED' WHERE id='hs-consent-grant-a'")
+    raise AssertionError("Consent history unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT content_type,byte_size FROM home_service_evidence WHERE id='hs-evidence-a'").fetchone() == ("application/octet-stream", 0)
+
+print("PASS: client-owned visual evidence consent grant/revocation is append-only; evidence metadata columns exist.")
+
+
+# Disputes can only be opened by a request participant and preserve lifecycle history.
+db.execute(
+    """INSERT INTO home_service_disputes
+       (id,organization_id,request_id,opened_by_user_id,category)
+       VALUES('hs-dispute-a','hs-org-a','hs-request-a','hs-client-a','QUALITY')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id,organization_id,request_id,opened_by_user_id,category)
+           VALUES('hs-dispute-duplicate','hs-org-a','hs-request-a','hs-provider-a','DAMAGE')"""
+    )
+    raise AssertionError("Second active dispute for request unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id,organization_id,request_id,opened_by_user_id,category)
+           VALUES('hs-dispute-manager','hs-org-a','hs-request-a','hs-owner-a','OTHER')"""
+    )
+    raise AssertionError("Unrelated manager unexpectedly opened a participant dispute")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_disputes SET status='INVESTIGATING' WHERE id='hs-dispute-a'")
+db.execute("UPDATE home_service_disputes SET status='RESOLVED' WHERE id='hs-dispute-a'")
+db.execute("UPDATE home_service_disputes SET status='CLOSED' WHERE id='hs-dispute-a'")
+assert db.execute("SELECT status FROM home_service_disputes WHERE id='hs-dispute-a'").fetchone()[0] == "CLOSED"
+try:
+    db.execute("UPDATE home_service_disputes SET category='BILLING' WHERE id='hs-dispute-a'")
+    raise AssertionError("Dispute category unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_disputes WHERE id='hs-dispute-a'")
+    raise AssertionError("Dispute history unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+
+print("PASS: home-services dispute participant authorization, one active case per request, guarded status transitions and retained history.")

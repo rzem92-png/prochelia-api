@@ -159,7 +159,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       BEFORE INSERT ON home_service_availability_slots
       WHEN EXISTS (SELECT 1 FROM home_service_availability_slots s
         WHERE s.organization_id=NEW.organization_id AND s.provider_user_id=NEW.provider_user_id
-          AND s.status<>'CANCELLED' AND NEW.starts_at<s.ends_at AND NEW.ends_at>s.starts_at)
+          AND s.status<>'CANCELLED' AND julianday(NEW.starts_at)<julianday(s.ends_at) AND julianday(NEW.ends_at)>julianday(s.starts_at))
       BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_AVAILABILITY_OVERLAP'); END`).run();
     await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_slot_transitions
       BEFORE UPDATE OF status ON home_service_availability_slots
@@ -330,6 +330,43 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     });
     expect(availability.status).toBe(201);
     const slotId = (await availability.json()).slot.id;
+
+    // SQLite/D1 compares instants, not ISO timestamp strings. The same instant
+    // expressed with +02:00 must collide with the UTC slot above.
+    const asPlusTwo = (date) =>
+      `${new Date(date.getTime() + 2 * 60 * 60 * 1000).toISOString().slice(0, 19)}+02:00`;
+    const overlapStart = new Date(slotStart.getTime() + 30 * 60 * 1000);
+    const overlapEnd = new Date(slotStart.getTime() + 90 * 60 * 1000);
+    await expect(env.DB.prepare(
+      `INSERT INTO home_service_availability_slots
+        (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key,status)
+       VALUES (?,?,?,?,?,?,?,'OPEN')`
+    ).bind("runtime-overlap-offset", "hs-runtime-org-a", "hs-runtime-provider", "CLEANING",
+      asPlusTwo(overlapStart), asPlusTwo(overlapEnd), "runtime-overlap-offset-001").run()
+    ).rejects.toThrow(/HOME_SERVICE_AVAILABILITY_OVERLAP/);
+
+    // Strict interval boundaries permit an adjacent, non-overlapping slot.
+    const adjacentEnd = new Date(slotEnd.getTime() + 60 * 60 * 1000);
+    await env.DB.prepare(
+      `INSERT INTO home_service_availability_slots
+        (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key,status)
+       VALUES (?,?,?,?,?,?,?,'OPEN')`
+    ).bind("runtime-adjacent-slot", "hs-runtime-org-a", "hs-runtime-provider", "CLEANING",
+      slotEnd.toISOString(), adjacentEnd.toISOString(), "runtime-adjacent-slot-001").run();
+
+    // Updating an existing slot into the occupied interval must also fail.
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS runtime_home_slot_no_overlap_update
+      BEFORE UPDATE OF starts_at,ends_at ON home_service_availability_slots
+      WHEN EXISTS (SELECT 1 FROM home_service_availability_slots s
+        WHERE s.id<>NEW.id AND s.organization_id=NEW.organization_id
+          AND s.provider_user_id=NEW.provider_user_id AND s.status<>'CANCELLED'
+          AND julianday(NEW.starts_at)<julianday(s.ends_at)
+          AND julianday(NEW.ends_at)>julianday(s.starts_at))
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_AVAILABILITY_OVERLAP'); END`).run();
+    await expect(env.DB.prepare(
+      "UPDATE home_service_availability_slots SET starts_at=?,ends_at=? WHERE organization_id=? AND id=?"
+    ).bind(overlapStart.toISOString(), overlapEnd.toISOString(), "hs-runtime-org-a", "runtime-adjacent-slot").run()
+    ).rejects.toThrow(/HOME_SERVICE_AVAILABILITY_OVERLAP/);
 
     const proposalPreflight = await env.DB.prepare(
       `SELECT r.status AS request_status,r.safety_review_status,q.status AS quote_status,
