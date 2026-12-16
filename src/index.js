@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
+import { handleHomeServicesRoute } from "./home-services-routes.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1196,6 +1197,9 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
+  const homeServicesResponse = await handleHomeServicesRoute(request, env, getSessionUser, resolveTenantContext);
+  if (homeServicesResponse) return homeServicesResponse;
+
   if (url.pathname === '/api/organizations' || url.pathname === '/api/tenant/context') {
     return handleOrganizationRoute(request, env, getSessionUser);
   }
@@ -1329,7 +1333,7 @@ async function handleBase(request, env) {
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
         '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
-        '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
+        '/api/auth/bootstrap','/api/home-services/requests','/api/home-services/requests/:id/candidates','/api/home-services/requests/:id/safety-review','/api/home-services/requests/:id/qualify','/api/home-services/requests/:id/quotes','/api/home-services/quotes/:id/issue','/api/home-services/quotes/:id/accept','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
       status: 'AUTH_RBAC_IDENTITY_PRESENCE_SECURITY_HARDENED_FOR_TEST'
