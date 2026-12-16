@@ -717,12 +717,19 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
 async function listRequestVisits(env, auth, tenant, requestId) {
   try {
     const requestRow = await env.DB.prepare(
-      "SELECT id,client_user_id FROM home_service_requests WHERE organization_id=? AND id=? LIMIT 1"
-    ).bind(tenant.id, requestId).first();
+      `SELECT r.id,r.client_user_id,
+              EXISTS (SELECT 1 FROM home_service_assignments a
+                       WHERE a.organization_id=r.organization_id AND a.request_id=r.id
+                         AND a.provider_user_id=? AND a.status='ACCEPTED') AS assigned_to_actor
+         FROM home_service_requests r WHERE r.organization_id=? AND r.id=? LIMIT 1`
+    ).bind(auth.user.id, tenant.id, requestId).first();
     if (!requestRow) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     const manager = MANAGER_ROLES.has(tenant.role);
     if (!manager && CLIENT_ROLES.has(tenant.role) && requestRow.client_user_id !== auth.user.id) {
-      return reply({ ok: false, error: "FORBIDDEN" }, 403);
+      return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
+    }
+    if (tenant.role === "INTERVENANT" && Number(requestRow.assigned_to_actor) !== 1) {
+      return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     }
     const providerClause = tenant.role === "INTERVENANT"
       ? "AND EXISTS (SELECT 1 FROM home_service_assignments a WHERE a.organization_id=v.organization_id AND a.id=v.assignment_id AND a.provider_user_id=?)"
