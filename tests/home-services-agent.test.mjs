@@ -74,3 +74,13 @@ test("HOSA prioritizes active disputes over ordinary workflow actions", () => {
   assert.equal(result.proposals[0].action, "REVIEW_DISPUTE");
   assert.equal(result.proposals[0].priority, 100);
 });
+
+test("HOSA follows a scheduled visit instead of proposing a duplicate booking", () => {
+  const result = buildHomeServicesAgentBriefing({
+    requests: [{ id: "r1", status: "ACCEPTED", safety_review_status: "CLEARED" }],
+    assignments: [{ request_id: "r1", status: "ACCEPTED" }],
+    visits: [{ request_id: "r1", status: "SCHEDULED" }]
+  });
+  assert.equal(result.total, 1);
+  assert.equal(result.proposals[0].action, "MONITOR_VISIT");
+});
