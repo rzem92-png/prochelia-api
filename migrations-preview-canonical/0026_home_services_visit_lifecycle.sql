@@ -24,7 +24,7 @@ CREATE TRIGGER IF NOT EXISTS trg_home_service_visit_status_transitions
 BEFORE UPDATE OF status ON home_service_visits
 WHEN NOT (
   (OLD.status='SCHEDULED' AND NEW.status IN ('PROVIDER_ON_SITE','CANCELLED','NO_SHOW')) OR
-  (OLD.status='PROVIDER_ON_SITE' AND NEW.status IN ('IN_PROGRESS','CANCELLED','NO_SHOW')) OR
+  (OLD.status='PROVIDER_ON_SITE' AND NEW.status IN ('IN_PROGRESS','CANCELLED')) OR
   (OLD.status='IN_PROGRESS' AND NEW.status IN ('COMPLETED','CANCELLED'))
 )
  OR (NEW.status IN ('PROVIDER_ON_SITE','IN_PROGRESS') AND NEW.started_at IS NULL)
