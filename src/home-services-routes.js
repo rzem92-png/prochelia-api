@@ -892,6 +892,12 @@ async function uploadVisitEvidence(request, env, auth, tenant, visitId) {
   if (evidenceType === "OTHER" && (!access.provider && !access.manager || !["application/pdf", "text/plain"].includes(contentType))) {
     return reply({ ok: false, error: "OTHER_EVIDENCE_NOT_ALLOWED" }, 403);
   }
+  if (evidenceType === "BEFORE" && !["SCHEDULED", "PROVIDER_ON_SITE", "IN_PROGRESS"].includes(access.row.status)) {
+    return reply({ ok: false, error: "BEFORE_EVIDENCE_WINDOW_CLOSED" }, 409);
+  }
+  if (evidenceType === "AFTER" && !["IN_PROGRESS", "COMPLETED"].includes(access.row.status)) {
+    return reply({ ok: false, error: "AFTER_EVIDENCE_NOT_READY" }, 409);
+  }
   const needsConsent = ["BEFORE", "AFTER"].includes(evidenceType);
   let consent = null;
   if (needsConsent) {
