@@ -273,7 +273,8 @@ test("manager schedules a visit only from an accepted assignment and its booked 
   assert.equal(response.status, 201);
   assert.equal((await response.json()).visit.status, "SCHEDULED");
   assert.match(h.batches[0][0].sql, /INSERT INTO home_service_visits/);
-  assert.match(h.batches[0][1].sql, /VISIT_SCHEDULED/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
+  assert.equal(h.batches[0][1].values[4], "VISIT_SCHEDULED");
 });
 
 test("visit scheduling refuses a proposed assignment or an unbooked slot", async () => {
