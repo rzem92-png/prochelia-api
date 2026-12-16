@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
-function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [] } = {}) {
+function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [], batchResults = null } = {}) {
   const calls = [];
   const batches = [];
   const DB = {
@@ -24,7 +24,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
         async run() { return { meta: { changes: 1 } }; }
       };
     },
-    async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); }
+    async batch(statements) { batches.push(statements); return batchResults || statements.map(() => ({ meta: { changes: 1 } })); }
   };
   const env = { DB };
   const resolveSession = async () => ({ user: { id: userId, role: "client" } });
@@ -346,7 +346,32 @@ test("only the assigned provider can advance a visit through its lifecycle", asy
   assert.match(provider.batches[0][1].sql, /changes\(\)=1 AND EXISTS/);
   assert.equal(provider.batches[0][1].values[8], "PROVIDER_ON_SITE");
   assert.match(provider.batches[0][2].sql, /INSERT INTO notification_outbox/);
+  assert.match(provider.batches[0][2].sql, /changes\(\)=1/);
   assert.equal(provider.batches[0][2].values[2], "HOME_SERVICE_VISIT_STATUS_UPDATED");
+});
+
+test("a concurrent losing visit transition returns 409 and emits no success response", async () => {
+  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+    status: "SCHEDULED", provider_user_id: "provider-a", request_status: "SCHEDULED" };
+  const losing = harness({
+    role: "INTERVENANT",
+    userId: "provider-a",
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null,
+    batchResults: [
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } }
+    ]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    losing.env, losing.resolveSession, losing.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISIT_STATE_CONFLICT");
+  assert.equal(losing.batches.length, 1);
+  assert.match(losing.batches[0][2].sql, /changes\(\)=1/);
+  assert.equal(losing.calls.some((call) => call.sql.includes("SELECT id,status,started_at,completed_at")), false);
 });
 
 test("visit lifecycle rejects skipped or repeated transitions", async () => {
