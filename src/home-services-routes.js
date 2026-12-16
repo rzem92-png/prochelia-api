@@ -707,6 +707,37 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
   }
 }
 
+async function listRequestVisits(env, auth, tenant, requestId) {
+  try {
+    const requestRow = await env.DB.prepare(
+      "SELECT id,client_user_id FROM home_service_requests WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id, requestId).first();
+    if (!requestRow) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
+    const manager = MANAGER_ROLES.has(tenant.role);
+    if (!manager && tenant.role === "CLIENT" && requestRow.client_user_id !== auth.user.id) {
+      return reply({ ok: false, error: "FORBIDDEN" }, 403);
+    }
+    const providerClause = tenant.role === "INTERVENANT"
+      ? "AND EXISTS (SELECT 1 FROM home_service_assignments a WHERE a.organization_id=v.organization_id AND a.id=v.assignment_id AND a.provider_user_id=?)"
+      : "";
+    if (!manager && tenant.role !== "CLIENT" && tenant.role !== "INTERVENANT") {
+      return reply({ ok: false, error: "FORBIDDEN" }, 403);
+    }
+    const values = [tenant.id, requestId];
+    if (providerClause) values.push(auth.user.id);
+    const rows = await env.DB.prepare(
+      `SELECT v.id,v.assignment_id,v.scheduled_start_at,v.scheduled_end_at,v.status,
+              v.started_at,v.completed_at,v.created_at
+         FROM home_service_visits v
+        WHERE v.organization_id=? AND v.request_id=? ${providerClause}
+        ORDER BY v.scheduled_start_at ASC,v.id ASC LIMIT 100`
+    ).bind(...values).all();
+    return reply({ ok: true, request_id: requestId, visits: rows?.results || [], total: rows?.results?.length || 0 });
+  } catch {
+    return reply({ ok: false, error: "VISIT_LIST_FAILED" }, 503);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
@@ -745,6 +776,11 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
     return context.ok
       ? listProviderAvailability(env, context.tenant, decodeURIComponent(providerAvailabilityMatch[1]), decodeURIComponent(providerAvailabilityMatch[2]))
       : context.response;
+  }
+  const visitListMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/visits$/);
+  if (visitListMatch && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
+    return context.ok ? listRequestVisits(env, context.auth, context.tenant, decodeURIComponent(visitListMatch[1])) : context.response;
   }
   const visitCreateMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/visits$/);
   if (visitCreateMatch && method === "POST") {
