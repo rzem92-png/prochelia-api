@@ -338,7 +338,7 @@ test("visit lifecycle rejects skipped or repeated transitions", async () => {
 
 test("client visit history is limited to the authenticated request owner", async () => {
   const owner = harness({ role: "CLIENT", userId: "client-a",
-    firstRows: (call) => call.sql.includes("SELECT id,client_user_id")
+    firstRows: (call) => call.sql.includes("client_user_id")
       ? { id: "request-1", client_user_id: "client-a" } : null,
     allRows: [{ id: "visit-1", status: "SCHEDULED" }]
   });
@@ -353,19 +353,19 @@ test("client visit history is limited to the authenticated request owner", async
   assert.deepEqual(query.values, ["org-a", "request-1"]);
 
   const other = harness({ role: "CLIENT", userId: "client-b",
-    firstRows: { "SELECT id,client_user_id": { id: "request-1", client_user_id: "client-a" } }
+    firstRows: { "client_user_id": { id: "request-1", client_user_id: "client-a" } }
   });
   const denied = await handleHomeServicesRoute(
     request("/api/home-services/requests/request-1/visits"),
     other.env, other.resolveSession, other.resolveTenant
   );
-  assert.equal(denied.status, 403);
+  assert.equal(denied.status, 404);
   assert.equal(other.calls.length, 1);
 });
 
 test("provider visit history is scoped to the provider's own assignment", async () => {
   const h = harness({ role: "INTERVENANT", userId: "provider-a",
-    firstRows: { "SELECT id,client_user_id": { id: "request-1", client_user_id: "client-a" } }
+    firstRows: { "client_user_id": { id: "request-1", client_user_id: "client-a", assigned_to_actor: 1 } }
   });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/requests/request-1/visits"),
