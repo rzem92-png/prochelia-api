@@ -277,6 +277,31 @@ test("manager schedules a visit only from an accepted assignment and its booked 
   assert.equal(h.batches[0][1].values[4], "VISIT_SCHEDULED");
 });
 
+
+test("repeated visit scheduling returns the existing visit after request state advanced", async () => {
+  const h = harness({ role: "MANAGER", firstRows: (call) => {
+    if (call.sql.includes("JOIN home_service_availability_slots")) return {
+      id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a",
+      status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "SCHEDULED",
+      starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
+    };
+    if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND assignment_id=?")) return {
+      id: "visit-1", status: "SCHEDULED", scheduled_start_at: "2027-01-10T09:00:00Z",
+      scheduled_end_at: "2027-01-10T11:00:00Z"
+    };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.idempotent_replay, true);
+  assert.equal(body.visit.id, "visit-1");
+  assert.equal(h.batches.length, 0);
+});
+
 test("visit scheduling refuses a proposed assignment or an unbooked slot", async () => {
   const h = harness({ role: "MANAGER", firstRows: {
     "JOIN home_service_availability_slots": {
