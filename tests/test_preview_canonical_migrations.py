@@ -32,6 +32,7 @@ EXPECTED = [
     "0025_home_services_availability_slots.sql",
     "0026_home_services_visit_lifecycle.sql",
     "0027_home_services_evidence_consent.sql",
+    "0028_home_services_dispute_lifecycle.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -476,3 +477,45 @@ except sqlite3.IntegrityError:
 assert db.execute("SELECT content_type,byte_size FROM home_service_evidence WHERE id='hs-evidence-a'").fetchone() == ("application/octet-stream", 0)
 
 print("PASS: client-owned visual evidence consent grant/revocation is append-only; evidence metadata columns exist.")
+
+
+# Disputes can only be opened by a request participant and preserve lifecycle history.
+db.execute(
+    """INSERT INTO home_service_disputes
+       (id,organization_id,request_id,opened_by_user_id,category)
+       VALUES('hs-dispute-a','hs-org-a','hs-request-a','hs-client-a','QUALITY')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id,organization_id,request_id,opened_by_user_id,category)
+           VALUES('hs-dispute-duplicate','hs-org-a','hs-request-a','hs-provider-a','DAMAGE')"""
+    )
+    raise AssertionError("Second active dispute for request unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id,organization_id,request_id,opened_by_user_id,category)
+           VALUES('hs-dispute-manager','hs-org-a','hs-request-a','hs-owner-a','OTHER')"""
+    )
+    raise AssertionError("Unrelated manager unexpectedly opened a participant dispute")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_disputes SET status='INVESTIGATING' WHERE id='hs-dispute-a'")
+db.execute("UPDATE home_service_disputes SET status='RESOLVED' WHERE id='hs-dispute-a'")
+db.execute("UPDATE home_service_disputes SET status='CLOSED' WHERE id='hs-dispute-a'")
+assert db.execute("SELECT status FROM home_service_disputes WHERE id='hs-dispute-a'").fetchone()[0] == "CLOSED"
+try:
+    db.execute("UPDATE home_service_disputes SET category='BILLING' WHERE id='hs-dispute-a'")
+    raise AssertionError("Dispute category unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_disputes WHERE id='hs-dispute-a'")
+    raise AssertionError("Dispute history unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+
+print("PASS: home-services dispute participant authorization, one active case per request, guarded status transitions and retained history.")
