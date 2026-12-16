@@ -26,6 +26,10 @@ on:
         description: "GitHub Actions run ID of a successful isolated Preview R2 restore validation from the last 7 days"
         required: true
         type: string
+      migration_run_id:
+        description: "GitHub Actions run ID of a successful NEXUS Lab D1 migration run from the last 7 days, on the exact same main commit"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -189,6 +193,37 @@ jobs:
           test "$age_seconds" -ge 0 && test "$age_seconds" -le 604800 || { echo "::error::Isolated restore evidence is older than 7 days or has an invalid timestamp."; exit 1; }
           {
             echo "PASS: isolated Preview R2 restore workflow run $RESTORE_RUN_ID succeeded on the exact deployment commit $EXPECTED_MAIN_SHA within the last 7 days."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Require recent successful NEXUS Lab D1 migration evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIGRATION_RUN_ID: ${{ inputs.migration_run_id }}
+          EXPECTED_MAIN_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MIGRATION_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::A numeric NEXUS Lab migration Actions run ID is required."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/nexus-migration-run.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$MIGRATION_RUN_ID")"
+          test "$status" = "200" || { echo "::error::Could not retrieve the NEXUS Lab migration Actions run."; exit 1; }
+          jq -e --arg expected_sha "$EXPECTED_MAIN_SHA" '
+            .path == ".github/workflows/apply-nexus-lab-d1-migrations.yml" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .head_sha == $expected_sha and
+            .status == "completed" and
+            .conclusion == "success"
+          ' "$RUNNER_TEMP/nexus-migration-run.json" >/dev/null || {
+            echo "::error::Migration evidence must be a successful manual NEXUS Lab D1 migration run from main at the exact same commit as this deployment."; exit 1;
+          }
+          created_at="$(jq -r '.created_at' "$RUNNER_TEMP/nexus-migration-run.json")"
+          created_epoch="$(date -u -d "$created_at" +%s)"
+          now_epoch="$(date -u +%s)"
+          age_seconds="$((now_epoch - created_epoch))"
+          test "$age_seconds" -ge 0 && test "$age_seconds" -le 604800 || { echo "::error::NEXUS Lab migration evidence is older than 7 days or has an invalid timestamp."; exit 1; }
+          {
+            echo "PASS: NEXUS Lab D1 migration workflow run $MIGRATION_RUN_ID succeeded on the exact deployment commit $EXPECTED_MAIN_SHA within the last 7 days."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy ONLY the isolated NEXUS Preview Worker (no D1 migrations)
         env:
