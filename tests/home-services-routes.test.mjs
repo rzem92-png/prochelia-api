@@ -256,7 +256,7 @@ test("manager schedules a visit only from an accepted assignment and its booked 
   const h = harness({ role: "MANAGER", userId: "manager-a", firstRows: (call) => {
     if (call.sql.includes("JOIN home_service_availability_slots")) return {
       id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", client_user_id: "client-a",
-      status: "ACCEPTED", availability_slot_id: "slot-1",
+      status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "ACCEPTED",
       starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
     };
     if (call.sql.includes("FROM home_service_visits WHERE organization_id=? AND assignment_id=?")) return null;
@@ -294,7 +294,7 @@ test("visit scheduling refuses a proposed assignment or an unbooked slot", async
 
 test("only the assigned provider can advance a visit through its lifecycle", async () => {
   const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
-    status: "SCHEDULED", provider_user_id: "provider-a" };
+    status: "SCHEDULED", provider_user_id: "provider-a", request_status: "SCHEDULED" };
   const wrong = harness({ role: "INTERVENANT", userId: "provider-b",
     firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null });
   const denied = await handleHomeServicesRoute(
@@ -732,6 +732,21 @@ test("HOSA briefing is tenant-scoped, manager-only and proposal-only", async () 
   );
   assert.equal(denied.status, 403);
   assert.equal(client.calls.length, 0);
+});
+
+
+test("visit progression is blocked when the request is disputed", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", firstRows: {
+    "FROM home_service_visits v": { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+      status: "SCHEDULED", provider_user_id: "provider-a", request_status: "DISPUTED" }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_NOT_IN_SCHEDULED_STATE");
+  assert.equal(h.batches.length, 0);
 });
 
 test("unknown home-services API routes fail closed", async () => {
