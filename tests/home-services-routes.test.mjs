@@ -555,6 +555,51 @@ test("R2 evidence object is deleted if the D1 evidence and audit batch fails", a
   assert.match(deleted[0], /^home-services\/evidence\//);
 });
 
+
+test("authorized client downloads only a matching private evidence object", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a" });
+  h.DB.prepare = () => ({
+    bind() { return this; },
+    async first() { return { id: "evidence-1", visit_id: "visit-1", request_id: "request-1",
+      object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
+      provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123" }; }
+  });
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() {
+    return { body: new Blob(["png"]).stream(), customMetadata: {
+      organizationId: "org-a", visitId: "visit-1", evidenceId: "evidence-1", sha256: "abc123"
+    } };
+  } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(await response.text(), "png");
+});
+
+test("evidence download rejects an R2 object whose tenant metadata does not match D1", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a" });
+  h.DB.prepare = () => ({
+    bind() { return this; },
+    async first() { return { id: "evidence-1", visit_id: "visit-1", request_id: "request-1",
+      object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
+      provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123" }; }
+  });
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() {
+    return { body: new Blob(["png"]).stream(), customMetadata: {
+      organizationId: "org-b", visitId: "visit-1", evidenceId: "evidence-1", sha256: "abc123"
+    } };
+  } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "EVIDENCE_OBJECT_INTEGRITY_MISMATCH");
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
