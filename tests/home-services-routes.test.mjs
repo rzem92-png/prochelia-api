@@ -391,3 +391,20 @@ test("home-services assignment inbox is restricted to the authenticated provider
   );
   assert.equal(denied.status, 403);
 });
+
+
+test("manager availability lookup refuses requests before acceptance or safety clearance", async () => {
+  const h = harness({ role: "MANAGER", firstRows: {
+    "SELECT id, service_code, status, safety_review_status": {
+      id: "request-pending", service_code: "CLEANING", status: "SUBMITTED", safety_review_status: "PENDING"
+    }
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-pending/providers/provider-a/availability"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_NOT_READY_FOR_PROVIDER_MATCHING");
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM ranked_checks")), false);
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
+});
