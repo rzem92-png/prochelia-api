@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   HOSA_AGENT_ID,
   HOSA_SUPERVISOR_AGENT_ID,
+  HOSA_READ_CAPABILITIES,
+  HOSA_FORBIDDEN_CAPABILITIES,
   buildHomeServicesAgentBriefing
 } from "../src/home-services-agent.js";
 
@@ -30,6 +32,9 @@ test("HOSA maps the home-services lifecycle to safe, ordered proposals", () => {
   assert.equal(result.mode, "PROPOSE_ONLY");
   assert.equal(result.execution_allowed, false);
   assert.equal(result.approval_required, true);
+  assert.deepEqual(result.read_capabilities, HOSA_READ_CAPABILITIES);
+  assert.ok(result.forbidden_capabilities.includes("AUTHORIZE_PAYMENT"));
+  assert.ok(result.forbidden_capabilities.includes("EXECUTE_PAYOUT"));
   assert.deepEqual(result.proposals.map(x => x.request_id), ["r9","r1","r10","r4","r2","r3","r5","r6","r7","r8"]);
   assert.deepEqual(result.proposals.map(x => x.action), [
     "REVIEW_DISPUTE","REVIEW_SAFETY","QUALIFY_REQUEST","MATCH_ELIGIBLE_PROVIDER","PREPARE_QUOTE",
