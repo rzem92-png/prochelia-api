@@ -237,6 +237,11 @@ db.execute(
        VALUES('hs-event-a','hs-org-a','hs-request-a','hs-owner-a','TEST_EVENT',lower(hex(zeroblob(32))))"""
 )
 try:
+    db.execute("UPDATE home_service_evidence SET object_key='private/altered' WHERE id='hs-evidence-a'")
+    raise AssertionError("Completion evidence unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
     db.execute("DELETE FROM home_service_evidence WHERE id='hs-evidence-a'")
     raise AssertionError("Completion evidence unexpectedly deletable")
 except sqlite3.IntegrityError:
@@ -244,6 +249,11 @@ except sqlite3.IntegrityError:
 try:
     db.execute("UPDATE home_service_events SET event_type='ALTERED' WHERE id='hs-event-a'")
     raise AssertionError("Home-services audit event unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_events WHERE id='hs-event-a'")
+    raise AssertionError("Home-services audit event unexpectedly deletable")
 except sqlite3.IntegrityError:
     pass
 
