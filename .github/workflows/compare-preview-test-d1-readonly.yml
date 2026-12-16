@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   compare:
-    name: Comparer préproduction et restauration v2
+    name: Comparer préproduction et restauration validée du 18 novembre
     if: ${{ inputs.confirm_read_only == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,8 +25,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      TEST_DB_NAME: prochelia-restore-test-v2
-      TEST_DB_ID: a3526c2a-39cb-49ab-97c4-979138145f33
+      TEST_DB_NAME: prochelia-r2-restore-validation-2026-11-18
+      TEST_DB_ID: 6b9a2659-53b7-499a-a53c-eeae64166508
     steps:
       - name: Vérifier le jeton et les deux cibles exactes
         shell: bash
@@ -45,7 +45,7 @@ jobs:
             if [[ "$target" == "preview" ]]; then name="$PREVIEW_DB_NAME"; id="$PREVIEW_DB_ID"; else name="$TEST_DB_NAME"; id="$TEST_DB_ID"; fi
             http="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-$target.json" --write-out '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$name")"
             [[ "$http" == "200" ]] || { echo "::error::Impossible de vérifier la base $target (HTTP $http)."; exit 1; }
-            matches="$(jq --arg n "$name" --arg id "$id" '[.result[]? | select(.name == $n and .uuid == $id)] | length' "$RUNNER_TEMP/d1-$target.json")"
+            matches="$(jq --arg n "$name" --arg id "$id" '[.result[]? | select(.name == $n and .uuid == $id and .jurisdiction == "eu")] | length' "$RUNNER_TEMP/d1-$target.json")"
             [[ "$matches" == "1" ]] || { echo "::error::Nom/UUID inattendu pour $target ; arrêt."; exit 1; }
           done
           [[ "$PREVIEW_DB_ID" != "$TEST_DB_ID" ]] || { echo "::error::Les deux UUID doivent être distincts."; exit 1; }
@@ -117,6 +117,19 @@ jobs:
             [[ "$(wc -l < "$counts" | tr -d ' ')" -eq "$(( $(wc -l < "$out/$target-tables.txt" | tr -d ' ') + 1 ))" ]] || { echo "::error::Comptage incomplet pour $target."; exit 1; }
             echo "Comptage terminé pour $target."
             echo "::endgroup::"
+
+            echo "::group::Inventaire du registre de migrations — $target ($db)"
+            grep -qx "d1_migrations" "$out/$target-tables.txt" || { echo "::error::Registre d1_migrations absent pour $target."; exit 1; }
+            migrations_json="$out/$target-migrations.json"
+            if ! timeout 45s ./node_modules/.bin/wrangler d1 execute "$db" --remote --config "$config" --command="SELECT id, name FROM d1_migrations ORDER BY id;" --json > "$migrations_json"; then
+              echo "::error::Lecture du registre de migrations impossible pour $target."
+              exit 1
+            fi
+            jq -e . "$migrations_json" >/dev/null
+            jq -r '[.. | objects | select(has("results")) | .results[]? | .name? // empty] | map(select(type == "string")) | .[]' "$migrations_json" > "$out/$target-migrations.txt"
+            [[ -s "$out/$target-migrations.txt" ]] || { echo "::error::Registre de migrations vide pour $target."; exit 1; }
+            echo "Migrations enregistrées : $(wc -l < "$out/$target-migrations.txt" | tr -d ' ')"
+            echo "::endgroup::"
           done
 
           {
@@ -127,8 +140,9 @@ jobs:
             echo "### Préproduction"
             cat "$out/preview-row-counts.csv"
             echo ""
-            echo "### Restauration v2"
+            echo "### Restauration validée du 18 novembre"
             cat "$out/test-row-counts.csv"
+            echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Comparer les écarts de tables et de volumes
@@ -137,16 +151,25 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/d1-compare"
           diff -u "$out/preview-tables.txt" "$out/test-tables.txt" > "$out/table-schema-diff.txt" || true
+          diff -u "$out/preview-migrations.txt" "$out/test-migrations.txt" > "$out/migration-ledger-diff.txt" || true
           {
             echo "table,preview_rows,restore_v2_rows,difference"
             awk -F, 'NR==FNR {gsub(/"/,"",$1); a[$1]=$2; next} {gsub(/"/,"",$1); b[$1]=$2} END {for (t in a) {x=a[t]+0; y=(t in b)?b[t]+0:0; print t "," x "," y "," y-x} for (t in b) if (!(t in a)) print t ",0," b[t] "," b[t]}' "$out/preview-row-counts.csv" "$out/test-row-counts.csv" | sort
           } > "$out/row-count-diff.csv"
-          if cmp -s "$out/preview-tables.txt" "$out/test-tables.txt" && diff -u <(tail -n +2 "$out/preview-row-counts.csv" | sort) <(tail -n +2 "$out/test-row-counts.csv" | sort); then
-            echo "## Résultat comparaison" >> "$GITHUB_STEP_SUMMARY"
-            echo "Tables et volumes de lignes identiques." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Différences du registre de migrations"
+            if [[ -s "$out/migration-ledger-diff.txt" ]]; then cat "$out/migration-ledger-diff.txt"; else echo "Registres identiques."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if cmp -s "$out/preview-tables.txt" "$out/test-tables.txt" && diff -u <(tail -n +2 "$out/preview-row-counts.csv" | sort) <(tail -n +2 "$out/test-row-counts.csv" | sort) && [[ ! -s "$out/migration-ledger-diff.txt" ]]; then
+            {
+              echo "## Résultat comparaison"
+              echo "Tables, volumes et registres de migrations identiques."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## Écarts détectés" >> "$GITHUB_STEP_SUMMARY"
-            echo "Les rapports d'écarts sont joints ; aucune écriture n'a été effectuée." >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "## Écarts détectés"
+              echo "Les rapports d'écarts sont joints ; aucune écriture n'a été effectuée."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Publier les rapports CSV sans données personnelles
@@ -157,6 +180,8 @@ jobs:
             ${{ runner.temp }}/d1-compare/preview-row-counts.csv
             ${{ runner.temp }}/d1-compare/test-row-counts.csv
             ${{ runner.temp }}/d1-compare/row-count-diff.csv
+            ${{ runner.temp }}/d1-compare/table-schema-diff.txt
+            ${{ runner.temp }}/d1-compare/migration-ledger-diff.txt
             ${{ runner.temp }}/d1-compare/table-schema-diff.txt
           if-no-files-found: error
           retention-days: 30

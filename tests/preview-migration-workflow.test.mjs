@@ -227,7 +227,12 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
   const previewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
   assert.ok(restore.includes(`database=${previewName}`));
   assert.ok(restoreV2.includes(`database=${previewName}`));
-  for (const workflow of [restore, restoreV2, verify, verifyV2, productionRestore]) {
-    assert.ok(workflow.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
+  for (const workflow of [restore, restoreV2, productionRestore]) {
+    assert.ok(workflow.includes(previewId), "restore target guard must forbid EU Preview D1");
+  }
+  for (const workflow of [verify, verifyV2]) {
+    assert.ok(workflow.includes("6b9a2659-53b7-499a-a53c-eeae64166508"), "verification must target the exact populated EU restore database");
+    assert.ok(workflow.includes("prochelia-r2-restore-validation-2026-11-18"));
+    assert.ok(workflow.includes("jurisdiction"));
   }
 });
