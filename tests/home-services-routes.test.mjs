@@ -318,7 +318,7 @@ test("only the assigned provider can advance a visit through its lifecycle", asy
   assert.equal(allowed.status, 200);
   assert.match(provider.batches[0][0].sql, /started_at=COALESCE/);
   assert.match(provider.batches[0][1].sql, /INSERT INTO home_service_events/);
-  assert.match(provider.batches[0][1].sql, /WHERE EXISTS/);
+  assert.match(provider.batches[0][1].sql, /changes\(\)=1 AND EXISTS/);
   assert.equal(provider.batches[0][1].values[8], "PROVIDER_ON_SITE");
 });
 
