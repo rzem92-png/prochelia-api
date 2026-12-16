@@ -104,9 +104,21 @@ export function buildHomeServicesAgentBriefing({
       } else if (assignment.status === "PROPOSED") {
         proposals.push(proposal(request, ACTIONS.AWAIT_PROVIDER_RESPONSE,
           "Attendre la réponse de l’intervenant proposé.", 65));
-      } else if (!activeVisit(visits, request.id)) {
-        proposals.push(proposal(request, ACTIONS.SCHEDULE_VISIT,
-          "L’affectation est acceptée ; planifier la visite sur le créneau réservé.", 70));
+      } else {
+        const visit = activeVisit(visits, request.id);
+        if (!visit) {
+          proposals.push(proposal(request, ACTIONS.SCHEDULE_VISIT,
+            "L’affectation est acceptée ; planifier la visite sur le créneau réservé.", 70));
+        } else if (["SCHEDULED", "PROVIDER_ON_SITE"].includes(visit.status)) {
+          proposals.push(proposal(request, ACTIONS.MONITOR_VISIT,
+            "Suivre l’arrivée et le déroulement de la visite planifiée.", 60));
+        } else if (visit.status === "IN_PROGRESS") {
+          proposals.push(proposal(request, ACTIONS.COLLECT_COMPLETION_EVIDENCE,
+            "Suivre l’intervention et recueillir les preuves autorisées avec consentement.", 55));
+        } else if (visit.status === "COMPLETED") {
+          proposals.push(proposal(request, ACTIONS.VERIFY_COMPLETION,
+            "Vérifier la clôture opérationnelle et les éventuelles contestations.", 45));
+        }
       }
       continue;
     }
