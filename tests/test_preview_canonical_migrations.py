@@ -281,6 +281,18 @@ try:
 except sqlite3.IntegrityError as exc:
     assert "HOME_SERVICE_AVAILABILITY_OVERLAP" in str(exc)
 
+# Database-level checks reject unparseable timestamps as well as reversed windows.
+try:
+    db.execute(
+        """INSERT INTO home_service_availability_slots
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+           VALUES('hs-slot-invalid-time','hs-org-a','hs-provider-a','CLEANING',
+                  'not-a-date','2099-03-01T12:00:00Z','slot-invalid-time-001')"""
+    )
+    raise AssertionError("Unparseable availability timestamps unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
 # ISO timestamps with different offsets are compared as instants, not text.
 # 09:00–11:00 at +02:00 equals 07:00–09:00 UTC.
 db.execute(
