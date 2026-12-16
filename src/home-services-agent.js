@@ -3,6 +3,7 @@ export const HOSA_SUPERVISOR_AGENT_ID = "NEXUS_SUPRA";
 
 const ACTIONS = Object.freeze({
   REVIEW_SAFETY: "REVIEW_SAFETY",
+  QUALIFY_REQUEST: "QUALIFY_REQUEST",
   PREPARE_QUOTE: "PREPARE_QUOTE",
   AWAIT_CLIENT_ACCEPTANCE: "AWAIT_CLIENT_ACCEPTANCE",
   MATCH_ELIGIBLE_PROVIDER: "MATCH_ELIGIBLE_PROVIDER",
@@ -75,9 +76,14 @@ export function buildHomeServicesAgentBriefing({
         "Un litige actif exige une revue humaine et une décision traçable.", 100));
       continue;
     }
-    if (request.status === "SUBMITTED" || request.safety_review_status === "PENDING") {
+    if (request.safety_review_status !== "CLEARED") {
       proposals.push(proposal(request, ACTIONS.REVIEW_SAFETY,
         "La revue de sécurité doit être réalisée avant qualification et affectation.", 95));
+      continue;
+    }
+    if (request.status === "SUBMITTED") {
+      proposals.push(proposal(request, ACTIONS.QUALIFY_REQUEST,
+        "La sécurité est validée ; qualifier le périmètre et les besoins avant le devis.", 90));
       continue;
     }
     if (request.status === "QUALIFYING") {
