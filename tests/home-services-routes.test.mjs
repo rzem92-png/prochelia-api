@@ -513,6 +513,48 @@ test("visit evidence download conceals files from unrelated tenant actors", asyn
   assert.equal(getCount, 0);
 });
 
+
+test("AFTER photo evidence is rejected until the visit has started", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id")
+      ? { id: "visit-1", organization_id: "org-a", request_id: "request-1", assignment_id: "assignment-1",
+          status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a" }
+      : { id: "consent-1", action: "GRANTED", created_at: "2026-12-16 08:00:00" }
+  });
+  let putCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async put() { putCount++; }, async delete() {} };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "AFTER_EVIDENCE_NOT_READY");
+  assert.equal(putCount, 0);
+});
+
+test("R2 evidence object is deleted if the D1 evidence and audit batch fails", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id")
+      ? { id: "visit-1", organization_id: "org-a", request_id: "request-1", assignment_id: "assignment-1",
+          status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" }
+      : { id: "consent-1", action: "GRANTED", created_at: "2026-12-16 08:00:00" }
+  });
+  const deleted = [];
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async put() {}, async delete(key) { deleted.push(key); } };
+  h.DB.batch = async () => { throw new Error("D1 unavailable"); };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal(deleted.length, 1);
+  assert.match(deleted[0], /^home-services\/evidence\//);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
