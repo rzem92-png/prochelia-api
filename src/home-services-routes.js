@@ -683,7 +683,7 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     }
     const allowed = {
       SCHEDULED: manager ? ["CANCELLED", "NO_SHOW"] : ["PROVIDER_ON_SITE"],
-      PROVIDER_ON_SITE: manager ? ["CANCELLED", "NO_SHOW"] : ["IN_PROGRESS"],
+      PROVIDER_ON_SITE: manager ? ["CANCELLED"] : ["IN_PROGRESS"],
       IN_PROGRESS: manager ? ["CANCELLED"] : ["COMPLETED"]
     };
     if (!(allowed[visit.status] || []).includes(body.status)) return reply({ ok: false, error: "VISIT_STATUS_TRANSITION_INVALID" }, 409);
