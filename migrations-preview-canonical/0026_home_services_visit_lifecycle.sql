@@ -38,3 +38,9 @@ BEFORE DELETE ON home_service_visits
 BEGIN
   SELECT RAISE(ABORT, 'HOME_SERVICE_VISIT_HISTORY_RETAINED');
 END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_visit_schedule_immutable
+BEFORE UPDATE OF organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at ON home_service_visits
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_VISIT_SCHEDULE_IMMUTABLE');
+END;
