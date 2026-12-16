@@ -694,8 +694,15 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
       : "UPDATE home_service_visits SET status=? WHERE organization_id=? AND id=? AND status=?";
     await env.DB.batch([
       env.DB.prepare(sql).bind(body.status, tenant.id, visitId, visit.status),
-      eventStatement(env, { organizationId: tenant.id, requestId: visit.request_id, actorUserId: auth.user.id,
-        eventType: "VISIT_" + body.status, metadata: { visit_id: visitId } })
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+         SELECT ?,?,?,?,?,? WHERE EXISTS (
+           SELECT 1 FROM home_service_visits
+            WHERE organization_id=? AND id=? AND status=?
+         )`
+      ).bind(crypto.randomUUID(), tenant.id, visit.request_id, auth.user.id, "VISIT_" + body.status,
+        JSON.stringify({ visit_id: visitId }), tenant.id, visitId, body.status)
     ]);
     const updated = await env.DB.prepare(
       "SELECT id,status,started_at,completed_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
