@@ -625,7 +625,7 @@ test("client and assigned provider can read the latest append-only evidence cons
 test("request owner opens a tenant-scoped dispute and request state is changed atomically", async () => {
   const h = harness({ role: "CLIENT", userId: "client-a", firstRows: (call) => {
     if (call.sql.includes("SELECT r.id,r.status")) return {
-      id: "request-1", status: "COMPLETED", client_user_id: "client-a", assigned_to_actor: 0
+      id: "request-1", status: "COMPLETED", client_user_id: "client-a", assigned_to_actor: 0, assigned_provider_user_id: "provider-a"
     };
     if (call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")) {
       return { id: "dispute-1", category: "QUALITY", status: "OPEN" };
@@ -643,6 +643,7 @@ test("request owner opens a tenant-scoped dispute and request state is changed a
   assert.match(h.batches[0][2].sql, /changes\(\)=1/);
   assert.equal(h.batches[0][2].values[4], "DISPUTE_OPENED");
   assert.match(h.batches[0][3].sql, /INSERT INTO notification_outbox/);
+  assert.equal(h.batches[0][3].values[1], "provider-a");
   assert.equal(h.batches[0][3].values[2], "HOME_SERVICE_DISPUTE_OPENED");
 });
 
