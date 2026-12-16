@@ -185,16 +185,16 @@ async function listEligibleProviders(env, tenant, requestId) {
         WHERE m.organization_id=? AND m.status='ACTIVE' AND m.role='INTERVENANT'
           AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
             AND c.provider_user_id=m.user_id AND c.check_type='SKILL' AND c.scope_code=? AND c.rn=1
-            AND c.outcome='PASS' AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+            AND c.outcome='PASS' AND julianday(c.checked_at) IS NOT NULL AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at) IS NOT NULL AND julianday(c.expires_at)>julianday('now'))
           AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
             AND c.provider_user_id=m.user_id AND c.check_type='INSURANCE' AND c.scope_code='*' AND c.rn=1
-            AND c.outcome='PASS' AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+            AND c.outcome='PASS' AND julianday(c.checked_at) IS NOT NULL AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at) IS NOT NULL AND julianday(c.expires_at)>julianday('now'))
           AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
             AND c.provider_user_id=m.user_id AND c.check_type='IDENTITY' AND c.scope_code='*' AND c.rn=1
-            AND c.outcome='PASS' AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+            AND c.outcome='PASS' AND julianday(c.checked_at) IS NOT NULL AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at) IS NOT NULL AND julianday(c.expires_at)>julianday('now'))
           AND EXISTS (SELECT 1 FROM ranked_checks c WHERE c.organization_id=m.organization_id
             AND c.provider_user_id=m.user_id AND c.check_type='RIGHT_TO_WORK' AND c.scope_code='*' AND c.rn=1
-            AND c.outcome IN ('PASS','NOT_APPLICABLE') AND c.checked_at IS NOT NULL AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+            AND c.outcome IN ('PASS','NOT_APPLICABLE') AND julianday(c.checked_at) IS NOT NULL AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at) IS NOT NULL AND julianday(c.expires_at)>julianday('now'))
         ORDER BY u.last_name COLLATE NOCASE,u.first_name COLLATE NOCASE,m.user_id LIMIT 50`
     ).bind(tenant.id, tenant.id, target.service_code).all();
     return reply({
