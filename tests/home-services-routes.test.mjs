@@ -49,7 +49,7 @@ test("manager can list only future open slots of a currently eligible provider w
     ? [{ user_id: "provider-a" }]
     : call.sql.includes("FROM home_service_availability_slots") ? [slot] : [], firstRows: (call) => {
     if (call.sql.includes("SELECT id, service_code, status, safety_review_status")) return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
-    if (call.sql.includes("SELECT requested_start_at,requested_end_at,service_code")) return { requested_start_at: "2027-01-10T08:00:00Z", requested_end_at: "2027-01-10T12:00:00Z", service_code: "CLEANING" };
+    if (call.sql.includes("SELECT requested_start_at,requested_end_at,service_code")) return { requested_start_at: "2027-01-10T10:00:00+02:00", requested_end_at: "2027-01-10T11:00:00+02:00", service_code: "CLEANING" };
     return null;
   }});
   const response = await handleHomeServicesRoute(request("/api/home-services/requests/request-1/providers/provider-a/availability"), h.env, h.resolveSession, h.resolveTenant);
@@ -63,7 +63,9 @@ test("manager can list only future open slots of a currently eligible provider w
   assert.match(query.sql, /provider_user_id=\?/);
   assert.match(query.sql, /status='OPEN'/);
   assert.match(query.sql, /julianday\(starts_at\)>julianday\('now'\)/);
-  assert.deepEqual(query.values.slice(0, 3), ["org-a", "provider-a", "CLEANING"]);
+  assert.match(query.sql, /julianday\(ends_at\)>julianday\(\?\)/);
+  assert.match(query.sql, /julianday\(starts_at\)<julianday\(\?\)/);
+  assert.deepEqual(query.values, ["org-a", "provider-a", "CLEANING", "2027-01-10T10:00:00+02:00", "2027-01-10T11:00:00+02:00"]);
 });
 
 test("manager availability lookup refuses providers who fail current eligibility", async () => {
