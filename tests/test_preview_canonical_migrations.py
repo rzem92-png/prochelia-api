@@ -447,7 +447,7 @@ db.execute(
               'hs-client-a','GRANTED','VISUAL_EVIDENCE')"""
 )
 assert db.execute(
-    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY created_at DESC,id DESC LIMIT 1"
+    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY rowid DESC LIMIT 1"
 ).fetchone()[0] == "GRANTED"
 try:
     db.execute(
@@ -466,7 +466,7 @@ db.execute(
               'hs-client-a','REVOKED','VISUAL_EVIDENCE')"""
 )
 assert db.execute(
-    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY created_at DESC,id DESC LIMIT 1"
+    "SELECT action FROM home_service_visit_evidence_consents WHERE organization_id='hs-org-a' AND visit_id='hs-visit-lifecycle-a' ORDER BY rowid DESC LIMIT 1"
 ).fetchone()[0] == "REVOKED"
 try:
     db.execute("UPDATE home_service_visit_evidence_consents SET action='GRANTED' WHERE id='hs-consent-grant-a'")
