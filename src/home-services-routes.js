@@ -752,6 +752,23 @@ async function listRequestVisits(env, auth, tenant, requestId) {
   }
 }
 
+async function listRequestAssignments(env, tenant, requestId) {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT a.id,a.provider_user_id,a.availability_slot_id,a.status,a.proposed_at,a.responded_at,
+              s.starts_at,s.ends_at
+         FROM home_service_assignments a
+         LEFT JOIN home_service_availability_slots s
+           ON s.organization_id=a.organization_id AND s.id=a.availability_slot_id
+        WHERE a.organization_id=? AND a.request_id=?
+        ORDER BY a.proposed_at DESC,a.id DESC LIMIT 20`
+    ).bind(tenant.id, requestId).all();
+    return reply({ ok: true, request_id: requestId, assignments: rows?.results || [], total: rows?.results?.length || 0 });
+  } catch {
+    return reply({ ok: false, error: "REQUEST_ASSIGNMENT_LIST_FAILED" }, 503);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
@@ -805,6 +822,11 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   if (visitStatusMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...MANAGER_ROLES, "INTERVENANT"]));
     return context.ok ? updateVisitStatus(request, env, context.auth, context.tenant, decodeURIComponent(visitStatusMatch[1])) : context.response;
+  }
+  const assignmentListMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/assignments$/);
+  if (assignmentListMatch && method === "GET") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
+    return context.ok ? listRequestAssignments(env, context.tenant, decodeURIComponent(assignmentListMatch[1])) : context.response;
   }
   const assignmentCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
   if (assignmentCreateMatch && method === "POST") {
