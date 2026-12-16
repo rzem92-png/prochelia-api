@@ -898,7 +898,7 @@ async function uploadVisitEvidence(request, env, auth, tenant, visitId) {
     consent = await env.DB.prepare(
       `SELECT id,action,created_at FROM home_service_visit_evidence_consents
         WHERE organization_id=? AND visit_id=? AND scope='VISUAL_EVIDENCE'
-        ORDER BY created_at DESC,id DESC LIMIT 1`
+        ORDER BY rowid DESC LIMIT 1`
     ).bind(tenant.id, visitId).first();
     if (consent?.action !== "GRANTED") return reply({ ok: false, error: "VISUAL_EVIDENCE_CONSENT_REQUIRED" }, 403);
   }
@@ -927,7 +927,7 @@ async function uploadVisitEvidence(request, env, auth, tenant, visitId) {
                    SELECT 1 FROM home_service_visit_evidence_consents n
                     WHERE n.organization_id=c.organization_id AND n.visit_id=c.visit_id
                       AND n.scope=c.scope
-                      AND (n.created_at>c.created_at OR (n.created_at=c.created_at AND n.id>c.id))
+                      AND n.rowid>c.rowid
                  )
             )`
         ).bind(id,tenant.id,access.row.request_id,visitId,auth.user.id,evidenceType,key,consent.created_at,contentType,payload.bytes.byteLength,sha256,tenant.id,visitId,consent.id)
@@ -994,7 +994,7 @@ async function downloadVisitEvidence(env, auth, tenant, evidenceId) {
       const consent = await env.DB.prepare(
         `SELECT action FROM home_service_visit_evidence_consents
           WHERE organization_id=? AND visit_id=? AND scope='VISUAL_EVIDENCE'
-          ORDER BY created_at DESC,id DESC LIMIT 1`
+          ORDER BY rowid DESC LIMIT 1`
       ).bind(tenant.id,row.visit_id).first();
       if (consent?.action !== "GRANTED") return reply({ ok: false, error: "VISUAL_EVIDENCE_ACCESS_REVOKED" }, 403);
     }
