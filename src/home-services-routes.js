@@ -1054,12 +1054,12 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
       ? listProviderAvailability(env, context.tenant, decodeURIComponent(providerAvailabilityMatch[1]), decodeURIComponent(providerAvailabilityMatch[2]))
       : context.response;
   }
-  const visitConsentMatch = path.match(/^\\/api\\/home-services\\/visits\\/([^/]+)\\/evidence-consent$/);
+  const visitConsentMatch = path.match(/^\/api\/home-services\/visits\/([^/]+)\/evidence-consent$/);
   if (visitConsentMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, CLIENT_ROLES);
     return context.ok ? setVisitEvidenceConsent(request, env, context.auth, context.tenant, decodeURIComponent(visitConsentMatch[1])) : context.response;
   }
-  const visitEvidenceMatch = path.match(/^\\/api\\/home-services\\/visits\\/([^/]+)\\/evidence$/);
+  const visitEvidenceMatch = path.match(/^\/api\/home-services\/visits\/([^/]+)\/evidence$/);
   if (visitEvidenceMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
     return context.ok ? uploadVisitEvidence(request, env, context.auth, context.tenant, decodeURIComponent(visitEvidenceMatch[1])) : context.response;
@@ -1068,7 +1068,7 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
     return context.ok ? listVisitEvidence(env, context.auth, context.tenant, decodeURIComponent(visitEvidenceMatch[1])) : context.response;
   }
-  const evidenceDownloadMatch = path.match(/^\\/api\\/home-services\\/evidence\\/([^/]+)\\/content$/);
+  const evidenceDownloadMatch = path.match(/^\/api\/home-services\/evidence\/([^/]+)\/content$/);
   if (evidenceDownloadMatch && method === "GET") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
     return context.ok ? downloadVisitEvidence(env, context.auth, context.tenant, decodeURIComponent(evidenceDownloadMatch[1])) : context.response;
