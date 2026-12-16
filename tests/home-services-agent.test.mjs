@@ -10,6 +10,7 @@ test("HOSA maps the home-services lifecycle to safe, ordered proposals", () => {
   const result = buildHomeServicesAgentBriefing({
     requests: [
       { id: "r1", status: "SUBMITTED", safety_review_status: "PENDING" },
+      { id: "r10", status: "SUBMITTED", safety_review_status: "CLEARED" },
       { id: "r2", status: "QUALIFYING", safety_review_status: "CLEARED" },
       { id: "r3", status: "QUOTED", safety_review_status: "CLEARED" },
       { id: "r4", status: "ACCEPTED", safety_review_status: "CLEARED" },
@@ -29,9 +30,9 @@ test("HOSA maps the home-services lifecycle to safe, ordered proposals", () => {
   assert.equal(result.mode, "PROPOSE_ONLY");
   assert.equal(result.execution_allowed, false);
   assert.equal(result.approval_required, true);
-  assert.deepEqual(result.proposals.map(x => x.request_id), ["r9","r1","r4","r2","r3","r5","r6","r7","r8"]);
+  assert.deepEqual(result.proposals.map(x => x.request_id), ["r9","r1","r10","r4","r2","r3","r5","r6","r7","r8"]);
   assert.deepEqual(result.proposals.map(x => x.action), [
-    "REVIEW_DISPUTE","REVIEW_SAFETY","MATCH_ELIGIBLE_PROVIDER","PREPARE_QUOTE",
+    "REVIEW_DISPUTE","REVIEW_SAFETY","QUALIFY_REQUEST","MATCH_ELIGIBLE_PROVIDER","PREPARE_QUOTE",
     "AWAIT_CLIENT_ACCEPTANCE","SCHEDULE_VISIT","MONITOR_VISIT","COLLECT_COMPLETION_EVIDENCE","VERIFY_COMPLETION"
   ]);
   assert.ok(result.proposals.every(x => x.approval_required && !x.execution_allowed));
