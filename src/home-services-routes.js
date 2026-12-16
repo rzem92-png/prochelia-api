@@ -714,13 +714,13 @@ async function listRequestVisits(env, auth, tenant, requestId) {
     ).bind(tenant.id, requestId).first();
     if (!requestRow) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     const manager = MANAGER_ROLES.has(tenant.role);
-    if (!manager && tenant.role === "CLIENT" && requestRow.client_user_id !== auth.user.id) {
+    if (!manager && CLIENT_ROLES.has(tenant.role) && requestRow.client_user_id !== auth.user.id) {
       return reply({ ok: false, error: "FORBIDDEN" }, 403);
     }
     const providerClause = tenant.role === "INTERVENANT"
       ? "AND EXISTS (SELECT 1 FROM home_service_assignments a WHERE a.organization_id=v.organization_id AND a.id=v.assignment_id AND a.provider_user_id=?)"
       : "";
-    if (!manager && tenant.role !== "CLIENT" && tenant.role !== "INTERVENANT") {
+    if (!manager && !CLIENT_ROLES.has(tenant.role) && tenant.role !== "INTERVENANT") {
       return reply({ ok: false, error: "FORBIDDEN" }, 403);
     }
     const values = [tenant.id, requestId];
