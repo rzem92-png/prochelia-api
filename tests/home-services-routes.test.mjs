@@ -320,6 +320,8 @@ test("only the assigned provider can advance a visit through its lifecycle", asy
   assert.match(provider.batches[0][1].sql, /INSERT INTO home_service_events/);
   assert.match(provider.batches[0][1].sql, /changes\(\)=1 AND EXISTS/);
   assert.equal(provider.batches[0][1].values[8], "PROVIDER_ON_SITE");
+  assert.match(provider.batches[0][2].sql, /INSERT INTO notification_outbox/);
+  assert.equal(provider.batches[0][2].values[2], "HOME_SERVICE_VISIT_STATUS_UPDATED");
 });
 
 test("visit lifecycle rejects skipped or repeated transitions", async () => {
