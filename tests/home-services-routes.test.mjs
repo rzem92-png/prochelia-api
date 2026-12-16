@@ -749,6 +749,23 @@ test("visit progression is blocked when the request is disputed", async () => {
   assert.equal(h.batches.length, 0);
 });
 
+
+test("manager cannot schedule a visit after the request entered DISPUTED", async () => {
+  const h = harness({ role: "MANAGER", firstRows: (call) => call.sql.includes("JOIN home_service_availability_slots")
+    ? { id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a",
+        status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "DISPUTED",
+        starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED" }
+    : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_NOT_SCHEDULABLE");
+  assert.equal(h.batches.length, 0);
+});
+
 test("unknown home-services API routes fail closed", async () => {
   const h = harness();
   const response = await handleHomeServicesRoute(
