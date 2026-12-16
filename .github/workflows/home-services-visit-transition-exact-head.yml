@@ -1,0 +1,51 @@
+name: BELYBUZ HOME_SERVICES exact source-head regression
+
+on:
+  pull_request:
+    paths:
+      - "src/home-services-routes.js"
+      - "tests/home-services-routes.test.mjs"
+      - ".github/workflows/home-services-visit-transition-exact-head.yml"
+  push:
+    branches:
+      - "belybuz/home-services-visit-transition-atomic-outbox-20261216"
+    paths:
+      - "src/home-services-routes.js"
+      - "tests/home-services-routes.test.mjs"
+      - ".github/workflows/home-services-visit-transition-exact-head.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-services-exact-head-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  route-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the source commit, never the synthetic merge ref
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Assert checkout is the exact PR source HEAD
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+          printf 'Validated source SHA: %s\n' "$ACTUAL_SHA"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Run HOME_SERVICES route regression suite on exact source SHA
+        run: node --experimental-default-type=module --test tests/home-services-routes.test.mjs
