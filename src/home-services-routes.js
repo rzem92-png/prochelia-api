@@ -1214,8 +1214,9 @@ async function getHomeServicesAgentBriefing(env,tenant) {
           WHERE organization_id=? AND status IN ('PROPOSED','ACCEPTED')`
       ).bind(tenant.id).all(),
       env.DB.prepare(
-        `SELECT request_id,status FROM home_service_visits
-          WHERE organization_id=? AND status NOT IN ('CANCELLED','NO_SHOW')`
+        `SELECT request_id,status,scheduled_start_at FROM home_service_visits
+          WHERE organization_id=? AND status NOT IN ('CANCELLED','NO_SHOW')
+          ORDER BY scheduled_start_at DESC,id DESC`
       ).bind(tenant.id).all(),
       env.DB.prepare(
         `SELECT request_id,status FROM home_service_disputes
