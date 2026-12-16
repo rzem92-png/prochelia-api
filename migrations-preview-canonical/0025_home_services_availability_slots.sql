@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS home_service_availability_slots (
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, provider_user_id)
     REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
-  CHECK (julianday(ends_at) > julianday(starts_at))
+  CHECK (
+    julianday(starts_at) IS NOT NULL AND julianday(ends_at) IS NOT NULL
+    AND julianday(ends_at) > julianday(starts_at)
+  )
 );
 
 CREATE INDEX IF NOT EXISTS idx_home_service_availability_lookup
