@@ -281,6 +281,32 @@ try:
 except sqlite3.IntegrityError as exc:
     assert "HOME_SERVICE_AVAILABILITY_OVERLAP" in str(exc)
 
+# ISO timestamps with different offsets are compared as instants, not text.
+# 09:00–11:00 at +02:00 equals 07:00–09:00 UTC.
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-offset-a','hs-org-a','hs-provider-a','CLEANING',
+              '2099-03-02T09:00:00+02:00','2099-03-02T11:00:00+02:00','slot-offset-a-001')"""
+)
+# Exactly adjacent at 09:00 UTC is allowed (half-open intervals).
+db.execute(
+    """INSERT INTO home_service_availability_slots
+       (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+       VALUES('hs-slot-adjacent','hs-org-a','hs-provider-a','CLEANING',
+              '2099-03-02T09:00:00Z','2099-03-02T10:00:00Z','slot-adjacent-001')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_availability_slots
+           (id,organization_id,provider_user_id,service_code,starts_at,ends_at,idempotency_key)
+           VALUES('hs-slot-offset-overlap','hs-org-a','hs-provider-a','CLEANING',
+                  '2099-03-02T08:30:00Z','2099-03-02T09:30:00Z','slot-offset-overlap-001')"""
+    )
+    raise AssertionError("Offset-equivalent overlapping provider availability unexpectedly succeeded")
+except sqlite3.IntegrityError as exc:
+    assert "HOME_SERVICE_AVAILABILITY_OVERLAP" in str(exc)
+
 # A second organization cannot reference a slot or provider belonging to another tenant.
 try:
     db.execute(
