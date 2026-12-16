@@ -1006,6 +1006,11 @@ async function downloadVisitEvidence(env, auth, tenant, evidenceId) {
     }
     const object = await bucket.get(row.object_key);
     if (!object?.body) return reply({ ok: false, error: "EVIDENCE_OBJECT_NOT_FOUND" }, 404);
+    const metadata = object.customMetadata || {};
+    if (metadata.organizationId !== tenant.id || metadata.visitId !== row.visit_id ||
+        metadata.evidenceId !== row.id || (row.sha256 && metadata.sha256 !== row.sha256)) {
+      return reply({ ok: false, error: "EVIDENCE_OBJECT_INTEGRITY_MISMATCH" }, 409);
+    }
     return new Response(object.body, {
       status: 200,
       headers: {
