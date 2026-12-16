@@ -390,7 +390,7 @@ print("PASS: home-services availability overlap prevention, tenant isolation, pr
 db.execute(
     """INSERT INTO home_service_visits
        (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
-       VALUES('hs-visit-a','hs-org-a','hs-request-b','hs-assignment-proposal-2',
+       VALUES('hs-visit-lifecycle-a','hs-org-a','hs-request-b','hs-assignment-proposal-2',
               '2099-03-01T09:00:00Z','2099-03-01T11:00:00Z')"""
 )
 try:
@@ -406,26 +406,26 @@ except sqlite3.IntegrityError:
 
 # The database rejects skipped transitions and incomplete completion timestamps.
 try:
-    db.execute("UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-a'")
+    db.execute("UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'")
     raise AssertionError("Visit skipped directly to COMPLETED")
 except sqlite3.IntegrityError:
     pass
 
 db.execute(
-    "UPDATE home_service_visits SET status='PROVIDER_ON_SITE',started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-a'"
+    "UPDATE home_service_visits SET status='PROVIDER_ON_SITE',started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
 )
-db.execute("UPDATE home_service_visits SET status='IN_PROGRESS' WHERE id='hs-visit-a'")
+db.execute("UPDATE home_service_visits SET status='IN_PROGRESS' WHERE id='hs-visit-lifecycle-a'")
 db.execute(
-    "UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-a'"
+    "UPDATE home_service_visits SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-lifecycle-a'"
 )
-assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-a'").fetchone()[0] == "COMPLETED"
+assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-lifecycle-a'").fetchone()[0] == "COMPLETED"
 try:
-    db.execute("UPDATE home_service_visits SET scheduled_start_at='2099-03-01T10:00:00Z' WHERE id='hs-visit-a'")
+    db.execute("UPDATE home_service_visits SET scheduled_start_at='2099-03-01T10:00:00Z' WHERE id='hs-visit-lifecycle-a'")
     raise AssertionError("Visit schedule unexpectedly mutable")
 except sqlite3.IntegrityError:
     pass
 try:
-    db.execute("DELETE FROM home_service_visits WHERE id='hs-visit-a'")
+    db.execute("DELETE FROM home_service_visits WHERE id='hs-visit-lifecycle-a'")
     raise AssertionError("Completed visit history unexpectedly deletable")
 except sqlite3.IntegrityError:
     pass
