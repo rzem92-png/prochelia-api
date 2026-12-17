@@ -445,4 +445,68 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     });
     expect(providerDenied.status).toBe(403);
   });
+  
+  it("serializes two concurrent visit status requests with one audit and one notification", async () => {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_visits (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
+      assignment_id TEXT NOT NULL, scheduled_start_at TEXT NOT NULL, scheduled_end_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'SCHEDULED', started_at TEXT, completed_at TEXT,
+      FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
+      FOREIGN KEY (organization_id,assignment_id) REFERENCES home_service_assignments(organization_id,id)
+    )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS notification_outbox (
+      id TEXT PRIMARY KEY NOT NULL, channel TEXT NOT NULL, recipient_ref TEXT,
+      template TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`).run();
+
+    const assignment = await env.DB.prepare(
+      `SELECT r.id AS request_id,a.id AS assignment_id,a.provider_user_id,r.client_user_id
+         FROM home_service_requests r
+         JOIN home_service_assignments a
+           ON a.organization_id=r.organization_id AND a.request_id=r.id
+        WHERE r.organization_id=? AND r.client_user_id=? AND a.status='ACCEPTED'
+        LIMIT 1`
+    ).bind("hs-runtime-org-a", "hs-runtime-client").first();
+    expect(assignment?.assignment_id).toBeTruthy();
+
+    await env.DB.prepare(
+      "UPDATE home_service_requests SET status='SCHEDULED' WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", assignment.request_id).run();
+
+    const visitId = "hs-runtime-visit-concurrent";
+    await env.DB.prepare(
+      `INSERT INTO home_service_visits
+        (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status)
+       VALUES (?,?,?,?,?,?, 'SCHEDULED')`
+    ).bind(visitId, "hs-runtime-org-a", assignment.request_id, assignment.assignment_id,
+      "2027-01-20T10:00:00.000Z", "2027-01-20T11:00:00.000Z").run();
+
+    const request = () => callApi({
+      token: providerToken,
+      organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/visits/${visitId}/status`,
+      method: "POST",
+      body: { status: "PROVIDER_ON_SITE" }
+    });
+    const responses = await Promise.all([request(), request()]);
+    const statuses = responses.map((response) => response.status).sort((a,b) => a-b);
+    expect(statuses).toEqual([200,409]);
+
+    const visit = await env.DB.prepare(
+      "SELECT status,started_at FROM home_service_visits WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", visitId).first();
+    expect(visit.status).toBe("PROVIDER_ON_SITE");
+    expect(visit.started_at).toBeTruthy();
+
+    const audit = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM home_service_events WHERE organization_id=? AND request_id=? AND event_type='VISIT_PROVIDER_ON_SITE' AND metadata_json LIKE ?"
+    ).bind("hs-runtime-org-a", assignment.request_id, `%${visitId}%`).first();
+    expect(Number(audit.count)).toBe(1);
+
+    const notifications = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM notification_outbox WHERE template='HOME_SERVICE_VISIT_STATUS_UPDATED' AND payload_json LIKE ?"
+    ).bind(`%${visitId}%`).first();
+    expect(Number(notifications.count)).toBe(1);
+  });
 });
