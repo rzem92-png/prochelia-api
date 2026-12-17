@@ -1760,6 +1760,7 @@ test("evidence download rejects an R2 object bound to a different request", asyn
 });
 
 test("provider cannot download visual evidence after client consent is revoked", async () => {
+  // Revocation must be checked before the bucket is read, regardless of the stored object.
   const h = harness({ role: "INTERVENANT", userId: "provider-a" });
   h.DB.prepare = (sql) => ({
     bind() { return this; },
