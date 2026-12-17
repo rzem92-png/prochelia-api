@@ -323,7 +323,7 @@ test("only the assigned provider can advance a visit through its lifecycle", asy
   const wrong = harness({ role: "INTERVENANT", userId: "provider-b",
     firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null });
   const denied = await handleHomeServicesRoute(
-    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    request("/api/home-services/visits/visit-1/status", { method: "POST", headers: { "idempotency-key": "visit-transition-wrong-001" }, body: { status: "PROVIDER_ON_SITE" } }),
     wrong.env, wrong.resolveSession, wrong.resolveTenant
   );
   assert.equal(denied.status, 403);
@@ -337,17 +337,17 @@ test("only the assigned provider can advance a visit through its lifecycle", asy
     return null;
   }});
   const allowed = await handleHomeServicesRoute(
-    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    request("/api/home-services/visits/visit-1/status", { method: "POST", headers: { "idempotency-key": "visit-transition-valid-001" }, body: { status: "PROVIDER_ON_SITE" } }),
     provider.env, provider.resolveSession, provider.resolveTenant
   );
   assert.equal(allowed.status, 200);
   assert.match(provider.batches[0][0].sql, /started_at=COALESCE/);
-  assert.match(provider.batches[0][1].sql, /INSERT INTO home_service_events/);
+  assert.match(provider.batches[0][2].sql, /INSERT INTO home_service_events/);
   assert.match(provider.batches[0][1].sql, /changes\(\)=1 AND EXISTS/);
-  assert.equal(provider.batches[0][1].values[8], "PROVIDER_ON_SITE");
-  assert.match(provider.batches[0][2].sql, /INSERT INTO notification_outbox/);
+  assert.equal(provider.batches[0][2].values[8], "PROVIDER_ON_SITE");
+  assert.match(provider.batches[0][3].sql, /INSERT INTO notification_outbox/);
   assert.match(provider.batches[0][2].sql, /changes\(\)=1/);
-  assert.equal(provider.batches[0][2].values[2], "HOME_SERVICE_VISIT_STATUS_UPDATED");
+  assert.equal(provider.batches[0][3].values[2], "HOME_SERVICE_VISIT_STATUS_UPDATED");
 });
 
 test("a concurrent losing visit transition returns 409 and emits no success response", async () => {
@@ -364,7 +364,7 @@ test("a concurrent losing visit transition returns 409 and emits no success resp
     ]
   });
   const response = await handleHomeServicesRoute(
-    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    request("/api/home-services/visits/visit-1/status", { method: "POST", headers: { "idempotency-key": "visit-transition-loser-001" }, body: { status: "PROVIDER_ON_SITE" } }),
     losing.env, losing.resolveSession, losing.resolveTenant
   );
   assert.equal(response.status, 409);
@@ -380,7 +380,7 @@ test("visit lifecycle rejects skipped or repeated transitions", async () => {
       status: "SCHEDULED", provider_user_id: "provider-a" }
   }});
   const response = await handleHomeServicesRoute(
-    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "COMPLETED" } }),
+    request("/api/home-services/visits/visit-1/status", { method: "POST", headers: { "idempotency-key": "visit-transition-invalid-001" }, body: { status: "COMPLETED" } }),
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 409);
@@ -396,7 +396,7 @@ test("manager cannot label a visit as no-show after provider arrival", async () 
       status: "PROVIDER_ON_SITE", provider_user_id: "provider-a" }
   }});
   const response = await handleHomeServicesRoute(
-    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "NO_SHOW" } }),
+    request("/api/home-services/visits/visit-1/status", { method: "POST", headers: { "idempotency-key": "visit-transition-noshow-001" }, body: { status: "NO_SHOW" } }),
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 409);
@@ -791,7 +791,7 @@ test("visit progression is blocked when the request is disputed", async () => {
       status: "SCHEDULED", provider_user_id: "provider-a", request_status: "DISPUTED" }
   }});
   const response = await handleHomeServicesRoute(
-    request("/api/home-services/visits/visit-1/status", { method: "POST", body: { status: "PROVIDER_ON_SITE" } }),
+    request("/api/home-services/visits/visit-1/status", { method: "POST", headers: { "idempotency-key": "visit-transition-disputed-001" }, body: { status: "PROVIDER_ON_SITE" } }),
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 409);
