@@ -1559,3 +1559,33 @@ test("quote acceptance cannot resolve a quote from another organization", async 
   assert.deepEqual(h.calls[0].values, ["org-current", "quote-from-other-org"]);
   assert.equal(h.batches.length, 0);
 });
+
+test("concurrent quote acceptance loser returns conflict without a success audit", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    firstRows: {
+      "JOIN home_service_requests": {
+        id: "quote-1", request_id: "request-1", status: "ISSUED",
+        client_user_id: "client-a", request_status: "QUOTED", safety_review_status: "CLEARED"
+      }
+    },
+    batchResults: [
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } }
+    ]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/quotes/quote-1/accept", { method: "POST", body: {} }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "QUOTE_ACCEPT_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.equal(h.batches[0].length, 3);
+  assert.match(h.batches[0][0].sql, /status='ISSUED'/);
+  assert.match(h.batches[0][1].sql, /status='QUOTED'.*changes\(\)=1/s);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+  assert.equal(h.batches[0][2].values[4], "QUOTE_ACCEPTED");
+});
