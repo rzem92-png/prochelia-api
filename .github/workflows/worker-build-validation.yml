@@ -9,7 +9,9 @@ on:
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
   push:
-    branches: [main]
+    branches:
+      - main
+      - "belybuz/home-services-visit-transition-atomic-outbox-20261216"
     paths:
       - "src/**"
       - "wrangler.jsonc"
