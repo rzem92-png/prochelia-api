@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
 
 const worker = exports.default;
-const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
+const ORIGIN = "https://83a36d32.prochelia.pages.dev";
 
 function base64url(bytes) {
   let binary = "";
