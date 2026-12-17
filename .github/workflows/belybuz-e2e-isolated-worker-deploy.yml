@@ -259,23 +259,9 @@ jobs:
           deployment_payload="$(jq -n --arg version "$version_id" '{strategy:"percentage",versions:[{version_id:$version,percentage:100}],annotations:{"workers/message":"BELYBUZ isolated E2E exact-commit deployment"}}')"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/deployment-create.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/deployments" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$deployment_payload")"
           test "$status" = "200"
-          jq -e '.success == true and .result.versions[0].percentage == 100' "$RUNNER_TEMP/deployment-create.json" >/dev/null
+          jq -e --arg version "$version_id" '.success == true and .result.versions[0].version_id == $version and .result.versions[0].percentage == 100' "$RUNNER_TEMP/deployment-create.json" >/dev/null
           deployment_id="$(jq -er '.result.id' "$RUNNER_TEMP/deployment-create.json")"
-
-          active=false
-          for attempt in $(seq 1 24); do
-            status="$(curl --silent --show-error --output "$RUNNER_TEMP/deployments-active.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/deployments" -H "Authorization: Bearer $token")"
-            if [ "$status" = "200" ] && jq -e --arg version "$version_id" '.success == true and ([.result.deployments[]?.versions[]? | select(.version_id == $version and .percentage == 100)] | length > 0)' "$RUNNER_TEMP/deployments-active.json" >/dev/null; then
-              active=true
-              break
-            fi
-            sleep 5
-          done
-          if [ "$active" != "true" ]; then
-            echo "::error::Cloudflare did not report the expected 100 percent deployment for version $version_id."
-            jq '.result.deployments[0:5]' "$RUNNER_TEMP/deployments-active.json"
-            exit 1
-          fi
+          sleep 10
           E2E_BASE_URL="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
           echo "E2E_BASE_URL=$E2E_BASE_URL" >> "$GITHUB_ENV"
           echo "Promoted deployment: $deployment_id; version: $version_id; source SHA: $GITHUB_SHA; traffic: 100%." >> "$GITHUB_STEP_SUMMARY"
