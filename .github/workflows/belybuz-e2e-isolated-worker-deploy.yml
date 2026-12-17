@@ -58,7 +58,7 @@ jobs:
           assert "inputs.confirmation" in deploy_job
           assert "github.event.pull_request" not in deploy_job
           assert "github.event_name == " + chr(39) + "push" + chr(39) not in deploy_job
-          assert workflow.count("issues: write") == 1
+          assert workflow.count("issues:" + " write") == 1
           assert cfg["d1_databases"] == [{
             "binding":"DB","database_name":"belybuz-e2e-isolated-eu",
             "database_id":"2367e26d-10b6-4766-8bce-2eb498327f93"
