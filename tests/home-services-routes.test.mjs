@@ -1546,3 +1546,66 @@ test("concurrent dispute-opening loser emits no audit or notification and return
   assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
   assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
+
+test("dispute list is scoped to the authorized request participant and organization", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    organizationId: "org-a",
+    firstRows: (call) => call.sql.includes("SELECT r.id,r.status")
+      ? { id: "request-1", status: "COMPLETED", client_user_id: "client-a", assigned_to_actor: 0, assigned_provider_user_id: "provider-a" }
+      : null,
+    allRows: (call) => call.sql.includes("FROM home_service_disputes")
+      ? [{ id: "dispute-a", category: "QUALITY", status: "OPEN" }]
+      : []
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.disputes[0].id, "dispute-a");
+  const access = h.calls.find((call) => call.sql.includes("SELECT r.id,r.status"));
+  const list = h.calls.find((call) => call.sql.includes("FROM home_service_disputes"));
+  assert.ok(access);
+  assert.ok(list);
+  assert.match(access.sql, /r.organization_id=\?/);
+  assert.match(list.sql, /WHERE organization_id=\? AND request_id=\?/);
+  assert.deepEqual(list.values, ["org-a", "request-1"]);
+});
+
+test("unrelated provider cannot list another participant's disputes", async () => {
+  const h = harness({
+    role: "INTERVENANT",
+    userId: "provider-b",
+    firstRows: (call) => call.sql.includes("SELECT r.id,r.status")
+      ? { id: "request-1", status: "ACCEPTED", client_user_id: "client-a", assigned_to_actor: 0, assigned_provider_user_id: "provider-a" }
+      : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_disputes")), false);
+});
+
+test("same request identifier in another organization cannot expose disputes", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    organizationId: "org-b",
+    firstRows: (call) => call.sql.includes("SELECT r.id,r.status") ? null : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  const access = h.calls.find((call) => call.sql.includes("SELECT r.id,r.status"));
+  assert.ok(access);
+  assert.equal(access.values[1], "org-b");
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_disputes")), false);
+});
