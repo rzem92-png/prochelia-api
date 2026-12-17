@@ -466,7 +466,7 @@ test("NEXUS queues specialist work durably with stable ids, retries and inspecta
 
 
 test("NEXUS home services specialist is registered, safety-bounded and independently audited", async () => {
-  const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "hosa");
+  const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "home_services");
   assert.ok(specialist);
   assert.equal(specialist.domain, "HOME_SERVICES");
   assert.equal(specialist.may_execute, false);
@@ -477,7 +477,7 @@ test("NEXUS home services specialist is registered, safety-bounded and independe
 
   const plan = buildNexusDelegationPlan({ domains: ["HOME_SERVICES"], risk: "LOW" });
   assert.equal(plan.ok, true);
-  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["hosa", "auditor"]);
+  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["home_services", "auditor"]);
   assert.ok(plan.plan.required_controls.includes("provider_eligibility_and_insurance_must_be_verified"));
   assert.ok(plan.plan.required_controls.includes("home_access_and_safety_constraints_must_be_reviewed"));
   assert.ok(plan.plan.required_controls.includes("human_confirmation_before_booking_or_cancellation"));
@@ -493,7 +493,7 @@ test("NEXUS home services specialist is registered, safety-bounded and independe
     risk: "MEDIUM"
   });
   assert.equal(round.ok, true);
-  assert.ok(round.round.assignments.some((item) => item.agent_id === "hosa" && item.domain === "HOME_SERVICES"));
+  assert.ok(round.round.assignments.some((item) => item.agent_id === "home_services" && item.domain === "HOME_SERVICES"));
   assert.ok(round.round.assignments.some((item) => item.agent_id === "auditor"));
   assert.equal(round.round.execution.tools_enabled, false);
   assert.equal(round.round.execution.writes_enabled, false);
