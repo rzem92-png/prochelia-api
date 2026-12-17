@@ -265,7 +265,7 @@ jobs:
           active=false
           for attempt in $(seq 1 24); do
             status="$(curl --silent --show-error --output "$RUNNER_TEMP/deployments-active.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/deployments" -H "Authorization: Bearer $token")"
-            if [ "$status" = "200" ] && jq -e --arg version "$version_id" '.success == true and any(.result.deployments[]?; any(.versions[]?; .version_id == $version and ((.percentage | tonumber) == 100)))' "$RUNNER_TEMP/deployments-active.json" >/dev/null; then
+            if [ "$status" = "200" ] && jq -e --arg version "$version_id" '.success == true and ([.result.deployments[]?.versions[]? | select(.version_id == $version and .percentage == 100)] | length > 0)' "$RUNNER_TEMP/deployments-active.json" >/dev/null; then
               active=true
               break
             fi
