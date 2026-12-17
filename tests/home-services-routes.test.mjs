@@ -976,7 +976,11 @@ test("manager availability lookup refuses requests before acceptance or safety c
 
 // Visit-status idempotency contract: require a caller key before any mutation.
 test("visit status transition requires an idempotency key before touching visit state", async () => {
-  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+    status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
+    request_status: "SCHEDULED" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
       method: "POST", body: { status: "PROVIDER_ON_SITE" }
@@ -988,8 +992,7 @@ test("visit status transition requires an idempotency key before touching visit 
   assert.equal(h.batches.length, 0);
 });
 
-// A successful transition must persist its idempotency record in the same D1 batch
-// as the state change, audit event and notification outbox entry.
+// The key record must commit atomically with the state change and its side effects.
 test("visit status transition stores idempotency record atomically with side effects", async () => {
   const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
     status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
