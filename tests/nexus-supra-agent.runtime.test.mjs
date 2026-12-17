@@ -234,7 +234,7 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     const payload = await response.json();
     expect(payload.mode).toBe("ADVISORY_ONLY");
     expect(payload.director).toBe("NEXUS SUPRA");
-    expect(payload.agents).toHaveLength(11);
+    expect(payload.agents).toHaveLength(23);
     const elena = payload.agents.find((agent) => agent.id === "elena");
     expect(elena.domain).toBe("TRUST");
     expect(elena.persona.identity).toContain("copilote stratégique");
@@ -256,6 +256,16 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(homeServices.capabilities).toContain("quote_plan");
     expect(homeServices.capabilities).toContain("match_plan");
     expect(homeServices.capabilities).toContain("schedule_plan");
+    const expectedSpecialists = [
+      "partnerships", "product", "engineering", "data", "media", "rights",
+      "localization", "accessibility", "growth", "support", "risk_fraud", "marketplace"
+    ];
+    for (const id of expectedSpecialists) {
+      const specialist = payload.agents.find((agent) => agent.id === id);
+      expect(specialist, id).toBeTruthy();
+      expect(specialist.tools, id).toEqual([]);
+      expect(specialist.may_execute, id).toBe(false);
+    }
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
