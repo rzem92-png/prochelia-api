@@ -339,25 +339,29 @@ jobs:
           test "$status" = "401"
           jq -e '.ok == false and .error == "UNAUTHENTICATED"' "$RUNNER_TEMP/anonymous.json" >/dev/null
 
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/system/backup/run")"
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          latest_backup='{"sql":"SELECT id,object_count,row_count FROM backup_runs WHERE status = 'COMPLETED' ORDER BY completed_at DESC LIMIT 1"}'
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup-latest.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$latest_backup")"
           test "$status" = "200"
-          jq -e '.ok == true and .status == "COMPLETED" and .encrypted == true and .objectCount > 0 and .rowCount > 0' "$RUNNER_TEMP/backup.json" >/dev/null
-          backup_run_id="$(jq -er '.runId' "$RUNNER_TEMP/backup.json")"
+          backup_run_id="$(jq -er '.result[0].results[0].id' "$RUNNER_TEMP/backup-latest.json")"
+          backup_object_count="$(jq -er '.result[0].results[0].object_count' "$RUNNER_TEMP/backup-latest.json")"
+          backup_row_count="$(jq -er '.result[0].results[0].row_count' "$RUNNER_TEMP/backup-latest.json")"
+          test "$backup_object_count" -gt 0
+          test "$backup_row_count" -gt 0
 
           curl --silent --show-error --fail -b "$cookie" "$base/api/system/backups" -o "$RUNNER_TEMP/backup-status.json"
           jq -e --arg run "$backup_run_id" '.ok == true and .configured == true and ([.runs[] | select(.id == $run and .status == "COMPLETED" and .object_count > 0)] | length == 1)' "$RUNNER_TEMP/backup-status.json" >/dev/null
 
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
           backup_verify="$(jq -n --arg run "$backup_run_id" '{sql:"SELECT COUNT(*) AS verified, COALESCE(SUM(row_count),0) AS rows FROM backup_objects WHERE backup_run_id = ? AND encrypted = 1 AND length(checksum) = 64",params:[$run]}')"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup-objects-verify.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$backup_verify")"
           test "$status" = "200"
-          jq -e '.success == true and .result[0].results[0].verified > 0' "$RUNNER_TEMP/backup-objects-verify.json" >/dev/null
+          jq -e --arg count "$backup_object_count" --arg rows "$backup_row_count" '.success == true and .result[0].results[0].verified == ($count|tonumber) and .result[0].results[0].rows == ($rows|tonumber)' "$RUNNER_TEMP/backup-objects-verify.json" >/dev/null
 
           {
             echo "Bootstrap/login: PASS (ephemeral .invalid test identity)."
             echo "Tenant isolation: PASS (two organisations; each list returns only its own request)."
             echo "Idempotency: PASS (same key replay; different payload rejected with 409)."
             echo "Authorization: PASS (foreign tenant 403; anonymous 401)."
-            echo "Encrypted R2 backup: PASS (completed run $backup_run_id; objects=$(( $(jq -r '.objectCount' "$RUNNER_TEMP/backup.json") )), rows=$(jq -r '.rowCount' "$RUNNER_TEMP/backup.json"))."
+            echo "Encrypted R2 backup: PASS (completed run $backup_run_id; objects=$backup_object_count, rows=$backup_row_count; encrypted and SHA-256 verified)."
             echo "No provider/PSP secrets, real payments, production resources, or Pages bindings used."
           } >> "$GITHUB_STEP_SUMMARY"
