@@ -265,7 +265,7 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
       ).bind(crypto.randomUUID(), tenant.id, requestId, auth.user.id,
         "SAFETY_REVIEW_" + body.decision, JSON.stringify({ decision: body.decision }))
     ]);
-    if (!Array.isArray(results?.[0]?.results) || results[0].results.length !== 1) {
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
       return reply({ ok: false, error: "SAFETY_REVIEW_STATE_CONFLICT" }, 409);
     }
     return reply({ ok: true, request_id: requestId, safety_review_status: body.decision });
@@ -675,7 +675,7 @@ async function respondToAssignment(request, env, auth, tenant, assignmentId) {
         body.decision === "ACCEPTED" ? "ASSIGNMENT_ACCEPTED" : "ASSIGNMENT_DECLINED",
         JSON.stringify({ assignment_id: assignmentId }))
     ]);
-    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
+    if (!Array.isArray(results?.[0]?.results) || results[0].results.length !== 1) {
       return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_STATE_CONFLICT" }, 409);
     }
     const updated = await env.DB.prepare(
