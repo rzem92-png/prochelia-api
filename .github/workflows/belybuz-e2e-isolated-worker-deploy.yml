@@ -1,0 +1,143 @@
+name: BELYBUZ — deploy Worker E2E isolé EU (manuel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Saisir exactement DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-e2e-isolated-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy-isolated-worker:
+    if: ${{ github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && inputs.confirmation == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_ID: 2367e26d-10b6-4766-8bce-2eb498327f93
+      EXPECTED_DB_NAME: belybuz-e2e-isolated-eu
+      EXPECTED_BACKUP_BUCKET: belybuz-e2e-isolated-backups-eu
+      EXPECTED_EVIDENCE_BUCKET: belybuz-e2e-isolated-evidence-eu
+      BOOTSTRAP_TOKEN: ${{ secrets.BELYBUZ_E2E_BOOTSTRAP_TOKEN }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BELYBUZ_E2E_BACKUP_ENCRYPTION_KEY }}
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate credentials and exact isolated-only configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          test -n "$BOOTSTRAP_TOKEN"
+          test "${#BOOTSTRAP_TOKEN}" -ge 32
+          test -n "$BACKUP_ENCRYPTION_KEY"
+          test "${#BACKUP_ENCRYPTION_KEY}" -ge 32
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          cfg = json.loads(Path("wrangler.belybuz-e2e-isolated-worker.jsonc").read_text())
+          assert cfg["name"] == "belybuz-api-e2e-isolated"
+          assert cfg["workers_dev"] is True
+          assert cfg["d1_databases"] == [{
+            "binding":"DB","database_name":"belybuz-e2e-isolated-eu",
+            "database_id":"2367e26d-10b6-4766-8bce-2eb498327f93"
+          }]
+          assert cfg["r2_buckets"] == [
+            {"binding":"BACKUP_BUCKET","bucket_name":"belybuz-e2e-isolated-backups-eu","jurisdiction":"eu"},
+            {"binding":"HOME_SERVICE_EVIDENCE_BUCKET","bucket_name":"belybuz-e2e-isolated-evidence-eu","jurisdiction":"eu"}
+          ]
+          print("PASS: Worker config pins only isolated EU D1 and two dedicated EU R2 buckets.")
+          PY
+
+      - name: Verify D1 identity, migrations and required schema before deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-identity.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/d1-identity.json" >/dev/null
+          payload='{"batch":[{"sql":"SELECT COUNT(*) AS applied FROM d1_migrations"},{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name LIKE char(104,111,109,101,95,115,101,114,118,105,99,101,95,37) ORDER BY name"},{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name IN (char(111,114,103,97,110,105,122,97,116,105,111,110,115),char(111,114,103,97,110,105,122,97,116,105,111,110,95,109,101,109,98,101,114,115,104,105,112,115),char(117,115,101,114,115),char(115,101,115,115,105,111,110,115)) ORDER BY name"},{"sql":"PRAGMA foreign_key_check"}]}'
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-schema.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
+          test "$status" = "200"
+          jq -e '
+            .success == true and
+            .result[0].results[0].applied == 31 and
+            ([.result[1].results[].name] | index("home_service_requests") != null) and
+            ([.result[1].results[].name] | index("home_service_visits") != null) and
+            ([.result[1].results[].name] | index("home_service_visit_idempotency") != null) and
+            ([.result[2].results[].name] | index("organizations") != null) and
+            ([.result[2].results[].name] | index("organization_memberships") != null) and
+            ([.result[2].results[].name] | index("users") != null) and
+            ([.result[2].results[].name] | index("sessions") != null) and
+            (.result[3].results | length == 0)
+          ' "$RUNNER_TEMP/d1-schema.json" >/dev/null || {
+            echo "::error::D1 migrations/schema/foreign-key checks failed; Worker deploy refused."
+            exit 1
+          }
+          echo "PASS: D1 is EU, 31 migrations applied, Home Services and tenant/auth schema present, foreign_key_check clean."
+
+      - name: Verify both dedicated R2 buckets are EU-scoped
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          for name in "$EXPECTED_BACKUP_BUCKET" "$EXPECTED_EVIDENCE_BUCKET"; do
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-$name.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$name" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+            test "$status" = "200"
+            jq -e --arg name "$name" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/r2-$name.json" >/dev/null
+          done
+          echo "PASS: both dedicated R2 buckets exist in EU jurisdiction."
+
+      - name: Install Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+
+      - name: Install secrets on isolated E2E Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
+          npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/e2e-secrets.json" --config wrangler.belybuz-e2e-isolated-worker.jsonc
+
+      - name: Deploy only the isolated E2E Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc
+
+      - name: Smoke-test isolated Worker health and readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          for attempt in $(seq 1 12); do
+            if curl --silent --show-error --fail "$base/api/health" -o "$RUNNER_TEMP/health.json"; then break; fi
+            sleep 5
+          done
+          jq -e '.ok == true and .database == true' "$RUNNER_TEMP/health.json" >/dev/null
+          curl --silent --show-error --fail "$base/api/readiness" -o "$RUNNER_TEMP/readiness.json"
+          jq -e '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false' "$RUNNER_TEMP/readiness.json" >/dev/null
+          {
+            echo "Worker: belybuz-api-e2e-isolated"
+            echo "D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), EU"
+            echo "R2: $EXPECTED_BACKUP_BUCKET + $EXPECTED_EVIDENCE_BUCKET, EU"
+            echo "Smoke tests: /api/health PASS; /api/readiness PASS."
+            echo "No Pages binding, Production Worker, production D1, or payment credentials touched."
+          } >> "$GITHUB_STEP_SUMMARY"
