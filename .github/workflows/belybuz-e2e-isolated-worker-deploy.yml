@@ -349,6 +349,12 @@ jobs:
           curl --silent --show-error --fail -b "$cookie" "$base/api/system/backups" -o "$RUNNER_TEMP/backup-status.json"
           jq -e --arg run "$backup_run_id" '.ok == true and .configured == true and ([.runs[] | select(.id == $run and .status == "COMPLETED" and .object_count > 0)] | length == 1)' "$RUNNER_TEMP/backup-status.json" >/dev/null
 
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          backup_verify="$(jq -n --arg run "$backup_run_id" '{sql:"SELECT COUNT(*) AS verified, COALESCE(SUM(row_count),0) AS rows FROM backup_objects WHERE backup_run_id = ? AND encrypted = 1 AND length(checksum) = 64",params:[$run]}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup-objects-verify.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$backup_verify")"
+          test "$status" = "200"
+          jq -e '.success == true and .result[0].results[0].verified > 0' "$RUNNER_TEMP/backup-objects-verify.json" >/dev/null
+
           {
             echo "Bootstrap/login: PASS (ephemeral .invalid test identity)."
             echo "Tenant isolation: PASS (two organisations; each list returns only its own request)."
