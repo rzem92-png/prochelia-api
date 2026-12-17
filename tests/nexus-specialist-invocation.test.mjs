@@ -171,3 +171,40 @@ test("legal specialist receives explicit French, EU and Algerian jurisdiction sa
   assert.match(system, /official source, publication date and effective date/);
   assert.match(system, /never promise liability protection/);
 });
+
+
+test("HOSA receives explicit home-services safeguards and no autonomous booking or dispatch authority", async () => {
+  const agent = makeAgent();
+  const response = await agent.invokeSpecialist(request({
+    task_id: "hosa-task-1",
+    objective: "Review a home-services visit request and identify missing information",
+    domains: ["HOME_SERVICES"],
+    agent_id: "hosa"
+  }));
+  assert.equal(response.status, 200);
+  const system = agent.lastInput.messages.find((message) => message.role === "system").content;
+  assert.match(system, /Do not invent provider availability, quotes, credentials/);
+  assert.match(system, /Do not book, dispatch, change prices/);
+  assert.match(system, /escalate safety, safeguarding and service-quality concerns/);
+});
+
+test("trust, safety, risk and marketplace specialists receive bounded domain policies", async () => {
+  const cases = [
+    { domain: "TRUST", agent_id: "elena", expected: /appeal rights and human review/ },
+    { domain: "SAFETY", agent_id: "protect", expected: /non-coercive safety triage/ },
+    { domain: "RISK_FRAUD", agent_id: "risk_fraud", expected: /anomaly signals as leads, not proof/ },
+    { domain: "MARKETPLACE", agent_id: "marketplace", expected: /fair matching and transparent offer quality/ }
+  ];
+  for (const [index, item] of cases.entries()) {
+    const agent = makeAgent();
+    const response = await agent.invokeSpecialist(request({
+      task_id: `domain-policy-task-${index}`,
+      objective: "Review the supplied case and prepare a bounded recommendation",
+      domains: [item.domain],
+      agent_id: item.agent_id
+    }));
+    assert.equal(response.status, 200);
+    const system = agent.lastInput.messages.find((message) => message.role === "system").content;
+    assert.match(system, item.expected);
+  }
+});
