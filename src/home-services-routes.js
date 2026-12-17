@@ -1309,18 +1309,14 @@ async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
   try {
     const results=await env.DB.batch([
       env.DB.prepare(
+        `UPDATE home_service_requests SET status='DISPUTED'
+          WHERE organization_id=? AND id=? AND status IN ('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED')`
+      ).bind(tenant.id,requestId),
+      env.DB.prepare(
         `INSERT INTO home_service_disputes
           (id,organization_id,request_id,opened_by_user_id,category)
-         SELECT ?,?,?,?,? WHERE EXISTS (
-           SELECT 1 FROM home_service_requests
-            WHERE organization_id=? AND id=? AND status IN ('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED')
-         )`
-      ).bind(id,tenant.id,requestId,auth.user.id,parsed.body.category,tenant.id,requestId),
-      env.DB.prepare(
-        `UPDATE home_service_requests SET status='DISPUTED'
-          WHERE organization_id=? AND id=? AND status IN ('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED')
-            AND EXISTS (SELECT 1 FROM home_service_disputes WHERE organization_id=? AND id=?)`
-      ).bind(tenant.id,requestId,tenant.id,id),
+         SELECT ?,?,?,?,? WHERE changes()=1`
+      ).bind(id,tenant.id,requestId,auth.user.id,parsed.body.category),
       env.DB.prepare(
         `INSERT INTO home_service_events
           (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
@@ -1335,7 +1331,10 @@ async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
         onlyIfPreviousChange: true
       })
     ]);
-    if(Number(results?.[0]?.meta?.changes ?? 0)!==1) return reply({ok:false,error:"ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED"},409);
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 ||
+        Number(results?.[1]?.meta?.changes ?? 0) !== 1) {
+      return reply({ ok: false, error: "ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED" }, 409);
+    }
     const dispute=await env.DB.prepare(
       "SELECT id,category,status,created_at,updated_at FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id,id).first();

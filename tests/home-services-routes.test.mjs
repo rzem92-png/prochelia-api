@@ -727,8 +727,9 @@ test("request owner opens a tenant-scoped dispute and request state is changed a
   );
   assert.equal(response.status, 201);
   assert.equal((await response.json()).dispute.status, "OPEN");
-  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_disputes/);
-  assert.match(h.batches[0][1].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
+  assert.match(h.batches[0][0].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_disputes/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
   assert.match(h.batches[0][2].sql, /changes\(\)=1/);
   assert.equal(h.batches[0][2].values[4], "DISPUTE_OPENED");
   assert.match(h.batches[0][3].sql, /INSERT INTO notification_outbox/);
@@ -1484,4 +1485,31 @@ test("dispute status transition fails closed when D1 omits change metadata", asy
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "DISPUTE_STATE_CONFLICT");
   assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")), false);
+});
+
+
+test("dispute opening race loser does not insert a dispute, audit event or notification", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT r.id,r.status")
+      ? { id: "request-1", status: "COMPLETED", client_user_id: "client-a", assigned_to_actor: 0,
+          assigned_provider_user_id: "provider-a" }
+      : null,
+    batchResults: [
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } },
+      { meta: { changes: 0 } }
+    ]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", { method: "POST", body: { category: "QUALITY" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED");
+  assert.match(h.batches[0][0].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_disputes/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
