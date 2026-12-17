@@ -936,6 +936,10 @@ test("home-services assignment response is restricted to the assigned provider",
   assert.equal(wrongProvider.batches.length, 0);
 
   const assignedProvider = harness({ role: "INTERVENANT", userId: "provider-a",
+    batchResults: [
+      { results: [{ id: "assignment-1", status: "ACCEPTED", responded_by_user_id: "provider-a" }] },
+      { meta: { changes: 1 } }
+    ],
     firstRows: (call) => {
       if (call.sql.includes("SELECT id,request_id,provider_user_id,status")) return assignment;
       if (call.sql.includes("SELECT id,status,responded_at")) return { id: "assignment-1", status: "ACCEPTED", responded_at: "2027-01-01T00:00:00Z", responded_by_user_id: "provider-a" };
@@ -947,6 +951,7 @@ test("home-services assignment response is restricted to the assigned provider",
   );
   assert.equal(accepted.status, 200);
   assert.match(assignedProvider.batches[0][0].sql, /responded_by_user_id/);
+  assert.match(assignedProvider.batches[0][0].sql, /RETURNING id,status,responded_by_user_id/);
   assert.match(assignedProvider.batches[0][1].sql, /INSERT INTO home_service_events/);
 });
 

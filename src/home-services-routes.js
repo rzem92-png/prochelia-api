@@ -265,7 +265,7 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
       ).bind(crypto.randomUUID(), tenant.id, requestId, auth.user.id,
         "SAFETY_REVIEW_" + body.decision, JSON.stringify({ decision: body.decision }))
     ]);
-    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
+    if (!Array.isArray(results?.[0]?.results) || results[0].results.length !== 1) {
       return reply({ ok: false, error: "SAFETY_REVIEW_STATE_CONFLICT" }, 409);
     }
     return reply({ ok: true, request_id: requestId, safety_review_status: body.decision });
@@ -665,7 +665,8 @@ async function respondToAssignment(request, env, auth, tenant, assignmentId) {
     const results = await env.DB.batch([
       env.DB.prepare(
         `UPDATE home_service_assignments SET status=?,responded_at=CURRENT_TIMESTAMP,
-          responded_by_user_id=? WHERE organization_id=? AND id=? AND provider_user_id=? AND status='PROPOSED'`
+          responded_by_user_id=? WHERE organization_id=? AND id=? AND provider_user_id=? AND status='PROPOSED'
+         RETURNING id,status,responded_by_user_id`
       ).bind(body.decision, auth.user.id, tenant.id, assignmentId, auth.user.id),
       env.DB.prepare(
         `INSERT INTO home_service_events (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
