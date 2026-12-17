@@ -172,6 +172,12 @@ jobs:
           } >> "$GITHUB_ENV"
           jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
 
+      - name: Deploy only the isolated E2E Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc
+
       - name: Install secrets on isolated E2E Worker
         shell: bash
         run: |
@@ -179,11 +185,25 @@ jobs:
           jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
           npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/e2e-secrets.json" --config wrangler.belybuz-e2e-isolated-worker.jsonc
 
-      - name: Deploy only the isolated E2E Worker
+      - name: Smoke-test isolated Worker health and readiness
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc
+          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          for attempt in $(seq 1 12); do
+            if curl --silent --show-error --fail "$base/api/health" -o "$RUNNER_TEMP/health.json"; then break; fi
+            sleep 5
+          done
+          jq -e '.ok == true and .database == true' "$RUNNER_TEMP/health.json" >/dev/null
+          curl --silent --show-error --fail "$base/api/readiness" -o "$RUNNER_TEMP/readiness.json"
+          jq -e '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false' "$RUNNER_TEMP/readiness.json" >/dev/null
+          {
+            echo "Worker: belybuz-api-e2e-isolated"
+            echo "D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), EU"
+            echo "R2: $EXPECTED_BACKUP_BUCKET + $EXPECTED_EVIDENCE_BUCKET, EU"
+            echo "Smoke tests: /api/health PASS; /api/readiness PASS."
+            echo "No Pages binding, Production Worker, production D1, or payment credentials touched."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prove bootstrap, tenant isolation, idempotency and encrypted R2 backup
         shell: bash
@@ -261,23 +281,4 @@ jobs:
             echo "Authorization: PASS (foreign tenant 403; anonymous 401)."
             echo "Encrypted R2 backup: PASS (completed run $backup_run_id; objects=$(( $(jq -r '.objectCount' "$RUNNER_TEMP/backup.json") )), rows=$(jq -r '.rowCount' "$RUNNER_TEMP/backup.json"))."
             echo "No provider/PSP secrets, real payments, production resources, or Pages bindings used."
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Smoke-test isolated Worker health and readiness
-        shell: bash
-        run: |
-          set -euo pipefail
-          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
-          for attempt in $(seq 1 12); do
-            if curl --silent --show-error --fail "$base/api/health" -o "$RUNNER_TEMP/health.json"; then break; fi
-            sleep 5
-          done
-          jq -e '.ok == true and .database == true' "$RUNNER_TEMP/health.json" >/dev/null
-          curl --silent --show-error --fail "$base/api/readiness" -o "$RUNNER_TEMP/readiness.json"
-          jq -e '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false' "$RUNNER_TEMP/readiness.json" >/dev/null
-          {
-            echo "Worker: belybuz-api-e2e-isolated"
-            echo "D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), EU"
-            echo "R2: $EXPECTED_BACKUP_BUCKET + $EXPECTED_EVIDENCE_BUCKET, EU"
-            echo "Smoke tests: /api/health PASS; /api/readiness PASS."
-            echo "No Pages binding, Production Worker, production D1, or payment credentials touched."
           } >> "$GITHUB_STEP_SUMMARY"
