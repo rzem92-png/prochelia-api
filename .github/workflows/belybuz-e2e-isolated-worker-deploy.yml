@@ -215,7 +215,7 @@ jobs:
         run: |
           set -uo pipefail
           echo "::add-mask::$CLOUDFLARE_API_TOKEN"
-          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc --var "APP_BUILD_SHA:$GITHUB_SHA" --secrets-file "$RUNNER_TEMP/e2e-secrets.json" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
           deploy_status=${PIPESTATUS[0]}
           if [ "$deploy_status" -ne 0 ]; then
             tail -n 50 "$RUNNER_TEMP/deploy.log" | sed -E 's/(Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/g' > "$RUNNER_TEMP/deploy-sanitized.log"
@@ -233,19 +233,6 @@ jobs:
             body="$(printf 'Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.\n\n```text\n%s\n```' "$(cat "$RUNNER_TEMP/deploy-sanitized.log")")"
             gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
           fi
-
-      - name: Install secrets on isolated E2E Worker
-        shell: bash
-        run: |
-          set -euo pipefail
-          jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
-          npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/e2e-secrets.json" --config wrangler.belybuz-e2e-isolated-worker.jsonc
-
-      - name: Wait for secret-version propagation
-        shell: bash
-        run: |
-          set -euo pipefail
-          sleep 20
 
       - name: Smoke-test isolated Worker health, readiness and exact deployed commit
         shell: bash
