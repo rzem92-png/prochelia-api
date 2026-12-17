@@ -86,6 +86,11 @@ jobs:
             exit 1
           fi
 
+      - name: Checkout dépôt et configuration Wrangler
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
       - name: Installer Node.js
         uses: actions/setup-node@v5
         with:

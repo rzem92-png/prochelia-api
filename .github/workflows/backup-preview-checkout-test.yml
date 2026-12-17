@@ -1,0 +1,35 @@
+name: BELYBUZ — backup checkout regression
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/backup-preview-d1.yml"
+      - ".github/workflows/backup-preview-checkout-test.yml"
+      - "tests/backup-preview-d1-checkout.test.mjs"
+  push:
+    branches:
+      - "belybuz/fix-preview-backup-checkout-20261217"
+    paths:
+      - ".github/workflows/backup-preview-d1.yml"
+      - ".github/workflows/backup-preview-checkout-test.yml"
+      - "tests/backup-preview-d1-checkout.test.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-checkout-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Run dedicated checkout regression
+        run: node --test tests/backup-preview-d1-checkout.test.mjs
