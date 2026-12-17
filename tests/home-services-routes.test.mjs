@@ -1485,3 +1485,28 @@ test("dispute status transition fails closed when D1 omits change metadata", asy
   assert.equal((await response.json()).error, "DISPUTE_STATE_CONFLICT");
   assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")), false);
 });
+
+
+test("assignment response loser cannot report success even if the competing response used the same decision", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT id,request_id,provider_user_id,status")) {
+        return { id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", status: "PROPOSED" };
+      }
+      if (call.sql.includes("SELECT id,status,responded_at,responded_by_user_id")) {
+        return { id: "assignment-1", status: "ACCEPTED", responded_by_user_id: "provider-a" };
+      }
+      return null;
+    },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/respond", {
+      method: "POST", body: { decision: "ACCEPTED" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
+  assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,status,responded_at,responded_by_user_id")), false);
+});
