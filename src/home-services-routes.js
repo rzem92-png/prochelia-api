@@ -1134,11 +1134,15 @@ async function uploadVisitEvidence(request, env, auth, tenant, visitId) {
   const needsConsent = ["BEFORE", "AFTER"].includes(evidenceType);
   let consent = null;
   if (needsConsent) {
-    consent = await env.DB.prepare(
-      `SELECT id,action,created_at FROM home_service_visit_evidence_consents
-        WHERE organization_id=? AND visit_id=? AND scope='VISUAL_EVIDENCE'
-        ORDER BY rowid DESC LIMIT 1`
-    ).bind(tenant.id, visitId).first();
+    try {
+      consent = await env.DB.prepare(
+        `SELECT id,action,created_at FROM home_service_visit_evidence_consents
+          WHERE organization_id=? AND visit_id=? AND scope='VISUAL_EVIDENCE'
+          ORDER BY rowid DESC LIMIT 1`
+      ).bind(tenant.id, visitId).first();
+    } catch {
+      return reply({ ok: false, error: "VISUAL_EVIDENCE_CONSENT_CHECK_FAILED" }, 503);
+    }
     if (consent?.action !== "GRANTED") return reply({ ok: false, error: "VISUAL_EVIDENCE_CONSENT_REQUIRED" }, 403);
   }
   const payload = await readEvidenceBytes(request);

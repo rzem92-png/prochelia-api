@@ -1784,3 +1784,31 @@ test("provider cannot download visual evidence after client consent is revoked",
   assert.equal((await response.json()).error, "VISUAL_EVIDENCE_ACCESS_REVOKED");
   assert.equal(getCount, 0);
 });
+
+test("photo evidence upload fails closed when D1 consent lookup throws", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+      if (call.sql.includes("FROM home_service_visit_evidence_consents")) throw new Error("D1 unavailable");
+      return null;
+    }
+  });
+  let putCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = {
+    async put() { putCount++; },
+    async delete() {}
+  };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST",
+      headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "VISUAL_EVIDENCE_CONSENT_CHECK_FAILED");
+  assert.equal(putCount, 0);
+  assert.equal(h.batches.length, 0);
+});
