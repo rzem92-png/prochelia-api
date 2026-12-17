@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import nexusWorker from "../src/nexus-entry.js";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
 import { assessPreviewBackupBucket, collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
 import { readRequestTextLimited } from "../src/belybuz/nexus-supra-body.js";
@@ -556,4 +557,30 @@ test("NEXUS dedicated Preview worker stays dark until an explicit reviewed featu
   assert.ok(routeStart >= 0);
   assert.ok(flagGuard > routeStart && flagGuard < authResolution);
   assert.match(entry, /NEXUS_SUPRA_DISABLED/);
+});
+
+
+test("NEXUS Preview runtime rejects disabled or absent feature flag before tenant or Durable Object access", async () => {
+  for (const flag of [undefined, "false"]) {
+    const env = new Proxy(
+      flag === undefined ? {} : { NEXUS_SUPRA_ENABLED: flag },
+      {
+        get(target, property) {
+          if (property === "NEXUS_SUPRA_ENABLED") return target[property];
+          throw new Error("disabled NEXUS route accessed unexpected environment binding: " + String(property));
+        }
+      }
+    );
+    const response = await nexusWorker.fetch(
+      new Request("https://nexus-preview.example/agents/nexus-supra/heartbeat"),
+      env,
+      {}
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      ok: false,
+      error: "NEXUS_SUPRA_DISABLED",
+      enabled: false
+    });
+  }
 });
