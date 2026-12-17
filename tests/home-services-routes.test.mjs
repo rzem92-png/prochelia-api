@@ -726,6 +726,7 @@ test("request owner opens a tenant-scoped dispute and request state is changed a
   assert.match(h.batches[0][3].sql, /INSERT INTO notification_outbox/);
   assert.equal(h.batches[0][3].values[1], "provider-a");
   assert.equal(h.batches[0][3].values[2], "HOME_SERVICE_DISPUTE_OPENED");
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
 
 test("unrelated provider and manager cannot open a participant dispute", async () => {
@@ -770,6 +771,7 @@ test("only managers advance dispute status through the allowed lifecycle", async
   assert.equal(h.batches[0][1].values[4], "DISPUTE_INVESTIGATING");
   assert.match(h.batches[0][2].sql, /INSERT INTO notification_outbox/);
   assert.equal(h.batches[0][2].values[2], "HOME_SERVICE_DISPUTE_STATUS_UPDATED");
+  assert.match(h.batches[0][2].sql, /AND changes\(\)=1/);
 
   const client = harness({ role: "CLIENT", userId: "client-a" });
   const denied = await handleHomeServicesRoute(
