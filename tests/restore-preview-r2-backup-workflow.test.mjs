@@ -75,3 +75,9 @@ test("Restore target is dispatch-supplied, EU-verified and protected by a strict
   assert.ok(workflow.includes("Target is initialized. Use a newly provisioned, separately pinned empty validation D1"));
   assert.ok(workflow.includes('result.jurisdiction == "eu"'));
 });
+
+
+test("Generated Wrangler config accepts only a canonical UUID, not arbitrary hyphen placement", () => {
+  assert.ok(workflow.includes("!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id || \"\")"));
+  assert.ok(!workflow.includes("!/^[0-9a-fA-F-]{36}$/.test(id || \"\")"));
+});
