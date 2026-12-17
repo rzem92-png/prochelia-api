@@ -254,15 +254,20 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
     ).bind(tenant.id, requestId).first();
     if (!existing) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     if (existing.safety_review_status !== "PENDING") return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(
         "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND safety_review_status='PENDING'"
       ).bind(body.decision, auth.user.id, tenant.id, requestId),
-      eventStatement(env, {
-        organizationId: tenant.id, requestId, actorUserId: auth.user.id,
-        eventType: "SAFETY_REVIEW_" + body.decision
-      })
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+         SELECT ?, ?, ?, ?, ?, ? WHERE changes()=1`
+      ).bind(crypto.randomUUID(), tenant.id, requestId, auth.user.id,
+        "SAFETY_REVIEW_" + body.decision, JSON.stringify({ decision: body.decision }))
     ]);
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
+      return reply({ ok: false, error: "SAFETY_REVIEW_STATE_CONFLICT" }, 409);
+    }
     return reply({ ok: true, request_id: requestId, safety_review_status: body.decision });
   } catch {
     return reply({ ok: false, error: "SAFETY_REVIEW_FAILED" }, 409);
@@ -277,12 +282,20 @@ async function qualifyRequest(env, auth, tenant, requestId) {
     if (!existing) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     if (existing.status !== "SUBMITTED") return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     if (existing.safety_review_status !== "CLEARED") return reply({ ok: false, error: "SAFETY_REVIEW_REQUIRED" }, 409);
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(
         "UPDATE home_service_requests SET status='QUALIFYING',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SUBMITTED'"
       ).bind(tenant.id, requestId),
-      eventStatement(env, { organizationId: tenant.id, requestId, actorUserId: auth.user.id, eventType: "REQUEST_QUALIFYING" })
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+         SELECT ?, ?, ?, ?, ?, ? WHERE changes()=1`
+      ).bind(crypto.randomUUID(), tenant.id, requestId, auth.user.id,
+        "REQUEST_QUALIFYING", JSON.stringify({}))
     ]);
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
+      return reply({ ok: false, error: "REQUEST_QUALIFICATION_STATE_CONFLICT" }, 409);
+    }
     return reply({ ok: true, request_id: requestId, status: "QUALIFYING" });
   } catch {
     return reply({ ok: false, error: "REQUEST_QUALIFICATION_FAILED" }, 409);
