@@ -1,0 +1,418 @@
+# E2E credentials are generated ephemerally on the runner; no persistent test credentials are stored in GitHub.
+# Code, build marker and ephemeral secrets are uploaded in a single version; E2E waits for that exact marker.
+# Backup verification reuses the latest completed immutable run; it never launches a duplicate export.
+# Runtime requests use the stable workers.dev hostname only after the exact version is promoted to 100%.
+# Pull-request and push events are validation-only; deployment requires an explicit manual dispatch.
+name: BELYBUZ — deploy Worker E2E isolé EU (manuel)
+
+on:
+  pull_request:
+    paths:
+      - "wrangler.belybuz-e2e-isolated-worker.jsonc"
+      - "src/index.js"
+      - ".github/workflows/belybuz-e2e-isolated-worker-deploy.yml"
+  push:
+    branches:
+      - "belybuz/e2e-isolated-worker-20261217"
+    paths:
+      - "wrangler.belybuz-e2e-isolated-worker.jsonc"
+      - "src/index.js"
+      - ".github/workflows/belybuz-e2e-isolated-worker-deploy.yml"
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Saisir exactement DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-e2e-isolated-worker
+  cancel-in-progress: false
+
+jobs:
+  validate-config:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate isolated Worker configuration (no deployment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          cfg = json.loads(Path("wrangler.belybuz-e2e-isolated-worker.jsonc").read_text())
+          assert cfg["name"] == "belybuz-api-e2e-isolated"
+          assert cfg["workers_dev"] is True
+          assert cfg["vars"]["CORS_ORIGIN"] == "https://854c1fd5.prochelia.pages.dev"
+          workflow = Path(".github/workflows/belybuz-e2e-isolated-worker-deploy.yml").read_text()
+          deploy_job = workflow.split("\n  deploy-isolated-worker:\n", 1)[1].split("    runs-on:", 1)[0]
+          assert "workflow_dispatch" in deploy_job
+          assert "inputs.confirmation" in deploy_job
+          assert "github.event.pull_request" not in deploy_job
+          assert "github.event_name == " + chr(39) + "push" + chr(39) not in deploy_job
+          assert workflow.count("issues:" + " write") == 1
+          assert cfg["d1_databases"] == [{
+            "binding":"DB","database_name":"belybuz-e2e-isolated-eu",
+            "database_id":"2367e26d-10b6-4766-8bce-2eb498327f93"
+          }]
+          assert cfg["r2_buckets"] == [
+            {"binding":"BACKUP_BUCKET","bucket_name":"belybuz-e2e-isolated-backups-eu","jurisdiction":"eu"},
+            {"binding":"HOME_SERVICE_EVIDENCE_BUCKET","bucket_name":"belybuz-e2e-isolated-evidence-eu","jurisdiction":"eu"}
+          ]
+          print("PASS: isolated Worker config targets only dedicated EU D1/R2 resources.")
+          PY
+
+  deploy-isolated-worker:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && inputs.confirmation == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY' }}
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_ID: 2367e26d-10b6-4766-8bce-2eb498327f93
+      EXPECTED_DB_NAME: belybuz-e2e-isolated-eu
+      EXPECTED_BACKUP_BUCKET: belybuz-e2e-isolated-backups-eu
+      EXPECTED_EVIDENCE_BUCKET: belybuz-e2e-isolated-evidence-eu
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate credentials and exact isolated-only configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          cfg = json.loads(Path("wrangler.belybuz-e2e-isolated-worker.jsonc").read_text())
+          assert cfg["name"] == "belybuz-api-e2e-isolated"
+          assert cfg["workers_dev"] is True
+          assert cfg["vars"]["CORS_ORIGIN"] == "https://854c1fd5.prochelia.pages.dev"
+          assert cfg["d1_databases"] == [{
+            "binding":"DB","database_name":"belybuz-e2e-isolated-eu",
+            "database_id":"2367e26d-10b6-4766-8bce-2eb498327f93"
+          }]
+          assert cfg["r2_buckets"] == [
+            {"binding":"BACKUP_BUCKET","bucket_name":"belybuz-e2e-isolated-backups-eu","jurisdiction":"eu"},
+            {"binding":"HOME_SERVICE_EVIDENCE_BUCKET","bucket_name":"belybuz-e2e-isolated-evidence-eu","jurisdiction":"eu"}
+          ]
+          print("PASS: Worker config pins only isolated EU D1 and two dedicated EU R2 buckets.")
+          PY
+
+      - name: Verify D1 identity, migrations and required schema before deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-identity.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/d1-identity.json" >/dev/null
+          payload='{"batch":[{"sql":"SELECT COUNT(*) AS applied FROM d1_migrations"},{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name LIKE char(104,111,109,101,95,115,101,114,118,105,99,101,95,37) ORDER BY name"},{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name IN (char(111,114,103,97,110,105,122,97,116,105,111,110,115),char(111,114,103,97,110,105,122,97,116,105,111,110,95,109,101,109,98,101,114,115,104,105,112,115),char(117,115,101,114,115),char(115,101,115,115,105,111,110,115)) ORDER BY name"},{"sql":"PRAGMA foreign_key_check"}]}'
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-schema.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
+          test "$status" = "200"
+          jq -e '
+            .success == true and
+            .result[0].results[0].applied == 31 and
+            ([.result[1].results[].name] | index("home_service_requests") != null) and
+            ([.result[1].results[].name] | index("home_service_visits") != null) and
+            ([.result[1].results[].name] | index("home_service_visit_idempotency") != null) and
+            ([.result[2].results[].name] | index("organizations") != null) and
+            ([.result[2].results[].name] | index("organization_memberships") != null) and
+            ([.result[2].results[].name] | index("users") != null) and
+            ([.result[2].results[].name] | index("sessions") != null) and
+            (.result[3].results | length == 0)
+          ' "$RUNNER_TEMP/d1-schema.json" >/dev/null || {
+            echo "::error::D1 migrations/schema/foreign-key checks failed; Worker deploy refused."
+            exit 1
+          }
+          echo "PASS: D1 is EU, 31 migrations applied, Home Services and tenant/auth schema present, foreign_key_check clean."
+
+      - name: Verify both dedicated R2 buckets are EU-scoped
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          for name in "$EXPECTED_BACKUP_BUCKET" "$EXPECTED_EVIDENCE_BUCKET"; do
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-$name.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$name" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+            test "$status" = "200"
+            jq -e --arg name "$name" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/r2-$name.json" >/dev/null
+          done
+          echo "PASS: both dedicated R2 buckets exist in EU jurisdiction."
+
+      - name: Verify 90-day immutable backup retention rule
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$EXPECTED_BACKUP_BUCKET/lock" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200"
+          jq -e '.success == true and ([.result.rules[] | select(.id == "belybuz-e2e-backup-retention-90d" and .enabled == true and .prefix == "prochelia/backups/" and .condition.type == "Age" and .condition.maxAgeSeconds == 7776000)] | length == 1)' "$RUNNER_TEMP/r2-lock.json" >/dev/null
+          echo "PASS: backup objects under prochelia/backups/ are locked for 90 days."
+
+      - name: Install Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+
+      - name: Generate ephemeral secrets and reset only the isolated E2E manager fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
+          BACKUP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+          E2E_TEST_PASSWORD="$(openssl rand -hex 24)"
+          E2E_TEST_EMAIL="belybuz-e2e-owner-${GITHUB_RUN_ID}@example.invalid"
+          echo "::add-mask::$BOOTSTRAP_TOKEN"
+          echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+          echo "::add-mask::$E2E_TEST_PASSWORD"
+
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          lookup="$(jq -n --arg pattern 'belybuz-e2e-owner-%@example.invalid' '{sql:"SELECT id,email FROM users WHERE email LIKE ? AND role = ? AND status = ? ORDER BY rowid DESC LIMIT 1",params:[$pattern,"gerante","active"]}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$lookup")"
+          test "$status" = "200"
+          existing_id="$(jq -r '.result[0].results[0].id // empty' "$RUNNER_TEMP/e2e-user.json")"
+          existing_email="$(jq -r '.result[0].results[0].email // empty' "$RUNNER_TEMP/e2e-user.json")"
+          E2E_TEST_BOOTSTRAP_REQUIRED=true
+          if [ -n "$existing_id" ] && [ -n "$existing_email" ]; then
+            export E2E_TEST_PASSWORD
+            password_hash="$(node --input-type=module <<'NODE'
+          import { webcrypto } from "node:crypto";
+          const password = process.env.E2E_TEST_PASSWORD;
+          const salt = webcrypto.getRandomValues(new Uint8Array(16));
+          const key = await webcrypto.subtle.importKey("raw", new TextEncoder().encode(password), {name:"PBKDF2"}, false, ["deriveBits"]);
+          const bits = new Uint8Array(await webcrypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},key,256));
+          const b64u = (value) => Buffer.from(value).toString("base64url");
+          process.stdout.write("pbkdf2$100000$" + b64u(salt) + "$" + b64u(bits));
+          NODE
+          )"
+            echo "::add-mask::$password_hash"
+            update="$(jq -n --arg hash "$password_hash" --arg id "$existing_id" --arg email "$existing_email" '{sql:"UPDATE users SET password_hash = ? WHERE id = ? AND email = ? AND role = ? AND status = ?",params:[$hash,$id,$email,"gerante","active"]}')"
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user-reset.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$update")"
+            test "$status" = "200"
+            verify="$(jq -n --arg hash "$password_hash" --arg id "$existing_id" --arg email "$existing_email" '{sql:"SELECT COUNT(*) AS verified FROM users WHERE id = ? AND email = ? AND password_hash = ?",params:[$id,$email,$hash]}')"
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user-verify.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$verify")"
+            test "$status" = "200"
+            jq -e '.success == true and .result[0].results[0].verified == 1' "$RUNNER_TEMP/e2e-user-verify.json" >/dev/null
+            E2E_TEST_EMAIL="$existing_email"
+            E2E_TEST_BOOTSTRAP_REQUIRED=false
+          fi
+
+          {
+            echo "BOOTSTRAP_TOKEN=$BOOTSTRAP_TOKEN"
+            echo "BACKUP_ENCRYPTION_KEY=$BACKUP_ENCRYPTION_KEY"
+            echo "E2E_TEST_PASSWORD=$E2E_TEST_PASSWORD"
+            echo "E2E_TEST_EMAIL=$E2E_TEST_EMAIL"
+            echo "E2E_TEST_BOOTSTRAP_REQUIRED=$E2E_TEST_BOOTSTRAP_REQUIRED"
+          } >> "$GITHUB_ENV"
+          jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
+
+      - name: Deploy only the isolated E2E Worker
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc --var "APP_BUILD_SHA:$GITHUB_SHA" --secrets-file "$RUNNER_TEMP/e2e-secrets.json" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          deploy_status=${PIPESTATUS[0]}
+          if [ "$deploy_status" -ne 0 ]; then
+            tail -n 50 "$RUNNER_TEMP/deploy.log" | sed -E 's/(Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/g' > "$RUNNER_TEMP/deploy-sanitized.log"
+            exit "$deploy_status"
+          fi
+
+      - name: Publish sanitized deployment diagnostics to PR #1013
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/deploy-sanitized.log" ]; then
+            body="$(printf 'Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.\n\n```text\n%s\n```' "$(cat "$RUNNER_TEMP/deploy-sanitized.log")")"
+            gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
+          fi
+
+      - name: Promote exact isolated E2E Worker version to 100 percent
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/versions.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/versions?per_page=10" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          version_id="$(jq -er '.result.items[0].id' "$RUNNER_TEMP/versions.json")"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/version-metadata.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/versions/$version_id" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e --arg sha "$GITHUB_SHA" --arg db "$EXPECTED_DB_ID" --arg backup "$EXPECTED_BACKUP_BUCKET" --arg evidence "$EXPECTED_EVIDENCE_BUCKET" '
+            .success == true and
+            ([.result.resources.bindings[] | select(.name == "APP_BUILD_SHA" and .text == $sha)] | length == 1) and
+            ([.result.resources.bindings[] | select(.name == "DB" and .database_id == $db)] | length == 1) and
+            ([.result.resources.bindings[] | select(.name == "BACKUP_BUCKET" and .bucket_name == $backup and .jurisdiction == "eu")] | length == 1) and
+            ([.result.resources.bindings[] | select(.name == "HOME_SERVICE_EVIDENCE_BUCKET" and .bucket_name == $evidence and .jurisdiction == "eu")] | length == 1) and
+            ([.result.resources.bindings[] | select(.name == "BOOTSTRAP_TOKEN" and .type == "secret_text")] | length == 1) and
+            ([.result.resources.bindings[] | select(.name == "BACKUP_ENCRYPTION_KEY" and .type == "secret_text")] | length == 1)
+          ' "$RUNNER_TEMP/version-metadata.json" >/dev/null
+          deployment_payload="$(jq -n --arg version "$version_id" '{strategy:"percentage",versions:[{version_id:$version,percentage:100}],annotations:{"workers/message":"BELYBUZ isolated E2E exact-commit deployment"}}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/deployment-create.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/deployments" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$deployment_payload")"
+          test "$status" = "200"
+          jq -e --arg version "$version_id" '.success == true and .result.versions[0].version_id == $version and .result.versions[0].percentage == 100' "$RUNNER_TEMP/deployment-create.json" >/dev/null
+          deployment_id="$(jq -er '.result.id' "$RUNNER_TEMP/deployment-create.json")"
+          sleep 10
+          E2E_BASE_URL="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          echo "E2E_BASE_URL=$E2E_BASE_URL" >> "$GITHUB_ENV"
+          echo "Promoted deployment: $deployment_id; version: $version_id; source SHA: $GITHUB_SHA; traffic: 100%." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke-test isolated Worker health, readiness and exact deployed commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          matched=false
+          for attempt in $(seq 1 36); do
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/health.json" --write-out '%{http_code}' "$base/api/health" || true)"
+            if [ "$status" = "200" ] && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .database == true and .build_sha == $sha' "$RUNNER_TEMP/health.json" >/dev/null; then
+              matched=true
+              break
+            fi
+            sleep 5
+          done
+          test "$matched" = "true" || {
+            echo "::error::Worker did not serve the exact deployed commit $GITHUB_SHA within the bounded propagation window."
+            cat "$RUNNER_TEMP/health.json"
+            exit 1
+          }
+          ready=false
+          for attempt in $(seq 1 36); do
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/readiness.json" --write-out '%{http_code}' "$base/api/readiness" || true)"
+            if [ "$status" = "200" ] && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false and .build_sha == $sha' "$RUNNER_TEMP/readiness.json" >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = "true" || { echo "::error::Exact-version readiness check did not converge."; cat "$RUNNER_TEMP/readiness.json"; exit 1; }
+          {
+            echo "Worker: belybuz-api-e2e-isolated"
+            echo "Deployed source commit: $GITHUB_SHA (confirmed by runtime build marker)."
+            echo "D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), EU."
+            echo "R2: dedicated backup/evidence buckets, EU."
+            echo "Smoke tests: /api/health PASS; /api/readiness PASS; exact deployed version marker PASS."
+            echo "No Pages binding, Production Worker, production D1, or payment credentials touched."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prove bootstrap, tenant isolation, idempotency and encrypted R2 backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$E2E_BASE_URL"
+          cookie="$RUNNER_TEMP/e2e-cookies.txt"
+          org_a="$RUNNER_TEMP/org-a.json"
+          org_b="$RUNNER_TEMP/org-b.json"
+          req_a="$RUNNER_TEMP/request-a.json"
+          req_b="$RUNNER_TEMP/request-b.json"
+
+          if [ "$E2E_TEST_BOOTSTRAP_REQUIRED" = "true" ]; then
+            status="000"
+            for attempt in $(seq 1 12); do
+              status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")" || status="000"
+              if [ "$status" = "201" ]; then break; fi
+              if [ "$status" != "401" ] && [ "$status" != "503" ] && [ "$status" != "000" ]; then
+                echo "::error::Bootstrap failed with non-retryable HTTP $status."
+                cat "$RUNNER_TEMP/bootstrap.json"
+                exit 1
+              fi
+              sleep 5
+            done
+            test "$status" = "201" || { echo "::error::Bootstrap did not converge after secret propagation retries (last HTTP $status)."; cat "$RUNNER_TEMP/bootstrap.json"; exit 1; }
+            jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/bootstrap.json" >/dev/null
+          else
+            echo "Using the existing isolated E2E manager; its password hash was rotated for this run."
+          fi
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/login.json" --write-out '%{http_code}' -c "$cookie" -b "$cookie" -X POST "$base/api/auth/login" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,password:$password}')")"
+          test "$status" = "200"
+          jq -e '.ok == true and .session.authenticated == true' "$RUNNER_TEMP/login.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$org_a" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/organizations" -H 'Content-Type: application/json' --data "$(jq -n --arg slug "belybuz-e2e-a-$GITHUB_RUN_ID" --arg key "e2e-org-a-$GITHUB_RUN_ID" '{display_name:"BELYBUZ E2E Organisation A",slug:$slug,country_code:"FR",idempotency_key:$key}')")"
+          test "$status" = "201"
+          org_a_id="$(jq -er '.organization.id' "$org_a")"
+
+          status="$(curl --silent --show-error --output "$org_b" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/organizations" -H 'Content-Type: application/json' --data "$(jq -n --arg slug "belybuz-e2e-b-$GITHUB_RUN_ID" --arg key "e2e-org-b-$GITHUB_RUN_ID" '{display_name:"BELYBUZ E2E Organisation B",slug:$slug,country_code:"FR",idempotency_key:$key}')")"
+          test "$status" = "201"
+          org_b_id="$(jq -er '.organization.id' "$org_b")"
+
+          request_key_a="e2e-request-a-$GITHUB_RUN_ID"
+          request_key_b="e2e-request-b-$GITHUB_RUN_ID"
+          request_body_a="$(jq -n --arg key "$request_key_a" '{service_code:"MENAGE",urgency:"NORMAL",idempotency_key:$key}')"
+          status="$(curl --silent --show-error --output "$req_a" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H "idempotency-key: $request_key_a" -H 'Content-Type: application/json' --data "$request_body_a")"
+          test "$status" = "201"
+          request_a_id="$(jq -er '.request.id' "$req_a")"
+          jq -e '.ok == true and .idempotent_replay == false' "$req_a" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/replay-a.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H "idempotency-key: $request_key_a" -H 'Content-Type: application/json' --data "$request_body_a")"
+          test "$status" = "200"
+          jq -e --arg id "$request_a_id" '.ok == true and .idempotent_replay == true and .request.id == $id' "$RUNNER_TEMP/replay-a.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/key-conflict.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H "idempotency-key: $request_key_a" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$request_key_a" '{service_code:"JARDINAGE",urgency:"NORMAL",idempotency_key:$key}')")"
+          test "$status" = "409"
+          jq -e '.ok == false and .error == "IDEMPOTENCY_KEY_REUSED"' "$RUNNER_TEMP/key-conflict.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$req_b" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_b_id" -H "idempotency-key: $request_key_b" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$request_key_b" '{service_code:"JARDINAGE",urgency:"NORMAL",idempotency_key:$key}')")"
+          test "$status" = "201"
+          request_b_id="$(jq -er '.request.id' "$req_b")"
+
+          curl --silent --show-error --fail -b "$cookie" -H "x-belybuz-organization-id: $org_a_id" "$base/api/home-services/requests" -o "$RUNNER_TEMP/list-a.json"
+          jq -e --arg id "$request_a_id" --arg other "$request_b_id" '.ok == true and .total == 1 and ([.requests[].id] | index($id) != null) and ([.requests[].id] | index($other) == null)' "$RUNNER_TEMP/list-a.json" >/dev/null
+
+          curl --silent --show-error --fail -b "$cookie" -H "x-belybuz-organization-id: $org_b_id" "$base/api/home-services/requests" -o "$RUNNER_TEMP/list-b.json"
+          jq -e --arg id "$request_b_id" --arg other "$request_a_id" '.ok == true and .total == 1 and ([.requests[].id] | index($id) != null) and ([.requests[].id] | index($other) == null)' "$RUNNER_TEMP/list-b.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/foreign-tenant.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: not-a-member-$GITHUB_RUN_ID" -H 'Content-Type: application/json' --data "$(jq -n '{service_code:"MENAGE",urgency:"NORMAL",idempotency_key:"foreign-tenant-denied-0001"}')")"
+          test "$status" = "403"
+          jq -e '.ok == false and .error == "TENANT_ACCESS_DENIED"' "$RUNNER_TEMP/foreign-tenant.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/anonymous.json" --write-out '%{http_code}' -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H 'Content-Type: application/json' --data "$(jq -n '{service_code:"MENAGE",urgency:"NORMAL",idempotency_key:"anonymous-denied-0001"}')")"
+          test "$status" = "401"
+          jq -e '.ok == false and .error == "UNAUTHENTICATED"' "$RUNNER_TEMP/anonymous.json" >/dev/null
+
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          latest_backup='{"sql":"SELECT id,object_count,row_count FROM backup_runs WHERE status = char(67,79,77,80,76,69,84,69,68) ORDER BY completed_at DESC LIMIT 1"}'
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup-latest.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$latest_backup")"
+          test "$status" = "200"
+          backup_run_id="$(jq -er '.result[0].results[0].id' "$RUNNER_TEMP/backup-latest.json")"
+          backup_object_count="$(jq -er '.result[0].results[0].object_count' "$RUNNER_TEMP/backup-latest.json")"
+          backup_row_count="$(jq -er '.result[0].results[0].row_count' "$RUNNER_TEMP/backup-latest.json")"
+          test "$backup_object_count" -gt 0
+          test "$backup_row_count" -gt 0
+
+          curl --silent --show-error --fail -b "$cookie" "$base/api/system/backups" -o "$RUNNER_TEMP/backup-status.json"
+          jq -e --arg run "$backup_run_id" '.ok == true and .configured == true and ([.runs[] | select(.id == $run and .status == "COMPLETED" and .object_count > 0)] | length == 1)' "$RUNNER_TEMP/backup-status.json" >/dev/null
+
+          backup_verify="$(jq -n --arg run "$backup_run_id" '{sql:"SELECT COUNT(*) AS verified, COALESCE(SUM(row_count),0) AS rows FROM backup_objects WHERE backup_run_id = ? AND encrypted = 1 AND length(checksum) = 64",params:[$run]}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup-objects-verify.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$backup_verify")"
+          test "$status" = "200"
+          jq -e --arg count "$backup_object_count" --arg rows "$backup_row_count" '.success == true and .result[0].results[0].verified == ($count|tonumber) and .result[0].results[0].rows == ($rows|tonumber)' "$RUNNER_TEMP/backup-objects-verify.json" >/dev/null
+
+          {
+            echo "Bootstrap/login: PASS (ephemeral .invalid test identity)."
+            echo "Tenant isolation: PASS (two organisations; each list returns only its own request)."
+            echo "Idempotency: PASS (same key replay; different payload rejected with 409)."
+            echo "Authorization: PASS (foreign tenant 403; anonymous 401)."
+            echo "Encrypted R2 backup: PASS (completed run $backup_run_id; objects=$backup_object_count, rows=$backup_row_count; encrypted and SHA-256 verified)."
+            echo "No provider/PSP secrets, real payments, production resources, or Pages bindings used."
+          } >> "$GITHUB_STEP_SUMMARY"

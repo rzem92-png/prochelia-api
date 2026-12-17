@@ -1,0 +1,47 @@
+name: BELYBUZ — read-only Worker diagnostics
+
+on:
+  push:
+    branches:
+      - "belybuz/e2e-isolated-worker-20261217"
+    paths:
+      - ".github/workflows/belybuz-e2e-isolated-worker-diagnostics.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  diagnose:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && github.event.head_commit.message == 'DIAGNOSE_BELYBUZ_E2E_WORKER_ONLY' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Capture public read-only health responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          for endpoint in health readiness info; do
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/$endpoint.json" --write-out '%{http_code}' "$base/api/$endpoint" || true)"
+            echo "$endpoint HTTP $status"
+            echo "### $endpoint — HTTP $status" >> "$GITHUB_STEP_SUMMARY"
+            if [ -f "$RUNNER_TEMP/$endpoint.json" ]; then
+              cat "$RUNNER_TEMP/$endpoint.json" >> "$GITHUB_STEP_SUMMARY"
+              printf '\n\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Publish diagnostics to PR #1013
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="Read-only diagnostics for the isolated E2E Worker. No secrets or writes."
+          for endpoint in health readiness info; do
+            file="$RUNNER_TEMP/$endpoint.json"
+            if [ -f "$file" ]; then
+              body="$body"$'\n\n'"$endpoint:"$'\n'"$(cat "$file")"
+            fi
+          done
+          gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
