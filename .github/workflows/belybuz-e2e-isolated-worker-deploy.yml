@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "wrangler.belybuz-e2e-isolated-worker.jsonc"
+      - "src/index.js"
       - ".github/workflows/belybuz-e2e-isolated-worker-deploy.yml"
   push:
     branches:
