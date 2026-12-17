@@ -126,7 +126,7 @@ jobs:
           const name = process.env.RESTORE_DB_NAME;
           const id = process.env.RESTORE_DB_ID;
           if (!/^belybuz-restore-validation-[a-z0-9-]{1,40}$/.test(name || "") ||
-              !/^[0-9a-fA-F-]{36}$/.test(id || "")) {
+              !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id || "")) {
             throw new Error("Invalid isolated restore target inputs.");
           }
           const cfg = {
