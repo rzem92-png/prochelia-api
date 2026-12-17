@@ -1589,3 +1589,35 @@ test("concurrent quote acceptance loser returns conflict without a success audit
   assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
   assert.equal(h.batches[0][2].values[4], "QUOTE_ACCEPTED");
 });
+
+test("photo evidence upload is rolled back when consent is revoked during the R2 write", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id")
+      ? { id: "visit-1", organization_id: "org-a", request_id: "request-1", assignment_id: "assignment-1",
+          status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" }
+      : { id: "consent-grant", action: "GRANTED", created_at: "2026-12-16 08:00:00" }
+  });
+  const deleted = [];
+  const put = [];
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = {
+    async put(key) { put.push(key); },
+    async delete(key) { deleted.push(key); }
+  };
+  const batchSql = [];
+  h.DB.batch = async (statements) => {
+    batchSql.push(...statements.map((statement) => statement.sql));
+    return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+  };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST", headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([137,80,78,71,13,10,26,10])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISUAL_EVIDENCE_CONSENT_REVOKED");
+  assert.equal(put.length, 1);
+  assert.deepEqual(deleted, put);
+  assert.match(batchSql[0], /NOT EXISTS/);
+  assert.match(batchSql[0], /n\.rowid>c\.rowid/);
+});
