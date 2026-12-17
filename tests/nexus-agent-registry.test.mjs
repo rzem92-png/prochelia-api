@@ -90,7 +90,7 @@ test("NEXUS PROTECT is a non-coercive human-escalation safety specialist", () =>
 test("catalog exposes the full cross-functional BELYBUZ specialist team without execution rights", () => {
   const expected = [
     "cfo", "legal", "cyber", "protect", "negotiator", "crisis", "operations",
-    "elena", "hosa", "innovation", "partnerships", "product", "engineering", "data",
+    "hosa", "elena", "innovation", "partnerships", "product", "engineering", "data",
     "media", "rights", "localization", "accessibility", "growth", "support",
     "risk_fraud", "marketplace", "auditor"
   ];
@@ -99,7 +99,7 @@ test("catalog exposes the full cross-functional BELYBUZ specialist team without 
     agent.tools.length === 0 && agent.may_execute === false &&
     Array.isArray(agent.capabilities) && agent.capabilities.length > 0
   ));
-  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.domain)).size, 22);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.domain)).size, 23);
   for (const domain of [
     "PARTNERSHIPS", "PRODUCT", "ENGINEERING", "DATA", "MEDIA", "RIGHTS",
     "LOCALIZATION", "ACCESSIBILITY", "GROWTH", "SUPPORT", "RISK_FRAUD", "MARKETPLACE", "HOME_SERVICES"
