@@ -236,6 +236,14 @@ test("VTC overview fails closed when a tenant-scoped D1 read fails", async () =>
   const calls = [];
   const DB = {
     prepare(sql) {
+      const pragma = sql.match(/^PRAGMA table_info\((\w+)\)$/);
+      if (pragma) {
+        return {
+          async all() {
+            return { results: (overviewColumns[pragma[1]] || []).map((name) => ({ name })) };
+          }
+        };
+      }
       if (sql.includes("sqlite_master")) {
         return {
           async all() {
