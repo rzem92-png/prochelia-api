@@ -1432,5 +1432,5 @@ test("concurrent assignment response loser cannot emit a success audit event", a
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
   assert.equal(h.batches.length, 1);
-  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
 });
