@@ -1515,3 +1515,29 @@ test("assignment response loser cannot report success even if the competing resp
   assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
   assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,status,responded_at,responded_by_user_id")), false);
 });
+
+test("dispute status race loser emits no audit or notification and returns conflict", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    firstRows: (call) => call.sql.includes("SELECT id,request_id,opened_by_user_id,status FROM home_service_disputes")
+      ? { id: "dispute-1", request_id: "request-1", opened_by_user_id: "client-a", status: "OPEN" }
+      : null,
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/disputes/dispute-1/status", {
+      method: "POST",
+      body: { status: "INVESTIGATING" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "DISPUTE_STATE_CONFLICT");
+  assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")), false);
+  assert.match(h.batches[0][0].sql, /UPDATE home_service_disputes SET status=\?/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /AND changes\(\)=1/);
+  assert.equal(h.batches[0][1].values[4], "DISPUTE_INVESTIGATING");
+  assert.equal(h.batches[0][2].values[2], "HOME_SERVICE_DISPUTE_STATUS_UPDATED");
+});
