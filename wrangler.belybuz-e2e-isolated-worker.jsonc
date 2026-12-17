@@ -1,0 +1,35 @@
+{
+  "name": "belybuz-api-e2e-isolated",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-25",
+  "workers_dev": true,
+  "vars": {
+    "APP_ENV": "e2e",
+    "CORS_ORIGIN": "https://prochelia.pages.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "belybuz-e2e-isolated-eu",
+      "database_id": "2367e26d-10b6-4766-8bce-2eb498327f93"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BACKUP_BUCKET",
+      "bucket_name": "belybuz-e2e-isolated-backups-eu",
+      "jurisdiction": "eu"
+    },
+    {
+      "binding": "HOME_SERVICE_EVIDENCE_BUCKET",
+      "bucket_name": "belybuz-e2e-isolated-evidence-eu",
+      "jurisdiction": "eu"
+    }
+  ],
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  }
+}
