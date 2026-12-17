@@ -309,11 +309,11 @@ test("manager schedules a visit only from an accepted assignment and its booked 
   assert.match(h.batches[0][0].sql, /a\.status='ACCEPTED'/);
   assert.match(h.batches[0][0].sql, /s\.status='BOOKED'/);
   assert.match(h.batches[0][0].sql, /r\.status='ACCEPTED'/);
-  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
-  assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
-  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
-  assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
-  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
 
 
@@ -1464,7 +1464,7 @@ test("visit scheduling race loser creates no audit or notification and returns c
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "VISIT_SCHEDULE_STATE_CONFLICT");
-  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
-  assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
-  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
