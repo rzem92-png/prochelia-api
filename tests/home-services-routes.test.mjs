@@ -1376,3 +1376,42 @@ test("quote creation accepts a valid body-only idempotency key without truncatio
   assert.match(h.batches[0][0].sql, /INSERT INTO home_service_quotes/);
   assert.equal(h.batches[0][0].values[8], "quote-key-0001");
 });
+
+
+test("concurrent safety-review loser emits no audit event and returns a conflict", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    firstRows: { "SELECT id,safety_review_status": { id: "request-1", safety_review_status: "PENDING" } },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/safety-review", {
+      method: "POST", body: { decision: "CLEARED" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "SAFETY_REVIEW_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+});
+
+test("concurrent qualification loser emits no audit event and returns a conflict", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    firstRows: { "SELECT id,status,safety_review_status": {
+      id: "request-1", status: "SUBMITTED", safety_review_status: "CLEARED"
+    }},
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/qualify", { method: "POST", body: {} }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "REQUEST_QUALIFICATION_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+});
