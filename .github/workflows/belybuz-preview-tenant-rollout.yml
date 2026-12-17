@@ -114,33 +114,28 @@ jobs:
           printf '%s' "$identity" | jq -e '.success == true and .result.status == "active"' >/dev/null
           account="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID" -H "Authorization: Bearer $token")"
           printf '%s' "$account" | jq -e --arg id "$EXPECTED_ACCOUNT_ID" '.success == true and .result.id == $id' >/dev/null
-          ensure_eu_bucket() {
+          verify_eu_bucket() {
             local name="$1" body status
             body="$(mktemp)"
             status="$(curl --silent --show-error -o "$body" -w '%{http_code}' \
               "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$name" \
               -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
-            if [ "$status" = "404" ]; then
-              status="$(curl --silent --show-error -o "$body" -w '%{http_code}' -X POST \
-                "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets" \
-                -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu' \
-                -H 'Content-Type: application/json' --data "$(jq -nc --arg name "$name" '{name:$name, locationHint:"weur", storageClass:"Standard"}')")"
-            fi
-            if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
-              echo "::error::Cloudflare R2 bucket $name preflight failed (HTTP $status): $(jq -c '{success,errors,messages}' "$body" 2>/dev/null || echo 'non-JSON response')"
+            if [ "$status" != "200" ]; then
+              echo "::error::Required pre-provisioned EU R2 bucket $name is unavailable (HTTP $status); refusing provisioning and rollout."
+              jq -c '{success,errors,messages}' "$body" 2>/dev/null || true
               rm -f "$body"
               return 1
             fi
             jq -e --arg name "$name" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$body" >/dev/null || {
-              echo "::error::R2 bucket $name exists or was created outside EU jurisdiction; refusing to continue."
+              echo "::error::R2 bucket $name is not verified in EU jurisdiction; refusing rollout."
               rm -f "$body"
               return 1
             }
             rm -f "$body"
-            echo "PASS: R2 bucket $name is verified in EU jurisdiction."
+            echo "PASS: pre-provisioned R2 bucket $name is verified in EU jurisdiction."
           }
-          ensure_eu_bucket "$R2_BUCKET"
-          ensure_eu_bucket "$R2_WORKER_BUCKET"
+          verify_eu_bucket "$R2_BUCKET"
+          verify_eu_bucket "$R2_WORKER_BUCKET"
           db="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
           printf '%s' "$db" | jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
           echo "PASS: active token, expected account, Preview D1 and EU R2 bucket verified."
