@@ -1509,7 +1509,7 @@ test("dispute opening race loser does not insert a dispute, audit event or notif
   assert.equal((await response.json()).error, "ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED");
   assert.match(h.batches[0][0].sql, /UPDATE home_service_requests SET status='DISPUTED'/);
   assert.match(h.batches[0][1].sql, /INSERT INTO home_service_disputes/);
-  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
-  assert.match(h.batches[0][2].sql, /WHERE changes\\(\\)=1/);
-  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
