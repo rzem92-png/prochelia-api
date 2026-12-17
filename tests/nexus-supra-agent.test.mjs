@@ -513,6 +513,8 @@ test("NEXUS catalog contains 23 unique advisory specialists and all added domain
     Array.isArray(agent.tools) && agent.tools.length === 0 && agent.may_execute === false
   ));
   const added = [
+    ["TRUST", "elena"],
+    ["SAFETY", "protect"],
     ["PARTNERSHIPS", "partnerships"],
     ["PRODUCT", "product"],
     ["ENGINEERING", "engineering"],
