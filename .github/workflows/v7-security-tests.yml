@@ -9,6 +9,7 @@ on:
       - "src/tenant-context.js"
       - "migrations-preview-canonical/**"
       - "tests/**"
+      - "src/belybuz/home-services-catalog.js"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
       - ".github/workflows/apply-nexus-lab-d1-migrations.yml"
