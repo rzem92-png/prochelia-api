@@ -14,7 +14,7 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "negotiator", name: "NEGOTIATOR", domain: "NEGOTIATION", purpose: "Préparation des négociations, alternatives et limites", capabilities: ["read", "analyze", "draft", "recommend"], tools: [], may_execute: false },
   { id: "crisis", name: "CRISIS", domain: "CRISIS", purpose: "Continuité, scénarios de rupture et plans de reprise", capabilities: ["read", "analyze", "simulate", "recommend"], tools: [], may_execute: false },
   { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité transversale", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
-  { id: "hosa", name: "HOSA", domain: "HOME_SERVICES", purpose: "Qualification des demandes à domicile, préparation de devis, contrôle documentaire et d’éligibilité, adéquation compétences/prestations, planification, remplacement, coordination, preuve de réalisation, récurrence, qualité et préparation du SAV", capabilities: ["read", "analyze", "qualify", "quote_plan", "match_plan", "schedule_plan", "coordinate", "review_evidence", "recommend", "escalate"], tools: [], may_execute: false },
+  { id: "home_services", name: "HOSA", domain: "HOME_SERVICES", purpose: "Qualification des demandes à domicile, préparation de devis, contrôle documentaire et d’éligibilité, adéquation compétences/prestations, planification, remplacement, coordination, preuve de réalisation, récurrence, qualité et préparation du SAV", capabilities: ["read", "analyze", "qualify", "quote_plan", "match_plan", "schedule_plan", "coordinate", "review_evidence", "recommend", "escalate"], tools: [], may_execute: false },
   {
     id: "elena",
     name: "ELENA",
