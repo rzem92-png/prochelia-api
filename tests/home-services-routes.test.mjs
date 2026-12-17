@@ -1374,5 +1374,5 @@ test("quote creation accepts a valid body-only idempotency key without truncatio
   assert.equal((await response.json()).quote.status, "DRAFT");
   assert.equal(h.batches.length, 1);
   assert.match(h.batches[0][0].sql, /INSERT INTO home_service_quotes/);
-  assert.equal(h.batches[0][0].values[9], "quote-key-0001");
+  assert.equal(h.batches[0][0].values[8], "quote-key-0001");
 });
