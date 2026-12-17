@@ -296,8 +296,19 @@ async function createQuote(request, env, auth, tenant, requestId) {
   if (!hasOnlyKeys(body, new Set(["total_amount_minor", "provider_amount_minor", "platform_fee_minor", "valid_until", "idempotency_key"]))) {
     return reply({ ok: false, error: "UNKNOWN_FIELDS" }, 400);
   }
-  const idempotencyKey = clean(request.headers.get("idempotency-key") || body.idempotency_key, 200);
-  if (!idempotencyKey || idempotencyKey.length < 8) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  const headerIdempotencyKey = request.headers.get("idempotency-key");
+  const bodyIdempotencyKey = body.idempotency_key;
+  if (headerIdempotencyKey !== null && bodyIdempotencyKey !== undefined &&
+      (typeof bodyIdempotencyKey !== "string" || headerIdempotencyKey !== bodyIdempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_MISMATCH" }, 400);
+  }
+  const idempotencyKey = headerIdempotencyKey ?? bodyIdempotencyKey;
+  if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === "") {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  }
+  if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_INVALID" }, 400);
+  }
   const total = body.total_amount_minor, provider = body.provider_amount_minor, fee = body.platform_fee_minor;
   if (![total, provider, fee].every(Number.isSafeInteger) || total < 0 || provider < 0 || fee < 0 || total !== provider + fee) {
     return reply({ ok: false, error: "QUOTE_AMOUNTS_INVALID" }, 400);
