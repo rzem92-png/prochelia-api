@@ -1,6 +1,7 @@
 import { handleV7Route } from "./v7-routes.js";
 import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
 import { handleHomeServicesRoute } from "./home-services-routes.js";
+import { handleVtcRoute } from "./vtc-routes.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3710,6 +3711,15 @@ handle = async function(request,env){
     }
     const rate=await productionRateLimit(request,env);
     if(!rate.ok) return rate.response;
+    if (preflightPath === '/api/vtc/overview') {
+      if (preflightMethod !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+      const auth = await getSessionUser(request,env).catch(() => null);
+      if (!auth?.user?.id) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+      const tenantContext = await resolveTenantContext(request,env,auth);
+      if (!tenantContext.ok) return tenantContext.response;
+      const vtcResponse = await handleVtcRoute(request,env,tenantContext.tenant);
+      if (vtcResponse) return vtcResponse;
+    }
     const u=new URL(request.url);
     if(u.pathname==='/api/system/final-audit' && request.method==='GET') return strictProductionAudit(request,env);
     if(u.pathname==='/api/system/production-check' && request.method==='GET') return strictProductionAudit(request,env);

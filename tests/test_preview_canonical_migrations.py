@@ -35,6 +35,7 @@ EXPECTED = [
     "0028_home_services_dispute_lifecycle.sql",
     "0029_home_services_request_visit_state_sync.sql",
     "0030_home_services_visit_idempotency.sql",
+    "0031_vtc_tenant_domain_foundation.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -62,6 +63,10 @@ required = {
     "home_service_assignments", "home_service_visits", "home_service_evidence",
     "home_service_disputes", "home_service_recurring_plans", "home_service_events",
     "home_service_availability_slots", "home_service_visit_idempotency",
+    "vtc_operator_compliance", "vtc_platform_compliance", "vtc_operator_vigilance_checks",
+    "vtc_driver_profiles", "vtc_vehicles", "vtc_driver_documents", "vtc_service_zones",
+    "vtc_quotes", "vtc_bookings", "vtc_booking_idempotency", "vtc_booking_events",
+    "vtc_payment_intents", "vtc_incidents", "vtc_reviews",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
