@@ -53,6 +53,11 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
   let providerToken;
 
   beforeAll(async () => {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS security_rate_limits (
+      id TEXT PRIMARY KEY, bucket TEXT NOT NULL, subject_hash TEXT NOT NULL,
+      window_start TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(bucket,subject_hash,window_start)
+    )`).run();
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
       first_name TEXT, last_name TEXT, phone TEXT,
