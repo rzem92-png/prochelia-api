@@ -20,10 +20,24 @@ async function schemaReady(env) {
   if (!env?.DB?.prepare) return false;
   try {
     const result = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('organizations','organization_memberships')"
+      "SELECT name, sql FROM sqlite_master WHERE type='table' AND name IN ('organizations','organization_memberships')"
     ).all();
-    const found = new Set((result?.results || []).map(row => row.name));
-    return found.has("organizations") && found.has("organization_memberships");
+    const definitions = new Map((result?.results || []).map(row => [row.name, String(row.sql || "")]));
+    const organizations = definitions.get("organizations") || "";
+    const memberships = definitions.get("organization_memberships") || "";
+    // Table names alone are not a schema contract. Preview currently has legacy
+    // tables with the same names but different columns, status literals and roles.
+    const organizationContract = [
+      "slug TEXT NOT NULL", "name TEXT NOT NULL", "creation_key TEXT NOT NULL",
+      "'ACTIVE'", "'SUSPENDED'", "'ARCHIVED'"
+    ];
+    const membershipContract = [
+      "'OWNER'", "'ADMIN'", "'MANAGER'", "'MEMBER'", "'FINANCE'",
+      "'READ_ONLY'", "'CLIENT'", "'INTERVENANT'", "'ENTREPRISE'",
+      "'ACTIVE'", "'SUSPENDED'", "'REVOKED'"
+    ];
+    return organizationContract.every(token => organizations.includes(token)) &&
+      membershipContract.every(token => memberships.includes(token));
   } catch {
     return false;
   }

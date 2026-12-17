@@ -2,8 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleOrganizationRoute, resolveTenantContext } from "../src/tenant-context.js";
 
-function fakeDb(rows = []) {
+function fakeDb(rows = [], { legacySchema = false } = {}) {
   const calls = [];
+  const definitions = legacySchema ? [
+    { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY, legal_name TEXT, display_name TEXT NOT NULL, status TEXT DEFAULT 'active')" },
+    { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, role TEXT CHECK(role IN ('OWNER','MANAGER','FINANCE','SUPPORT','CLIENT','PROVIDER')), status TEXT DEFAULT 'active' CHECK(status IN ('active','suspended','revoked')))" }
+  ] : [
+    { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, creation_key TEXT NOT NULL, status TEXT CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
+    { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, role TEXT CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status TEXT CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
+  ];
   return {
     calls,
     prepare(sql) {
@@ -11,7 +18,7 @@ function fakeDb(rows = []) {
       const call = calls[calls.length - 1];
       return {
         bind(...values) { call.values = values; return this; },
-        async all() { return {results: sql.includes("sqlite_master") ? [{name:"organizations"},{name:"organization_memberships"}] : rows}; },
+        async all() { return {results: sql.includes("sqlite_master") ? definitions : rows}; },
         async first() { return null; }
       };
     },
@@ -99,7 +106,10 @@ test("platform manager creates an organization and OWNER membership atomically f
     prepare(sql) {
       return {
         bind(...values) { this.values = values; this.sql = sql; return this; },
-        async all() { return {results: [{name:"organizations"},{name:"organization_memberships"}]}; },
+        async all() { return {results: [
+          { name: "organizations", sql: "CREATE TABLE organizations (slug TEXT NOT NULL, name TEXT NOT NULL, creation_key TEXT NOT NULL, status CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
+          { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (role CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
+        ]}; },
         async first() {
           if (sql.includes("created_by_user_id") && sql.includes("creation_key")) return null;
           if (sql.includes("name AS display_name")) return {
@@ -130,4 +140,18 @@ test("platform manager creates an organization and OWNER membership atomically f
   assert.equal(body.membership.role,"OWNER");
   assert.equal(batches.length,1);
   assert.equal(batches[0].length,2);
+});
+
+
+test("tenant resolver fails closed when legacy organization tables have incompatible columns, roles or status literals", async () => {
+  const DB = fakeDb([{ id: "org-legacy", role: "OWNER" }], { legacySchema: true });
+  const result = await resolveTenantContext(
+    new Request("https://api.test/api/tenant/context"),
+    { DB },
+    auth
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.response.status, 503);
+  assert.equal((await result.response.json()).error, "ORGANIZATION_SCHEMA_UNAVAILABLE");
+  assert.equal(DB.calls.length, 1, "membership queries must not run against an incompatible schema");
 });
