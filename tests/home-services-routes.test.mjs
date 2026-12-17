@@ -1760,3 +1760,28 @@ test("evidence download rejects an R2 object bound to a different request", asyn
   assert.equal((await response.json()).error, "EVIDENCE_OBJECT_INTEGRITY_MISMATCH");
   assert.equal(bodyAccessed, false);
 });
+
+test("provider cannot download visual evidence after client consent is revoked", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  h.DB.prepare = (sql) => ({
+    bind() { return this; },
+    async first() {
+      if (sql.includes("FROM home_service_evidence e")) return {
+        id: "evidence-1", visit_id: "visit-1", request_id: "request-1",
+        object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
+        provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123"
+      };
+      if (sql.includes("FROM home_service_visit_evidence_consents")) return { action: "REVOKED" };
+      return null;
+    }
+  });
+  let getCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() { getCount++; return null; } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "VISUAL_EVIDENCE_ACCESS_REVOKED");
+  assert.equal(getCount, 0);
+});
