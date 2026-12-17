@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
-          payload='{"sql":"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"}'
+          payload='{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name NOT LIKE char(115,113,108,105,116,101,95,37) ORDER BY name"}'
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-before.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
           test "$status" = "200" || { echo "::error::Isolated D1 preflight query failed (HTTP $status)."; exit 1; }
           jq -e '.success == true and ([.result[]?.results[]?] | length == 0)' "$RUNNER_TEMP/d1-before.json" >/dev/null || {
@@ -100,14 +100,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 migrations apply belybuz-e2e-isolated-eu --remote --config wrangler.belybuz-e2e-isolated.jsonc --yes
+          npx --yes wrangler@4 d1 migrations apply belybuz-e2e-isolated-eu --remote --config wrangler.belybuz-e2e-isolated.jsonc --force
 
       - name: Verify migration history, Home Services schema and foreign keys
         shell: bash
         run: |
           set -euo pipefail
           token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
-          payload='{"batch":[{"sql":"SELECT COUNT(*) AS applied FROM d1_migrations"},{"sql":"SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'home_service_%' ORDER BY name"},{"sql":"PRAGMA foreign_key_check"}]}'
+          payload='{"batch":[{"sql":"SELECT COUNT(*) AS applied FROM d1_migrations"},{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name LIKE char(104,111,109,101,95,115,101,114,118,105,99,101,95,37) ORDER BY name"},{"sql":"PRAGMA foreign_key_check"}]}'
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-after.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
           test "$status" = "200" || { echo "::error::Post-migration verification query failed (HTTP $status)."; exit 1; }
           jq -e '
