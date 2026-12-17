@@ -715,14 +715,31 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
       return reply({ ok: false, error: "REQUEST_NOT_SCHEDULABLE" }, 409);
     }
     const id = crypto.randomUUID();
-    await env.DB.batch([
+    const batchResults = await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO home_service_visits
           (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
-         VALUES (?,?,?,?,?,?)`
-      ).bind(id, tenant.id, requestId, assignmentId, assignment.starts_at, assignment.ends_at),
-      eventStatement(env, { organizationId: tenant.id, requestId, actorUserId: auth.user.id,
-        eventType: "VISIT_SCHEDULED", metadata: { visit_id: id, assignment_id: assignmentId } })
+         SELECT ?,?,?,?,?,?
+          WHERE EXISTS (
+            SELECT 1 FROM home_service_assignments a
+            JOIN home_service_availability_slots s
+              ON s.organization_id=a.organization_id AND s.id=a.availability_slot_id
+            JOIN home_service_requests r
+              ON r.organization_id=a.organization_id AND r.id=a.request_id
+            WHERE a.organization_id=? AND a.id=? AND a.request_id=?
+              AND a.status='ACCEPTED' AND s.status='BOOKED' AND r.status='ACCEPTED'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM home_service_visits WHERE organization_id=? AND assignment_id=?
+          )`
+      ).bind(id, tenant.id, requestId, assignmentId, assignment.starts_at, assignment.ends_at,
+        tenant.id, assignmentId, requestId, tenant.id, assignmentId),
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+         SELECT ?,?,?,?,?,? WHERE changes()=1`
+      ).bind(crypto.randomUUID(), tenant.id, requestId, auth.user.id, "VISIT_SCHEDULED",
+        JSON.stringify({ visit_id: id, assignment_id: assignmentId }))
       ,
       notificationStatement(env, { recipientUserId: assignment.provider_user_id,
         template: "HOME_SERVICE_VISIT_SCHEDULED",
@@ -733,6 +750,13 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
         payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" },
         onlyIfPreviousChange: true })
     ]);
+    if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
+      const existingAfterRace = await env.DB.prepare(
+        "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND assignment_id=? LIMIT 1"
+      ).bind(tenant.id, assignmentId).first();
+      if (existingAfterRace) return reply({ ok: true, visit: existingAfterRace, idempotent_replay: true });
+      return reply({ ok: false, error: "VISIT_SCHEDULE_STATE_CONFLICT" }, 409);
+    }
     const visit = await env.DB.prepare(
       "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id, id).first();

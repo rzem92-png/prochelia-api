@@ -306,6 +306,12 @@ test("manager schedules a visit only from an accepted assignment and its booked 
   assert.match(h.batches[0][0].sql, /INSERT INTO home_service_visits/);
   assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
   assert.equal(h.batches[0][1].values[4], "VISIT_SCHEDULED");
+  assert.match(h.batches[0][0].sql, /a\.status='ACCEPTED'/);
+  assert.match(h.batches[0][0].sql, /s\.status='BOOKED'/);
+  assert.match(h.batches[0][0].sql, /r\.status='ACCEPTED'/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
+  assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
   assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
   assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
 });
@@ -1437,4 +1443,28 @@ test("concurrent assignment response loser cannot emit a success audit event", a
   assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
   assert.equal(h.batches.length, 1);
   assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+});
+
+
+test("visit scheduling race loser creates no audit or notification and returns conflict", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a",
+    firstRows: (call) => {
+      if (call.sql.includes("JOIN home_service_availability_slots")) return {
+        id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", client_user_id: "client-a",
+        status: "ACCEPTED", availability_slot_id: "slot-1", request_status: "ACCEPTED",
+        starts_at: "2027-01-10T09:00:00Z", ends_at: "2027-01-10T11:00:00Z", slot_status: "BOOKED"
+      };
+      return null;
+    },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/visits", { method: "POST", body: { assignment_id: "assignment-1" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "VISIT_SCHEDULE_STATE_CONFLICT");
+  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
+  assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
 });
