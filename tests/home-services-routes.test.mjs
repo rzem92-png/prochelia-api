@@ -974,8 +974,7 @@ test("manager availability lookup refuses requests before acceptance or safety c
   assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
 });
 
-// Visit-status idempotency contract. These tests are intentionally red until
-// the route and the canonical D1 migration implement the journal.
+// Visit-status idempotency contract: route behavior and canonical D1 journal.
 const visitFixture = () => ({
   id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
   status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
@@ -1046,6 +1045,74 @@ test("visit status transition stores idempotency record atomically with audit an
   assert.ok(statements.some((statement) => /UPDATE home_service_visits/.test(statement.sql)));
   assert.ok(statements.some((statement) => /INSERT INTO home_service_events/.test(statement.sql)));
   assert.ok(statements.some((statement) => /INSERT INTO notification_outbox/.test(statement.sql)));
+});
+
+test("visit status transition replays the committed result when the D1 batch response is lost", async () => {
+  const key = "visit-transition-after-commit-0001";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
+  const stored = {
+    request_hash: requestHash,
+    response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+  };
+  let committed = false;
+  const h = harness({
+    role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visitFixture()
+      : call.sql.includes("FROM home_service_visit_idempotency") ? (committed ? stored : null)
+      : null,
+    batchImpl: async () => {
+      // Model the transport failing after D1 has committed the atomic batch.
+      committed = true;
+      throw new Error("simulated response timeout after commit");
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key },
+      body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).idempotent_replay, true);
+  assert.equal(h.batches.length, 1);
+  assert.equal(h.calls.filter((call) => call.sql.includes("FROM home_service_visit_idempotency")).length, 2);
+});
+
+test("visit status transition remains retryable when the D1 batch fails before commit", async () => {
+  const key = "visit-transition-before-commit-0001";
+  let attempts = 0;
+  const h = harness({
+    role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("FROM home_service_visits v")) return visitFixture();
+      if (call.sql.includes("FROM home_service_visit_idempotency")) return null;
+      if (call.sql.includes("SELECT id,status,started_at,completed_at")) {
+        return { id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00" };
+      }
+      return null;
+    },
+    batchImpl: async (statements) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("simulated failure before commit");
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  });
+  const makeRequest = () => handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key },
+      body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  const failed = await makeRequest();
+  assert.equal(failed.status, 503);
+  assert.equal((await failed.json()).retryable, true);
+  const retried = await makeRequest();
+  assert.equal(retried.status, 200);
+  assert.equal((await retried.json()).idempotent_replay, false);
+  assert.equal(attempts, 2);
+  assert.equal(h.batches.length, 2);
 });
 
 test("same idempotency key and same visit transition replay the stored result without writes", async () => {
