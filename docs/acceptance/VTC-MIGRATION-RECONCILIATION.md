@@ -8,7 +8,7 @@ Status: implementation gate / documentation only. This document does not authori
 - API VTC overview PR #1019 head: `18076e2331160121dfeb07a6ca90c2eea2c0fdbf`, based on #997.
 - Isolated EU D1: `belybuz-e2e-isolated-eu`, UUID `2367e26d-10b6-4766-8bce-2eb498327f93`.
 - Read-only inspection found zero `vtc_*` tables.
-- The recorded applied migration history for this database includes `0024_home_services_tenant_workflow.sql`, followed by HOME_SERVICES migrations 0025–0030.
+- Direct read-only query of `d1_migrations` returned exactly 31 applied rows, IDs 1–31, a contiguous ordered sequence from `0000_auth_foundation.sql` through `0030_home_services_visit_idempotency.sql`. In particular, IDs 25–31 are `0024_home_services_tenant_workflow.sql`, `0025_home_services_availability_slots.sql`, `0026_home_services_visit_lifecycle.sql`, `0027_home_services_evidence_consent.sql`, `0028_home_services_dispute_lifecycle.sql`, `0029_home_services_request_visit_state_sync.sql`, and `0030_home_services_visit_idempotency.sql`. The latest applied identity is therefore 0030, not 0024.
 - The VTC foundation currently exists as `migrations-preview-canonical/0024_vtc_tenant_domain_foundation.sql`. Its companion canonical-chain test expects an empty database and a chain ending at 0024.
 
 ## P0 finding: migration identity collision
@@ -24,7 +24,7 @@ Do not run the empty-database bootstrap workflow (#1011) against this populated 
 3. Establish whether `migrations-preview-canonical` is exclusively a fresh-database bootstrap chain or is also consumed by incremental D1 deployment. Do not conflate it with the populated E2E migration directory.
 4. Design one additive VTC migration identity that is strictly after the last applied migration in the target database, while preserving the fresh-install canonical sequence. The final number must be selected only after the full chain and all target histories have been inspected; `0031` is only a candidate, not an approved value.
 5. Update all migration references, workflow path filters, migration-order assertions, documentation and rollback/restore manifests atomically in one dependent PR.
-6. Test from both states: (a) a fresh empty SQLite database using the complete canonical chain; (b) a restored copy of the populated E2E D1 with migrations 0000–0030 already applied. Assert no duplicate migration identity, no foreign-key violations, all required VTC tables, and no loss or mutation of pre-existing HOME_SERVICES rows.
+6. Test from both states: (a) a fresh empty SQLite database using the complete canonical chain; (b) a restored copy of the populated E2E D1 with the exact 0000–0030 sequence above already applied. Assert no duplicate migration identity, no foreign-key violations, all required VTC tables, and no loss or mutation of pre-existing HOME_SERVICES rows.
 7. Test a failed migration on a disposable restored copy and prove the database returns to its pre-migration schema and data fingerprint. Preserve the before/after migration ledger and schema fingerprints.
 8. Only after independent review and explicit owner approval may a manually gated workflow target the isolated EU D1. Verify account, database UUID, environment, migration SHA and rollback target immediately before execution.
 
