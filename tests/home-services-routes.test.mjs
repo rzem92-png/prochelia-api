@@ -1001,6 +1001,26 @@ test("visit status transition requires an idempotency key before touching visit 
   assert.equal(h.batches.length, 0);
 });
 
+test("visit status transition rejects mismatched, oversized and malformed idempotency keys", async () => {
+  const cases = [
+    { headers: { "idempotency-key": "header-key-0001" }, body: { status: "PROVIDER_ON_SITE", idempotency_key: "body-key-0001" }, error: "IDEMPOTENCY_KEY_MISMATCH" },
+    { headers: { "idempotency-key": "x".repeat(201) }, body: { status: "PROVIDER_ON_SITE" }, error: "IDEMPOTENCY_KEY_INVALID" },
+    { headers: { "idempotency-key": "bad key 0001" }, body: { status: "PROVIDER_ON_SITE" }, error: "IDEMPOTENCY_KEY_INVALID" }
+  ];
+  for (const item of cases) {
+    const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+    const response = await handleHomeServicesRoute(
+      request("/api/home-services/visits/visit-1/status", {
+        method: "POST", headers: item.headers, body: item.body
+      }),
+      h.env, h.resolveSession, h.resolveTenant
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, item.error);
+    assert.equal(h.batches.length, 0);
+  }
+});
+
 test("visit status transition stores idempotency record atomically with audit and notification", async () => {
   const h = harness({
     role: "INTERVENANT", userId: "provider-a",
