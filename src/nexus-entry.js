@@ -1,4 +1,5 @@
 import { routeAgentRequest } from "agents";
+import { isNexusSupraEnabled } from "./nexus-feature-flag.js";
 import api, { authorizeNexusSupra, resolveNexusSupraTenant } from "./index.js";
 export { NexusSupraAgent } from "./belybuz/nexus-supra-agent.js";
 
@@ -23,7 +24,7 @@ export default {
     if (url.pathname.startsWith("/agents/nexus-supra/")) {
       // Preview deployment remains dark by default. A deliberate config change
       // and reviewed deployment are required before the executive surface opens.
-      if (env.NEXUS_SUPRA_ENABLED !== "true") {
+      if (!isNexusSupraEnabled(env)) {
         return json({ ok: false, error: "NEXUS_SUPRA_DISABLED", enabled: false }, 503);
       }
       const tenant = await resolveNexusSupraTenant(request, env);

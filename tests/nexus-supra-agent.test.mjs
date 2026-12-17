@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { isNexusSupraEnabled } from "../src/nexus-feature-flag.js";
 import { containsSensitiveInput } from "../src/belybuz/nexus-supra-input-guard.js";
 import { assessPreviewBackupBucket, collectNexusEvidence } from "../src/belybuz/nexus-supra-evidence.js";
 import { readRequestTextLimited } from "../src/belybuz/nexus-supra-body.js";
@@ -551,9 +552,23 @@ test("NEXUS dedicated Preview worker stays dark until an explicit reviewed featu
   assert.match(testConfig, /"NEXUS_SUPRA_ENABLED":\s*"true"/);
   assert.match(testConfig, /"name":\s*"belybuz-nexus-supra-test-only"/);
   const routeStart = entry.indexOf('if (url.pathname.startsWith("/agents/nexus-supra/"))');
-  const flagGuard = entry.indexOf('if (env.NEXUS_SUPRA_ENABLED !== "true")', routeStart);
+  const flagGuard = entry.indexOf("if (!isNexusSupraEnabled(env))", routeStart);
   const authResolution = entry.indexOf("const tenant = await resolveNexusSupraTenant(request, env);", routeStart);
   assert.ok(routeStart >= 0);
   assert.ok(flagGuard > routeStart && flagGuard < authResolution);
   assert.match(entry, /NEXUS_SUPRA_DISABLED/);
+});
+
+
+test("NEXUS feature flag fails closed for absent, false, malformed and non-string values", () => {
+  for (const env of [
+    {},
+    { NEXUS_SUPRA_ENABLED: "false" },
+    { NEXUS_SUPRA_ENABLED: false },
+    { NEXUS_SUPRA_ENABLED: "TRUE" },
+    { NEXUS_SUPRA_ENABLED: 1 }
+  ]) {
+    assert.equal(isNexusSupraEnabled(env), false);
+  }
+  assert.equal(isNexusSupraEnabled({ NEXUS_SUPRA_ENABLED: "true" }), true);
 });
