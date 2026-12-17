@@ -169,7 +169,7 @@ jobs:
           echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
           echo "::add-mask::$E2E_TEST_PASSWORD"
 
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
           lookup="$(jq -n --arg pattern 'belybuz-e2e-owner-%@example.invalid' '{sql:"SELECT id,email FROM users WHERE email LIKE ? AND role = ? AND status = ? ORDER BY rowid DESC LIMIT 1",params:[$pattern,"gerante","active"]}')"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$lookup")"
           test "$status" = "200"
@@ -185,7 +185,7 @@ jobs:
           const key = await webcrypto.subtle.importKey("raw", new TextEncoder().encode(password), {name:"PBKDF2"}, false, ["deriveBits"]);
           const bits = new Uint8Array(await webcrypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},key,256));
           const b64u = (value) => Buffer.from(value).toString("base64url");
-          process.stdout.write(`pbkdf2$100000${b64u(salt)}${b64u(bits)}`);
+          process.stdout.write("pbkdf2$100000$" + b64u(salt) + "$" + b64u(bits));
           NODE
           )"
             echo "::add-mask::$password_hash"
