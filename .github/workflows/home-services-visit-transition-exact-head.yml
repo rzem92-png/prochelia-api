@@ -20,6 +20,8 @@ on:
       - "src/home-services-routes.js"
       - "tests/home-services-routes.test.mjs"
       - "tests/home-services.runtime.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - "migrations-preview-canonical/**"
       - "vitest.home-services.config.mjs"
       - "scripts/generate-preview-wrangler-config.mjs"
       - "wrangler.jsonc"
