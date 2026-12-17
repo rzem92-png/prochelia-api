@@ -517,8 +517,8 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       "SELECT COUNT(*) AS count FROM notification_outbox WHERE template='HOME_SERVICE_VISIT_STATUS_UPDATED' AND payload_json LIKE ?"
     ).bind(`%${visitId}%`).first();
     expect(Number(notifications.count)).toBe(1);
+  });
 
-  
   it("allows only one winner when provider arrival races manager cancellation", async () => {
     const assignment = await env.DB.prepare(
       `SELECT r.id AS request_id,a.id AS assignment_id
@@ -582,6 +582,5 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       "SELECT COUNT(*) AS count FROM notification_outbox WHERE template='HOME_SERVICE_VISIT_STATUS_UPDATED' AND payload_json LIKE ?"
     ).bind(`%${visitId}%`).first();
     expect(Number(notifications.count)).toBe(1);
-  });
   });
 });
