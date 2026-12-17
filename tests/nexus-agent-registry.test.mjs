@@ -4,7 +4,7 @@ import { buildNexusDelegationPlan, NEXUS_AGENT_CATALOG } from "../src/belybuz/ne
 
 test("catalog defines the specialist team with no execution authority", () => {
   assert.equal(NEXUS_AGENT_CATALOG.length, 22);
-  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 10);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 22);
   assert.ok(NEXUS_AGENT_CATALOG.every((agent) => agent.tools.length === 0 && agent.may_execute === false));
   assert.ok(Object.isFrozen(NEXUS_AGENT_CATALOG));
 });
