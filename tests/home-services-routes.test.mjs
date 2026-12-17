@@ -1434,3 +1434,57 @@ test("concurrent assignment response loser cannot emit a success audit event", a
   assert.equal(h.batches.length, 1);
   assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
 });
+
+
+test("concurrent quote issue loser cannot advance the request or emit a success audit event", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT id,request_id,status FROM home_service_quotes")) {
+        return { id: "quote-1", request_id: "request-1", status: "DRAFT" };
+      }
+      if (call.sql.includes("SELECT id,status,safety_review_status FROM home_service_requests")) {
+        return { id: "request-1", status: "QUALIFYING", safety_review_status: "CLEARED" };
+      }
+      return null;
+    },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/quotes/quote-1/issue", { method: "POST" }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "QUOTE_ISSUE_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+});
+
+test("concurrent quote acceptance loser cannot advance the request or emit a success audit event", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT q.id,q.request_id,q.status")
+      ? {
+          id: "quote-1",
+          request_id: "request-1",
+          status: "ISSUED",
+          client_user_id: "client-a",
+          request_status: "QUOTED",
+          safety_review_status: "CLEARED"
+        }
+      : null,
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/quotes/quote-1/accept", { method: "POST", body: {} }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "QUOTE_ACCEPT_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+});
