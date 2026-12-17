@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
 
+// Canonical Preview migration integrity is also asserted by the exact-head workflow.
 const worker = exports.default;
 const ORIGIN = "https://83a36d32.prochelia.pages.dev";
 
