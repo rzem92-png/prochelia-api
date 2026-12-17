@@ -17,6 +17,11 @@ on:
     paths:
       - "src/home-services-routes.js"
       - "tests/home-services-routes.test.mjs"
+      - "tests/home-services.runtime.test.mjs"
+      - "vitest.home-services.config.mjs"
+      - "scripts/generate-preview-wrangler-config.mjs"
+      - "wrangler.jsonc"
+      - "package.json"
       - ".github/workflows/home-services-visit-transition-exact-head.yml"
 
 permissions:
