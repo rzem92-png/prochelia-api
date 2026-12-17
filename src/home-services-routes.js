@@ -775,6 +775,14 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     }
   }
   if (!visit) return reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404);
+  // Close the race where another identical request commits after our first
+  // journal lookup but before we read the visit's new state.
+  try {
+    const replay = await readIdempotencyResult();
+    if (replay) return replay;
+  } catch {
+    return reply({ ok: false, error: "IDEMPOTENCY_LOOKUP_FAILED", retryable: true }, 503);
+  }
   const manager = MANAGER_ROLES.has(tenant.role);
   if (manager) {
     if (!["CANCELLED", "NO_SHOW"].includes(body.status)) return reply({ ok: false, error: "MANAGER_VISIT_TRANSITION_DENIED" }, 403);
