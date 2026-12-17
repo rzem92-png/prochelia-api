@@ -1515,5 +1515,5 @@ test("assignment response loser cannot report success even if the competing resp
   assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
   assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,status,responded_at,responded_by_user_id")), false);
   assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
-  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1$/);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1$/);
 });
