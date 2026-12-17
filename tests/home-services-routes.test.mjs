@@ -1868,3 +1868,18 @@ test("visit evidence listing returns controlled 503 when evidence query fails", 
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "EVIDENCE_LIST_FAILED");
 });
+
+test("visit evidence listing does not query evidence across organization boundaries", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a", organizationId: "org-b",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? null : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "VISIT_NOT_FOUND");
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].sql, /WHERE v\.organization_id=\? AND v\.id=\?/);
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_evidence")), false);
+});
