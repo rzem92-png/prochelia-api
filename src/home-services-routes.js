@@ -62,10 +62,23 @@ function eventStatement(env, { organizationId, requestId, actorUserId, eventType
   ).bind(crypto.randomUUID(), organizationId, requestId, actorUserId, eventType, JSON.stringify(metadata));
 }
 
+async function withTransientD1BusyRetry(operation) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      const transientLock = /busy|locked/i.test(String(error?.message || error));
+      if (!transientLock || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
+    }
+  }
+  throw new Error("D1_RETRY_EXHAUSTED");
+}
+
 async function tenantAuth(request, env, resolveSession, resolveTenant, roles) {
-  const auth = await resolveSession(request, env);
+  const auth = await withTransientD1BusyRetry(() => resolveSession(request, env));
   if (!auth?.user?.id) return { ok: false, response: reply({ ok: false, error: "UNAUTHENTICATED" }, 401) };
-  const resolved = await resolveTenant(request, env, auth);
+  const resolved = await withTransientD1BusyRetry(() => resolveTenant(request, env, auth));
   if (!resolved?.ok) return { ok: false, response: resolved?.response || reply({ ok: false, error: "TENANT_ACCESS_DENIED" }, 403) };
   if (!roles.has(resolved.tenant.role)) return { ok: false, response: reply({ ok: false, error: "FORBIDDEN" }, 403) };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { ok: false, response: reply({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503) };
