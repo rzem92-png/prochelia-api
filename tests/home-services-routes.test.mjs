@@ -1036,7 +1036,8 @@ test("same idempotency key and same visit transition replay the stored result wi
     response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
   };
   const h = harness({ role: "INTERVENANT", userId: "provider-a",
-    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? stored : null });
+    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? stored
+      : call.sql.includes("FROM home_service_visits v") ? visitFixture() : null });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
       method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
@@ -1077,7 +1078,7 @@ test("visit transition idempotency lookup is isolated by organization and actor"
     firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? {
       request_hash: requestHash,
       response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
-    } : null });
+    } : call.sql.includes("FROM home_service_visits v") ? visitFixture() : null });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
       method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
