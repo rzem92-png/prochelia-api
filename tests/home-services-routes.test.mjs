@@ -1591,3 +1591,21 @@ test("unrelated provider cannot list another participant's disputes", async () =
   assert.equal(response.status, 404);
   assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_disputes")), false);
 });
+
+test("same request identifier in another organization cannot expose disputes", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    organizationId: "org-b",
+    firstRows: (call) => call.sql.includes("SELECT r.id,r.status") ? null : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  const access = h.calls.find((call) => call.sql.includes("SELECT r.id,r.status"));
+  assert.ok(access);
+  assert.equal(access.values[1], "org-b");
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_disputes")), false);
+});
