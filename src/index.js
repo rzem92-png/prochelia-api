@@ -191,9 +191,19 @@ async function getPrestations(env) {
 }
 
 async function health(env) {
-  if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
+  if (!env.DB) {
+    console.log('BELYBUZ_E2E_HEALTH_PROBE', { hasDb: false });
+    return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
+  }
   const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  const database = result?.ok === 1;
+  console.log('BELYBUZ_E2E_HEALTH_PROBE', {
+    hasDb: true,
+    resultValue: result?.ok ?? null,
+    resultType: typeof result?.ok,
+    database
+  });
+  return json({ ok: true, database, service: 'PROCHÉLIA API', version: VERSION });
 }
 
 async function coreAccountsSchema(env) {
