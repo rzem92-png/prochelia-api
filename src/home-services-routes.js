@@ -708,9 +708,15 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     return reply({ ok: false, error: "VISIT_STATUS_INVALID" }, 400);
   }
 
-  const idempotencyKey = clean(request.headers.get("idempotency-key") || body.idempotency_key, 200);
-  if (idempotencyKey.length < 8) {
-    return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  const headerIdempotencyKey = request.headers.get("idempotency-key");
+  const bodyIdempotencyKey = body.idempotency_key;
+  if (headerIdempotencyKey !== null && bodyIdempotencyKey !== undefined &&
+      (typeof bodyIdempotencyKey !== "string" || headerIdempotencyKey !== bodyIdempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_MISMATCH" }, 400);
+  }
+  const idempotencyKey = headerIdempotencyKey ?? bodyIdempotencyKey;
+  if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_INVALID" }, 400);
   }
 
   let requestHash;
