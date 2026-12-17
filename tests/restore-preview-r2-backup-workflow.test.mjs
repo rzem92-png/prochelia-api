@@ -108,3 +108,19 @@ test("Restore target Wrangler binding is derived from the verified dispatch inpu
   assert.ok(!block.includes('database_name: "belybuz-restore-validation-20261213"'));
   assert.ok(!block.includes('database_id: "66aa9d49-355f-40a2-a667-da3e9e1a64d6"'));
 });
+
+
+test("Encrypted backup checksum and local SQLite checks precede every remote D1 command", () => {
+  const decrypt = workflow.indexOf("Decrypt, verify checksum and test local SQLite restoration");
+  const remoteRead = workflow.indexOf("wrangler@4 d1 execute", workflow.indexOf("Verify exact isolated D1 restore target"));
+  const emptyPreflight = workflow.indexOf("Confirm isolated restore database is empty before any remote write");
+  const remoteWrite = workflow.indexOf("wrangler@4 d1 execute", workflow.indexOf("Restore only into the isolated D1 database"));
+  assert.ok(decrypt >= 0 && remoteRead > decrypt);
+  assert.ok(emptyPreflight > decrypt);
+  assert.ok(remoteWrite > emptyPreflight);
+  const localChecks = workflow.slice(decrypt, remoteRead);
+  assert.ok(localChecks.includes("sha256sum"));
+  assert.ok(localChecks.includes("PRAGMA integrity_check"));
+  assert.ok(localChecks.includes("PRAGMA foreign_key_check"));
+  assert.ok(!localChecks.includes("--remote"));
+});
