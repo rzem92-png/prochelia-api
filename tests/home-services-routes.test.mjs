@@ -1851,3 +1851,20 @@ test("provider evidence download fails closed when consent lookup throws", async
   assert.equal((await response.json()).error, "EVIDENCE_DOWNLOAD_FAILED");
   assert.equal(getCount, 0);
 });
+
+test("visit evidence listing returns controlled 503 when evidence query fails", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "CLIENT", userId: "client-a" });
+  h.DB.prepare = () => ({
+    bind() { return this; },
+    async first() { return visit; },
+    async all() { throw new Error("D1 unavailable"); }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "EVIDENCE_LIST_FAILED");
+});
