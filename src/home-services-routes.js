@@ -1,4 +1,5 @@
 import { buildHomeServicesAgentBriefing } from "./home-services-agent.js";
+import { getHomeServicesCatalog } from "./belybuz/home-services-catalog.js";
 const MANAGER_ROLES = new Set(["OWNER", "ADMIN", "MANAGER"]);
 const CLIENT_ROLES = new Set(["CLIENT", "MEMBER", "OWNER", "ADMIN", "MANAGER", "ENTREPRISE"]);
 
@@ -1366,6 +1367,12 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   if (!url.pathname.startsWith("/api/home-services/")) return null;
   const path = url.pathname.replace(/\/+$/, "");
   const method = request.method;
+
+  if (path === "/api/home-services/catalog") {
+    if (method !== "GET") return reply({ ok: false, error: "METHOD_NOT_ALLOWED", allow: ["GET"] }, 405);
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
+    return context.ok ? reply({ ok: true, ...getHomeServicesCatalog() }) : context.response;
+  }
 
   if (path === "/api/home-services/agent/briefing" && method === "GET") {
     const context = await tenantAuth(request,env,resolveSession,resolveTenant,MANAGER_ROLES);
