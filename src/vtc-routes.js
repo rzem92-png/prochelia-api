@@ -11,19 +11,22 @@ function reply(body, status = 200) {
   });
 }
 
+const VTC_OVERVIEW_SCHEMA = {
+  vtc_operator_compliance: ["organization_id", "revtc_status", "revtc_valid_until", "professional_liability_expires_at"],
+  vtc_operator_vigilance_checks: ["organization_id", "outcome"],
+  vtc_driver_profiles: ["organization_id", "onboarding_status"],
+  vtc_vehicles: ["organization_id", "status"],
+  vtc_bookings: ["organization_id", "booking_status"]
+};
+
 async function vtcSchemaReady(DB) {
   try {
-    const result = await DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('vtc_operator_compliance','vtc_operator_vigilance_checks','vtc_driver_profiles','vtc_vehicles','vtc_bookings')"
-    ).all();
-    const names = new Set((result?.results || []).map((row) => row.name));
-    return [
-      "vtc_operator_compliance",
-      "vtc_operator_vigilance_checks",
-      "vtc_driver_profiles",
-      "vtc_vehicles",
-      "vtc_bookings"
-    ].every((name) => names.has(name));
+    const checks = await Promise.all(Object.entries(VTC_OVERVIEW_SCHEMA).map(async ([table, required]) => {
+      const result = await DB.prepare(`PRAGMA table_info(${table})`).all();
+      const columns = new Set((result?.results || []).map((row) => row.name));
+      return required.every((column) => columns.has(column));
+    }));
+    return checks.every(Boolean);
   } catch {
     return false;
   }
