@@ -973,3 +973,50 @@ test("manager availability lookup refuses requests before acceptance or safety c
   assert.equal(h.calls.some((call) => call.sql.includes("FROM ranked_checks")), false);
   assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
 });
+
+// Visit-status idempotency contract: require a caller key before any mutation.
+test("visit status transition requires an idempotency key before touching visit state", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "IDEMPOTENCY_KEY_REQUIRED");
+  assert.equal(h.batches.length, 0);
+});
+
+// A successful transition must persist its idempotency record in the same D1 batch
+// as the state change, audit event and notification outbox entry.
+test("visit status transition stores idempotency record atomically with side effects", async () => {
+  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+    status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
+    request_status: "SCHEDULED" };
+  const h = harness({
+    role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("FROM home_service_visits v")) return visit;
+      if (call.sql.includes("SELECT id,status,started_at,completed_at")) {
+        return { id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00" };
+      }
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST",
+      headers: { "idempotency-key": "visit-transition-0001" },
+      body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const statements = h.batches[0] || [];
+  assert.ok(statements.some((statement) => /home_service_visit_idempotency/.test(statement.sql)),
+    "idempotency record must be part of the same D1 batch");
+  assert.ok(statements.some((statement) => /UPDATE home_service_visits/.test(statement.sql)));
+  assert.ok(statements.some((statement) => /INSERT INTO home_service_events/.test(statement.sql)));
+  assert.ok(statements.some((statement) => /INSERT INTO notification_outbox/.test(statement.sql)));
+});
