@@ -94,12 +94,21 @@ async function createRequest(request, env, auth, tenant) {
   }
   const serviceCode = clean(body.service_code, 80).toUpperCase();
   const urgency = clean(body.urgency || "NORMAL", 16).toUpperCase();
-  const idempotencyKey = clean(request.headers.get("idempotency-key") || body.idempotency_key, 200);
+  const headerIdempotencyKey = request.headers.get("idempotency-key");
+  const bodyIdempotencyKey = body.idempotency_key;
+  if (headerIdempotencyKey !== null && bodyIdempotencyKey !== undefined &&
+      (typeof bodyIdempotencyKey !== "string" || headerIdempotencyKey !== bodyIdempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_MISMATCH" }, 400);
+  }
+  const idempotencyKey = headerIdempotencyKey ?? bodyIdempotencyKey;
   const start = body.requested_start_at == null ? null : body.requested_start_at;
   const end = body.requested_end_at == null ? null : body.requested_end_at;
   if (!/^[A-Z0-9][A-Z0-9_-]{1,79}$/.test(serviceCode)) return reply({ ok: false, error: "SERVICE_CODE_INVALID" }, 400);
   if (!["LOW", "NORMAL", "HIGH", "EMERGENCY"].includes(urgency)) return reply({ ok: false, error: "URGENCY_INVALID" }, 400);
-  if (!idempotencyKey || idempotencyKey.length < 8) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === "") return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_INVALID" }, 400);
+  }
   if (start !== null && !isIsoDate(start)) return reply({ ok: false, error: "REQUESTED_START_INVALID" }, 400);
   if (end !== null && !isIsoDate(end)) return reply({ ok: false, error: "REQUESTED_END_INVALID" }, 400);
   if (start && end && Date.parse(end) <= Date.parse(start)) return reply({ ok: false, error: "REQUESTED_WINDOW_INVALID" }, 400);
