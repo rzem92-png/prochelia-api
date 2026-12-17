@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
-function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [], batchResults = null } = {}) {
+function harness({ role = "CLIENT", userId = "client-a", organizationId = "org-a", firstRows = {}, allRows = [], batchResults = null, batchImpl = null } = {}) {
   const calls = [];
   const batches = [];
   const DB = {
@@ -24,13 +24,13 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
         async run() { return { meta: { changes: 1 } }; }
       };
     },
-    async batch(statements) { batches.push(statements); return batchResults || statements.map(() => ({ meta: { changes: 1 } })); }
+    async batch(statements) { batches.push(statements); return batchImpl ? batchImpl(statements) : batchResults || statements.map(() => ({ meta: { changes: 1 } })); }
   };
   const env = { DB };
   const resolveSession = async () => ({ user: { id: userId, role: "client" } });
   const resolveTenant = async () => ({
     ok: true,
-    tenant: { id: "org-a", slug: "org-a", name: "Org A", country_code: "FR", role }
+    tenant: { id: organizationId, slug: organizationId, name: organizationId, country_code: "FR", role }
   });
   return { env, DB, calls, batches, resolveSession, resolveTenant };
 }
@@ -974,13 +974,22 @@ test("manager availability lookup refuses requests before acceptance or safety c
   assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_availability_slots")), false);
 });
 
-// Visit-status idempotency contract: require a caller key before any mutation.
+// Visit-status idempotency contract. These tests are intentionally red until
+// the route and the canonical D1 migration implement the journal.
+const visitFixture = () => ({
+  id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
+  status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
+  request_status: "SCHEDULED"
+});
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 test("visit status transition requires an idempotency key before touching visit state", async () => {
-  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
-    status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
-    request_status: "SCHEDULED" };
   const h = harness({ role: "INTERVENANT", userId: "provider-a",
-    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visit : null });
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visitFixture() : null });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
       method: "POST", body: { status: "PROVIDER_ON_SITE" }
@@ -992,15 +1001,11 @@ test("visit status transition requires an idempotency key before touching visit 
   assert.equal(h.batches.length, 0);
 });
 
-// The key record must commit atomically with the state change and its side effects.
-test("visit status transition stores idempotency record atomically with side effects", async () => {
-  const visit = { id: "visit-1", request_id: "request-1", assignment_id: "assignment-1",
-    status: "SCHEDULED", provider_user_id: "provider-a", client_user_id: "client-a",
-    request_status: "SCHEDULED" };
+test("visit status transition stores idempotency record atomically with audit and notification", async () => {
   const h = harness({
     role: "INTERVENANT", userId: "provider-a",
     firstRows: (call) => {
-      if (call.sql.includes("FROM home_service_visits v")) return visit;
+      if (call.sql.includes("FROM home_service_visits v")) return visitFixture();
       if (call.sql.includes("SELECT id,status,started_at,completed_at")) {
         return { id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00" };
       }
@@ -1009,17 +1014,161 @@ test("visit status transition stores idempotency record atomically with side eff
   });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
-      method: "POST",
-      headers: { "idempotency-key": "visit-transition-0001" },
+      method: "POST", headers: { "idempotency-key": "visit-transition-0001" },
       body: { status: "PROVIDER_ON_SITE" }
     }),
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 200);
   const statements = h.batches[0] || [];
-  assert.ok(statements.some((statement) => /home_service_visit_idempotency/.test(statement.sql)),
-    "idempotency record must be part of the same D1 batch");
+  assert.equal(statements.length, 4);
+  assert.ok(statements.some((statement) => /INSERT INTO home_service_visit_idempotency/.test(statement.sql)));
   assert.ok(statements.some((statement) => /UPDATE home_service_visits/.test(statement.sql)));
   assert.ok(statements.some((statement) => /INSERT INTO home_service_events/.test(statement.sql)));
   assert.ok(statements.some((statement) => /INSERT INTO notification_outbox/.test(statement.sql)));
+});
+
+test("same idempotency key and same visit transition replay the stored result without writes", async () => {
+  const key = "visit-transition-replay-0001";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
+  const stored = {
+    request_hash: requestHash,
+    response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+  };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? stored : null });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).idempotent_replay, true);
+  assert.equal(h.batches.length, 0);
+  const lookup = h.calls.find((call) => call.sql.includes("FROM home_service_visit_idempotency"));
+  assert.deepEqual(lookup.values, ["org-a", "provider-a", "VISIT_STATUS", "visit-1", key]);
+});
+
+test("same idempotency key with a different transition payload returns 409", async () => {
+  const key = "visit-transition-replay-0002";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
+  const stored = {
+    request_hash: requestHash,
+    response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+  };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? stored : null });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "IN_PROGRESS" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "IDEMPOTENCY_KEY_REUSED");
+  assert.equal(h.batches.length, 0);
+});
+
+test("visit transition idempotency lookup is isolated by organization and actor", async () => {
+  const key = "visit-transition-tenant-0001";
+  const h = harness({ role: "INTERVENANT", userId: "provider-a", organizationId: "org-b",
+    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? {
+      request_hash: await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" })),
+      response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+    } : null });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  const lookup = h.calls.find((call) => call.sql.includes("FROM home_service_visit_idempotency"));
+  assert.deepEqual(lookup.values, ["org-b", "provider-a", "VISIT_STATUS", "visit-1", key]);
+});
+
+test("a timeout after D1 commit is recovered by replaying the stored result", async () => {
+  const key = "visit-transition-timeout-after-0001";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
+  let committed = false;
+  let firstBatch = true;
+  const stored = {
+    request_hash: requestHash,
+    response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+  };
+  const h = harness({
+    role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("FROM home_service_visit_idempotency")) return committed ? stored : null;
+      if (call.sql.includes("FROM home_service_visits v")) return visitFixture();
+      return null;
+    },
+    batchImpl: async () => {
+      if (firstBatch) {
+        firstBatch = false;
+        committed = true;
+        throw new Error("simulated response timeout after commit");
+      }
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  });
+  const first = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.notEqual(first.status, 200);
+  const retry = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).idempotent_replay, true);
+  assert.equal(h.batches.length, 1);
+});
+
+test("a timeout before D1 commit leaves no journal and the retry performs one transition", async () => {
+  const key = "visit-transition-timeout-before-0001";
+  let committed = false;
+  let calls = 0;
+  const h = harness({
+    role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("FROM home_service_visit_idempotency")) return committed ? {
+        request_hash: "unused",
+        response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+      } : null;
+      if (call.sql.includes("FROM home_service_visits v")) return visitFixture();
+      if (call.sql.includes("SELECT id,status,started_at,completed_at")) return {
+        id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00"
+      };
+      return null;
+    },
+    batchImpl: async () => {
+      calls++;
+      if (calls === 1) throw new Error("simulated timeout before commit");
+      committed = true;
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  });
+  const first = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.notEqual(first.status, 200);
+  const retry = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(retry.status, 200);
+  assert.equal(calls, 2);
+  assert.equal(h.batches.length, 2);
 });
