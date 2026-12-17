@@ -1181,7 +1181,7 @@ async function uploadVisitEvidence(request, env, auth, tenant, visitId) {
       JSON.stringify({ visit_id: visitId, evidence_id: id, evidence_type: evidenceType, content_type: contentType, byte_size: payload.bytes.byteLength }),
       tenant.id,id);
     const results = await env.DB.batch([insert,audit]);
-    if (Number(results?.[0]?.meta?.changes ?? 1) !== 1) {
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
       await bucket.delete(key);
       return reply({ ok: false, error: "VISUAL_EVIDENCE_CONSENT_REVOKED" }, 409);
     }
@@ -1335,7 +1335,7 @@ async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
         onlyIfPreviousChange: true
       })
     ]);
-    if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED"},409);
+    if(Number(results?.[0]?.meta?.changes ?? 0)!==1) return reply({ok:false,error:"ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED"},409);
     const dispute=await env.DB.prepare(
       "SELECT id,category,status,created_at,updated_at FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id,id).first();
@@ -1397,7 +1397,7 @@ async function updateHomeServiceDispute(request,env,auth,tenant,disputeId) {
         onlyIfPreviousChange: true
       })
     ]);
-    if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"DISPUTE_STATE_CONFLICT"},409);
+    if(Number(results?.[0]?.meta?.changes ?? 0)!==1) return reply({ok:false,error:"DISPUTE_STATE_CONFLICT"},409);
     const updated=await env.DB.prepare(
       "SELECT id,category,status,created_at,updated_at FROM home_service_disputes WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id,disputeId).first();
