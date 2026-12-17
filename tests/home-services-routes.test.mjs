@@ -1415,3 +1415,22 @@ test("concurrent qualification loser emits no audit event and returns a conflict
   assert.equal(h.batches.length, 1);
   assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
 });
+
+ 
+test("concurrent assignment response loser cannot emit a success audit event", async () => {
+  const assignment = { id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", status: "PROPOSED" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT id,request_id,provider_user_id,status") ? assignment : null,
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/respond", {
+      method: "POST", body: { decision: "ACCEPTED" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /WHERE changes\\(\\)=1/);
+});
