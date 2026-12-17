@@ -2,15 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleOrganizationRoute, resolveTenantContext } from "../src/tenant-context.js";
 
-function fakeDb(rows = [], { legacySchema = false } = {}) {
+function fakeDb(rows = [], { legacySchema = false, missingCountryCode = false } = {}) {
   const calls = [];
   const definitions = legacySchema ? [
     { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY, legal_name TEXT, display_name TEXT NOT NULL, status TEXT DEFAULT 'active')" },
     { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, role TEXT CHECK(role IN ('OWNER','MANAGER','FINANCE','SUPPORT','CLIENT','PROVIDER')), status TEXT DEFAULT 'active' CHECK(status IN ('active','suspended','revoked')))" }
   ] : [
-    { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, creation_key TEXT NOT NULL, status TEXT CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
-    { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, role TEXT CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status TEXT CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
+    { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, legal_name TEXT, country_code TEXT NOT NULL DEFAULT 'FR', status TEXT NOT NULL CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')), created_by_user_id TEXT NOT NULL, creation_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (created_by_user_id, creation_key))" },
+    { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status TEXT NOT NULL CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (organization_id, user_id))" }
   ];
+  const canonicalColumns = {
+    organizations: ["id","slug","name","legal_name",...(missingCountryCode ? [] : ["country_code"]),"status","created_by_user_id","creation_key","created_at","updated_at"],
+    organization_memberships: ["id","organization_id","user_id","role","status","created_at","updated_at"]
+  };
+  const legacyColumns = {
+    organizations: ["id","legal_name","display_name","status"],
+    organization_memberships: ["id","organization_id","user_id","role","status"]
+  };
+  const columns = legacySchema ? legacyColumns : canonicalColumns;
   return {
     calls,
     prepare(sql) {
@@ -18,7 +27,12 @@ function fakeDb(rows = [], { legacySchema = false } = {}) {
       const call = calls[calls.length - 1];
       return {
         bind(...values) { call.values = values; return this; },
-        async all() { return {results: sql.includes("sqlite_master") ? definitions : rows}; },
+        async all() {
+          if (sql.includes("sqlite_master")) return { results: definitions };
+          if (sql.includes("PRAGMA table_info(organizations)")) return { results: columns.organizations.map(name => ({ name })) };
+          if (sql.includes("PRAGMA table_info(organization_memberships)")) return { results: columns.organization_memberships.map(name => ({ name })) };
+          return { results: rows };
+        },
         async first() { return null; }
       };
     },
@@ -106,10 +120,15 @@ test("platform manager creates an organization and OWNER membership atomically f
     prepare(sql) {
       return {
         bind(...values) { this.values = values; this.sql = sql; return this; },
-        async all() { return {results: [
-          { name: "organizations", sql: "CREATE TABLE organizations (slug TEXT NOT NULL, name TEXT NOT NULL, creation_key TEXT NOT NULL, status CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
-          { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (role CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
-        ]}; },
+        async all() {
+          if (sql.includes("sqlite_master")) return { results: [
+            { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, legal_name TEXT, country_code TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')), created_by_user_id TEXT NOT NULL, creation_key TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (created_by_user_id, creation_key))" },
+            { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status TEXT NOT NULL CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (organization_id, user_id))" }
+          ] };
+          if (sql.includes("PRAGMA table_info(organizations)")) return { results: ["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key","created_at","updated_at"].map(name => ({ name })) };
+          if (sql.includes("PRAGMA table_info(organization_memberships)")) return { results: ["id","organization_id","user_id","role","status","created_at","updated_at"].map(name => ({ name })) };
+          return { results: [] };
+        },
         async first() {
           if (sql.includes("created_by_user_id") && sql.includes("creation_key")) return null;
           if (sql.includes("name AS display_name")) return {
@@ -154,4 +173,18 @@ test("tenant resolver fails closed when legacy organization tables have incompat
   assert.equal(result.response.status, 503);
   assert.equal((await result.response.json()).error, "ORGANIZATION_SCHEMA_UNAVAILABLE");
   assert.equal(DB.calls.length, 1, "membership queries must not run against an incompatible schema");
+});
+
+
+test("tenant resolver fails closed when a canonical-looking schema omits a consumed column", async () => {
+  const DB = fakeDb([{ id: "org-partial", role: "OWNER" }], { missingCountryCode: true });
+  const result = await resolveTenantContext(
+    new Request("https://api.test/api/tenant/context"),
+    { DB },
+    auth
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.response.status, 503);
+  assert.equal((await result.response.json()).error, "ORGANIZATION_SCHEMA_UNAVAILABLE");
+  assert.equal(DB.calls.some(call => call.sql?.includes("FROM organization_memberships m")), false);
 });

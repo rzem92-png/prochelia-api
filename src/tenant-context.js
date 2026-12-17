@@ -36,8 +36,30 @@ async function schemaReady(env) {
       "'READ_ONLY'", "'CLIENT'", "'INTERVENANT'", "'ENTREPRISE'",
       "'ACTIVE'", "'SUSPENDED'", "'REVOKED'"
     ];
-    return organizationContract.every(token => organizations.includes(token)) &&
-      membershipContract.every(token => memberships.includes(token));
+    if (!organizationContract.every(token => organizations.includes(token)) ||
+        !membershipContract.every(token => memberships.includes(token))) return false;
+
+    // sqlite_master checks declared constraints; table_info independently proves
+    // every column consumed by tenant resolution and organization routes exists.
+    const [organizationInfo, membershipInfo] = await Promise.all([
+      env.DB.prepare("PRAGMA table_info(organizations)").all(),
+      env.DB.prepare("PRAGMA table_info(organization_memberships)").all()
+    ]);
+    const organizationColumns = new Set((organizationInfo?.results || []).map(row => row.name));
+    const membershipColumns = new Set((membershipInfo?.results || []).map(row => row.name));
+    const requiredOrganizationColumns = [
+      "id", "slug", "name", "legal_name", "country_code", "status",
+      "created_by_user_id", "creation_key", "created_at", "updated_at"
+    ];
+    const requiredMembershipColumns = [
+      "id", "organization_id", "user_id", "role", "status", "created_at", "updated_at"
+    ];
+    const normalizedOrganizations = organizations.replace(/\\s+/g, " ").toLowerCase();
+    const normalizedMemberships = memberships.replace(/\\s+/g, " ").toLowerCase();
+    return requiredOrganizationColumns.every(column => organizationColumns.has(column)) &&
+      requiredMembershipColumns.every(column => membershipColumns.has(column)) &&
+      normalizedOrganizations.includes("unique (created_by_user_id, creation_key)") &&
+      normalizedMemberships.includes("unique (organization_id, user_id)");
   } catch {
     return false;
   }

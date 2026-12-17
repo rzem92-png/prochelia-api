@@ -127,10 +127,12 @@ function integratedDatabase({ memberships = [{ id: "org-a", slug: "org-a", name:
         calls.push({ kind: "all", sql, values: [] });
         if (sql.includes("sqlite_master") && sql.includes("organizations")) {
           return { results: [
-            { name: "organizations", sql: "CREATE TABLE organizations (slug TEXT NOT NULL, name TEXT NOT NULL, creation_key TEXT NOT NULL, status CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
-            { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (role CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
+            { name: "organizations", sql: "CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, legal_name TEXT, country_code TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')), created_by_user_id TEXT NOT NULL, creation_key TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (created_by_user_id, creation_key))" },
+            { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status TEXT NOT NULL CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (organization_id, user_id))" }
           ] };
         }
+        if (sql.includes("PRAGMA table_info(organizations)")) return { results: ["id","slug","name","legal_name","country_code","status","created_by_user_id","creation_key","created_at","updated_at"].map(name => ({ name })) };
+        if (sql.includes("PRAGMA table_info(organization_memberships)")) return { results: ["id","organization_id","user_id","role","status","created_at","updated_at"].map(name => ({ name })) };
         if (sql.includes("sqlite_master") && sql.includes("vtc_operator_compliance")) {
           return { results: tables.map((name) => ({ name })) };
         }
