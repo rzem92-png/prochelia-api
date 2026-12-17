@@ -1,6 +1,18 @@
 name: BELYBUZ — migrations D1 E2E isolée EU (manuel)
 
 on:
+  pull_request:
+    paths:
+      - "migrations-preview-canonical/**"
+      - "wrangler.belybuz-e2e-isolated.jsonc"
+      - ".github/workflows/belybuz-e2e-isolated-d1-migrations.yml"
+  push:
+    branches:
+      - "belybuz/e2e-isolated-d1-migration-20261217"
+    paths:
+      - "migrations-preview-canonical/**"
+      - "wrangler.belybuz-e2e-isolated.jsonc"
+      - ".github/workflows/belybuz-e2e-isolated-d1-migrations.yml"
   workflow_dispatch:
     inputs:
       confirmation:
@@ -16,8 +28,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-only:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate isolated D1 target and complete migration sequence (no remote writes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          cfg = json.loads(Path("wrangler.belybuz-e2e-isolated.jsonc").read_text())
+          assert cfg["name"] == "belybuz-e2e-isolated-migrations"
+          db = cfg["d1_databases"][0]
+          assert db["database_name"] == "belybuz-e2e-isolated-eu"
+          assert db["database_id"] == "2367e26d-10b6-4766-8bce-2eb498327f93"
+          assert db["migrations_dir"] == "migrations-preview-canonical"
+          files = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
+          assert len(files) == 31, f"Expected 31 migrations, found {len(files)}"
+          assert [f[:5] for f in files] == [f"{i:04d}_" for i in range(31)]
+          assert all((Path("migrations-preview-canonical") / f).stat().st_size > 0 for f in files)
+          print("PASS: fixed isolated EU D1 target; 31 canonical migrations; no remote writes.")
+          PY
+
   migrate-isolated-only:
-    if: ${{ github.ref == 'refs/heads/belybuz/e2e-isolated-d1-migration-20261217' && inputs.confirmation == 'APPLY_BELYBUZ_E2E_ISOLATED_ONLY' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-d1-migration-20261217' && inputs.confirmation == 'APPLY_BELYBUZ_E2E_ISOLATED_ONLY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
