@@ -19,13 +19,15 @@ function database({ availableTables = tables, counts = {}, compliance = null } =
   return {
     calls,
     prepare(sql) {
+      const all = async (values = []) => {
+        calls.push({ sql, values });
+        return { results: availableTables.map((name) => ({ name })) };
+      };
       return {
+        all: () => all(),
         bind(...values) {
           return {
-            async all() {
-              calls.push({ sql, values });
-              return { results: availableTables.map((name) => ({ name })) };
-            },
+            all: () => all(values),
             async first() {
               calls.push({ sql, values });
               if (sql.includes("AS drivers_total")) return { ...counts };
@@ -121,7 +123,18 @@ function integratedDatabase({ memberships = [{ id: "org-a", slug: "org-a", name:
   return {
     calls,
     prepare(sql) {
+      const unboundAll = async () => {
+        calls.push({ kind: "all", sql, values: [] });
+        if (sql.includes("sqlite_master") && sql.includes("organizations")) {
+          return { results: [{ name: "organizations" }, { name: "organization_memberships" }] };
+        }
+        if (sql.includes("sqlite_master") && sql.includes("vtc_operator_compliance")) {
+          return { results: tables.map((name) => ({ name })) };
+        }
+        return { results: [] };
+      };
       return {
+        all: unboundAll,
         bind(...values) {
           return {
             async first() {
@@ -148,12 +161,6 @@ function integratedDatabase({ memberships = [{ id: "org-a", slug: "org-a", name:
             async all() {
               calls.push({ kind: "all", sql, values });
               if (sql.includes("organization_memberships m")) return { results: memberships };
-              if (sql.includes("sqlite_master") && sql.includes("organizations")) {
-                return { results: [{ name: "organizations" }, { name: "organization_memberships" }] };
-              }
-              if (sql.includes("sqlite_master") && sql.includes("vtc_operator_compliance")) {
-                return { results: tables.map((name) => ({ name })) };
-              }
               return { results: [] };
             }
           };
