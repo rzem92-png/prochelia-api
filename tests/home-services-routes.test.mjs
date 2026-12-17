@@ -1901,3 +1901,26 @@ test("provider cannot list visit evidence assigned to another provider", async (
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_evidence")), false);
 });
+
+test("visit status transition fails closed when the idempotency lookup throws", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  h.DB.prepare = (sql) => ({
+    bind() { return this; },
+    async first() {
+      if (sql.includes("FROM home_service_visits v")) return visitFixture();
+      if (sql.includes("FROM home_service_visit_idempotency")) throw new Error("D1 unavailable");
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST",
+      headers: { "idempotency-key": "visit-status-d1-read-0001" },
+      body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "IDEMPOTENCY_LOOKUP_FAILED");
+  assert.equal(h.batches.length, 0);
+});
