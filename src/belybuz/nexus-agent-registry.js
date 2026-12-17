@@ -14,6 +14,7 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "negotiator", name: "NEGOTIATOR", domain: "NEGOTIATION", purpose: "Préparation des négociations, alternatives et limites", capabilities: ["read", "analyze", "draft", "recommend"], tools: [], may_execute: false },
   { id: "crisis", name: "CRISIS", domain: "CRISIS", purpose: "Continuité, scénarios de rupture et plans de reprise", capabilities: ["read", "analyze", "simulate", "recommend"], tools: [], may_execute: false },
   { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
+  { id: "hosa", name: "HOSA", domain: "HOME_SERVICES", purpose: "Coordination spécialisée des services à domicile : demandes, devis, intervenants, visites, qualité et litiges", capabilities: ["read", "analyze", "coordinate", "review", "recommend"], tools: [], may_execute: false },
   {
     id: "elena",
     name: "ELENA",
