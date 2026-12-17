@@ -46,8 +46,8 @@ test("tenant resolver derives scope from active membership, never from caller ro
   const result = await resolveTenantContext(new Request("https://api.test/api/tenant/context"), {DB}, auth);
   assert.equal(result.ok,true);
   assert.deepEqual(result.tenant,{id:"org-a",slug:"org-a",name:"Org A",country_code:"FR",role:"MEMBER"});
-  assert.deepEqual(DB.calls[1].values,["user-a"]);
-  assert.match(DB.calls[1].sql,/m\.user_id = \?/);
+  assert.deepEqual(DB.calls[3].values,["user-a"]);
+  assert.match(DB.calls[3].sql,/m\.user_id = \?/);
 });
 
 test("tenant resolver requires explicit selection for users in multiple organizations", async () => {
@@ -104,7 +104,7 @@ test("organization directory lists only the authenticated user's active membersh
   const body = await response.json();
   assert.equal(body.total,1);
   assert.equal(body.organizations[0].id,"org-a");
-  assert.deepEqual(DB.calls[1].values,["user-a"]);
+  assert.deepEqual(DB.calls[3].values,["user-a"]);
 });
 
 test("tenant context endpoint returns a verified membership-derived tenant", async () => {
