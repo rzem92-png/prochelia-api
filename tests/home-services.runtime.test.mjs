@@ -464,6 +464,16 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       template TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_visit_idempotency (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, actor_user_id TEXT NOT NULL,
+      operation TEXT NOT NULL CHECK (operation='VISIT_STATUS'), resource_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL CHECK (length(trim(idempotency_key)) BETWEEN 8 AND 200),
+      request_hash TEXT NOT NULL CHECK (length(request_hash)=64), response_json TEXT NOT NULL CHECK (json_valid(response_json)),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id,actor_user_id,operation,resource_id,idempotency_key),
+      FOREIGN KEY (organization_id,resource_id) REFERENCES home_service_visits(organization_id,id) ON DELETE RESTRICT,
+      FOREIGN KEY (organization_id,actor_user_id) REFERENCES organization_memberships(organization_id,user_id) ON DELETE RESTRICT
+    )`).run();
 
     const assignment = await env.DB.prepare(
       `SELECT r.id AS request_id,a.id AS assignment_id,a.provider_user_id,r.client_user_id
@@ -492,7 +502,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       organizationId: "hs-runtime-org-a",
       path: `/api/home-services/visits/${visitId}/status`,
       method: "POST",
-      body: { status: "PROVIDER_ON_SITE" }
+      body: { status: "PROVIDER_ON_SITE", idempotency_key: "runtime-visit-transition-same-key-001" }
     });
     const responses = await Promise.all([request(), request()]);
     const statuses = responses.map((response) => response.status).sort((a,b) => a-b);
@@ -500,7 +510,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       status: response.status,
       body: (await response.clone().text()).slice(0, 1000)
     })));
-    expect(statuses, `Concurrent visit transition responses: ${JSON.stringify(responseDetails)}`).toEqual([200,409]);
+    expect(statuses, `Concurrent visit transition responses: ${JSON.stringify(responseDetails)}`).toEqual([200,200]);
 
     const visit = await env.DB.prepare(
       "SELECT status,started_at FROM home_service_visits WHERE organization_id=? AND id=?"
@@ -547,14 +557,14 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       organizationId: "hs-runtime-org-a",
       path: `/api/home-services/visits/${visitId}/status`,
       method: "POST",
-      body: { status: "PROVIDER_ON_SITE" }
+      body: { status: "PROVIDER_ON_SITE", idempotency_key: "runtime-visit-provider-arrival-001" }
     });
     const managerCancellation = () => callApi({
       token: managerToken,
       organizationId: "hs-runtime-org-a",
       path: `/api/home-services/visits/${visitId}/status`,
       method: "POST",
-      body: { status: "CANCELLED" }
+      body: { status: "CANCELLED", idempotency_key: "runtime-visit-manager-cancel-001" }
     });
 
     const responses = await Promise.all([providerArrival(), managerCancellation()]);
