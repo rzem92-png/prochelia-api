@@ -31,6 +31,7 @@ function database({ availableTables = tables, missingColumn = null, counts = {},
         calls.push({ sql, values });
         const pragma = sql.match(/^PRAGMA table_info\((\w+)\)$/);
         if (pragma) {
+          if (!availableTables.includes(pragma[1])) return { results: [] };
           const columns = overviewColumns[pragma[1]] || [];
           return { results: columns.filter((name) => !(missingColumn?.table === pragma[1] && missingColumn.column === name)).map((name) => ({ name })) };
         }
