@@ -1515,3 +1515,25 @@ test("assignment response loser cannot report success even if the competing resp
   assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
   assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,status,responded_at,responded_by_user_id")), false);
 });
+
+test("assignment response cannot resolve an assignment from another organization", async () => {
+  const h = harness({
+    role: "INTERVENANT",
+    userId: "provider-a",
+    organizationId: "org-current",
+    firstRows: () => null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-from-other-org/respond", {
+      method: "POST",
+      body: { decision: "ACCEPTED" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "ASSIGNMENT_NOT_FOUND");
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].sql, /WHERE organization_id=\? AND id=\?/);
+  assert.deepEqual(h.calls[0].values, ["org-current", "assignment-from-other-org"]);
+  assert.equal(h.batches.length, 0);
+});
