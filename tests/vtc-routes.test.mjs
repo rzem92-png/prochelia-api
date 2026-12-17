@@ -107,7 +107,7 @@ test("VTC overview is wired behind authenticated membership-derived tenant resol
   const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(source, /resolveTenantContext\(request,env,auth\)/);
   assert.match(source, /handleVtcRoute\(request,env,tenantContext\.tenant\)/);
-  assert.match(source, /if \\(preflightPath === '\\/api\\/vtc\\/overview'\\)/);
+  assert.match(source, /if \(preflightPath === '\/api\/vtc\/overview'\)/);
 });
 
 
