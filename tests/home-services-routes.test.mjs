@@ -1826,3 +1826,28 @@ test("visit evidence consent read fails closed when visit access D1 lookup throw
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "VISIT_ACCESS_CHECK_FAILED");
 });
+
+test("provider evidence download fails closed when consent lookup throws", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a" });
+  h.DB.prepare = (sql) => ({
+    bind() { return this; },
+    async first() {
+      if (sql.includes("FROM home_service_evidence e")) return {
+        id: "evidence-1", visit_id: "visit-1", request_id: "request-1",
+        object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
+        provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123"
+      };
+      if (sql.includes("FROM home_service_visit_evidence_consents")) throw new Error("D1 unavailable");
+      return null;
+    }
+  });
+  let getCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() { getCount++; return null; } };
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/evidence/evidence-1/content"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "EVIDENCE_DOWNLOAD_FAILED");
+  assert.equal(getCount, 0);
+});
