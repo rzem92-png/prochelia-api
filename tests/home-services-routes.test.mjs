@@ -150,6 +150,37 @@ test("home-services request idempotency replays identical payloads and rejects k
   assert.equal(h.batches.length, 0);
 });
 
+test("home-services request idempotency rejects conflicting header/body keys and malformed keys", async () => {
+  const cases = [
+    {
+      headers: { "idempotency-key": "header-key-0001" },
+      body: { service_code: "CLEANING", idempotency_key: "body-key-0001" },
+      error: "IDEMPOTENCY_KEY_MISMATCH"
+    },
+    {
+      headers: { "idempotency-key": "bad key 0001" },
+      body: { service_code: "CLEANING" },
+      error: "IDEMPOTENCY_KEY_INVALID"
+    },
+    {
+      headers: { "idempotency-key": "x".repeat(201) },
+      body: { service_code: "CLEANING" },
+      error: "IDEMPOTENCY_KEY_INVALID"
+    }
+  ];
+  for (const item of cases) {
+    const h = harness();
+    const response = await handleHomeServicesRoute(
+      request("/api/home-services/requests", { method: "POST", headers: item.headers, body: item.body }),
+      h.env, h.resolveSession, h.resolveTenant
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, item.error);
+    assert.equal(h.batches.length, 0);
+    assert.equal(h.calls.length, 0);
+  }
+});
+
 test("home-services request API rejects unknown fields and malformed time windows", async () => {
   const h = harness();
   const extra = await handleHomeServicesRoute(
