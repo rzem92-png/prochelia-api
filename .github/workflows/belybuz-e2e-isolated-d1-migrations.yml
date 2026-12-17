@@ -1,0 +1,132 @@
+name: BELYBUZ — migrations D1 E2E isolée EU (manuel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Saisir exactement APPLY_BELYBUZ_E2E_ISOLATED_ONLY"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-e2e-isolated-d1-2367e26d
+  cancel-in-progress: false
+
+jobs:
+  migrate-isolated-only:
+    if: ${{ github.ref == 'refs/heads/belybuz/e2e-isolated-d1-migration-20261217' && inputs.confirmation == 'APPLY_BELYBUZ_E2E_ISOLATED_ONLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_NAME: belybuz-e2e-isolated-eu
+      EXPECTED_DB_ID: 2367e26d-10b6-4766-8bce-2eb498327f93
+      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate isolated-only configuration and all 31 canonical migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          cfg = json.loads(Path("wrangler.belybuz-e2e-isolated.jsonc").read_text())
+          assert cfg["name"] == "belybuz-e2e-isolated-migrations"
+          assert len(cfg["d1_databases"]) == 1
+          db = cfg["d1_databases"][0]
+          assert db == {
+              "binding": "DB",
+              "database_name": "belybuz-e2e-isolated-eu",
+              "database_id": "2367e26d-10b6-4766-8bce-2eb498327f93",
+              "migrations_dir": "migrations-preview-canonical",
+          }
+          expected = [f"{i:04d}_" for i in range(31)]
+          files = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
+          assert len(files) == 31, f"Expected 31 canonical migrations, found {len(files)}"
+          assert [name[:5] for name in files] == expected, f"Migration sequence mismatch: {files}"
+          assert all((Path("migrations-preview-canonical") / name).stat().st_size > 0 for name in files)
+          print("PASS: fixed isolated EU D1 target and complete migrations 0000–0030.")
+          PY
+
+      - name: Verify Cloudflare account and exact EU D1 identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          test -n "$token"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-identity.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
+          test "$status" = "200" || { echo "::error::D1 metadata lookup failed (HTTP $status)."; exit 1; }
+          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" --arg forbidden "$FORBIDDEN_PRODUCTION_DB_ID" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu" and .result.uuid != $forbidden' "$RUNNER_TEMP/d1-identity.json" >/dev/null || {
+            echo "::error::D1 identity/jurisdiction guard failed; no migration executed."
+            exit 1
+          }
+          echo "PASS: exact belybuz-e2e-isolated-eu database verified in EU jurisdiction."
+
+      - name: Require empty isolated database before first migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          payload='{"sql":"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"}'
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-before.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
+          test "$status" = "200" || { echo "::error::Isolated D1 preflight query failed (HTTP $status)."; exit 1; }
+          jq -e '.success == true and ([.result[]?.results[]?] | length == 0)' "$RUNNER_TEMP/d1-before.json" >/dev/null || {
+            echo "::error::Isolated D1 is not empty or could not be verified. Stop for manual reconciliation; no migration executed."
+            exit 1
+          }
+          echo "PASS: isolated D1 contains no tables; safe first-apply precondition confirmed."
+
+      - name: Install Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+
+      - name: Apply canonical migrations ONLY to isolated EU D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 migrations apply belybuz-e2e-isolated-eu --remote --config wrangler.belybuz-e2e-isolated.jsonc --yes
+
+      - name: Verify migration history, Home Services schema and foreign keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          payload='{"batch":[{"sql":"SELECT COUNT(*) AS applied FROM d1_migrations"},{"sql":"SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'home_service_%' ORDER BY name"},{"sql":"PRAGMA foreign_key_check"}]}'
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-after.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
+          test "$status" = "200" || { echo "::error::Post-migration verification query failed (HTTP $status)."; exit 1; }
+          jq -e '
+            .success == true and
+            .result[0].results[0].applied == 31 and
+            ([.result[1].results[].name] | index("home_service_requests") != null) and
+            ([.result[1].results[].name] | index("home_service_visits") != null) and
+            ([.result[1].results[].name] | index("home_service_visit_idempotency") != null) and
+            (.result[2].results | length == 0)
+          ' "$RUNNER_TEMP/d1-after.json" >/dev/null || {
+            echo "::error::Migration count, required Home Services tables or foreign-key checks failed."
+            exit 1
+          }
+          echo "PASS: 31 migrations recorded; required Home Services tables present; foreign_key_check clean."
+
+      - name: Record strict environment boundary
+        run: |
+          {
+            echo "Target: belybuz-e2e-isolated-eu ($EXPECTED_DB_ID), EU jurisdiction."
+            echo "Migration source: exact workflow commit $GITHUB_SHA; migrations 0000–0030."
+            echo "No shared Preview D1, no Production D1, no Worker deployment, no Pages binding change, no payment action."
+          } >> "$GITHUB_STEP_SUMMARY"
