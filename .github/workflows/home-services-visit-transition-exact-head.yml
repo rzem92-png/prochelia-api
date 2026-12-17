@@ -6,6 +6,8 @@ on:
       - "src/home-services-routes.js"
       - "tests/home-services-routes.test.mjs"
       - "tests/home-services.runtime.test.mjs"
+      - "tests/test_preview_canonical_migrations.py"
+      - "migrations-preview-canonical/**"
       - "vitest.home-services.config.mjs"
       - "scripts/generate-preview-wrangler-config.mjs"
       - "wrangler.jsonc"
@@ -68,3 +70,6 @@ jobs:
 
       - name: Run real concurrent HOME_SERVICES Workers runtime acceptance with remote bindings disabled
         run: ./node_modules/.bin/vitest run --config vitest.home-services.config.mjs
+
+      - name: Validate the complete canonical Preview D1 migration chain and visit idempotency constraints
+        run: python3 tests/test_preview_canonical_migrations.py
