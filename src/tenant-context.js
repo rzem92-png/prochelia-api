@@ -54,8 +54,8 @@ async function schemaReady(env) {
     const requiredMembershipColumns = [
       "id", "organization_id", "user_id", "role", "status", "created_at", "updated_at"
     ];
-    const normalizedOrganizations = organizations.replace(/\\s+/g, " ").toLowerCase();
-    const normalizedMemberships = memberships.replace(/\\s+/g, " ").toLowerCase();
+    const normalizedOrganizations = organizations.replace(/\s+/g, " ").toLowerCase();
+    const normalizedMemberships = memberships.replace(/\s+/g, " ").toLowerCase();
     return requiredOrganizationColumns.every(column => organizationColumns.has(column)) &&
       requiredMembershipColumns.every(column => membershipColumns.has(column)) &&
       normalizedOrganizations.includes("unique (created_by_user_id, creation_key)") &&
