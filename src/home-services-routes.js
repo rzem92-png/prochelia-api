@@ -1005,22 +1005,26 @@ async function listRequestAssignments(env, tenant, requestId) {
 const MAX_HOME_SERVICE_EVIDENCE_BYTES = 8 * 1024 * 1024;
 
 async function getVisitAccess(env, tenant, auth, visitId) {
-  const row = await env.DB.prepare(
-    `SELECT v.id,v.organization_id,v.request_id,v.assignment_id,v.status,
-            a.provider_user_id,r.client_user_id
-       FROM home_service_visits v
-       JOIN home_service_assignments a
-         ON a.organization_id=v.organization_id AND a.id=v.assignment_id
-       JOIN home_service_requests r
-         ON r.organization_id=v.organization_id AND r.id=v.request_id
-      WHERE v.organization_id=? AND v.id=? LIMIT 1`
-  ).bind(tenant.id, visitId).first();
-  if (!row) return { ok: false, response: reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404) };
-  const manager = MANAGER_ROLES.has(tenant.role);
-  const client = CLIENT_ROLES.has(tenant.role) && row.client_user_id === auth.user.id;
-  const provider = tenant.role === "INTERVENANT" && row.provider_user_id === auth.user.id;
-  if (!manager && !client && !provider) return { ok: false, response: reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404) };
-  return { ok: true, row, manager, client, provider };
+  try {
+    const row = await env.DB.prepare(
+      `SELECT v.id,v.organization_id,v.request_id,v.assignment_id,v.status,
+              a.provider_user_id,r.client_user_id
+         FROM home_service_visits v
+         JOIN home_service_assignments a
+           ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+         JOIN home_service_requests r
+           ON r.organization_id=v.organization_id AND r.id=v.request_id
+        WHERE v.organization_id=? AND v.id=? LIMIT 1`
+    ).bind(tenant.id, visitId).first();
+    if (!row) return { ok: false, response: reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404) };
+    const manager = MANAGER_ROLES.has(tenant.role);
+    const client = CLIENT_ROLES.has(tenant.role) && row.client_user_id === auth.user.id;
+    const provider = tenant.role === "INTERVENANT" && row.provider_user_id === auth.user.id;
+    if (!manager && !client && !provider) return { ok: false, response: reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404) };
+    return { ok: true, row, manager, client, provider };
+  } catch {
+    return { ok: false, response: reply({ ok: false, error: "VISIT_ACCESS_CHECK_FAILED" }, 503) };
+  }
 }
 
 async function setVisitEvidenceConsent(request, env, auth, tenant, visitId) {

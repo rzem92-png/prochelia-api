@@ -1812,3 +1812,17 @@ test("photo evidence upload fails closed when D1 consent lookup throws", async (
   assert.equal(putCount, 0);
   assert.equal(h.batches.length, 0);
 });
+
+test("visit evidence consent read fails closed when visit access D1 lookup throws", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a" });
+  h.DB.prepare = () => ({
+    bind() { return this; },
+    async first() { throw new Error("D1 unavailable"); }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "VISIT_ACCESS_CHECK_FAILED");
+});
