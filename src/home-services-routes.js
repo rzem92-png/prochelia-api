@@ -674,13 +674,10 @@ async function respondToAssignment(request, env, auth, tenant, assignmentId) {
         body.decision === "ACCEPTED" ? "ASSIGNMENT_ACCEPTED" : "ASSIGNMENT_DECLINED",
         JSON.stringify({ assignment_id: assignmentId }))
     ]);
-    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1) {
-      return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_STATE_CONFLICT" }, 409);
-    }
     const updated = await env.DB.prepare(
       "SELECT id,status,responded_at FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
     ).bind(tenant.id, assignmentId, auth.user.id).first();
-    if (!updated || updated.status !== body.decision) return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_NOT_RECORDED" }, 409);
+    if (!updated || updated.status !== body.decision || updated.responded_by_user_id !== auth.user.id) return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_STATE_CONFLICT" }, 409);
     return reply({ ok: true, assignment: updated });
   } catch (error) {
     const message = String(error?.message || "");
