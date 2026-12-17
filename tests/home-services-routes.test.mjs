@@ -928,7 +928,7 @@ test("home-services assignment response is restricted to the assigned provider",
   const assignedProvider = harness({ role: "INTERVENANT", userId: "provider-a",
     firstRows: (call) => {
       if (call.sql.includes("SELECT id,request_id,provider_user_id,status")) return assignment;
-      if (call.sql.includes("SELECT id,status,responded_at")) return { id: "assignment-1", status: "ACCEPTED", responded_at: "2027-01-01T00:00:00Z" };
+      if (call.sql.includes("SELECT id,status,responded_at")) return { id: "assignment-1", status: "ACCEPTED", responded_at: "2027-01-01T00:00:00Z", responded_by_user_id: "provider-a" };
       return null;
     }});
   const accepted = await handleHomeServicesRoute(
