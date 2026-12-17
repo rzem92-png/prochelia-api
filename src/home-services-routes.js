@@ -1305,7 +1305,8 @@ async function openHomeServiceDispute(request, env, auth, tenant, requestId) {
       notificationStatement(env, {
         recipientUserId: access.client ? access.row.assigned_provider_user_id : access.row.client_user_id,
         template: "HOME_SERVICE_DISPUTE_OPENED",
-        payload: { organization_id: tenant.id, request_id: requestId, dispute_id: id, category: parsed.body.category }
+        payload: { organization_id: tenant.id, request_id: requestId, dispute_id: id, category: parsed.body.category },
+        onlyIfPreviousChange: true
       })
     ]);
     if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED"},409);
@@ -1366,7 +1367,8 @@ async function updateHomeServiceDispute(request,env,auth,tenant,disputeId) {
       notificationStatement(env, {
         recipientUserId: current.opened_by_user_id,
         template: "HOME_SERVICE_DISPUTE_STATUS_UPDATED",
-        payload: { organization_id: tenant.id, request_id: current.request_id, dispute_id: disputeId, status: parsed.body.status }
+        payload: { organization_id: tenant.id, request_id: current.request_id, dispute_id: disputeId, status: parsed.body.status },
+        onlyIfPreviousChange: true
       })
     ]);
     if(Number(results?.[0]?.meta?.changes??1)!==1) return reply({ok:false,error:"DISPUTE_STATE_CONFLICT"},409);
