@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
-          payload='{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name NOT LIKE char(115,113,108,105,116,101,95,37) ORDER BY name"}'
+          payload='{"sql":"SELECT name FROM sqlite_master WHERE type = char(116,97,98,108,101) AND name NOT LIKE char(115,113,108,105,116,101,95,37) AND name != char(95,99,102,95,75,86) ORDER BY name"}'
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/d1-before.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$payload")"
           test "$status" = "200" || { echo "::error::Isolated D1 preflight query failed (HTTP $status)."; exit 1; }
           jq -e '.success == true and ([.result[]?.results[]?] | length == 0)' "$RUNNER_TEMP/d1-before.json" >/dev/null || {
