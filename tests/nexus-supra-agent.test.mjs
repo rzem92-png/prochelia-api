@@ -466,7 +466,7 @@ test("NEXUS queues specialist work durably with stable ids, retries and inspecta
 
 
 test("NEXUS home services specialist is registered, safety-bounded and independently audited", async () => {
-  const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "home_services");
+  const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "hosa");
   assert.ok(specialist);
   assert.equal(specialist.domain, "HOME_SERVICES");
   assert.equal(specialist.may_execute, false);
@@ -477,7 +477,7 @@ test("NEXUS home services specialist is registered, safety-bounded and independe
 
   const plan = buildNexusDelegationPlan({ domains: ["HOME_SERVICES"], risk: "LOW" });
   assert.equal(plan.ok, true);
-  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["home_services", "auditor"]);
+  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["hosa", "auditor"]);
   assert.ok(plan.plan.required_controls.includes("provider_eligibility_and_insurance_must_be_verified"));
   assert.ok(plan.plan.required_controls.includes("home_access_and_safety_constraints_must_be_reviewed"));
   assert.ok(plan.plan.required_controls.includes("human_confirmation_before_booking_or_cancellation"));
@@ -493,7 +493,7 @@ test("NEXUS home services specialist is registered, safety-bounded and independe
     risk: "MEDIUM"
   });
   assert.equal(round.ok, true);
-  assert.ok(round.round.assignments.some((item) => item.agent_id === "home_services" && item.domain === "HOME_SERVICES"));
+  assert.ok(round.round.assignments.some((item) => item.agent_id === "hosa" && item.domain === "HOME_SERVICES"));
   assert.ok(round.round.assignments.some((item) => item.agent_id === "auditor"));
   assert.equal(round.round.execution.tools_enabled, false);
   assert.equal(round.round.execution.writes_enabled, false);
@@ -502,4 +502,38 @@ test("NEXUS home services specialist is registered, safety-bounded and independe
   assert.match(agentSource, /HOME_SERVICES: "Handle household service requests only as an advisory planner/);
   assert.match(agentSource, /Do not contact clients or providers/);
   assert.match(agentSource, /Require explicit human confirmation before any booking/);
+});
+
+
+test("NEXUS catalog contains 23 unique advisory specialists and all added domains have explicit guardrails", async () => {
+  assert.equal(NEXUS_AGENT_CATALOG.length, 23);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 23);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.domain)).size, 23);
+  assert.ok(NEXUS_AGENT_CATALOG.every((agent) =>
+    Array.isArray(agent.tools) && agent.tools.length === 0 && agent.may_execute === false
+  ));
+  const added = [
+    ["PARTNERSHIPS", "partnerships"],
+    ["PRODUCT", "product"],
+    ["ENGINEERING", "engineering"],
+    ["DATA", "data"],
+    ["MEDIA", "media"],
+    ["RIGHTS", "rights"],
+    ["LOCALIZATION", "localization"],
+    ["ACCESSIBILITY", "accessibility"],
+    ["GROWTH", "growth"],
+    ["SUPPORT", "support"],
+    ["RISK_FRAUD", "risk_fraud"],
+    ["MARKETPLACE", "marketplace"]
+  ];
+  for (const [domain, id] of added) {
+    const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === id);
+    assert.equal(specialist?.domain, domain);
+    const plan = buildNexusDelegationPlan({ domains: [domain], risk: "LOW" });
+    assert.equal(plan.ok, true, domain);
+    assert.equal(plan.plan.execution.tools_enabled, false);
+    assert.equal(plan.plan.execution.writes_enabled, false);
+  }
+  const source = await read("../src/belybuz/nexus-supra-agent.js");
+  for (const [domain] of added) assert.match(source, new RegExp(domain + ': "'));
 });
