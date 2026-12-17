@@ -306,6 +306,8 @@ test("manager schedules a visit only from an accepted assignment and its booked 
   assert.match(h.batches[0][0].sql, /INSERT INTO home_service_visits/);
   assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
   assert.equal(h.batches[0][1].values[4], "VISIT_SCHEDULED");
+  assert.match(h.batches[0][2].sql, /AND changes\\(\\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\\(\\)=1/);
 });
 
 

@@ -726,10 +726,12 @@ async function scheduleVisit(request, env, auth, tenant, requestId) {
       ,
       notificationStatement(env, { recipientUserId: assignment.provider_user_id,
         template: "HOME_SERVICE_VISIT_SCHEDULED",
-        payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" } }),
+        payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" },
+        onlyIfPreviousChange: true }),
       notificationStatement(env, { recipientUserId: assignment.client_user_id,
         template: "HOME_SERVICE_VISIT_SCHEDULED",
-        payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" } })
+        payload: { organization_id: tenant.id, request_id: requestId, visit_id: id, status: "SCHEDULED" },
+        onlyIfPreviousChange: true })
     ]);
     const visit = await env.DB.prepare(
       "SELECT id,status,scheduled_start_at,scheduled_end_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
