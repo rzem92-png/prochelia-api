@@ -1,7 +1,8 @@
 # E2E credentials are generated ephemerally on the runner; no persistent test credentials are stored in GitHub.
 # Code, build marker and ephemeral secrets are uploaded in a single version; E2E waits for that exact marker.
 # Backup verification reuses the latest completed immutable run; it never launches a duplicate export.
-# Runtime requests are pinned to the immutable deployment URL to avoid global version skew.
+# Runtime requests use the stable workers.dev hostname only after the exact version is promoted to 100%.
+# The release label gates this non-production deployment from the draft PR.
 name: BELYBUZ — deploy Worker E2E isolé EU (manuel)
 
 on:
