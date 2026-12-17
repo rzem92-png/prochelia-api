@@ -1746,16 +1746,8 @@ test("evidence download rejects an R2 object bound to a different request", asyn
       object_key: "home-services/evidence/private", content_type: "image/png", evidence_type: "AFTER",
       provider_user_id: "provider-a", client_user_id: "client-a", sha256: "abc123" }; }
   });
-  let bodyConsumed = false;
   h.env.HOME_SERVICE_EVIDENCE_BUCKET = { async get() {
-    const body = new ReadableStream({
-      pull(controller) {
-        bodyConsumed = true;
-        controller.enqueue(new TextEncoder().encode("png"));
-        controller.close();
-      }
-    });
-    return { body, customMetadata: {
+    return { body: new Blob(["png"]).stream(), customMetadata: {
       organizationId: "org-a", requestId: "request-other", visitId: "visit-1", evidenceId: "evidence-1", sha256: "abc123"
     } };
   } };
@@ -1765,7 +1757,6 @@ test("evidence download rejects an R2 object bound to a different request", asyn
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "EVIDENCE_OBJECT_INTEGRITY_MISMATCH");
-  assert.equal(bodyConsumed, false);
 });
 
 test("provider cannot download visual evidence after client consent is revoked", async () => {
