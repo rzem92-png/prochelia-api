@@ -456,6 +456,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
       assignment_id TEXT NOT NULL, scheduled_start_at TEXT NOT NULL, scheduled_end_at TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'SCHEDULED', started_at TEXT, completed_at TEXT,
+      UNIQUE (organization_id,id),
       FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
       FOREIGN KEY (organization_id,assignment_id) REFERENCES home_service_assignments(organization_id,id)
     )`).run();
