@@ -201,3 +201,42 @@ test("Worker VTC overview rejects a tenant outside the authenticated user's memb
   assert.equal((await response.json()).error, "TENANT_ACCESS_DENIED");
   assert.equal(DB.calls.some((call) => call.sql.includes("AS drivers_total")), false);
 });
+
+
+test("VTC overview fails closed when a tenant-scoped D1 read fails", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      if (sql.includes("sqlite_master")) {
+        return {
+          async all() {
+            return { results: tables.map((name) => ({ name })) };
+          }
+        };
+      }
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              calls.push({ sql, values });
+              throw new Error("synthetic D1 failure containing private details");
+            }
+          };
+        }
+      };
+    }
+  };
+
+  const response = await handleVtcRoute(
+    new Request("https://example.test" + path),
+    { DB },
+    tenant
+  );
+
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.deepEqual(body, { ok: false, error: "VTC_OVERVIEW_UNAVAILABLE" });
+  assert.equal(JSON.stringify(body).includes("private details"), false);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].values, Array(9).fill("org-a"));
+});
