@@ -247,23 +247,33 @@ jobs:
           set -euo pipefail
           sleep 20
 
-      - name: Smoke-test isolated Worker health and readiness
+      - name: Smoke-test isolated Worker health, readiness and exact deployed commit
         shell: bash
         run: |
           set -euo pipefail
           base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
-          for attempt in $(seq 1 12); do
-            if curl --silent --show-error --fail "$base/api/health" -o "$RUNNER_TEMP/health.json"; then break; fi
+          matched=false
+          for attempt in $(seq 1 36); do
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/health.json" --write-out '%{http_code}' "$base/api/health" || true)"
+            if [ "$status" = "200" ] && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .database == true and .build_sha == $sha' "$RUNNER_TEMP/health.json" >/dev/null; then
+              matched=true
+              break
+            fi
             sleep 5
           done
-          jq -e '.ok == true and .database == true' "$RUNNER_TEMP/health.json" >/dev/null
+          test "$matched" = "true" || {
+            echo "::error::Worker did not serve the exact deployed commit $GITHUB_SHA within the bounded propagation window."
+            cat "$RUNNER_TEMP/health.json"
+            exit 1
+          }
           curl --silent --show-error --fail "$base/api/readiness" -o "$RUNNER_TEMP/readiness.json"
-          jq -e '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false' "$RUNNER_TEMP/readiness.json" >/dev/null
+          jq -e --arg sha "$GITHUB_SHA" '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false and .build_sha == $sha' "$RUNNER_TEMP/readiness.json" >/dev/null
           {
             echo "Worker: belybuz-api-e2e-isolated"
-            echo "D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), EU"
-            echo "R2: $EXPECTED_BACKUP_BUCKET + $EXPECTED_EVIDENCE_BUCKET, EU"
-            echo "Smoke tests: /api/health PASS; /api/readiness PASS."
+            echo "Deployed source commit: $GITHUB_SHA (confirmed by runtime build marker)."
+            echo "D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), EU."
+            echo "R2: dedicated backup/evidence buckets, EU."
+            echo "Smoke tests: /api/health PASS; /api/readiness PASS; exact deployed version marker PASS."
             echo "No Pages binding, Production Worker, production D1, or payment credentials touched."
           } >> "$GITHUB_STEP_SUMMARY"
 
