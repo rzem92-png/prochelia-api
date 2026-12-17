@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: belybuz-e2e-isolated-worker
@@ -176,8 +177,26 @@ jobs:
       - name: Deploy only the isolated E2E Worker
         shell: bash
         run: |
+          set -uo pipefail
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          deploy_status=${PIPESTATUS[0]}
+          if [ "$deploy_status" -ne 0 ]; then
+            tail -n 50 "$RUNNER_TEMP/deploy.log" | sed -E 's/(Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/g' > "$RUNNER_TEMP/deploy-sanitized.log"
+            exit "$deploy_status"
+          fi
+
+      - name: Publish sanitized deployment diagnostics to PR #1013
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
           set -euo pipefail
-          npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc
+          if [ -f "$RUNNER_TEMP/deploy-sanitized.log" ]; then
+            body="$(printf 'Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.\n\n```text\n%s\n```' "$(cat "$RUNNER_TEMP/deploy-sanitized.log")")"
+            gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
+          fi
 
       - name: Install secrets on isolated E2E Worker
         shell: bash
