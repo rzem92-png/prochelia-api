@@ -124,6 +124,12 @@ test("HOSA is the dedicated advisory specialist for home-services operations", (
   const plan = buildNexusDelegationPlan({ domains: ["HOME_SERVICES"] });
   assert.equal(plan.ok, true);
   assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["hosa", "auditor"]);
+  for (const control of [
+    "home_service_provider_credential_verification",
+    "customer_consent_and_data_minimization",
+    "home_visit_safeguarding_escalation",
+    "dispute_human_review"
+  ]) assert.ok(plan.plan.required_controls.includes(control), control);
   assert.equal(plan.plan.execution.writes_enabled, false);
   assert.equal(plan.plan.execution.production_actions, false);
 });
