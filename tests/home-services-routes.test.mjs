@@ -1674,3 +1674,36 @@ test("only the assigned provider can read the latest visit evidence consent", as
   assert.equal(denied.status, 404);
   assert.equal(unrelated.calls.some((call) => call.sql.includes("FROM home_service_visit_evidence_consents")), false);
 });
+
+test("consent status read fails closed when D1 cannot return the latest record", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+      if (call.sql.includes("FROM home_service_visit_evidence_consents")) throw new Error("D1 read unavailable");
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "CONSENT_STATUS_FAILED");
+});
+ 
+test("visit consent status is not queried across organization boundaries", async () => {
+  const h = harness({ role: "CLIENT", userId: "client-a", organizationId: "org-b",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? null : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "VISIT_NOT_FOUND");
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].sql, /WHERE v\.organization_id=\? AND v\.id=\?/);
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_visit_evidence_consents")), false);
+});
