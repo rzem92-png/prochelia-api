@@ -385,8 +385,8 @@ async function issueQuote(env, auth, tenant, quoteId) {
     }
     const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=? WHERE organization_id=? AND id=? AND status='DRAFT'"
-      ).bind(auth.user.id, tenant.id, quoteId),
+        "UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=? WHERE organization_id=? AND id=? AND status='DRAFT' AND EXISTS (SELECT 1 FROM home_service_requests WHERE organization_id=? AND id=? AND status='QUALIFYING')"
+      ).bind(auth.user.id, tenant.id, quoteId, tenant.id, quote.request_id),
       env.DB.prepare(
         "UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUALIFYING' AND changes()=1"
       ).bind(tenant.id, quote.request_id),
@@ -422,8 +422,8 @@ async function acceptQuote(env, auth, tenant, quoteId) {
     }
     const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=? WHERE organization_id=? AND id=? AND status='ISSUED'"
-      ).bind(auth.user.id, tenant.id, quoteId),
+        "UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=? WHERE organization_id=? AND id=? AND status='ISSUED' AND EXISTS (SELECT 1 FROM home_service_requests WHERE organization_id=? AND id=? AND status='QUOTED')"
+      ).bind(auth.user.id, tenant.id, quoteId, tenant.id, quote.request_id),
       env.DB.prepare(
         "UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUOTED' AND changes()=1"
       ).bind(tenant.id, quote.request_id),
