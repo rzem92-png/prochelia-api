@@ -34,6 +34,7 @@ EXPECTED = [
     "0027_home_services_evidence_consent.sql",
     "0028_home_services_dispute_lifecycle.sql",
     "0029_home_services_request_visit_state_sync.sql",
+    "0030_home_services_visit_idempotency.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -60,7 +61,7 @@ required = {
     "home_service_requests", "home_service_quotes", "home_service_provider_checks",
     "home_service_assignments", "home_service_visits", "home_service_evidence",
     "home_service_disputes", "home_service_recurring_plans", "home_service_events",
-    "home_service_availability_slots",
+    "home_service_availability_slots", "home_service_visit_idempotency",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
