@@ -1707,3 +1707,33 @@ test("visit consent status is not queried across organization boundaries", async
   assert.match(h.calls[0].sql, /WHERE v\.organization_id=\? AND v\.id=\?/);
   assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_visit_evidence_consents")), false);
 });
+
+test("photo evidence rejects a spoofed image content type before writing to R2", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+      if (call.sql.includes("FROM home_service_visit_evidence_consents")) {
+        return { id: "consent-1", action: "GRANTED", created_at: "2026-12-17 08:00:00" };
+      }
+      return null;
+    }
+  });
+  let putCount = 0;
+  h.env.HOME_SERVICE_EVIDENCE_BUCKET = {
+    async put() { putCount++; },
+    async delete() {}
+  };
+  const response = await handleHomeServicesRoute(
+    new Request("https://api.test/api/home-services/visits/visit-1/evidence", {
+      method: "POST",
+      headers: { "content-type": "image/png", "x-evidence-type": "AFTER" },
+      body: new Uint8Array([0x4d,0x5a,0x00,0x01,0x02,0x03,0x04,0x05])
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).error, "EVIDENCE_CONTENT_MISMATCH");
+  assert.equal(putCount, 0);
+  assert.equal(h.batches.length, 0);
+});
