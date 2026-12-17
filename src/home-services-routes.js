@@ -745,13 +745,6 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     return reply({ ...stored, ok: true, idempotent_replay: true });
   };
 
-  try {
-    const replay = await readIdempotencyResult();
-    if (replay) return replay;
-  } catch {
-    return reply({ ok: false, error: "IDEMPOTENCY_LOOKUP_FAILED", retryable: true }, 503);
-  }
-
   const loadVisit = () => env.DB.prepare(
     `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id,r.status AS request_status
        FROM home_service_visits v
@@ -775,19 +768,19 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     }
   }
   if (!visit) return reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404);
-  // Close the race where another identical request commits after our first
-  // journal lookup but before we read the visit's new state.
-  try {
-    const replay = await readIdempotencyResult();
-    if (replay) return replay;
-  } catch {
-    return reply({ ok: false, error: "IDEMPOTENCY_LOOKUP_FAILED", retryable: true }, 503);
-  }
   const manager = MANAGER_ROLES.has(tenant.role);
   if (manager) {
     if (!["CANCELLED", "NO_SHOW"].includes(body.status)) return reply({ ok: false, error: "MANAGER_VISIT_TRANSITION_DENIED" }, 403);
   } else if (tenant.role !== "INTERVENANT" || visit.provider_user_id !== auth.user.id) {
     return reply({ ok: false, error: "FORBIDDEN" }, 403);
+  }
+  // Replay only after confirming the caller still has access to this visit.
+  // The second lookup closes the race with a concurrent identical request.
+  try {
+    const replay = await readIdempotencyResult();
+    if (replay) return replay;
+  } catch {
+    return reply({ ok: false, error: "IDEMPOTENCY_LOOKUP_FAILED", retryable: true }, 503);
   }
   const allowed = {
     SCHEDULED: manager ? ["CANCELLED", "NO_SHOW"] : ["PROVIDER_ON_SITE"],
