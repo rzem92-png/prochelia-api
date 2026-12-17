@@ -1051,6 +1051,27 @@ test("same idempotency key and same visit transition replay the stored result wi
   assert.deepEqual(lookup.values, ["org-a", "provider-a", "visit-1", key]);
 });
 
+test("idempotent replay never bypasses current visit assignment authorization", async () => {
+  const key = "visit-transition-unauthorized-001";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
+  const h = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: (call) => call.sql.includes("FROM home_service_visits v") ? visitFixture()
+      : call.sql.includes("FROM home_service_visit_idempotency") ? {
+        request_hash: requestHash,
+        response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
+      } : null });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "FORBIDDEN");
+  assert.equal(h.batches.length, 0);
+  assert.equal(h.calls.some((call) => call.sql.includes("FROM home_service_visit_idempotency")), false);
+});
+
 test("same idempotency key with a different transition payload returns 409", async () => {
   const key = "visit-transition-replay-0002";
   const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
@@ -1059,7 +1080,8 @@ test("same idempotency key with a different transition payload returns 409", asy
     response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
   };
   const h = harness({ role: "INTERVENANT", userId: "provider-a",
-    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? stored : null });
+    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? stored
+      : call.sql.includes("FROM home_service_visits v") ? visitFixture() : null });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
       method: "POST", headers: { "idempotency-key": key }, body: { status: "IN_PROGRESS" }
@@ -1075,10 +1097,10 @@ test("visit transition idempotency lookup is isolated by organization and actor"
   const key = "visit-transition-tenant-0001";
   const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
   const h = harness({ role: "INTERVENANT", userId: "provider-a", organizationId: "org-b",
-    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? {
-      request_hash: requestHash,
-      response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
-    } : call.sql.includes("FROM home_service_visits v") ? visitFixture() : null });
+    firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? null
+      : call.sql.includes("FROM home_service_visits v") ? visitFixture()
+      : call.sql.includes("SELECT id,status,started_at,completed_at")
+        ? { id: "visit-1", status: "PROVIDER_ON_SITE", started_at: "2027-01-10 09:00:00" } : null });
   const response = await handleHomeServicesRoute(
     request("/api/home-services/visits/visit-1/status", {
       method: "POST", headers: { "idempotency-key": key }, body: { status: "PROVIDER_ON_SITE" }
@@ -1086,6 +1108,7 @@ test("visit transition idempotency lookup is isolated by organization and actor"
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 200);
+  assert.equal((await response.json()).idempotent_replay, false);
   const lookup = h.calls.find((call) => call.sql.includes("FROM home_service_visit_idempotency"));
   assert.deepEqual(lookup.values, ["org-b", "provider-a", "visit-1", key]);
 });
