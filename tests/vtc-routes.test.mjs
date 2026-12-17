@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { handleVtcRoute } from "../src/vtc-routes.js";
+import worker from "../src/index.js";
 
 const path = "/api/vtc/overview";
 const tenant = { id: "org-a", role: "OWNER" };
@@ -105,4 +106,91 @@ test("VTC overview is wired behind authenticated membership-derived tenant resol
   assert.match(source, /resolveTenantContext\(request,env,auth\)/);
   assert.match(source, /handleVtcRoute\(request,env,tenantContext\.tenant\)/);
   assert.match(source, /const vtcOverviewRoute = preflightPath === '\/api\/vtc\/overview'/);
+});
+
+
+async function sessionHash(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  let binary = "";
+  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+}
+
+function integratedDatabase({ memberships = [{ id: "org-a", slug: "org-a", name: "Org A", country_code: "FR", organization_status: "ACTIVE", role: "OWNER", membership_status: "ACTIVE" }] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              calls.push({ kind: "first", sql, values });
+              if (sql.includes("FROM sessions s")) {
+                return {
+                  id: "user-a", role: "gerante", email: "manager@example.invalid",
+                  first_name: "Test", last_name: "Manager", phone: null,
+                  status: "active", created_at: "2026-01-01", updated_at: "2026-01-01",
+                  session_id: "session-a"
+                };
+              }
+              if (sql.includes("AS drivers_total")) {
+                return {
+                  drivers_total: 1, drivers_pending: 0, drivers_approved: 1,
+                  vehicles_total: 1, vehicles_approved: 1,
+                  bookings_total: 2, bookings_active: 1,
+                  vigilance_pending: 0, vigilance_failed: 0
+                };
+              }
+              if (sql.includes("FROM vtc_operator_compliance")) return null;
+              return null;
+            },
+            async all() {
+              calls.push({ kind: "all", sql, values });
+              if (sql.includes("organization_memberships m")) return { results: memberships };
+              if (sql.includes("sqlite_master") && sql.includes("organizations")) {
+                return { results: [{ name: "organizations" }, { name: "organization_memberships" }] };
+              }
+              if (sql.includes("sqlite_master") && sql.includes("vtc_operator_compliance")) {
+                return { results: tables.map((name) => ({ name })) };
+              }
+              return { results: [] };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("Worker VTC overview derives tenant from authenticated membership, not a forged organization header", async () => {
+  const token = "vtc-overview-session-token";
+  const DB = integratedDatabase();
+  const response = await worker.fetch(new Request("https://example.test/api/vtc/overview", {
+    headers: {
+      cookie: "prochelia_session=" + token,
+      "x-belybuz-organization-id": "org-a"
+    }
+  }), { DB });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.organization_id, "org-a");
+  assert.equal(body.mode, "READ_ONLY_TENANT_OVERVIEW");
+  const aggregate = DB.calls.find((call) => call.sql.includes("AS drivers_total"));
+  assert.ok(aggregate);
+  assert.ok(aggregate.values.every((value) => value === "org-a"));
+});
+
+test("Worker VTC overview rejects a tenant outside the authenticated user's memberships before VTC reads", async () => {
+  const token = "vtc-overview-session-token";
+  const DB = integratedDatabase();
+  const response = await worker.fetch(new Request("https://example.test/api/vtc/overview", {
+    headers: {
+      cookie: "prochelia_session=" + token,
+      "x-belybuz-organization-id": "org-b"
+    }
+  }), { DB });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "TENANT_ACCESS_DENIED");
+  assert.equal(DB.calls.some((call) => call.sql.includes("AS drivers_total")), false);
 });
