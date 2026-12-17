@@ -234,7 +234,7 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     const payload = await response.json();
     expect(payload.mode).toBe("ADVISORY_ONLY");
     expect(payload.director).toBe("NEXUS SUPRA");
-    expect(payload.agents).toHaveLength(11);
+    expect(payload.agents).toHaveLength(23);
     const elena = payload.agents.find((agent) => agent.id === "elena");
     expect(elena.domain).toBe("TRUST");
     expect(elena.persona.identity).toContain("copilote stratégique");
@@ -249,13 +249,23 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(protect.tools).toEqual([]);
     expect(protect.may_execute).toBe(false);
     expect(protect.capabilities).toContain("escalate");
-    const homeServices = payload.agents.find((agent) => agent.id === "home_services");
+    const homeServices = payload.agents.find((agent) => agent.id === "hosa");
     expect(homeServices.domain).toBe("HOME_SERVICES");
     expect(homeServices.tools).toEqual([]);
     expect(homeServices.may_execute).toBe(false);
     expect(homeServices.capabilities).toContain("quote_plan");
     expect(homeServices.capabilities).toContain("match_plan");
     expect(homeServices.capabilities).toContain("schedule_plan");
+    const expectedSpecialists = [
+      "partnerships", "product", "engineering", "data", "media", "rights",
+      "localization", "accessibility", "growth", "support", "risk_fraud", "marketplace"
+    ];
+    for (const id of expectedSpecialists) {
+      const specialist = payload.agents.find((agent) => agent.id === id);
+      expect(specialist, id).toBeTruthy();
+      expect(specialist.tools, id).toEqual([]);
+      expect(specialist.may_execute, id).toBe(false);
+    }
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
@@ -288,7 +298,7 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(response.status).toBe(200);
     const payload = await response.json();
     expect(payload.mode).toBe("ADVISORY_ONLY");
-    expect(payload.plan.agents.map((agent) => agent.id)).toEqual(["home_services", "auditor"]);
+    expect(payload.plan.agents.map((agent) => agent.id)).toEqual(["hosa", "auditor"]);
     expect(payload.plan.required_controls).toContain("provider_eligibility_and_insurance_must_be_verified");
     expect(payload.plan.required_controls).toContain("home_access_and_safety_constraints_must_be_reviewed");
     expect(payload.plan.required_controls).toContain("human_confirmation_before_booking_or_cancellation");
