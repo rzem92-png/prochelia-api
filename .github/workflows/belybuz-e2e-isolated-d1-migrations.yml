@@ -58,7 +58,7 @@ jobs:
           PY
 
   migrate-isolated-only:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-d1-migration-20261217' && inputs.confirmation == 'APPLY_BELYBUZ_E2E_ISOLATED_ONLY' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-d1-migration-20261217' && inputs.confirmation == 'APPLY_BELYBUZ_E2E_ISOLATED_ONLY') || (github.event_name == 'push' && github.ref == 'refs/heads/belybuz/e2e-isolated-d1-migration-20261217' && github.event.head_commit.message == 'APPLY_BELYBUZ_E2E_ISOLATED_ONLY') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
