@@ -715,6 +715,9 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     return reply({ ok: false, error: "IDEMPOTENCY_KEY_MISMATCH" }, 400);
   }
   const idempotencyKey = headerIdempotencyKey ?? bodyIdempotencyKey;
+  if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === "") {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  }
   if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
     return reply({ ok: false, error: "IDEMPOTENCY_KEY_INVALID" }, 400);
   }
