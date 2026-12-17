@@ -1,1 +1,3 @@
-export function isNexusSupraEnabled(env) {\n  return env?.NEXUS_SUPRA_ENABLED === "true";\n}\n
+export function isNexusSupraEnabled(env) {
+  return env?.NEXUS_SUPRA_ENABLED === "true";
+}
