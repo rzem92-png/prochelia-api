@@ -27,8 +27,13 @@ test("Both source and isolated restore D1 identities and EU jurisdictions are ch
   assert.ok(workflow.includes("source-d1.json"));
   assert.ok(workflow.includes("restore-d1.json"));
   assert.ok(workflow.includes('result.jurisdiction == "eu"'));
-  assert.ok(workflow.includes("RESTORE_DB_NAME: belybuz-restore-validation-20261213"));
-  assert.ok(workflow.includes("RESTORE_DB_ID: 66aa9d49-355f-40a2-a667-da3e9e1a64d6"));
+  assert.ok(workflow.includes("restore_db_name:"));
+  assert.ok(workflow.includes("restore_db_id:"));
+  assert.ok(workflow.includes("RESTORE_DB_NAME: ${{ inputs.restore_db_name }}"));
+  assert.ok(workflow.includes("RESTORE_DB_ID: ${{ inputs.restore_db_id }}"));
+  assert.ok(workflow.includes("belybuz-restore-validation-"));
+  assert.ok(!workflow.includes("belybuz-restore-validation-20261213"));
+  assert.ok(!workflow.includes("66aa9d49-355f-40a2-a667-da3e9e1a64d6"));
   assert.ok(workflow.includes("RESTORE_DB_ID") && workflow.includes("PRODUCTION_DB_ID"));
   assert.ok(workflow.includes("RESTORE_DB_ID") && workflow.includes("PREVIEW_DB_ID"));
 });
@@ -59,4 +64,14 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
   assert.ok(workflow.includes("foreign_key_check is not proven clean"));
   assert.ok(workflow.includes("len(valid) != 1"));
   assert.ok(!workflow.includes("select(has("));
+});
+
+test("Restore target is dispatch-supplied, EU-verified and protected by a strict empty-target check", () => {
+  assert.match(workflow, /RESTORE_DB_NAME: \\$\\{\\{ inputs\\.restore_db_name \\}\\}/);
+  assert.match(workflow, /RESTORE_DB_ID: \\$\\{\\{ inputs\\.restore_db_id \\}\\}/);
+  assert.match(workflow, /belybuz-restore-validation-\\[a-z0-9-\\]/);
+  assert.match(workflow, /RESTORE_DB_ID.*PREVIEW_DB_ID/);
+  assert.match(workflow, /RESTORE_DB_ID.*PRODUCTION_DB_ID/);
+  assert.ok(workflow.includes("Target is initialized. Use a newly provisioned, separately pinned empty validation D1"));
+  assert.ok(workflow.includes('result.jurisdiction == "eu"'));
 });
