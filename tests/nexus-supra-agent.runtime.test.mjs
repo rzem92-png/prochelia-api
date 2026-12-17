@@ -219,6 +219,12 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(protect.tools).toEqual([]);
     expect(protect.may_execute).toBe(false);
     expect(protect.capabilities).toContain("escalate");
+    const hosa = payload.agents.find((agent) => agent.id === "hosa");
+    expect(hosa.domain).toBe("HOME_SERVICES");
+    expect(hosa.purpose).toContain("devis");
+    expect(hosa.capabilities).toContain("coordinate");
+    expect(hosa.tools).toEqual([]);
+    expect(hosa.may_execute).toBe(false);
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
