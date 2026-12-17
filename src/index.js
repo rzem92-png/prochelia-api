@@ -3615,13 +3615,24 @@ async function productionRateLimit(request,env){
   const subject=await productionSubjectHash(request,path);
   const now=Math.floor(Date.now()/1000);
   const start=new Date(Math.floor(now/windowSeconds)*windowSeconds*1000).toISOString();
-  await ensureFinalHardeningSchema(env);
-  const existing=await env.DB.prepare(`SELECT request_count FROM security_rate_limits WHERE bucket=? AND subject_hash=? AND window_start=? LIMIT 1`).bind(bucket,subject,start).first();
-  const count=Number(existing?.request_count||0)+1;
-  if(existing){
-    await env.DB.prepare(`UPDATE security_rate_limits SET request_count=? WHERE bucket=? AND subject_hash=? AND window_start=?`).bind(count,bucket,subject,start).run();
-  }else{
-    await env.DB.prepare(`INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count) VALUES(?,?,?,?,1)`).bind(crypto.randomUUID(),bucket,subject,start).run();
+  // The rate-limit table is migration-owned. Never run schema DDL on every
+  // request: concurrent CREATE IF NOT EXISTS statements can contend with the
+  // very writes this limiter is supposed to protect.
+  if (!await tableExists(env,'security_rate_limits')) {
+    return {ok:false,response:json({ok:false,error:'RATE_LIMIT_SCHEMA_UNAVAILABLE',version:VERSION},503,{'retry-after':'5'})};
+  }
+  // One atomic UPSERT replaces the SELECT-then-INSERT/UPDATE race. The unique
+  // key is (bucket,subject_hash,window_start); SQLite/D1 serializes the counter.
+  const counter=await env.DB.prepare(`
+    INSERT INTO security_rate_limits(id,bucket,subject_hash,window_start,request_count)
+    VALUES(?,?,?,?,1)
+    ON CONFLICT(bucket,subject_hash,window_start)
+    DO UPDATE SET request_count=security_rate_limits.request_count+1
+    RETURNING request_count
+  `).bind(crypto.randomUUID(),bucket,subject,start).first();
+  const count=Number(counter?.request_count);
+  if(!Number.isSafeInteger(count)||count<1){
+    return {ok:false,response:json({ok:false,error:'RATE_LIMIT_COUNTER_UNAVAILABLE',version:VERSION},503,{'retry-after':'5'})};
   }
   if(count>limit){
     await productionSafetySchema(env);
