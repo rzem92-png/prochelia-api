@@ -5,7 +5,7 @@
   "workers_dev": true,
   "vars": {
     "APP_ENV": "e2e",
-    "CORS_ORIGIN": "https://prochelia.pages.dev"
+    "CORS_ORIGIN": "https://854c1fd5.prochelia.pages.dev"
   },
   "d1_databases": [
     {
