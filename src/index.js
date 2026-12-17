@@ -193,7 +193,9 @@ async function getPrestations(env) {
 async function health(env) {
   if (!env.DB) return json({ ok: false, database: false, service: 'PROCHÉLIA API', version: VERSION }, 503);
   const result = await env.DB.prepare('SELECT 1 AS ok').first();
-  return json({ ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION });
+  const response = { ok: true, database: result?.ok === 1, service: 'PROCHÉLIA API', version: VERSION };
+  if (env.APP_ENV === 'e2e') response.build_sha = env.APP_BUILD_SHA || null;
+  return json(response);
 }
 
 async function coreAccountsSchema(env) {
@@ -1312,7 +1314,7 @@ async function handleBase(request, env) {
     const h = await env.DB.prepare('SELECT 1 AS ok').first();
     const s = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='missions';").first();
     const u = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users';").first();
-    return json({
+    const response = {
       ok: true,
       ready: h?.ok === 1 && !!s?.sql && !!u?.sql,
       database: h?.ok === 1,
@@ -1320,7 +1322,9 @@ async function handleBase(request, env) {
       users_schema: !!u?.sql,
       writes: false,
       version: VERSION
-    });
+    };
+    if (env.APP_ENV === 'e2e') response.build_sha = env.APP_BUILD_SHA || null;
+    return json(response);
   }
 
   if (url.pathname === '/api/info') {
