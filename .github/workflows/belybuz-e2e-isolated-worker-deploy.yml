@@ -235,11 +235,25 @@ jobs:
             gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
           fi
 
+      - name: Pin the exact deployed Worker URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/deployments.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/belybuz-api-e2e-isolated/deployments" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          deployment_id="$(jq -er '.result.deployments[0].id' "$RUNNER_TEMP/deployments.json")"
+          version_id="$(jq -er '.result.deployments[0].versions[0].version_id' "$RUNNER_TEMP/deployments.json")"
+          E2E_BASE_URL="https://$deployment_id-belybuz-api-e2e-isolated.rzem92.workers.dev"
+          echo "E2E_BASE_URL=$E2E_BASE_URL" >> "$GITHUB_ENV"
+          echo "Pinned deployment: $deployment_id / version $version_id" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pinned test URL: $E2E_BASE_URL" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Smoke-test isolated Worker health, readiness and exact deployed commit
         shell: bash
         run: |
           set -euo pipefail
-          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          base="$E2E_BASE_URL"
           matched=false
           for attempt in $(seq 1 36); do
             status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/health.json" --write-out '%{http_code}' "$base/api/health" || true)"
@@ -254,8 +268,16 @@ jobs:
             cat "$RUNNER_TEMP/health.json"
             exit 1
           }
-          curl --silent --show-error --fail "$base/api/readiness" -o "$RUNNER_TEMP/readiness.json"
-          jq -e --arg sha "$GITHUB_SHA" '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false and .build_sha == $sha' "$RUNNER_TEMP/readiness.json" >/dev/null
+          ready=false
+          for attempt in $(seq 1 36); do
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/readiness.json" --write-out '%{http_code}' "$base/api/readiness" || true)"
+            if [ "$status" = "200" ] && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false and .build_sha == $sha' "$RUNNER_TEMP/readiness.json" >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = "true" || { echo "::error::Exact-version readiness check did not converge."; cat "$RUNNER_TEMP/readiness.json"; exit 1; }
           {
             echo "Worker: belybuz-api-e2e-isolated"
             echo "Deployed source commit: $GITHUB_SHA (confirmed by runtime build marker)."
