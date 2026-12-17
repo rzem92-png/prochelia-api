@@ -928,7 +928,7 @@ test("home-services assignment response is restricted to the assigned provider",
   const assignedProvider = harness({ role: "INTERVENANT", userId: "provider-a",
     firstRows: (call) => {
       if (call.sql.includes("SELECT id,request_id,provider_user_id,status")) return assignment;
-      if (call.sql.includes("SELECT id,status,responded_at")) return { id: "assignment-1", status: "ACCEPTED", responded_at: "2027-01-01T00:00:00Z" };
+      if (call.sql.includes("SELECT id,status,responded_at")) return { id: "assignment-1", status: "ACCEPTED", responded_at: "2027-01-01T00:00:00Z", responded_by_user_id: "provider-a" };
       return null;
     }});
   const accepted = await handleHomeServicesRoute(
@@ -1414,4 +1414,77 @@ test("concurrent qualification loser emits no audit event and returns a conflict
   assert.equal((await response.json()).error, "REQUEST_QUALIFICATION_STATE_CONFLICT");
   assert.equal(h.batches.length, 1);
   assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+});
+
+ 
+test("concurrent assignment response loser cannot emit a success audit event", async () => {
+  const assignment = { id: "assignment-1", request_id: "request-1", provider_user_id: "provider-a", status: "PROPOSED" };
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT id,request_id,provider_user_id,status") ? assignment : null,
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/respond", {
+      method: "POST", body: { decision: "ACCEPTED" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /WHERE changes\(\)=1/);
+});
+
+
+test("concurrent quote issue loser cannot advance the request or emit a success audit event", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT id,request_id,status FROM home_service_quotes")) {
+        return { id: "quote-1", request_id: "request-1", status: "DRAFT" };
+      }
+      if (call.sql.includes("SELECT id,status,safety_review_status FROM home_service_requests")) {
+        return { id: "request-1", status: "QUALIFYING", safety_review_status: "CLEARED" };
+      }
+      return null;
+    },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/quotes/quote-1/issue", { method: "POST" }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "QUOTE_ISSUE_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+});
+
+test("concurrent quote acceptance loser cannot advance the request or emit a success audit event", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT q.id,q.request_id,q.status")
+      ? {
+          id: "quote-1",
+          request_id: "request-1",
+          status: "ISSUED",
+          client_user_id: "client-a",
+          request_status: "QUOTED",
+          safety_review_status: "CLEARED"
+        }
+      : null,
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/quotes/quote-1/accept", { method: "POST", body: {} }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "QUOTE_ACCEPT_STATE_CONFLICT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][1].sql, /AND changes\(\)=1/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
 });

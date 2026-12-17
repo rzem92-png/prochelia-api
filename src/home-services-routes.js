@@ -383,15 +383,24 @@ async function issueQuote(env, auth, tenant, quoteId) {
     if (!requestRow || requestRow.status !== "QUALIFYING" || requestRow.safety_review_status !== "CLEARED") {
       return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_QUOTE" }, 409);
     }
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=? WHERE organization_id=? AND id=? AND status='DRAFT'"
-      ).bind(auth.user.id, tenant.id, quoteId),
+        "UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=? WHERE organization_id=? AND id=? AND status='DRAFT' AND EXISTS (SELECT 1 FROM home_service_requests WHERE organization_id=? AND id=? AND status='QUALIFYING')"
+      ).bind(auth.user.id, tenant.id, quoteId, tenant.id, quote.request_id),
       env.DB.prepare(
-        "UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUALIFYING'"
+        "UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUALIFYING' AND changes()=1"
       ).bind(tenant.id, quote.request_id),
-      eventStatement(env, { organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id, eventType: "QUOTE_ISSUED", metadata: { quote_id: quoteId } })
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+         SELECT ?, ?, ?, ?, ?, ? WHERE changes()=1`
+      ).bind(crypto.randomUUID(), tenant.id, quote.request_id, auth.user.id,
+        "QUOTE_ISSUED", JSON.stringify({ quote_id: quoteId }))
     ]);
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 ||
+        Number(results?.[1]?.meta?.changes ?? 0) !== 1) {
+      return reply({ ok: false, error: "QUOTE_ISSUE_STATE_CONFLICT" }, 409);
+    }
     return reply({ ok: true, quote_id: quoteId, status: "ISSUED", request_status: "QUOTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ISSUE_FAILED" }, 409);
@@ -411,15 +420,24 @@ async function acceptQuote(env, auth, tenant, quoteId) {
     if (quote.status !== "ISSUED" || quote.request_status !== "QUOTED" || quote.safety_review_status !== "CLEARED") {
       return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     }
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=? WHERE organization_id=? AND id=? AND status='ISSUED'"
-      ).bind(auth.user.id, tenant.id, quoteId),
+        "UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=? WHERE organization_id=? AND id=? AND status='ISSUED' AND EXISTS (SELECT 1 FROM home_service_requests WHERE organization_id=? AND id=? AND status='QUOTED')"
+      ).bind(auth.user.id, tenant.id, quoteId, tenant.id, quote.request_id),
       env.DB.prepare(
-        "UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUOTED'"
+        "UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUOTED' AND changes()=1"
       ).bind(tenant.id, quote.request_id),
-      eventStatement(env, { organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id, eventType: "QUOTE_ACCEPTED", metadata: { quote_id: quoteId } })
+      env.DB.prepare(
+        `INSERT INTO home_service_events
+          (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+         SELECT ?, ?, ?, ?, ?, ? WHERE changes()=1`
+      ).bind(crypto.randomUUID(), tenant.id, quote.request_id, auth.user.id,
+        "QUOTE_ACCEPTED", JSON.stringify({ quote_id: quoteId }))
     ]);
+    if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 ||
+        Number(results?.[1]?.meta?.changes ?? 0) !== 1) {
+      return reply({ ok: false, error: "QUOTE_ACCEPT_STATE_CONFLICT" }, 409);
+    }
     return reply({ ok: true, quote_id: quoteId, status: "ACCEPTED", request_status: "ACCEPTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ACCEPT_FAILED" }, 409);
@@ -644,25 +662,22 @@ async function respondToAssignment(request, env, auth, tenant, assignmentId) {
     if (!assignment) return reply({ ok: false, error: "ASSIGNMENT_NOT_FOUND" }, 404);
     if (assignment.provider_user_id !== auth.user.id) return reply({ ok: false, error: "FORBIDDEN" }, 403);
     if (assignment.status !== "PROPOSED") return reply({ ok: false, error: "ASSIGNMENT_NOT_AWAITING_RESPONSE" }, 409);
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(
         `UPDATE home_service_assignments SET status=?,responded_at=CURRENT_TIMESTAMP,
           responded_by_user_id=? WHERE organization_id=? AND id=? AND provider_user_id=? AND status='PROPOSED'`
       ).bind(body.decision, auth.user.id, tenant.id, assignmentId, auth.user.id),
       env.DB.prepare(
         `INSERT INTO home_service_events (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
-         SELECT ?,?,?,?, ?, ? WHERE EXISTS (
-           SELECT 1 FROM home_service_assignments WHERE organization_id=? AND id=?
-             AND status=? AND responded_by_user_id=?
-         )`
+         SELECT ?,?,?,?, ?, ? WHERE changes()=1`
       ).bind(crypto.randomUUID(), tenant.id, assignment.request_id, auth.user.id,
         body.decision === "ACCEPTED" ? "ASSIGNMENT_ACCEPTED" : "ASSIGNMENT_DECLINED",
-        JSON.stringify({ assignment_id: assignmentId }), tenant.id, assignmentId, body.decision, auth.user.id)
+        JSON.stringify({ assignment_id: assignmentId }))
     ]);
     const updated = await env.DB.prepare(
-      "SELECT id,status,responded_at FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
+      "SELECT id,status,responded_at,responded_by_user_id FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
     ).bind(tenant.id, assignmentId, auth.user.id).first();
-    if (!updated || updated.status !== body.decision) return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_NOT_RECORDED" }, 409);
+    if (!updated || updated.status !== body.decision || updated.responded_by_user_id !== auth.user.id) return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_STATE_CONFLICT" }, 409);
     return reply({ ok: true, assignment: updated });
   } catch (error) {
     const message = String(error?.message || "");
