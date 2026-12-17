@@ -14,14 +14,29 @@ const tables = [
   "vtc_bookings"
 ];
 
-function database({ availableTables = tables, counts = {}, compliance = null } = {}) {
+const overviewColumns = {
+  vtc_operator_compliance: ["organization_id", "revtc_status", "revtc_valid_until", "professional_liability_expires_at"],
+  vtc_operator_vigilance_checks: ["organization_id", "outcome"],
+  vtc_driver_profiles: ["organization_id", "onboarding_status"],
+  vtc_vehicles: ["organization_id", "status"],
+  vtc_bookings: ["organization_id", "booking_status"]
+};
+
+function database({ availableTables = tables, missingColumn = null, counts = {}, compliance = null } = {}) {
   const calls = [];
   return {
     calls,
     prepare(sql) {
       const all = async (values = []) => {
         calls.push({ sql, values });
-        return { results: availableTables.map((name) => ({ name })) };
+        const pragma = sql.match(/^PRAGMA table_info\((\w+)\)$/);
+        if (pragma) {
+          if (!availableTables.includes(pragma[1])) return { results: [] };
+          const columns = overviewColumns[pragma[1]] || [];
+          return { results: columns.filter((name) => !(missingColumn?.table === pragma[1] && missingColumn.column === name)).map((name) => ({ name })) };
+        }
+        if (sql.includes("sqlite_master")) return { results: availableTables.map((name) => ({ name })) };
+        return { results: [] };
       };
       return {
         all: () => all(),
@@ -57,12 +72,21 @@ test("VTC overview requires a trusted tenant context and a management membership
   assert.equal(DB.calls.length, 0);
 });
 
-test("VTC overview fails closed when the canonical VTC schema is incomplete", async () => {
+test("VTC overview fails closed when a required VTC table is absent", async () => {
   const DB = database({ availableTables: tables.slice(0, 3) });
   const response = await handleVtcRoute(new Request("https://example.test" + path), { DB }, tenant);
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "VTC_SCHEMA_UNAVAILABLE");
-  assert.equal(DB.calls.length, 1);
+  assert.equal(DB.calls.filter((call) => call.sql.startsWith("PRAGMA table_info")).length, 5);
+  assert.equal(DB.calls.some((call) => call.sql.includes("AS drivers_total")), false);
+});
+
+test("VTC overview fails closed when legacy table names hide missing required columns", async () => {
+  const DB = database({ missingColumn: { table: "vtc_bookings", column: "booking_status" } });
+  const response = await handleVtcRoute(new Request("https://example.test" + path), { DB }, tenant);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "VTC_SCHEMA_UNAVAILABLE");
+  assert.equal(DB.calls.some((call) => call.sql.includes("AS drivers_total")), false);
 });
 
 test("VTC overview scopes every aggregate to the trusted organization and returns no personal data", async () => {
@@ -131,6 +155,8 @@ function integratedDatabase({ memberships = [{ id: "org-a", slug: "org-a", name:
             { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (role CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
           ] };
         }
+        const pragma = sql.match(/^PRAGMA table_info\((\w+)\)$/);
+        if (pragma) return { results: (overviewColumns[pragma[1]] || []).map((name) => ({ name })) };
         if (sql.includes("sqlite_master") && sql.includes("vtc_operator_compliance")) {
           return { results: tables.map((name) => ({ name })) };
         }
@@ -210,6 +236,14 @@ test("VTC overview fails closed when a tenant-scoped D1 read fails", async () =>
   const calls = [];
   const DB = {
     prepare(sql) {
+      const pragma = sql.match(/^PRAGMA table_info\((\w+)\)$/);
+      if (pragma) {
+        return {
+          async all() {
+            return { results: (overviewColumns[pragma[1]] || []).map((name) => ({ name })) };
+          }
+        };
+      }
       if (sql.includes("sqlite_master")) {
         return {
           async all() {
