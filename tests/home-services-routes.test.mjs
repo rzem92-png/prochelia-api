@@ -1320,3 +1320,59 @@ test("a timeout before D1 commit leaves no journal and the retry performs one tr
   assert.equal(calls, 2);
   assert.equal(h.batches.length, 2);
 });
+
+ 
+test("quote creation rejects conflicting or malformed idempotency keys before D1 access", async () => {
+  const cases = [
+    {
+      headers: { "idempotency-key": "header-quote-0001" },
+      body: { total_amount_minor: 12000, provider_amount_minor: 10000, platform_fee_minor: 2000, idempotency_key: "body-quote-0001" },
+      error: "IDEMPOTENCY_KEY_MISMATCH"
+    },
+    {
+      headers: { "idempotency-key": "bad key 0001" },
+      body: { total_amount_minor: 12000, provider_amount_minor: 10000, platform_fee_minor: 2000 },
+      error: "IDEMPOTENCY_KEY_INVALID"
+    },
+    {
+      headers: { "idempotency-key": "x".repeat(201) },
+      body: { total_amount_minor: 12000, provider_amount_minor: 10000, platform_fee_minor: 2000 },
+      error: "IDEMPOTENCY_KEY_INVALID"
+    }
+  ];
+  for (const item of cases) {
+    const h = harness({ role: "MANAGER" });
+    const response = await handleHomeServicesRoute(
+      request("/api/home-services/requests/request-1/quotes", {
+        method: "POST", headers: item.headers, body: item.body
+      }),
+      h.env, h.resolveSession, h.resolveTenant
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, item.error);
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.batches.length, 0);
+  }
+});
+
+test("quote creation accepts a valid body-only idempotency key without truncation", async () => {
+  const h = harness({ role: "MANAGER", firstRows: (call) => {
+    if (call.sql.includes("SELECT id,status,safety_review_status")) {
+      return { id: "request-1", status: "QUALIFYING", safety_review_status: "CLEARED" };
+    }
+    if (call.sql.includes("COALESCE(MAX(version),0)")) return { version: 0 };
+    return null;
+  }});
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/quotes", {
+      method: "POST",
+      body: { total_amount_minor: 12000, provider_amount_minor: 10000, platform_fee_minor: 2000, idempotency_key: "quote-key-0001" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).quote.status, "DRAFT");
+  assert.equal(h.batches.length, 1);
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_quotes/);
+  assert.equal(h.batches[0][0].values[8], "quote-key-0001");
+});
