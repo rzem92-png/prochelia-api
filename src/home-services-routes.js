@@ -694,16 +694,29 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
       !["PROVIDER_ON_SITE", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"].includes(body.status)) {
     return reply({ ok: false, error: "VISIT_STATUS_INVALID" }, 400);
   }
+  const loadVisit = () => env.DB.prepare(
+    `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id,r.status AS request_status
+       FROM home_service_visits v
+       JOIN home_service_assignments a
+         ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+       JOIN home_service_requests r
+         ON r.organization_id=v.organization_id AND r.id=v.request_id
+      WHERE v.organization_id=? AND v.id=? LIMIT 1`
+  ).bind(tenant.id, visitId).first();
+  let visit;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      visit = await loadVisit();
+      break;
+    } catch (error) {
+      const transientLock = /busy|locked/i.test(String(error?.message || error));
+      if (!transientLock || attempt === 2) {
+        return reply({ ok: false, error: "VISIT_STATE_READ_FAILED", retryable: transientLock }, transientLock ? 503 : 500);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
+    }
+  }
   try {
-    const visit = await env.DB.prepare(
-      `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id,r.status AS request_status
-         FROM home_service_visits v
-         JOIN home_service_assignments a
-           ON a.organization_id=v.organization_id AND a.id=v.assignment_id
-         JOIN home_service_requests r
-           ON r.organization_id=v.organization_id AND r.id=v.request_id
-        WHERE v.organization_id=? AND v.id=? LIMIT 1`
-    ).bind(tenant.id, visitId).first();
     if (!visit) return reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404);
     const manager = MANAGER_ROLES.has(tenant.role);
     if (manager) {
