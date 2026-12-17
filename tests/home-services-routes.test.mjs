@@ -1537,3 +1537,25 @@ test("assignment response cannot resolve an assignment from another organization
   assert.deepEqual(h.calls[0].values, ["org-current", "assignment-from-other-org"]);
   assert.equal(h.batches.length, 0);
 });
+
+test("quote acceptance cannot resolve a quote from another organization", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    organizationId: "org-current",
+    firstRows: () => null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/quotes/quote-from-other-org/accept", {
+      method: "POST",
+      body: {}
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "HOME_SERVICE_QUOTE_NOT_FOUND");
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].sql, /WHERE q\.organization_id=\? AND q\.id=\?/);
+  assert.deepEqual(h.calls[0].values, ["org-current", "quote-from-other-org"]);
+  assert.equal(h.batches.length, 0);
+});
