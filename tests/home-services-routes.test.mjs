@@ -1621,3 +1621,24 @@ test("photo evidence upload is rolled back when consent is revoked during the R2
   assert.match(batchSql[0], /NOT EXISTS/);
   assert.match(batchSql[0], /n\.rowid>c\.rowid/);
 });
+
+test("client consent revocation is appended and audited without rewriting prior consent", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const h = harness({ role: "CLIENT", userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent", {
+      method: "POST", body: { action: "REVOKED" }
+    }), h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  const consentInsert = h.batches[0][0];
+  assert.match(consentInsert.sql, /INSERT INTO home_service_visit_evidence_consents/);
+  assert.match(consentInsert.sql, /VALUES \(\?,\?,\?,\?,\?,\?,'VISUAL_EVIDENCE'\)/);
+  assert.doesNotMatch(consentInsert.sql, /UPDATE|DELETE/i);
+  assert.equal(consentInsert.values[5], "REVOKED");
+  assert.equal(h.batches[0][1].values[4], "VISUAL_EVIDENCE_CONSENT_REVOKED");
+  assert.equal((await response.json()).consent.action, "REVOKED");
+});
