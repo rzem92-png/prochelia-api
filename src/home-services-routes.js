@@ -675,7 +675,7 @@ async function respondToAssignment(request, env, auth, tenant, assignmentId) {
         JSON.stringify({ assignment_id: assignmentId }))
     ]);
     const updated = await env.DB.prepare(
-      "SELECT id,status,responded_at FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
+      "SELECT id,status,responded_at,responded_by_user_id FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
     ).bind(tenant.id, assignmentId, auth.user.id).first();
     if (!updated || updated.status !== body.decision || updated.responded_by_user_id !== auth.user.id) return reply({ ok: false, error: "ASSIGNMENT_RESPONSE_STATE_CONFLICT" }, 409);
     return reply({ ok: true, assignment: updated });
