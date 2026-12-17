@@ -1226,6 +1226,26 @@ test("same idempotency key with a different transition payload returns 409", asy
   assert.equal(h.batches.length, 0);
 });
 
+
+test("visit status update fails closed when the initial D1 state read fails", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("FROM home_service_visits v")) throw new Error("D1 unavailable");
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST",
+      headers: { "idempotency-key": "visit-status-read-failure-0001" },
+      body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).error, "VISIT_STATE_READ_FAILED");
+  assert.equal(h.batches.length, 0);
+});
 test("visit transition idempotency lookup is isolated by organization and actor", async () => {
   const key = "visit-transition-tenant-0001";
   const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
