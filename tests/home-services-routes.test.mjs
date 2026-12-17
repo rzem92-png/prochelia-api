@@ -1642,3 +1642,35 @@ test("client consent revocation is appended and audited without rewriting prior 
   assert.equal(h.batches[0][1].values[4], "VISUAL_EVIDENCE_CONSENT_REVOKED");
   assert.equal((await response.json()).consent.action, "REVOKED");
 });
+
+test("only the assigned provider can read the latest visit evidence consent", async () => {
+  const visit = { id: "visit-1", organization_id: "org-a", request_id: "request-1",
+    assignment_id: "assignment-1", status: "IN_PROGRESS", provider_user_id: "provider-a", client_user_id: "client-a" };
+  const assigned = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT v.id,v.organization_id")) return visit;
+      if (call.sql.includes("FROM home_service_visit_evidence_consents")) {
+        return { id: "consent-2", action: "REVOKED", created_at: "2026-12-17 09:00:00" };
+      }
+      return null;
+    }
+  });
+  const allowed = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    assigned.env, assigned.resolveSession, assigned.resolveTenant
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).consent.status, "REVOKED");
+  const latestQuery = assigned.calls.find((call) => call.sql.includes("FROM home_service_visit_evidence_consents"));
+  assert.match(latestQuery.sql, /ORDER BY rowid DESC/);
+
+  const unrelated = harness({ role: "INTERVENANT", userId: "provider-b",
+    firstRows: (call) => call.sql.includes("SELECT v.id,v.organization_id") ? visit : null
+  });
+  const denied = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/evidence-consent"),
+    unrelated.env, unrelated.resolveSession, unrelated.resolveTenant
+  );
+  assert.equal(denied.status, 404);
+  assert.equal(unrelated.calls.some((call) => call.sql.includes("FROM home_service_visit_evidence_consents")), false);
+});
