@@ -1072,9 +1072,10 @@ test("same idempotency key with a different transition payload returns 409", asy
 
 test("visit transition idempotency lookup is isolated by organization and actor", async () => {
   const key = "visit-transition-tenant-0001";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
   const h = harness({ role: "INTERVENANT", userId: "provider-a", organizationId: "org-b",
     firstRows: (call) => call.sql.includes("FROM home_service_visit_idempotency") ? {
-      request_hash: await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" })),
+      request_hash: requestHash,
       response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
     } : null });
   const response = await handleHomeServicesRoute(
