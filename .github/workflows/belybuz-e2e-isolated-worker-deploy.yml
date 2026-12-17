@@ -52,6 +52,7 @@ jobs:
           cfg = json.loads(Path("wrangler.belybuz-e2e-isolated-worker.jsonc").read_text())
           assert cfg["name"] == "belybuz-api-e2e-isolated"
           assert cfg["workers_dev"] is True
+          assert cfg["vars"]["CORS_ORIGIN"] == "https://854c1fd5.prochelia.pages.dev"
           workflow = Path(".github/workflows/belybuz-e2e-isolated-worker-deploy.yml").read_text()
           deploy_job = workflow.split("\n  deploy-isolated-worker:\n", 1)[1].split("    runs-on:", 1)[0]
           assert "workflow_dispatch" in deploy_job
@@ -104,6 +105,7 @@ jobs:
           cfg = json.loads(Path("wrangler.belybuz-e2e-isolated-worker.jsonc").read_text())
           assert cfg["name"] == "belybuz-api-e2e-isolated"
           assert cfg["workers_dev"] is True
+          assert cfg["vars"]["CORS_ORIGIN"] == "https://854c1fd5.prochelia.pages.dev"
           assert cfg["d1_databases"] == [{
             "binding":"DB","database_name":"belybuz-e2e-isolated-eu",
             "database_id":"2367e26d-10b6-4766-8bce-2eb498327f93"
