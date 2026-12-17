@@ -45,11 +45,12 @@ function hasOnlyKeys(body, allowed) {
   return Object.keys(body).every((key) => allowed.has(key));
 }
 
-function notificationStatement(env, { recipientUserId, template, payload }) {
+function notificationStatement(env, { recipientUserId, template, payload, onlyIfPreviousChange = false }) {
+  const transitionGuard = onlyIfPreviousChange ? " AND changes()=1" : "";
   return env.DB.prepare(
     `INSERT INTO notification_outbox
       (id,channel,recipient_ref,template,payload_json,status)
-     SELECT ?,'IN_APP',?,?,?,'PENDING' WHERE ? IS NOT NULL`
+     SELECT ?,'IN_APP',?,?,?,'PENDING' WHERE ? IS NOT NULL${transitionGuard}`
   ).bind(crypto.randomUUID(),recipientUserId ?? null,template,JSON.stringify(payload),recipientUserId ?? null);
 }
 
@@ -61,10 +62,23 @@ function eventStatement(env, { organizationId, requestId, actorUserId, eventType
   ).bind(crypto.randomUUID(), organizationId, requestId, actorUserId, eventType, JSON.stringify(metadata));
 }
 
+async function withTransientD1BusyRetry(operation) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      const transientLock = /busy|locked/i.test(String(error?.message || error));
+      if (!transientLock || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
+    }
+  }
+  throw new Error("D1_RETRY_EXHAUSTED");
+}
+
 async function tenantAuth(request, env, resolveSession, resolveTenant, roles) {
-  const auth = await resolveSession(request, env);
+  const auth = await withTransientD1BusyRetry(() => resolveSession(request, env));
   if (!auth?.user?.id) return { ok: false, response: reply({ ok: false, error: "UNAUTHENTICATED" }, 401) };
-  const resolved = await resolveTenant(request, env, auth);
+  const resolved = await withTransientD1BusyRetry(() => resolveTenant(request, env, auth));
   if (!resolved?.ok) return { ok: false, response: resolved?.response || reply({ ok: false, error: "TENANT_ACCESS_DENIED" }, 403) };
   if (!roles.has(resolved.tenant.role)) return { ok: false, response: reply({ ok: false, error: "FORBIDDEN" }, 403) };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { ok: false, response: reply({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503) };
@@ -689,49 +703,129 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
   const parsed = await readBody(request);
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
-  if (!hasOnlyKeys(body, new Set(["status"])) ||
+  if (!hasOnlyKeys(body, new Set(["status", "idempotency_key"])) ||
       !["PROVIDER_ON_SITE", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"].includes(body.status)) {
     return reply({ ok: false, error: "VISIT_STATUS_INVALID" }, 400);
   }
+
+  const headerIdempotencyKey = request.headers.get("idempotency-key");
+  const bodyIdempotencyKey = body.idempotency_key;
+  if (headerIdempotencyKey !== null && bodyIdempotencyKey !== undefined &&
+      (typeof bodyIdempotencyKey !== "string" || headerIdempotencyKey !== bodyIdempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_MISMATCH" }, 400);
+  }
+  const idempotencyKey = headerIdempotencyKey ?? bodyIdempotencyKey;
+  if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === "") {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+  }
+  if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
+    return reply({ ok: false, error: "IDEMPOTENCY_KEY_INVALID" }, 400);
+  }
+
+  let requestHash;
   try {
-    const visit = await env.DB.prepare(
-      `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id,r.status AS request_status
-         FROM home_service_visits v
-         JOIN home_service_assignments a
-           ON a.organization_id=v.organization_id AND a.id=v.assignment_id
-         JOIN home_service_requests r
-           ON r.organization_id=v.organization_id AND r.id=v.request_id
-        WHERE v.organization_id=? AND v.id=? LIMIT 1`
-    ).bind(tenant.id, visitId).first();
-    if (!visit) return reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404);
-    const manager = MANAGER_ROLES.has(tenant.role);
-    if (manager) {
-      if (!["CANCELLED", "NO_SHOW"].includes(body.status)) return reply({ ok: false, error: "MANAGER_VISIT_TRANSITION_DENIED" }, 403);
-    } else if (tenant.role !== "INTERVENANT" || visit.provider_user_id !== auth.user.id) {
-      return reply({ ok: false, error: "FORBIDDEN" }, 403);
+    const digest = await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(JSON.stringify({ status: body.status }))
+    );
+    requestHash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return reply({ ok: false, error: "IDEMPOTENCY_HASH_UNAVAILABLE", retryable: true }, 503);
+  }
+
+  const readIdempotencyResult = async () => {
+    const existing = await env.DB.prepare(
+      `SELECT request_hash,response_json
+         FROM home_service_visit_idempotency
+        WHERE organization_id=? AND actor_user_id=? AND operation='VISIT_STATUS'
+          AND resource_id=? AND idempotency_key=? LIMIT 1`
+    ).bind(tenant.id, auth.user.id, visitId, idempotencyKey).first();
+    if (!existing) return null;
+    if (existing.request_hash !== requestHash) {
+      return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED" }, 409);
     }
-    const allowed = {
-      SCHEDULED: manager ? ["CANCELLED", "NO_SHOW"] : ["PROVIDER_ON_SITE"],
-      PROVIDER_ON_SITE: manager ? ["CANCELLED"] : ["IN_PROGRESS"],
-      IN_PROGRESS: manager ? ["CANCELLED"] : ["COMPLETED"]
-    };
-    if (!(allowed[visit.status] || []).includes(body.status)) return reply({ ok: false, error: "VISIT_STATUS_TRANSITION_INVALID" }, 409);
-    if (["PROVIDER_ON_SITE", "IN_PROGRESS"].includes(body.status) && visit.request_status !== "SCHEDULED") {
-      return reply({ ok: false, error: "REQUEST_NOT_IN_SCHEDULED_STATE" }, 409);
+    let stored;
+    try { stored = JSON.parse(existing.response_json); } catch {
+      return reply({ ok: false, error: "IDEMPOTENCY_RESULT_INVALID", retryable: false }, 503);
     }
-    if (body.status === "COMPLETED" && visit.request_status !== "IN_PROGRESS") {
-      return reply({ ok: false, error: "REQUEST_NOT_IN_PROGRESS" }, 409);
+    if (!stored || typeof stored !== "object" || !stored.visit || stored.visit.id !== visitId) {
+      return reply({ ok: false, error: "IDEMPOTENCY_RESULT_INVALID", retryable: false }, 503);
     }
-    if (visit.request_status === "DISPUTED" && !["CANCELLED", "NO_SHOW"].includes(body.status)) {
-      return reply({ ok: false, error: "REQUEST_DISPUTED" }, 409);
+    return reply({ ...stored, ok: true, idempotent_replay: true });
+  };
+
+  const loadVisit = () => env.DB.prepare(
+    `SELECT v.id,v.request_id,v.assignment_id,v.status,a.provider_user_id,r.client_user_id,r.status AS request_status
+       FROM home_service_visits v
+       JOIN home_service_assignments a
+         ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+       JOIN home_service_requests r
+         ON r.organization_id=v.organization_id AND r.id=v.request_id
+      WHERE v.organization_id=? AND v.id=? LIMIT 1`
+  ).bind(tenant.id, visitId).first();
+  let visit;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      visit = await loadVisit();
+      break;
+    } catch (error) {
+      const transientLock = /busy|locked/i.test(String(error?.message || error));
+      if (!transientLock || attempt === 2) {
+        return reply({ ok: false, error: "VISIT_STATE_READ_FAILED", retryable: transientLock }, transientLock ? 503 : 500);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
     }
-    const stamp = body.status === "PROVIDER_ON_SITE" || body.status === "IN_PROGRESS" ? "started_at"
-      : body.status === "COMPLETED" ? "completed_at" : null;
-    const sql = stamp
-      ? `UPDATE home_service_visits SET status=?,${stamp}=COALESCE(${stamp},CURRENT_TIMESTAMP) WHERE organization_id=? AND id=? AND status=?`
-      : "UPDATE home_service_visits SET status=? WHERE organization_id=? AND id=? AND status=?";
-    await env.DB.batch([
+  }
+  if (!visit) return reply({ ok: false, error: "VISIT_NOT_FOUND" }, 404);
+  const manager = MANAGER_ROLES.has(tenant.role);
+  if (manager) {
+    if (!["CANCELLED", "NO_SHOW"].includes(body.status)) return reply({ ok: false, error: "MANAGER_VISIT_TRANSITION_DENIED" }, 403);
+  } else if (tenant.role !== "INTERVENANT" || visit.provider_user_id !== auth.user.id) {
+    return reply({ ok: false, error: "FORBIDDEN" }, 403);
+  }
+  // Replay only after confirming the caller still has access to this visit.
+  // The second lookup closes the race with a concurrent identical request.
+  try {
+    const replay = await readIdempotencyResult();
+    if (replay) return replay;
+  } catch {
+    return reply({ ok: false, error: "IDEMPOTENCY_LOOKUP_FAILED", retryable: true }, 503);
+  }
+  const allowed = {
+    SCHEDULED: manager ? ["CANCELLED", "NO_SHOW"] : ["PROVIDER_ON_SITE"],
+    PROVIDER_ON_SITE: manager ? ["CANCELLED"] : ["IN_PROGRESS"],
+    IN_PROGRESS: manager ? ["CANCELLED"] : ["COMPLETED"]
+  };
+  if (!(allowed[visit.status] || []).includes(body.status)) return reply({ ok: false, error: "VISIT_STATUS_TRANSITION_INVALID" }, 409);
+  if (["PROVIDER_ON_SITE", "IN_PROGRESS"].includes(body.status) && visit.request_status !== "SCHEDULED") {
+    return reply({ ok: false, error: "REQUEST_NOT_IN_SCHEDULED_STATE" }, 409);
+  }
+  if (body.status === "COMPLETED" && visit.request_status !== "IN_PROGRESS") {
+    return reply({ ok: false, error: "REQUEST_NOT_IN_PROGRESS" }, 409);
+  }
+  if (visit.request_status === "DISPUTED" && !["CANCELLED", "NO_SHOW"].includes(body.status)) {
+    return reply({ ok: false, error: "REQUEST_DISPUTED" }, 409);
+  }
+
+  const stamp = body.status === "PROVIDER_ON_SITE" || body.status === "IN_PROGRESS" ? "started_at"
+    : body.status === "COMPLETED" ? "completed_at" : null;
+  const sql = stamp
+    ? `UPDATE home_service_visits SET status=?,${stamp}=COALESCE(${stamp},CURRENT_TIMESTAMP) WHERE organization_id=? AND id=? AND status=?`
+    : "UPDATE home_service_visits SET status=? WHERE organization_id=? AND id=? AND status=?";
+  try {
+    const batchResults = await env.DB.batch([
       env.DB.prepare(sql).bind(body.status, tenant.id, visitId, visit.status),
+      env.DB.prepare(
+        `INSERT INTO home_service_visit_idempotency
+          (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+         SELECT ?,?,?,?,?,?,?,json_object(
+           'ok',1,
+           'visit',json_object('id',v.id,'status',v.status,'started_at',v.started_at,'completed_at',v.completed_at)
+         )
+           FROM home_service_visits v
+          WHERE changes()=1 AND v.organization_id=? AND v.id=? AND v.status=?`
+      ).bind(crypto.randomUUID(), tenant.id, auth.user.id, "VISIT_STATUS", visitId,
+        idempotencyKey, requestHash, tenant.id, visitId, body.status),
       env.DB.prepare(
         `INSERT INTO home_service_events
           (id,organization_id,request_id,actor_user_id,event_type,metadata_json)
@@ -740,21 +834,38 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
             WHERE organization_id=? AND id=? AND status=?
          )`
       ).bind(crypto.randomUUID(), tenant.id, visit.request_id, auth.user.id, "VISIT_" + body.status,
-        JSON.stringify({ visit_id: visitId }), tenant.id, visitId, body.status)
-      ,
+        JSON.stringify({ visit_id: visitId }), tenant.id, visitId, body.status),
       notificationStatement(env, {
         recipientUserId: tenant.role === "INTERVENANT" ? visit.client_user_id : visit.provider_user_id,
         template: "HOME_SERVICE_VISIT_STATUS_UPDATED",
-        payload: { organization_id: tenant.id, request_id: visit.request_id, visit_id: visitId, status: body.status }
+        payload: { organization_id: tenant.id, request_id: visit.request_id, visit_id: visitId, status: body.status },
+        onlyIfPreviousChange: true
       })
     ]);
+
+    if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
+      const replay = await readIdempotencyResult();
+      if (replay) return replay;
+      return reply({ ok: false, error: "VISIT_STATE_CONFLICT" }, 409);
+    }
+
     const updated = await env.DB.prepare(
       "SELECT id,status,started_at,completed_at FROM home_service_visits WHERE organization_id=? AND id=? LIMIT 1"
     ).bind(tenant.id, visitId).first();
-    if (!updated || updated.status !== body.status) return reply({ ok: false, error: "VISIT_STATE_CONFLICT" }, 409);
-    return reply({ ok: true, visit: updated });
+    if (!updated || updated.status !== body.status) {
+      const replay = await readIdempotencyResult();
+      if (replay) return replay;
+      return reply({ ok: false, error: "VISIT_STATE_CONFLICT", retryable: true }, 503);
+    }
+    return reply({ ok: true, visit: updated, idempotent_replay: false });
   } catch {
-    return reply({ ok: false, error: "VISIT_STATUS_UPDATE_FAILED" }, 409);
+    // A lost response can happen after D1 committed. The journal is the source
+    // of truth for deciding whether this is a replay or a retryable failure.
+    try {
+      const replay = await readIdempotencyResult();
+      if (replay) return replay;
+    } catch {}
+    return reply({ ok: false, error: "VISIT_STATUS_UPDATE_FAILED", retryable: true }, 503);
   }
 }
 

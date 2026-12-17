@@ -34,6 +34,7 @@ EXPECTED = [
     "0027_home_services_evidence_consent.sql",
     "0028_home_services_dispute_lifecycle.sql",
     "0029_home_services_request_visit_state_sync.sql",
+    "0030_home_services_visit_idempotency.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -60,9 +61,24 @@ required = {
     "home_service_requests", "home_service_quotes", "home_service_provider_checks",
     "home_service_assignments", "home_service_visits", "home_service_evidence",
     "home_service_disputes", "home_service_recurring_plans", "home_service_events",
-    "home_service_availability_slots",
+    "home_service_availability_slots", "home_service_visit_idempotency",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# The visit idempotency journal is scoped to tenant + actor + operation + visit + key.
+journal_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_visit_idempotency)")}
+assert {"organization_id", "actor_user_id", "operation", "resource_id", "idempotency_key", "request_hash", "response_json"} <= journal_columns
+journal_indexes = db.execute("PRAGMA index_list(home_service_visit_idempotency)").fetchall()
+unique_scopes = []
+for index in journal_indexes:
+    if index[2]:
+        unique_scopes.append(tuple(row[2] for row in db.execute(f"PRAGMA index_info('{index[1]}')")))
+assert ("organization_id", "actor_user_id", "operation", "resource_id", "idempotency_key") in unique_scopes, (
+    f"Visit idempotency uniqueness is not tenant/actor/resource scoped: {unique_scopes}"
+)
+journal_fks = db.execute("PRAGMA foreign_key_list(home_service_visit_idempotency)").fetchall()
+assert any(row[2] == "home_service_visits" and row[3] == "organization_id" for row in journal_fks)
+assert any(row[2] == "organization_memberships" and row[3] == "organization_id" for row in journal_fks)
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
 
@@ -443,6 +459,45 @@ except sqlite3.IntegrityError:
     pass
 
 print("PASS: home-services visit uniqueness, booked-slot integrity, synchronized request/visit states, guarded transitions and retained visit history.")
+
+# The persistent transition journal is unique per organization, actor, operation, visit and key.
+db.execute(
+    """INSERT INTO home_service_visit_idempotency
+       (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+       VALUES('hs-visit-idem-a','hs-org-a','hs-provider-a','VISIT_STATUS','hs-visit-lifecycle-a',
+              'same-visit-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visit_idempotency
+           (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+           VALUES('hs-visit-idem-duplicate','hs-org-a','hs-provider-a','VISIT_STATUS','hs-visit-lifecycle-a',
+                  'same-visit-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+    )
+    raise AssertionError("Duplicate visit idempotency key unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+# A different actor can use the same opaque key without colliding with another actor's journal.
+db.execute(
+    """INSERT INTO home_service_visit_idempotency
+       (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+       VALUES('hs-visit-idem-other-actor','hs-org-a','hs-owner-a','VISIT_STATUS','hs-visit-lifecycle-a',
+              'same-visit-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visit_idempotency
+           (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+           VALUES('hs-visit-idem-wrong-actor','hs-org-a','hs-provider-b','VISIT_STATUS','hs-visit-lifecycle-a',
+                  'wrong-tenant-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+    )
+    raise AssertionError("Actor without membership in this organization unexpectedly wrote an idempotency record")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT COUNT(*) FROM home_service_visit_idempotency WHERE organization_id='hs-org-a' AND resource_id='hs-visit-lifecycle-a'").fetchone()[0] == 2
+
+print("PASS: visit transition journal uniqueness, actor isolation and membership foreign key.");
+
 
 
 # Visual evidence consent is explicit, client-owned and append-only.
