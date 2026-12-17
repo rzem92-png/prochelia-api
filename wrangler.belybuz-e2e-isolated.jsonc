@@ -1,0 +1,11 @@
+{
+  "name": "belybuz-e2e-isolated-migrations",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "belybuz-e2e-isolated-eu",
+      "database_id": "2367e26d-10b6-4766-8bce-2eb498327f93",
+      "migrations_dir": "migrations-preview-canonical"
+    }
+  ]
+}
