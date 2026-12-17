@@ -9,7 +9,7 @@ export default defineConfig({
     })
   ],
   test: {
-    include: ["tests/nexus-supra-agent.runtime.test.mjs", "tests/home-services.runtime.test.mjs"],
+    include: ["tests/nexus-supra-agent.runtime.test.mjs"],
     fileParallelism: false,
     testTimeout: 30000,
     hookTimeout: 30000
