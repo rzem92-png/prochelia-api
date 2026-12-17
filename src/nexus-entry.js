@@ -21,6 +21,11 @@ export default {
       return json({ ok: false, error: "AGENT_ROUTE_NOT_FOUND" }, 404);
     }
     if (url.pathname.startsWith("/agents/nexus-supra/")) {
+      // Preview deployment remains dark by default. A deliberate config change
+      // and reviewed deployment are required before the executive surface opens.
+      if (env.NEXUS_SUPRA_ENABLED !== "true") {
+        return json({ ok: false, error: "NEXUS_SUPRA_DISABLED", enabled: false }, 503);
+      }
       const tenant = await resolveNexusSupraTenant(request, env);
       if (tenant instanceof Response) return tenant;
 
