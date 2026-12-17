@@ -68,8 +68,6 @@ jobs:
       EXPECTED_DB_NAME: belybuz-e2e-isolated-eu
       EXPECTED_BACKUP_BUCKET: belybuz-e2e-isolated-backups-eu
       EXPECTED_EVIDENCE_BUCKET: belybuz-e2e-isolated-evidence-eu
-      BOOTSTRAP_TOKEN: ${{ secrets.BELYBUZ_E2E_BOOTSTRAP_TOKEN }}
-      BACKUP_ENCRYPTION_KEY: ${{ secrets.BELYBUZ_E2E_BACKUP_ENCRYPTION_KEY }}
     steps:
       - name: Checkout exact branch commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -83,10 +81,6 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
-          test -n "$BOOTSTRAP_TOKEN"
-          test "${#BOOTSTRAP_TOKEN}" -ge 32
-          test -n "$BACKUP_ENCRYPTION_KEY"
-          test "${#BACKUP_ENCRYPTION_KEY}" -ge 32
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -159,6 +153,25 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Generate ephemeral secrets for this isolated E2E run
+        shell: bash
+        run: |
+          set -euo pipefail
+          BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
+          BACKUP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+          E2E_TEST_PASSWORD="$(openssl rand -hex 24)"
+          E2E_TEST_EMAIL="belybuz-e2e-owner-${GITHUB_RUN_ID}@example.invalid"
+          echo "::add-mask::$BOOTSTRAP_TOKEN"
+          echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+          echo "::add-mask::$E2E_TEST_PASSWORD"
+          {
+            echo "BOOTSTRAP_TOKEN=$BOOTSTRAP_TOKEN"
+            echo "BACKUP_ENCRYPTION_KEY=$BACKUP_ENCRYPTION_KEY"
+            echo "E2E_TEST_PASSWORD=$E2E_TEST_PASSWORD"
+            echo "E2E_TEST_EMAIL=$E2E_TEST_EMAIL"
+          } >> "$GITHUB_ENV"
+          jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
+
       - name: Install secrets on isolated E2E Worker
         shell: bash
         run: |
@@ -172,6 +185,83 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4 deploy --config wrangler.belybuz-e2e-isolated-worker.jsonc
 
+      - name: Prove bootstrap, tenant isolation, idempotency and encrypted R2 backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
+          cookie="$RUNNER_TEMP/e2e-cookies.txt"
+          org_a="$RUNNER_TEMP/org-a.json"
+          org_b="$RUNNER_TEMP/org-b.json"
+          req_a="$RUNNER_TEMP/request-a.json"
+          req_b="$RUNNER_TEMP/request-b.json"
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")"
+          test "$status" = "201"
+          jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/bootstrap.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/login.json" --write-out '%{http_code}' -c "$cookie" -b "$cookie" -X POST "$base/api/auth/login" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,password:$password}')")"
+          test "$status" = "200"
+          jq -e '.ok == true and .session.authenticated == true' "$RUNNER_TEMP/login.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$org_a" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/organizations" -H 'Content-Type: application/json' --data "$(jq -n --arg slug "belybuz-e2e-a-$GITHUB_RUN_ID" --arg key "e2e-org-a-$GITHUB_RUN_ID" '{display_name:"BELYBUZ E2E Organisation A",slug:$slug,country_code:"FR",idempotency_key:$key}')")"
+          test "$status" = "201"
+          org_a_id="$(jq -er '.organization.id' "$org_a")"
+
+          status="$(curl --silent --show-error --output "$org_b" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/organizations" -H 'Content-Type: application/json' --data "$(jq -n --arg slug "belybuz-e2e-b-$GITHUB_RUN_ID" --arg key "e2e-org-b-$GITHUB_RUN_ID" '{display_name:"BELYBUZ E2E Organisation B",slug:$slug,country_code:"FR",idempotency_key:$key}')")"
+          test "$status" = "201"
+          org_b_id="$(jq -er '.organization.id' "$org_b")"
+
+          request_key_a="e2e-request-a-$GITHUB_RUN_ID"
+          request_key_b="e2e-request-b-$GITHUB_RUN_ID"
+          request_body_a="$(jq -n --arg key "$request_key_a" '{service_code:"MENAGE",urgency:"NORMAL",idempotency_key:$key}')"
+          status="$(curl --silent --show-error --output "$req_a" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H "idempotency-key: $request_key_a" -H 'Content-Type: application/json' --data "$request_body_a")"
+          test "$status" = "201"
+          request_a_id="$(jq -er '.request.id' "$req_a")"
+          jq -e '.ok == true and .idempotent_replay == false' "$req_a" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/replay-a.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H "idempotency-key: $request_key_a" -H 'Content-Type: application/json' --data "$request_body_a")"
+          test "$status" = "200"
+          jq -e --arg id "$request_a_id" '.ok == true and .idempotent_replay == true and .request.id == $id' "$RUNNER_TEMP/replay-a.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/key-conflict.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H "idempotency-key: $request_key_a" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$request_key_a" '{service_code:"JARDINAGE",urgency:"NORMAL",idempotency_key:$key}')")"
+          test "$status" = "409"
+          jq -e '.ok == false and .error == "IDEMPOTENCY_KEY_REUSED"' "$RUNNER_TEMP/key-conflict.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$req_b" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_b_id" -H "idempotency-key: $request_key_b" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$request_key_b" '{service_code:"JARDINAGE",urgency:"NORMAL",idempotency_key:$key}')")"
+          test "$status" = "201"
+          request_b_id="$(jq -er '.request.id' "$req_b")"
+
+          curl --silent --show-error --fail -b "$cookie" -H "x-belybuz-organization-id: $org_a_id" "$base/api/home-services/requests" -o "$RUNNER_TEMP/list-a.json"
+          jq -e --arg id "$request_a_id" --arg other "$request_b_id" '.ok == true and .total == 1 and ([.requests[].id] | index($id) != null) and ([.requests[].id] | index($other) == null)' "$RUNNER_TEMP/list-a.json" >/dev/null
+
+          curl --silent --show-error --fail -b "$cookie" -H "x-belybuz-organization-id: $org_b_id" "$base/api/home-services/requests" -o "$RUNNER_TEMP/list-b.json"
+          jq -e --arg id "$request_b_id" --arg other "$request_a_id" '.ok == true and .total == 1 and ([.requests[].id] | index($id) != null) and ([.requests[].id] | index($other) == null)' "$RUNNER_TEMP/list-b.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/foreign-tenant.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: not-a-member-$GITHUB_RUN_ID" -H 'Content-Type: application/json' --data "$(jq -n '{service_code:"MENAGE",urgency:"NORMAL",idempotency_key:"foreign-tenant-denied-0001"}')")"
+          test "$status" = "403"
+          jq -e '.ok == false and .error == "TENANT_ACCESS_DENIED"' "$RUNNER_TEMP/foreign-tenant.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/anonymous.json" --write-out '%{http_code}' -X POST "$base/api/home-services/requests" -H "x-belybuz-organization-id: $org_a_id" -H 'Content-Type: application/json' --data "$(jq -n '{service_code:"MENAGE",urgency:"NORMAL",idempotency_key:"anonymous-denied-0001"}')")"
+          test "$status" = "401"
+          jq -e '.ok == false and .error == "UNAUTHENTICATED"' "$RUNNER_TEMP/anonymous.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup.json" --write-out '%{http_code}' -b "$cookie" -X POST "$base/api/system/backup/run")"
+          test "$status" = "200"
+          jq -e '.ok == true and .status == "COMPLETED" and .encrypted == true and .objectCount > 0 and .rowCount > 0' "$RUNNER_TEMP/backup.json" >/dev/null
+          backup_run_id="$(jq -er '.runId' "$RUNNER_TEMP/backup.json")"
+
+          curl --silent --show-error --fail -b "$cookie" "$base/api/system/backups" -o "$RUNNER_TEMP/backup-status.json"
+          jq -e --arg run "$backup_run_id" '.ok == true and .configured == true and ([.runs[] | select(.id == $run and .status == "COMPLETED" and .object_count > 0)] | length == 1)' "$RUNNER_TEMP/backup-status.json" >/dev/null
+
+          {
+            echo "Bootstrap/login: PASS (ephemeral .invalid test identity)."
+            echo "Tenant isolation: PASS (two organisations; each list returns only its own request)."
+            echo "Idempotency: PASS (same key replay; different payload rejected with 409)."
+            echo "Authorization: PASS (foreign tenant 403; anonymous 401)."
+            echo "Encrypted R2 backup: PASS (completed run $backup_run_id; objects=$(( $(jq -r '.objectCount' "$RUNNER_TEMP/backup.json") )), rows=$(jq -r '.rowCount' "$RUNNER_TEMP/backup.json"))."
+            echo "No provider/PSP secrets, real payments, production resources, or Pages bindings used."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke-test isolated Worker health and readiness
         shell: bash
         run: |
