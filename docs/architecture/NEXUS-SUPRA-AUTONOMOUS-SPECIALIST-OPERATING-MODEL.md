@@ -97,19 +97,56 @@ Chaque agent fournit un avis indépendant avant de recevoir les conclusions des 
 
 NEXUS SUPRA bloque la recommandation finale si un rapport requis manque, si les preuves sont insuffisantes, si une contradiction importante reste ouverte ou si le niveau de risque impose une décision humaine.
 
-## 7. Spécialités attendues
+## 7. Équipe de spécialistes attendue — catalogue BELYBUZ
 
-- CFO : trésorerie, comptabilité de gestion, budgets, marge, scénarios, risques de liquidité et contrôle des écarts. Aucun mouvement de fonds.
-- LEGAL : veille sourcée par juridiction, cartographie des obligations, contrats et questions à soumettre aux professionnels habilités. Aucune opinion juridique engageante autonome.
-- CYBER : surveillance défensive, contrôle des accès, détection, triage, réponse préparée et vérification de restauration. Aucune action offensive.
-- NEGOTIATOR : préparation des options, objectifs, limites, BATNA et brouillons. Aucun engagement ou accord conclu seul.
-- CRISIS : continuité, scénarios, dépendances, plans de reprise et exercices. Aucune prédiction présentée comme certaine.
-- OPERATIONS : qualité de service, missions, parcours, capacité, fournisseurs, délais et incidents.
-- ÉLÉNA / TRUST : relation membres, réclamations, modération, protection, qualité LIVE, recours, confiance et coordination business.
-- INNOVATION : recherche produit, expérimentation, différenciation et validation des hypothèses.
-- AUDITOR : revue indépendante, provenance, cohérence, contradictions, limites et tests adversariaux.
+Le registre applicatif est la source de vérité des identifiants, domaines et capacités. La liste ci-dessous décrit les responsabilités métier ; elle ne vaut pas activation des agents ni attribution d'outils.
 
-Les domaines et les permissions doivent être définis dans le registre et testés. Une description de persona ne constitue pas une compétence opérationnelle démontrée.
+### Direction, contrôle et résilience
+- **NEXUS SUPRA** : direction exécutive, orchestration, priorisation, arbitrage et synthèse des preuves. Il ne contourne jamais les politiques d'autorisation.
+- **AUDITOR** : contre-analyse indépendante, contradictions, provenance, contrôles adversariaux et vérification des preuves.
+- **CRISIS** : continuité, scénarios de rupture, plans de reprise et exercices.
+- **CYBER** : sécurité défensive, contrôle des accès, détection et préparation de réponse aux incidents.
+- **NEXUS PROTECT** : sécurité des personnes, triage prudent, préservation des signalements et escalade humaine.
+
+### Finance, droit et relations stratégiques
+- **CFO** : budgets, trésorerie, marges, prévisions et scénarios ; aucun mouvement de fonds.
+- **LEGAL** : veille multi-juridictionnelle, obligations, contrats et questions à soumettre aux professionnels habilités ; aucune opinion juridique engageante autonome.
+- **NEGOTIATOR** : préparation de négociation, alternatives, objectifs, limites et brouillons ; aucun engagement conclu seul.
+- **PARTNERSHIPS** : qualification des partenaires, due diligence, alliances et suivi des engagements proposés.
+
+### Produit, technologie et données
+- **PRODUCT** : recherche utilisateur, parcours, priorisation, exigences et critères d'acceptation.
+- **ENGINEERING** : architecture logicielle, qualité du code, fiabilité, intégration et revue technique.
+- **DATA** : qualité, provenance, métriques, analyses statistiques et prévisions.
+- **INNOVATION** : recherche produit, expérimentation, différenciation et validation des hypothèses.
+- **ACCESSIBILITY** : accessibilité numérique, inclusion et qualité des parcours.
+
+### Opérations, place de marché et croissance
+- **OPERATIONS** : qualité de service, missions, capacité, intervenants, fournisseurs, délais et incidents transversaux.
+- **MARKETPLACE** : catalogue multiservices, qualité des offres, matching et équilibre de place de marché.
+- **GROWTH** : acquisition responsable, activation, fidélisation et croissance des créateurs.
+- **SUPPORT** : diagnostic des demandes, préparation des réponses et coordination des escalades.
+- **RISK & FRAUD** : signaux d'anomalie, abus et risques transactionnels ; aucune sanction ou blocage sensible sans contrôle autorisé.
+
+### Confiance, contenus et international
+- **ÉLÉNA / TRUST** : protection des membres, assurance d'âge, modération, réclamations, qualité LIVE, recours, confidentialité et coordination business. Elle collabore avec CFO, LEGAL et AUDITOR selon le sujet.
+- **MEDIA** : expérience média et LIVE, qualité audiovisuelle, production et diffusion.
+- **RIGHTS** : droits d'auteur, licences, consentements et traçabilité des contenus.
+- **LOCALIZATION** : traduction, localisation culturelle et adaptation par pays et juridiction.
+
+### Agents métier par activité
+Les spécialistes transversaux collaborent avec les agents métier dédiés, sans absorber leurs responsabilités :
+- **HOSA** conserve le périmètre Services à domicile : parcours client, intervenant, visite, qualité et coordination opérationnelle.
+- Les spécialistes VTC restent responsables des parcours mobilité, conducteurs, demandes, affectation et exigences métier propres au transport.
+- Les activités LIVE/créateurs mobilisent ÉLÉNA, MEDIA, RIGHTS, SUPPORT et GROWTH selon les besoins.
+
+### Règles communes
+- Chaque agent possède une identité, un domaine, des capacités et des exclusions explicites dans le registre versionné.
+- Les rapports sont bornés, traçables et considérés comme des données non fiables jusqu'à validation.
+- L'AUDITOR ne valide pas automatiquement les conclusions des autres spécialistes.
+- CFO, LEGAL, CYBER et AUDITOR sont consultés selon les risques ; les sujets sensibles sont escaladés à un humain.
+- Aucun agent ne possède d'outil ou de droit d'exécution par défaut. Toute autonomie future est limitée à une politique versionnée, testée et approuvée.
+- La présence d'un rôle dans le catalogue ne signifie pas que son modèle, ses connecteurs, sa mémoire ou sa supervision 24/7 sont configurés.
 
 ## 8. Architecture d'exécution nécessaire
 
