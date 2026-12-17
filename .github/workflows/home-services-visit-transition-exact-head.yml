@@ -5,6 +5,11 @@ on:
     paths:
       - "src/home-services-routes.js"
       - "tests/home-services-routes.test.mjs"
+      - "tests/home-services.runtime.test.mjs"
+      - "vitest.home-services.config.mjs"
+      - "scripts/generate-preview-wrangler-config.mjs"
+      - "wrangler.jsonc"
+      - "package.json"
       - ".github/workflows/home-services-visit-transition-exact-head.yml"
   push:
     branches:
@@ -24,7 +29,7 @@ concurrency:
 jobs:
   route-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout the source commit, never the synthetic merge ref
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -47,5 +52,14 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
+      - name: Install pinned isolated Workers test runtime without changing project lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund agents@0.35.0 @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
+
+      - name: Generate isolated Preview config for local-only runtime tests
+        run: node scripts/generate-preview-wrangler-config.mjs
+
       - name: Run HOME_SERVICES route regression suite on exact source SHA
         run: node --experimental-default-type=module --test tests/home-services-routes.test.mjs
+
+      - name: Run real concurrent HOME_SERVICES Workers runtime acceptance with remote bindings disabled
+        run: ./node_modules/.bin/vitest run --config vitest.home-services.config.mjs
