@@ -65,6 +65,21 @@ required = {
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
+# The visit idempotency journal is scoped to tenant + actor + operation + visit + key.
+journal_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_visit_idempotency)")}
+assert {"organization_id", "actor_user_id", "operation", "resource_id", "idempotency_key", "request_hash", "response_json"} <= journal_columns
+journal_indexes = db.execute("PRAGMA index_list(home_service_visit_idempotency)").fetchall()
+unique_scopes = []
+for index in journal_indexes:
+    if index[2]:
+        unique_scopes.append(tuple(row[2] for row in db.execute(f"PRAGMA index_info('{index[1]}')")))
+assert ("organization_id", "actor_user_id", "operation", "resource_id", "idempotency_key") in unique_scopes, (
+    f"Visit idempotency uniqueness is not tenant/actor/resource scoped: {unique_scopes}"
+)
+journal_fks = db.execute("PRAGMA foreign_key_list(home_service_visit_idempotency)").fetchall()
+assert any(row[2] == "home_service_visits" and row[3] == "organization_id" for row in journal_fks)
+assert any(row[2] == "organization_memberships" and row[3] == "organization_id" for row in journal_fks)
+
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
 
 
