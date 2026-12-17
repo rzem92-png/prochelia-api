@@ -468,6 +468,8 @@ test("NEXUS queues specialist work durably with stable ids, retries and inspecta
 test("NEXUS home services specialist is registered, safety-bounded and independently audited", async () => {
   const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "home_services");
   assert.ok(specialist);
+  assert.equal(specialist.id, "home_services", "persisted queue and report identifiers remain backward compatible");
+  assert.equal(specialist.name, "HOSA", "HOSA is the display name, not a persisted identifier");
   assert.equal(specialist.domain, "HOME_SERVICES");
   assert.equal(specialist.may_execute, false);
   assert.deepEqual(specialist.tools, []);
