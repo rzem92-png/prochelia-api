@@ -1,4 +1,5 @@
 # E2E credentials are generated ephemerally on the runner; no persistent test credentials are stored in GitHub.
+# Secret deployment is followed by a propagation wait and bounded bootstrap retries.
 name: BELYBUZ — deploy Worker E2E isolé EU (manuel)
 
 on:
