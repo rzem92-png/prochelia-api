@@ -123,3 +123,16 @@ test("authenticated Pages BFF E2E selects the newest unexpired credential artifa
   assert.doesNotMatch(bffAccountsWorkflow, /API_ARTIFACT_ID:\s*["']\d+/);
   assert.doesNotMatch(bffAccountsWorkflow, /actions\/artifacts\/16707004275/);
 });
+
+
+test("BELYBUZ tenant rollout requires pre-provisioned EU R2 buckets and never creates infrastructure", () => {
+  const start = belybuzWorkflow.indexOf("      - name: Verify Cloudflare identity and EU resource jurisdictions");
+  const end = belybuzWorkflow.indexOf("      - name: Install local backup verification tools", start);
+  assert.ok(start >= 0 && end > start);
+  const preflight = belybuzWorkflow.slice(start, end);
+  assert.match(preflight, /verify_eu_bucket/);
+  assert.match(preflight, /cf-r2-jurisdiction: eu/);
+  assert.match(preflight, /refusing provisioning and rollout/);
+  assert.doesNotMatch(preflight, /-X POST/);
+  assert.doesNotMatch(preflight, /ensure_eu_bucket/);
+});
