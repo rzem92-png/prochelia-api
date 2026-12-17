@@ -1,6 +1,16 @@
 name: BELYBUZ — deploy Worker E2E isolé EU (manuel)
 
 on:
+  pull_request:
+    paths:
+      - "wrangler.belybuz-e2e-isolated-worker.jsonc"
+      - ".github/workflows/belybuz-e2e-isolated-worker-deploy.yml"
+  push:
+    branches:
+      - "belybuz/e2e-isolated-worker-20261217"
+    paths:
+      - "wrangler.belybuz-e2e-isolated-worker.jsonc"
+      - ".github/workflows/belybuz-e2e-isolated-worker-deploy.yml"
   workflow_dispatch:
     inputs:
       confirmation:
@@ -16,8 +26,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-config:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate isolated Worker configuration (no deployment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          cfg = json.loads(Path("wrangler.belybuz-e2e-isolated-worker.jsonc").read_text())
+          assert cfg["name"] == "belybuz-api-e2e-isolated"
+          assert cfg["workers_dev"] is True
+          assert cfg["d1_databases"] == [{
+            "binding":"DB","database_name":"belybuz-e2e-isolated-eu",
+            "database_id":"2367e26d-10b6-4766-8bce-2eb498327f93"
+          }]
+          assert cfg["r2_buckets"] == [
+            {"binding":"BACKUP_BUCKET","bucket_name":"belybuz-e2e-isolated-backups-eu","jurisdiction":"eu"},
+            {"binding":"HOME_SERVICE_EVIDENCE_BUCKET","bucket_name":"belybuz-e2e-isolated-evidence-eu","jurisdiction":"eu"}
+          ]
+          print("PASS: isolated Worker config targets only dedicated EU D1/R2 resources.")
+          PY
+
   deploy-isolated-worker:
-    if: ${{ github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && inputs.confirmation == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && inputs.confirmation == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
