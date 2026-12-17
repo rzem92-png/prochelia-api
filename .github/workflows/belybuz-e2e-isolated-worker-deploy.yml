@@ -2,7 +2,7 @@
 # Code, build marker and ephemeral secrets are uploaded in a single version; E2E waits for that exact marker.
 # Backup verification reuses the latest completed immutable run; it never launches a duplicate export.
 # Runtime requests use the stable workers.dev hostname only after the exact version is promoted to 100%.
-# The release label gates this non-production deployment from the draft PR.
+# Pull-request and push events are validation-only; deployment requires an explicit manual dispatch.
 name: BELYBUZ — deploy Worker E2E isolé EU (manuel)
 
 on:
@@ -65,7 +65,7 @@ jobs:
           PY
 
   deploy-isolated-worker:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && inputs.confirmation == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY') || (github.event_name == 'push' && github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && github.event.head_commit.message == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'belybuz/e2e-isolated-worker-20261217' && contains(github.event.pull_request.labels.*.name, 'release')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/belybuz/e2e-isolated-worker-20261217' && inputs.confirmation == 'DEPLOY_BELYBUZ_E2E_ISOLATED_WORKER_ONLY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
