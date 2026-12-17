@@ -126,7 +126,10 @@ function integratedDatabase({ memberships = [{ id: "org-a", slug: "org-a", name:
       const unboundAll = async () => {
         calls.push({ kind: "all", sql, values: [] });
         if (sql.includes("sqlite_master") && sql.includes("organizations")) {
-          return { results: [{ name: "organizations" }, { name: "organization_memberships" }] };
+          return { results: [
+            { name: "organizations", sql: "CREATE TABLE organizations (slug TEXT NOT NULL, name TEXT NOT NULL, creation_key TEXT NOT NULL, status CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
+            { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (role CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
+          ] };
         }
         if (sql.includes("sqlite_master") && sql.includes("vtc_operator_compliance")) {
           return { results: tables.map((name) => ({ name })) };

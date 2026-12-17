@@ -106,7 +106,10 @@ test("platform manager creates an organization and OWNER membership atomically f
     prepare(sql) {
       return {
         bind(...values) { this.values = values; this.sql = sql; return this; },
-        async all() { return {results: [{name:"organizations"},{name:"organization_memberships"}]}; },
+        async all() { return {results: [
+          { name: "organizations", sql: "CREATE TABLE organizations (slug TEXT NOT NULL, name TEXT NOT NULL, creation_key TEXT NOT NULL, status CHECK(status IN ('ACTIVE','SUSPENDED','ARCHIVED')))" },
+          { name: "organization_memberships", sql: "CREATE TABLE organization_memberships (role CHECK(role IN ('OWNER','ADMIN','MANAGER','MEMBER','FINANCE','READ_ONLY','CLIENT','INTERVENANT','ENTREPRISE')), status CHECK(status IN ('ACTIVE','SUSPENDED','REVOKED')))" }
+        ]}; },
         async first() {
           if (sql.includes("created_by_user_id") && sql.includes("creation_key")) return null;
           if (sql.includes("name AS display_name")) return {
