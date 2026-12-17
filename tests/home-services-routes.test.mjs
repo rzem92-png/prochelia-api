@@ -1515,3 +1515,34 @@ test("assignment response loser cannot report success even if the competing resp
   assert.equal((await response.json()).error, "ASSIGNMENT_RESPONSE_STATE_CONFLICT");
   assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,status,responded_at,responded_by_user_id")), false);
 });
+
+test("concurrent dispute-opening loser emits no audit or notification and returns conflict", async () => {
+  const h = harness({
+    role: "CLIENT",
+    userId: "client-a",
+    firstRows: (call) => call.sql.includes("SELECT r.id,r.status")
+      ? {
+          id: "request-1",
+          status: "COMPLETED",
+          client_user_id: "client-a",
+          assigned_to_actor: 0,
+          assigned_provider_user_id: "provider-a"
+        }
+      : null,
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/disputes", {
+      method: "POST",
+      body: { category: "QUALITY" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ACTIVE_DISPUTE_EXISTS_OR_REQUEST_STATE_CHANGED");
+  assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")), false);
+  assert.match(h.batches[0][0].sql, /WHERE EXISTS \([\s\S]*status IN \('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED'\)/);
+  assert.match(h.batches[0][1].sql, /AND EXISTS \(SELECT 1 FROM home_service_disputes/);
+  assert.match(h.batches[0][2].sql, /WHERE changes\(\)=1/);
+  assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
+});
