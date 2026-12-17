@@ -157,7 +157,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Generate ephemeral secrets for this isolated E2E run
+      - name: Generate ephemeral secrets and reset only the isolated E2E manager fixture
         shell: bash
         run: |
           set -euo pipefail
@@ -168,11 +168,44 @@ jobs:
           echo "::add-mask::$BOOTSTRAP_TOKEN"
           echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
           echo "::add-mask::$E2E_TEST_PASSWORD"
+
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          lookup="$(jq -n --arg pattern 'belybuz-e2e-owner-%@example.invalid' '{sql:"SELECT id,email FROM users WHERE email LIKE ? AND role = ? AND status = ? ORDER BY rowid DESC LIMIT 1",params:[$pattern,"gerante","active"]}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$lookup")"
+          test "$status" = "200"
+          existing_id="$(jq -r '.result[0].results[0].id // empty' "$RUNNER_TEMP/e2e-user.json")"
+          existing_email="$(jq -r '.result[0].results[0].email // empty' "$RUNNER_TEMP/e2e-user.json")"
+          E2E_TEST_BOOTSTRAP_REQUIRED=true
+          if [ -n "$existing_id" ] && [ -n "$existing_email" ]; then
+            export E2E_TEST_PASSWORD
+            password_hash="$(node --input-type=module <<'NODE'
+          import { webcrypto } from "node:crypto";
+          const password = process.env.E2E_TEST_PASSWORD;
+          const salt = webcrypto.getRandomValues(new Uint8Array(16));
+          const key = await webcrypto.subtle.importKey("raw", new TextEncoder().encode(password), {name:"PBKDF2"}, false, ["deriveBits"]);
+          const bits = new Uint8Array(await webcrypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},key,256));
+          const b64u = (value) => Buffer.from(value).toString("base64url");
+          process.stdout.write(`pbkdf2$100000${b64u(salt)}${b64u(bits)}`);
+          NODE
+          )"
+            echo "::add-mask::$password_hash"
+            update="$(jq -n --arg hash "$password_hash" --arg id "$existing_id" --arg email "$existing_email" '{sql:"UPDATE users SET password_hash = ? WHERE id = ? AND email = ? AND role = ? AND status = ?",params:[$hash,$id,$email,"gerante","active"]}')"
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user-reset.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$update")"
+            test "$status" = "200"
+            verify="$(jq -n --arg hash "$password_hash" --arg id "$existing_id" --arg email "$existing_email" '{sql:"SELECT COUNT(*) AS verified FROM users WHERE id = ? AND email = ? AND password_hash = ?",params:[$id,$email,$hash]}')"
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/e2e-user-verify.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$verify")"
+            test "$status" = "200"
+            jq -e '.success == true and .result[0].results[0].verified == 1' "$RUNNER_TEMP/e2e-user-verify.json" >/dev/null
+            E2E_TEST_EMAIL="$existing_email"
+            E2E_TEST_BOOTSTRAP_REQUIRED=false
+          fi
+
           {
             echo "BOOTSTRAP_TOKEN=$BOOTSTRAP_TOKEN"
             echo "BACKUP_ENCRYPTION_KEY=$BACKUP_ENCRYPTION_KEY"
             echo "E2E_TEST_PASSWORD=$E2E_TEST_PASSWORD"
             echo "E2E_TEST_EMAIL=$E2E_TEST_EMAIL"
+            echo "E2E_TEST_BOOTSTRAP_REQUIRED=$E2E_TEST_BOOTSTRAP_REQUIRED"
           } >> "$GITHUB_ENV"
           jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
 
@@ -244,19 +277,23 @@ jobs:
           req_a="$RUNNER_TEMP/request-a.json"
           req_b="$RUNNER_TEMP/request-b.json"
 
-          status="000"
-          for attempt in $(seq 1 12); do
-            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")" || status="000"
-            if [ "$status" = "201" ]; then break; fi
-            if [ "$status" != "401" ] && [ "$status" != "503" ] && [ "$status" != "000" ]; then
-              echo "::error::Bootstrap failed with non-retryable HTTP $status."
-              cat "$RUNNER_TEMP/bootstrap.json"
-              exit 1
-            fi
-            sleep 5
-          done
-          test "$status" = "201" || { echo "::error::Bootstrap did not converge after secret propagation retries (last HTTP $status)."; cat "$RUNNER_TEMP/bootstrap.json"; exit 1; }
-          jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/bootstrap.json" >/dev/null
+          if [ "$E2E_TEST_BOOTSTRAP_REQUIRED" = "true" ]; then
+            status="000"
+            for attempt in $(seq 1 12); do
+              status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")" || status="000"
+              if [ "$status" = "201" ]; then break; fi
+              if [ "$status" != "401" ] && [ "$status" != "503" ] && [ "$status" != "000" ]; then
+                echo "::error::Bootstrap failed with non-retryable HTTP $status."
+                cat "$RUNNER_TEMP/bootstrap.json"
+                exit 1
+              fi
+              sleep 5
+            done
+            test "$status" = "201" || { echo "::error::Bootstrap did not converge after secret propagation retries (last HTTP $status)."; cat "$RUNNER_TEMP/bootstrap.json"; exit 1; }
+            jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/bootstrap.json" >/dev/null
+          else
+            echo "Using the existing isolated E2E manager; its password hash was rotated for this run."
+          fi
 
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/login.json" --write-out '%{http_code}' -c "$cookie" -b "$cookie" -X POST "$base/api/auth/login" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,password:$password}')")"
           test "$status" = "200"
