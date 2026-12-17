@@ -491,7 +491,11 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     });
     const responses = await Promise.all([request(), request()]);
     const statuses = responses.map((response) => response.status).sort((a,b) => a-b);
-    expect(statuses).toEqual([200,409]);
+    const responseDetails = await Promise.all(responses.map(async (response) => ({
+      status: response.status,
+      body: (await response.clone().text()).slice(0, 1000)
+    })));
+    expect(statuses, `Concurrent visit transition responses: ${JSON.stringify(responseDetails)}`).toEqual([200,409]);
 
     const visit = await env.DB.prepare(
       "SELECT status,started_at FROM home_service_visits WHERE organization_id=? AND id=?"
