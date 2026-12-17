@@ -339,8 +339,8 @@ jobs:
           test "$status" = "401"
           jq -e '.ok == false and .error == "UNAUTHENTICATED"' "$RUNNER_TEMP/anonymous.json" >/dev/null
 
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
-          latest_backup='{"sql":"SELECT id,object_count,row_count FROM backup_runs WHERE status = 'COMPLETED' ORDER BY completed_at DESC LIMIT 1"}'
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          latest_backup='{"sql":"SELECT id,object_count,row_count FROM backup_runs WHERE status = char(67,79,77,80,76,69,84,69,68) ORDER BY completed_at DESC LIMIT 1"}'
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/backup-latest.json" --write-out '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data "$latest_backup")"
           test "$status" = "200"
           backup_run_id="$(jq -er '.result[0].results[0].id' "$RUNNER_TEMP/backup-latest.json")"
