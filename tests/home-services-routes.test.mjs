@@ -1047,7 +1047,7 @@ test("same idempotency key and same visit transition replay the stored result wi
   assert.equal((await response.json()).idempotent_replay, true);
   assert.equal(h.batches.length, 0);
   const lookup = h.calls.find((call) => call.sql.includes("FROM home_service_visit_idempotency"));
-  assert.deepEqual(lookup.values, ["org-a", "provider-a", "VISIT_STATUS", "visit-1", key]);
+  assert.deepEqual(lookup.values, ["org-a", "provider-a", "visit-1", key]);
 });
 
 test("same idempotency key with a different transition payload returns 409", async () => {
@@ -1086,7 +1086,7 @@ test("visit transition idempotency lookup is isolated by organization and actor"
   );
   assert.equal(response.status, 200);
   const lookup = h.calls.find((call) => call.sql.includes("FROM home_service_visit_idempotency"));
-  assert.deepEqual(lookup.values, ["org-b", "provider-a", "VISIT_STATUS", "visit-1", key]);
+  assert.deepEqual(lookup.values, ["org-b", "provider-a", "visit-1", key]);
 });
 
 test("a timeout after D1 commit is recovered by replaying the stored result", async () => {
@@ -1094,6 +1094,7 @@ test("a timeout after D1 commit is recovered by replaying the stored result", as
   const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
   let committed = false;
   let firstBatch = true;
+  let failJournalReadOnce = true;
   const stored = {
     request_hash: requestHash,
     response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
@@ -1101,7 +1102,10 @@ test("a timeout after D1 commit is recovered by replaying the stored result", as
   const h = harness({
     role: "INTERVENANT", userId: "provider-a",
     firstRows: (call) => {
-      if (call.sql.includes("FROM home_service_visit_idempotency")) return committed ? stored : null;
+      if (call.sql.includes("FROM home_service_visit_idempotency")) {
+        if (committed && failJournalReadOnce) { failJournalReadOnce = false; throw new Error("simulated transient journal read timeout"); }
+        return committed ? stored : null;
+      }
       if (call.sql.includes("FROM home_service_visits v")) return visitFixture();
       return null;
     },
@@ -1134,13 +1138,14 @@ test("a timeout after D1 commit is recovered by replaying the stored result", as
 
 test("a timeout before D1 commit leaves no journal and the retry performs one transition", async () => {
   const key = "visit-transition-timeout-before-0001";
+  const requestHash = await sha256Hex(JSON.stringify({ status: "PROVIDER_ON_SITE" }));
   let committed = false;
   let calls = 0;
   const h = harness({
     role: "INTERVENANT", userId: "provider-a",
     firstRows: (call) => {
       if (call.sql.includes("FROM home_service_visit_idempotency")) return committed ? {
-        request_hash: "unused",
+        request_hash: requestHash,
         response_json: JSON.stringify({ ok: true, visit: { id: "visit-1", status: "PROVIDER_ON_SITE" } })
       } : null;
       if (call.sql.includes("FROM home_service_visits v")) return visitFixture();
