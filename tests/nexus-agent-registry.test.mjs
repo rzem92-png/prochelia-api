@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { buildNexusDelegationPlan, NEXUS_AGENT_CATALOG } from "../src/belybuz/nexus-agent-registry.js";
 
 test("catalog defines the specialist team with no execution authority", () => {
-  assert.equal(NEXUS_AGENT_CATALOG.length, 22);
-  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 22);
+  assert.equal(NEXUS_AGENT_CATALOG.length, 23);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 23);
   assert.ok(NEXUS_AGENT_CATALOG.every((agent) => agent.tools.length === 0 && agent.may_execute === false));
   assert.ok(Object.isFrozen(NEXUS_AGENT_CATALOG));
 });
@@ -90,7 +90,7 @@ test("NEXUS PROTECT is a non-coercive human-escalation safety specialist", () =>
 test("catalog exposes the full cross-functional BELYBUZ specialist team without execution rights", () => {
   const expected = [
     "cfo", "legal", "cyber", "protect", "negotiator", "crisis", "operations",
-    "elena", "innovation", "partnerships", "product", "engineering", "data",
+    "elena", "hosa", "innovation", "partnerships", "product", "engineering", "data",
     "media", "rights", "localization", "accessibility", "growth", "support",
     "risk_fraud", "marketplace", "auditor"
   ];
@@ -102,7 +102,7 @@ test("catalog exposes the full cross-functional BELYBUZ specialist team without 
   assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.domain)).size, 22);
   for (const domain of [
     "PARTNERSHIPS", "PRODUCT", "ENGINEERING", "DATA", "MEDIA", "RIGHTS",
-    "LOCALIZATION", "ACCESSIBILITY", "GROWTH", "SUPPORT", "RISK_FRAUD", "MARKETPLACE"
+    "LOCALIZATION", "ACCESSIBILITY", "GROWTH", "SUPPORT", "RISK_FRAUD", "MARKETPLACE", "HOME_SERVICES"
   ]) {
     const plan = buildNexusDelegationPlan({ domains: [domain] });
     assert.equal(plan.ok, true, domain);
@@ -110,4 +110,20 @@ test("catalog exposes the full cross-functional BELYBUZ specialist team without 
     assert.equal(plan.plan.execution.writes_enabled, false);
     assert.equal(plan.plan.execution.production_actions, false);
   }
+});
+
+
+test("HOSA is the dedicated advisory specialist for home-services operations", () => {
+  const hosa = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "hosa");
+  assert.ok(hosa);
+  assert.equal(hosa.domain, "HOME_SERVICES");
+  assert.match(hosa.purpose, /services à domicile.*devis.*intervenants.*visites/);
+  assert.ok(hosa.capabilities.includes("coordinate"));
+  assert.deepEqual(hosa.tools, []);
+  assert.equal(hosa.may_execute, false);
+  const plan = buildNexusDelegationPlan({ domains: ["HOME_SERVICES"] });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.plan.agents.map((agent) => agent.id), ["hosa", "auditor"]);
+  assert.equal(plan.plan.execution.writes_enabled, false);
+  assert.equal(plan.plan.execution.production_actions, false);
 });
