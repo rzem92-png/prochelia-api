@@ -96,6 +96,7 @@ export function buildNexusDelegationPlan({ domains, risk = "LOW" } = {}) {
       "independent_audit_review",
       ...(domains.includes("TRUST") ? ["age_assurance_privacy_minimization", "moderation_appeal_and_human_escalation"] : []),
       ...(domains.includes("SAFETY") ? ["person_safety_human_escalation", "no_autonomous_third_party_contact"] : []),
+      ...(domains.includes("HOME_SERVICES") ? ["home_service_provider_credential_verification", "customer_consent_and_data_minimization", "home_visit_safeguarding_escalation", "dispute_human_review"] : []),
       ...(requiresHumanReview ? ["human_review_before_any_sensitive_action"] : [])
     ],
     execution: Object.freeze({
