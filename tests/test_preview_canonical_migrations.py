@@ -70,6 +70,37 @@ required = {
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
+# VTC actor references must be members of the same tenant at the database layer.
+db.execute(
+    """INSERT INTO vtc_operator_vigilance_checks
+       (id,organization_id,check_type,reviewed_by_user_id)
+       VALUES('vtc-vigilance-reviewer-a','hs-org-a','REVTC_REGISTRATION_NOT_LOANED','hs-owner-a')"""
+)
+try:
+    db.execute(
+        """INSERT INTO vtc_operator_vigilance_checks
+           (id,organization_id,check_type,reviewed_by_user_id)
+           VALUES('vtc-vigilance-reviewer-cross-tenant','hs-org-a','UNDECLARED_WORK','hs-provider-b')"""
+    )
+    raise AssertionError("Cross-tenant VTC reviewer unexpectedly passed the membership foreign key")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    """INSERT INTO vtc_booking_idempotency
+       (organization_id,actor_user_id,idempotency_key,request_hash)
+       VALUES('hs-org-a','hs-owner-a','vtc-booking-key-valid',lower(hex(zeroblob(32))))"""
+)
+try:
+    db.execute(
+        """INSERT INTO vtc_booking_idempotency
+           (organization_id,actor_user_id,idempotency_key,request_hash)
+           VALUES('hs-org-a','hs-provider-b','vtc-booking-key-cross-tenant',lower(hex(zeroblob(32))))"""
+    )
+    raise AssertionError("Cross-tenant VTC idempotency actor unexpectedly passed the membership foreign key")
+except sqlite3.IntegrityError:
+    pass
+
 # The visit idempotency journal is scoped to tenant + actor + operation + visit + key.
 journal_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_visit_idempotency)")}
 assert {"organization_id", "actor_user_id", "operation", "resource_id", "idempotency_key", "request_hash", "response_json"} <= journal_columns
