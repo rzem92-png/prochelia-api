@@ -75,3 +75,30 @@ test("Restore target is dispatch-supplied, EU-verified and protected by a strict
   assert.ok(workflow.includes("Target is initialized. Use a newly provisioned, separately pinned empty validation D1"));
   assert.ok(workflow.includes('result.jurisdiction == "eu"'));
 });
+
+
+test("Restore target identity and empty-state checks must complete before the first remote restore write", () => {
+  const identity = workflow.indexOf("Verify exact isolated D1 restore target and generate Wrangler config");
+  const empty = workflow.indexOf("Confirm isolated restore database is empty before any remote write");
+  const restore = workflow.indexOf("Restore only into the isolated D1 database");
+  assert.ok(identity >= 0 && empty > identity && restore > empty);
+  const identityBlock = workflow.slice(identity, empty);
+  assert.ok(identityBlock.includes("result.uuid == $id"));
+  assert.ok(identityBlock.includes("result.name == $name"));
+  assert.ok(identityBlock.includes('result.jurisdiction == "eu"'));
+  const emptyBlock = workflow.slice(empty, restore);
+  assert.ok(emptyBlock.includes("app_table_count"));
+  assert.ok(emptyBlock.includes("No remote write performed"));
+});
+
+test("Restore target Wrangler binding is derived from the verified dispatch inputs, never a pinned populated database", () => {
+  const identity = workflow.indexOf("Verify exact isolated D1 restore target and generate Wrangler config");
+  const download = workflow.indexOf("Download encrypted backup and checksum from R2 EU");
+  const block = workflow.slice(identity, download);
+  assert.ok(block.includes("database_name: name"));
+  assert.ok(block.includes("database_id: id"));
+  assert.ok(block.includes("const name = process.env.RESTORE_DB_NAME"));
+  assert.ok(block.includes("const id = process.env.RESTORE_DB_ID"));
+  assert.ok(!block.includes("database_name: \"belybuz-restore-validation-20261213\""));
+  assert.ok(!block.includes("database_id: \"66aa9d49-355f-40a2-a667-da3e9e1a64d6\""));
+});
