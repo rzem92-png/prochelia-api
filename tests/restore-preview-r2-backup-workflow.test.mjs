@@ -67,9 +67,9 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
 });
 
 test("Restore target is dispatch-supplied, EU-verified and protected by a strict empty-target check", () => {
-  assert.match(workflow, /RESTORE_DB_NAME: \\$\\{\\{ inputs\\.restore_db_name \\}\\}/);
-  assert.match(workflow, /RESTORE_DB_ID: \\$\\{\\{ inputs\\.restore_db_id \\}\\}/);
-  assert.match(workflow, /belybuz-restore-validation-\\[a-z0-9-\\]/);
+  assert.ok(workflow.includes("RESTORE_DB_NAME: ${{ inputs.restore_db_name }}"));
+  assert.ok(workflow.includes("RESTORE_DB_ID: ${{ inputs.restore_db_id }}"));
+  assert.ok(workflow.includes("^belybuz-restore-validation-[a-z0-9-]{1,40}$"));
   assert.match(workflow, /RESTORE_DB_ID.*PREVIEW_DB_ID/);
   assert.match(workflow, /RESTORE_DB_ID.*PRODUCTION_DB_ID/);
   assert.ok(workflow.includes("Target is initialized. Use a newly provisioned, separately pinned empty validation D1"));
