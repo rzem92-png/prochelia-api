@@ -148,7 +148,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$EXPECTED_BACKUP_BUCKET/lock" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
           test "$status" = "200"
           jq -e '.success == true and ([.result.rules[] | select(.id == "belybuz-e2e-backup-retention-90d" and .enabled == true and .prefix == "prochelia/backups/" and .condition.type == "Age" and .condition.maxAgeSeconds == 7776000)] | length == 1)' "$RUNNER_TEMP/r2-lock.json" >/dev/null
