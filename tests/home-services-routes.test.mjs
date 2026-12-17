@@ -1468,3 +1468,20 @@ test("visit scheduling race loser creates no audit or notification and returns c
   assert.match(h.batches[0][2].sql, /AND changes\(\)=1/);
   assert.match(h.batches[0][3].sql, /AND changes\(\)=1/);
 });
+
+
+test("dispute status transition fails closed when D1 omits change metadata", async () => {
+  const h = harness({ role: "MANAGER", userId: "manager-a",
+    firstRows: (call) => call.sql.includes("SELECT id,request_id,opened_by_user_id,status FROM home_service_disputes")
+      ? { id: "dispute-1", request_id: "request-1", opened_by_user_id: "client-a", status: "OPEN" }
+      : null,
+    batchResults: [{}, { meta: { changes: 0 } }, { meta: { changes: 0 } }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/disputes/dispute-1/status", { method: "POST", body: { status: "INVESTIGATING" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "DISPUTE_STATE_CONFLICT");
+  assert.equal(h.calls.some((call) => call.sql.includes("SELECT id,category,status,created_at,updated_at FROM home_service_disputes")), false);
+});
