@@ -133,6 +133,10 @@ function complaintSessionDb(role) {
         bind(...values) {
           return {
             async first() {
+              if (sql.includes("sqlite_master") && sql.includes("security_rate_limits")) {
+                return {name:"security_rate_limits"};
+              }
+              if (sql.includes("RETURNING request_count")) return {request_count:1};
               if (sql.includes("FROM sessions s")) {
                 return {
                   id:"user-1", role, email:"test@example.invalid",
