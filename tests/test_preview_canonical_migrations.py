@@ -460,6 +460,45 @@ except sqlite3.IntegrityError:
 
 print("PASS: home-services visit uniqueness, booked-slot integrity, synchronized request/visit states, guarded transitions and retained visit history.")
 
+# The persistent transition journal is unique per organization, actor, operation, visit and key.
+db.execute(
+    """INSERT INTO home_service_visit_idempotency
+       (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+       VALUES('hs-visit-idem-a','hs-org-a','hs-provider-a','VISIT_STATUS','hs-visit-lifecycle-a',
+              'same-visit-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visit_idempotency
+           (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+           VALUES('hs-visit-idem-duplicate','hs-org-a','hs-provider-a','VISIT_STATUS','hs-visit-lifecycle-a',
+                  'same-visit-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+    )
+    raise AssertionError("Duplicate visit idempotency key unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+# A different actor can use the same opaque key without colliding with another actor's journal.
+db.execute(
+    """INSERT INTO home_service_visit_idempotency
+       (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+       VALUES('hs-visit-idem-other-actor','hs-org-a','hs-owner-a','VISIT_STATUS','hs-visit-lifecycle-a',
+              'same-visit-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visit_idempotency
+           (id,organization_id,actor_user_id,operation,resource_id,idempotency_key,request_hash,response_json)
+           VALUES('hs-visit-idem-wrong-actor','hs-org-a','hs-provider-b','VISIT_STATUS','hs-visit-lifecycle-a',
+                  'wrong-tenant-key-0001',lower(hex(zeroblob(32))),'{"ok":1,"visit":{"id":"hs-visit-lifecycle-a","status":"COMPLETED"}}')"""
+    )
+    raise AssertionError("Actor without membership in this organization unexpectedly wrote an idempotency record")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT COUNT(*) FROM home_service_visit_idempotency WHERE organization_id='hs-org-a' AND resource_id='hs-visit-lifecycle-a'").fetchone()[0] == 2
+
+print("PASS: visit transition journal uniqueness, actor isolation and membership foreign key.");
+
+
 
 # Visual evidence consent is explicit, client-owned and append-only.
 db.execute(
