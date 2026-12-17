@@ -206,6 +206,12 @@ jobs:
           jq -n --arg bootstrap "$BOOTSTRAP_TOKEN" --arg backup "$BACKUP_ENCRYPTION_KEY" '{BOOTSTRAP_TOKEN:$bootstrap,BACKUP_ENCRYPTION_KEY:$backup}' > "$RUNNER_TEMP/e2e-secrets.json"
           npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/e2e-secrets.json" --config wrangler.belybuz-e2e-isolated-worker.jsonc
 
+      - name: Wait for secret-version propagation
+        shell: bash
+        run: |
+          set -euo pipefail
+          sleep 20
+
       - name: Smoke-test isolated Worker health and readiness
         shell: bash
         run: |
@@ -237,8 +243,18 @@ jobs:
           req_a="$RUNNER_TEMP/request-a.json"
           req_b="$RUNNER_TEMP/request-b.json"
 
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")"
-          test "$status" = "201"
+          status="000"
+          for attempt in $(seq 1 12); do
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")" || status="000"
+            if [ "$status" = "201" ]; then break; fi
+            if [ "$status" != "401" ] && [ "$status" != "503" ] && [ "$status" != "000" ]; then
+              echo "::error::Bootstrap failed with non-retryable HTTP $status."
+              cat "$RUNNER_TEMP/bootstrap.json"
+              exit 1
+            fi
+            sleep 5
+          done
+          test "$status" = "201" || { echo "::error::Bootstrap did not converge after secret propagation retries (last HTTP $status)."; cat "$RUNNER_TEMP/bootstrap.json"; exit 1; }
           jq -e '.ok == true and .created == true and .user.role == "gerante"' "$RUNNER_TEMP/bootstrap.json" >/dev/null
 
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/login.json" --write-out '%{http_code}' -c "$cookie" -b "$cookie" -X POST "$base/api/auth/login" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,password:$password}')")"
