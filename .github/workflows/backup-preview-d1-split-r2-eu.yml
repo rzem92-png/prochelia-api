@@ -39,8 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/main) ;;
-            *) echo "::error::Preview backup dispatch is restricted to the reviewed main workflow."; exit 1 ;;
+            refs/heads/belybuz/restore-validation-lab-eu-20261218) ;;
+            *) echo "::error::Preview backup dispatch is restricted to the isolated validation branch."; exit 1 ;;
           esac
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
           test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
