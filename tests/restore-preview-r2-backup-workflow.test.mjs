@@ -93,8 +93,8 @@ test("Split backup encrypts both parts and verifies downloaded roundtrip checksu
   assert.ok(backupWorkflow.includes('test "$actual" = "$expected"'));
   assert.ok(backupWorkflow.includes("cmp "));
   assert.ok(backupWorkflow.includes("GITHUB_STEP_SUMMARY"));
-  assert.ok(backupWorkflow.includes("$R2_PREFIX.schema.sql.gpg"));
-  assert.ok(backupWorkflow.includes("$R2_PREFIX.data.sql.gpg"));
+  assert.ok(backupWorkflow.includes("$prefix.schema.sql.gpg"));
+  assert.ok(backupWorkflow.includes("$prefix.data.sql.gpg"));
 });
 
 test("Split backup verifies EU jurisdiction before any export and uses pinned action SHAs", () => {
