@@ -15,11 +15,11 @@ on:
         required: true
         type: string
       restore_db_name:
-        description: "Nom d'une nouvelle D1 EU vide, préprovisionnée pour cette restauration"
+        description: "Nom exact d’une D1 EU vide autorisée : validation datée ou cible labo isolée préautorisée"
         required: true
         type: string
       restore_db_id:
-        description: "UUID exact de cette D1 EU vide"
+        description: "UUID exact de la cible D1 EU autorisée"
         required: true
         type: string
       confirm_restore:
@@ -52,6 +52,8 @@ jobs:
       RESTORE_DB_ID: ${{ inputs.restore_db_id }}
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+      LAB_RESTORE_DB_NAME: belybuz-nexus-supra-lab-eu
+      LAB_RESTORE_DB_ID: 55057609-8c35-4d11-a350-49faf24266a0
       R2_BUCKET: ${{ inputs.backup_bucket }}
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
@@ -65,8 +67,12 @@ jobs:
             prochelia-preview-backups-eu-locked|belybuz-preview-d1-backups-eu) ;;
             *) echo "::error::Restore bucket is not in the approved EU allowlist."; exit 1 ;;
           esac
-          if ! [[ "$RESTORE_DB_NAME" =~ ^belybuz-restore-validation-[0-9]{8}$ ]]; then
-            echo "::error::Restore target must be a newly provisioned belybuz-restore-validation-YYYYMMDD database."
+          if [[ "$RESTORE_DB_NAME" =~ ^belybuz-restore-validation-[0-9]{8}$ ]]; then
+            :
+          elif [[ "$RESTORE_DB_NAME" == "$LAB_RESTORE_DB_NAME" && "$RESTORE_DB_ID" == "$LAB_RESTORE_DB_ID" ]]; then
+            :
+          else
+            echo "::error::Restore target is not an explicitly approved isolated EU D1 target."
             exit 1
           fi
           if ! [[ "$RESTORE_DB_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
@@ -76,6 +82,9 @@ jobs:
           test "$RESTORE_DB_NAME" != "$SOURCE_DB_NAME"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
+          if [[ "$RESTORE_DB_NAME" == "$LAB_RESTORE_DB_NAME" ]]; then
+            test "$RESTORE_DB_ID" = "$LAB_RESTORE_DB_ID"
+          fi
           for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
             test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
           done
