@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   restore-isolated:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_restore == 'RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY' }}
+    if: ${{ github.ref == 'refs/heads/belybuz/restore-validation-lab-eu-20261218' && inputs.confirm_restore == 'RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -33,8 +33,8 @@ jobs:
       AWS_DEFAULT_REGION: auto
       EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
-      RESTORE_DB_NAME: belybuz-restore-validation-20261213
-      RESTORE_DB_ID: 66aa9d49-355f-40a2-a667-da3e9e1a64d6
+      RESTORE_DB_NAME: belybuz-nexus-supra-lab-eu
+      RESTORE_DB_ID: 55057609-8c35-4d11-a350-49faf24266a0
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
       R2_BUCKET: prochelia-preview-backups-eu-locked
@@ -89,8 +89,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$RESTORE_DB_NAME" = "belybuz-restore-validation-20261213"
-          test "$RESTORE_DB_ID" = "66aa9d49-355f-40a2-a667-da3e9e1a64d6"
+          test "$RESTORE_DB_NAME" = "belybuz-nexus-supra-lab-eu"
+          test "$RESTORE_DB_ID" = "55057609-8c35-4d11-a350-49faf24266a0"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
           token="${CLOUDFLARE_API_TOKEN#Bearer }"
@@ -110,8 +110,8 @@ jobs:
             compatibility_date: "2026-09-25",
             d1_databases: [{
               binding: "DB",
-              database_name: "belybuz-restore-validation-20261213",
-              database_id: "66aa9d49-355f-40a2-a667-da3e9e1a64d6"
+              database_name: "belybuz-nexus-supra-lab-eu",
+              database_id: "55057609-8c35-4d11-a350-49faf24266a0"
             }]
           };
           fs.writeFileSync(process.env.RUNNER_TEMP + "/wrangler.restore.json", JSON.stringify(cfg));
@@ -193,11 +193,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          test "$RESTORE_DB_ID" = "66aa9d49-355f-40a2-a667-da3e9e1a64d6"
+          test "$RESTORE_DB_ID" = "55057609-8c35-4d11-a350-49faf24266a0"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
-          echo "SQL restored only to belybuz-restore-validation-20261213."
+          echo "SQL restored only to belybuz-nexus-supra-lab-eu."
 
       - name: Verify restored D1 integrity, foreign keys, tables and migration inventory
         shell: bash
