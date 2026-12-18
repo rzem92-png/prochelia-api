@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
+const backupWorkflow = await readFile(new URL("../.github/workflows/backup-preview-d1-split-r2-eu.yml", import.meta.url), "utf8");
 
 test("Restore dispatch names the locked EU Preview bucket and split schema/data objects", () => {
   assert.ok(workflow.includes("R2_BUCKET: prochelia-preview-backups-eu-locked"));
@@ -49,8 +50,8 @@ test("Isolated restore target must be empty and is checked after restoration", (
 });
 
 test("Restore workflow pins third-party actions and restricts the generated object key format", () => {
-  assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
-  assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
+  assert.match(workflow, /actions\\/checkout@[0-9a-f]{40}/);
+  assert.match(workflow, /actions\\/setup-node@[0-9a-f]{40}/);
   assert.ok(workflow.includes("[0-9]{4}/[0-9]{2}/[0-9]{2}"));
 });
 
@@ -59,4 +60,50 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
   assert.ok(workflow.includes("foreign_key_check is not proven clean"));
   assert.ok(workflow.includes("len(valid) != 1"));
   assert.ok(!workflow.includes("select(has("));
+});
+
+test("Split backup is gated to the isolated branch and exact confirmation code", () => {
+  assert.ok(backupWorkflow.includes("workflow_dispatch:"));
+  assert.ok(backupWorkflow.includes("github.ref == 'refs/heads/belybuz/restore-validation-lab-eu-20261218'"));
+  assert.ok(backupWorkflow.includes("inputs.confirm_preview_backup == 'BACKUP_PREVIEW_TO_R2_EU'"));
+});
+
+test("Split backup pins only the EU Preview D1 and rejects the production database", () => {
+  assert.ok(backupWorkflow.includes("EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17"));
+  assert.ok(backupWorkflow.includes("EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"));
+  assert.ok(backupWorkflow.includes("FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba"));
+  assert.ok(backupWorkflow.includes('d["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"'));
+  assert.ok(backupWorkflow.includes('d["migrations_dir"]=="migrations-preview-canonical"'));
+});
+
+test("Split backup exports schema and data separately and validates schema-first restore", () => {
+  assert.ok(backupWorkflow.includes("--no-data"));
+  assert.ok(backupWorkflow.includes("--no-schema"));
+  assert.ok(backupWorkflow.indexOf("--no-data") < backupWorkflow.indexOf("--no-schema"));
+  assert.ok(backupWorkflow.includes(' < "$RUNNER_TEMP/prochelia-r2/schema.sql"'));
+  assert.ok(backupWorkflow.includes(' < "$RUNNER_TEMP/prochelia-r2/data.sql"'));
+  assert.ok(backupWorkflow.includes("PRAGMA integrity_check"));
+  assert.ok(backupWorkflow.includes("PRAGMA foreign_key_check"));
+});
+
+test("Split backup encrypts both parts and verifies downloaded roundtrip checksums", () => {
+  assert.ok(backupWorkflow.includes("--cipher-algo AES256"));
+  assert.ok(backupWorkflow.includes("R2_PREFIX.$part.sql.gpg"));
+  assert.ok(backupWorkflow.includes("roundtrip.$part.sql.gpg"));
+  assert.ok(backupWorkflow.includes('test "$actual" = "$expected"'));
+  assert.ok(backupWorkflow.includes("cmp "));
+});
+
+test("Split backup verifies EU jurisdiction before any export and uses pinned action SHAs", () => {
+  assert.ok(backupWorkflow.includes("cf-r2-jurisdiction: eu"));
+  assert.ok(backupWorkflow.includes('result.jurisdiction == "eu"'));
+  assert.match(backupWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
+  assert.match(backupWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
+});
+
+test("Split backup does not expose encryption or access secrets in logs", () => {
+  assert.ok(backupWorkflow.includes("Required secret missing"));
+  assert.ok(backupWorkflow.includes("Check shape early without ever printing secret values"));
+  assert.ok(!backupWorkflow.includes("echo \"$BACKUP_ENCRYPTION_KEY\""));
+  assert.ok(!backupWorkflow.includes("echo \"$AWS_SECRET_ACCESS_KEY\""));
 });
