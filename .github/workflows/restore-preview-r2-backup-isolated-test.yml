@@ -200,7 +200,7 @@ jobs:
           # so child rows can be loaded before their parent rows; the final FK audit below
           # still rejects any unresolved relationship.
           {
-            printf '%s\\n' 'PRAGMA defer_foreign_keys = ON;'
+            printf '%s\n' 'PRAGMA defer_foreign_keys = ON;'
             cat "$RUNNER_TEMP/prochelia-restore/backup.sql"
           } > "$RUNNER_TEMP/prochelia-restore/backup.d1-import.sql"
           npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.d1-import.sql" --yes
