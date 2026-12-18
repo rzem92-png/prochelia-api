@@ -1924,3 +1924,24 @@ test("visit status transition fails closed when the idempotency lookup throws", 
   assert.equal((await response.json()).error, "IDEMPOTENCY_LOOKUP_FAILED");
   assert.equal(h.batches.length, 0);
 });
+
+
+test("visit status update returns retryable 503 when the initial D1 state read fails", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-a",
+    firstRows: (call) => {
+      if (call.sql.includes("FROM home_service_visits v")) throw new Error("D1 unavailable");
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/visits/visit-1/status", {
+      method: "POST",
+      headers: { "idempotency-key": "visit-status-d1-read-0002" },
+      body: { status: "PROVIDER_ON_SITE" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "VISIT_STATE_READ_FAILED");
+  assert.equal(h.batches.length, 0);
+});
