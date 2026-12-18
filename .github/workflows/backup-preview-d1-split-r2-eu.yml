@@ -171,10 +171,10 @@ jobs:
             echo ""
             echo "Copy these exact object keys into the isolated restore workflow inputs:"
             echo ""
-            echo "- Schema: `$R2_PREFIX.schema.sql.gpg`"
-            echo "- Data: `$R2_PREFIX.data.sql.gpg`"
+            echo "- Schema: \`$R2_PREFIX.schema.sql.gpg\`"
+            echo "- Data: \`$R2_PREFIX.data.sql.gpg\`"
             echo ""
-            echo "Bucket: `$R2_BUCKET` (EU). Checksums are stored beside each encrypted object with the `.sha256` suffix."
+            echo "Bucket: \`$R2_BUCKET\` (EU). Checksums are stored beside each encrypted object with the \`.sha256\` suffix."
           } >> "$GITHUB_STEP_SUMMARY"
         id: upload
 
