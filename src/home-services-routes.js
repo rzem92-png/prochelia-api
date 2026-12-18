@@ -849,7 +849,7 @@ async function updateVisitStatus(request, env, auth, tenant, visitId) {
     } catch (error) {
       const transientLock = /busy|locked/i.test(String(error?.message || error));
       if (!transientLock || attempt === 2) {
-        return reply({ ok: false, error: "VISIT_STATE_READ_FAILED", retryable: transientLock }, transientLock ? 503 : 500);
+        return reply({ ok: false, error: "VISIT_STATE_READ_FAILED", retryable: true }, 503);
       }
       await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
     }
