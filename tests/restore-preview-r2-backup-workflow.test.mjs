@@ -50,8 +50,8 @@ test("Isolated restore target must be empty and is checked after restoration", (
 });
 
 test("Restore workflow pins third-party actions and restricts the generated object key format", () => {
-  assert.match(workflow, /actions\\/checkout@[0-9a-f]{40}/);
-  assert.match(workflow, /actions\\/setup-node@[0-9a-f]{40}/);
+  assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
+  assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
   assert.ok(workflow.includes("[0-9]{4}/[0-9]{2}/[0-9]{2}"));
 });
 
@@ -97,8 +97,8 @@ test("Split backup encrypts both parts and verifies downloaded roundtrip checksu
 test("Split backup verifies EU jurisdiction before any export and uses pinned action SHAs", () => {
   assert.ok(backupWorkflow.includes("cf-r2-jurisdiction: eu"));
   assert.ok(backupWorkflow.includes('result.jurisdiction == "eu"'));
-  assert.match(backupWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
-  assert.match(backupWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
+  assert.match(backupWorkflow, /actions\/checkout@[0-9a-f]{40}/);
+  assert.match(backupWorkflow, /actions\/setup-node@[0-9a-f]{40}/);
 });
 
 test("Split backup does not expose encryption or access secrets in logs", () => {
