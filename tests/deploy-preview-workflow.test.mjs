@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const tenantRolloutWorkflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -69,4 +70,18 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+
+test("BELYBUZ tenant rollout uses existing EU R2 buckets and never provisions buckets", () => {
+  assert.ok(tenantRolloutWorkflow.includes("R2_BUCKET: prochelia-preview-backups-eu-locked"));
+  assert.ok(tenantRolloutWorkflow.includes("R2_WORKER_BUCKET: belybuz-preview-worker-backups-eu"));
+  const start = tenantRolloutWorkflow.indexOf("      - name: Verify Cloudflare identity and EU resource jurisdictions");
+  const end = tenantRolloutWorkflow.indexOf("      - name: Install local backup verification tools", start);
+  assert.ok(start >= 0 && end > start);
+  const preflight = tenantRolloutWorkflow.slice(start, end);
+  assert.ok(preflight.includes("cf-r2-jurisdiction: eu"));
+  assert.ok(preflight.includes(".result.jurisdiction == \"eu\""));
+  assert.ok(!preflight.includes("-X POST"));
+  assert.ok(!preflight.includes("ensure_eu_bucket"));
 });
