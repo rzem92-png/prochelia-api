@@ -125,6 +125,12 @@ test("authenticated Pages BFF E2E selects the newest unexpired credential artifa
 });
 
 
+test("BELYBUZ rollout sorts the candidate path manifest before exact comparison", () => {
+  assert.ok(belybuzWorkflow.includes('git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD | LC_ALL=C sort'));
+  const manifest = belybuzWorkflow.split("\n").find((line) => line.includes('expected="$(printf'));
+  assert.ok(manifest && manifest.includes("| LC_ALL=C sort)"));
+});
+
 test("BELYBUZ tenant rollout requires pre-provisioned EU R2 buckets and never creates infrastructure", () => {
   const start = belybuzWorkflow.indexOf("      - name: Verify Cloudflare identity and EU resource jurisdictions");
   const end = belybuzWorkflow.indexOf("      - name: Install local backup verification tools", start);
