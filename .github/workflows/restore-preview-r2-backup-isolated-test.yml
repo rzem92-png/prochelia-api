@@ -191,39 +191,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
-          python3 - "$RUNNER_TEMP/pre-restore.json" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              payload = json.load(handle)
-
-          counts = []
-          def walk(value):
-              if isinstance(value, dict):
-                  if "app_table_count" in value:
-                      counts.append(value["app_table_count"])
-                  for child in value.values():
-                      walk(child)
-              elif isinstance(value, list):
-                  for child in value:
-                      walk(child)
-
-          walk(payload)
-          if not counts or len(counts) != 1 or any(type(value) is not int or value < 0 for value in counts):
-              print("::error::Could not establish an unambiguous application table count. No remote write performed.")
-              print(json.dumps(payload, ensure_ascii=False))
-              sys.exit(1)
-
-          count = counts[0]
-          if count == 0:
-              print("PASS: isolated D1 is empty; restore may proceed.")
-          else:
-              print(f"::notice::Isolated D1 already contains {count} application tables. Refusing overwrite; preserving existing data.")
-              print("::error::Target is initialized. Use a newly provisioned, separately pinned empty validation D1 to run the restore.")
-              sys.exit(1)
-          PY
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_schema_object_count FROM sqlite_master WHERE type IN ('table','view','trigger','index') AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
+          python3 scripts/verify_empty_restore_target.py "$RUNNER_TEMP/pre-restore.json"
 
       - name: Restore only into the isolated D1 database
         shell: bash
