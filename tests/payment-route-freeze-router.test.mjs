@@ -9,6 +9,10 @@ test("outermost Worker boundary blocks every payment route before D1 or middlewa
   const env = { DB:{ prepare(){ dbCalls += 1; throw new Error("D1 must not be touched"); } } };
   const cases = [
     ["GET","/api/payments"],["POST","/api/payments"],
+    ["GET","/api/payments/status"],["POST","/api/payments/onboard"],
+    ["POST","/api/payments/mission/create"],["POST","/api/payments/mission/finalize"],
+    ["POST","/api/payments/payout"],["POST","/api/payments/dispute"],
+    ["POST","/api/payments/dispute/resolve"],
     ["OPTIONS","/api/payments/checkout"],["DELETE","/api/payments/refunds/ref_123"],
     ["PATCH","/api/payments/transfers/tr_123"],
     ["POST","/api/payments/webhook/stripe?event=payment_intent.succeeded"]
