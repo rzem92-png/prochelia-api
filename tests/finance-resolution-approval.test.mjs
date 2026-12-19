@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-function fixture({ role = "client", userId = "client-1", caseOwner = "client-1", caseStatus = "OPEN", severity = "HIGH" } = {}) {
+function fixture({ role = "client", userId = "client-1", caseOwner = "client-1", caseStatus = "OPEN", severity = "HIGH", updateChanges = 1 } = {}) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -11,7 +11,7 @@ function fixture({ role = "client", userId = "client-1", caseOwner = "client-1",
         bind(...values) { entry.values = values; return statement; },
         async run() {
           calls.push({ ...entry, operation: "run" });
-          return { success: true, meta: { changes: 1 } };
+          return { success: true, meta: { changes: updateChanges } };
         },
         async first() {
           calls.push({ ...entry, operation: "first" });
@@ -99,4 +99,13 @@ test("FINANCE role may approve a high-severity case owned by another user", asyn
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 200);
   assert.equal(body.status, "RESOLVED");
+});
+
+
+test("concurrent finance case state change prevents a stale resolution update", async () => {
+  const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH", updateChanges: 0 });
+  const { response, body } = await resolveCase(fx, true);
+  assert.equal(response.status, 409);
+  assert.equal(body.error, "CASE_STATE_CHANGED");
+  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("INSERT INTO")), false);
 });
