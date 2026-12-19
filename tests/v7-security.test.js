@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList } from "../src/index.js";
+import worker, { directoryList } from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -116,4 +116,16 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
   assert.match(query,/FROM intervenants i JOIN users u/);
+});
+
+
+test("malformed session cookies are treated as unauthenticated without querying D1", async () => {
+  const env = { DB: { prepare() { throw new Error("invalid cookies must not query D1"); } } };
+  for (const value of ["%ZZ", "%E0%A4%A"]) {
+    const response = await worker.fetch(new Request("https://api.example.test/api/auth/me", {
+      headers: { cookie: "theme=light; prochelia_session=" + value }
+    }), env);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  }
 });
