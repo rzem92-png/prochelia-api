@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
+const guardScript = await readFile(new URL("../scripts/verify_empty_restore_target.py", import.meta.url), "utf8");
 
 test("Restore dispatch restricts bucket selection to the two approved EU backup buckets", () => {
   assert.ok(workflow.includes("backup_bucket:"));
@@ -86,5 +87,5 @@ test("Restore preflight checks tables, views, triggers and indexes", () => {
 
 test("Restore preflight cannot silently fall back to a table-only count", () => {
   assert.ok(!workflow.includes("app_table_count"));
-  assert.ok(workflow.includes("No remote write performed"));
+  assert.ok(guardScript.includes("No remote write performed"));
 });
