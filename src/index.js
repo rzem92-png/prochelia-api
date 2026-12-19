@@ -3660,6 +3660,17 @@ handle = async function(request,env){
     const preflightUrl = new URL(request.url);
     const preflightPath = preflightUrl.pathname;
     const preflightMethod = request.method.toUpperCase();
+    // Fail closed at the outermost Worker boundary until PSP Sandbox E2E,
+    // tenant ownership, webhook verification and financial controls are independently accepted.
+    if (preflightPath === '/api/payments' || preflightPath.startsWith('/api/payments/')) {
+      return json({
+        ok:false,
+        error:'PAYMENT_ROUTES_DISABLED',
+        reason:'PSP_E2E_NOT_VERIFIED',
+        version:VERSION,
+        write_enabled:false
+      },503,{'cache-control':'no-store'});
+    }
     const getOnlyDiagnostics = new Set(['/api/health','/api/readiness','/api/info']);
     // Apply browser-origin rejection before rate limiting or any D1 access.
     // This keeps forbidden cross-origin writes a deterministic 403 even when
