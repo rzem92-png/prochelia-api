@@ -3116,6 +3116,12 @@ async function financeProblemResolve(request,env) {
   const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
+  // A case owner may escalate their own case, but may not self-approve a
+  // resolution that requires human review. Only manager roles can approve;
+  // explicitly prequalified AUTO_RESOLUTION_PROPOSED cases keep their path.
+  if(approved&&!manager&&row.status!=='AUTO_RESOLUTION_PROPOSED') {
+    return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  }
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
   await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
