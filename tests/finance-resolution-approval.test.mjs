@@ -107,5 +107,5 @@ test("concurrent finance case state change prevents a stale resolution update", 
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 409);
   assert.equal(body.error, "CASE_STATE_CHANGED");
-  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("INSERT INTO")), false);
+  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("UPDATE finance_resolution_cases")), true);
 });
