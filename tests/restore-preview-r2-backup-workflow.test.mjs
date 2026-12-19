@@ -71,3 +71,20 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
   assert.ok(workflow.includes("len(valid) != 1"));
   assert.ok(!workflow.includes("select(has("));
 });
+
+
+test("Restore preflight checks tables, views, triggers and indexes", () => {
+  const preflight = workflow.indexOf("Confirm isolated restore database is empty before any remote write");
+  const restore = workflow.indexOf("Restore only into the isolated D1 database");
+  assert.ok(preflight >= 0 && preflight < restore);
+  assert.ok(workflow.includes("type IN ('table','view','trigger','index')"));
+  assert.ok(workflow.includes("name NOT GLOB 'sqlite_*'"));
+  assert.ok(workflow.includes("name NOT GLOB '_cf_*'"));
+  assert.ok(workflow.includes("app_schema_object_count"));
+  assert.ok(workflow.includes("scripts/verify_empty_restore_target.py"));
+});
+
+test("Restore preflight cannot silently fall back to a table-only count", () => {
+  assert.ok(!workflow.includes("app_table_count"));
+  assert.ok(workflow.includes("No remote write performed"));
+});
