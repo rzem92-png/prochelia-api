@@ -103,3 +103,13 @@ test("legacy global finance summary fails closed before schema or aggregate read
   assert.equal(fx.calls[0].operation, "first");
   assert.match(fx.calls[0].sql, /FROM sessions s/);
 });
+
+test("legacy global finance forecast fails closed after rate-limit and before finance writes", async () => {
+  const fx = fixture("gerante");
+  const response = await worker.fetch(request("/api/finance/forecast", "POST", {}), fx.env);
+  const body = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_CONTEXT_REQUIRED");
+  assert.equal(fx.calls.some(call => /INSERT INTO finance_forecasts|UPDATE finance_forecasts|FROM payment_transactions|FROM accounting_ledger/.test(call.sql)), false);
+});
