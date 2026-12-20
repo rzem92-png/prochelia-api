@@ -102,22 +102,20 @@ test("prequalified automatic-resolution cases retain their owner resolution path
   assert.equal(body.status, "RESOLVED");
 });
 
-test("FINANCE role may approve a high-severity case owned by another user", async () => {
+test("global FINANCE role is denied resolution access until trusted tenant context exists", async () => {
   const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "CRITICAL" });
   const { response, body } = await resolveCase(fx, true);
-  assert.equal(response.status, 200);
-  assert.equal(body.status, "RESOLVED");
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_CONTEXT_REQUIRED");
+  assert.equal(fx.calls.some(call => call.operation === "batch"), false);
+  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("UPDATE finance_resolution_cases")), false);
 });
 
-
-test("concurrent finance case state change prevents a stale resolution update", async () => {
+test("global FINANCE role cannot attempt stale case resolution before tenant context exists", async () => {
   const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH", updateChanges: 0 });
   const { response, body } = await resolveCase(fx, true);
-  assert.equal(response.status, 409);
-  assert.equal(body.error, "CASE_STATE_CHANGED");
-  const batch = fx.calls.find(call => call.operation === "batch");
-  assert.ok(batch);
-  assert.match(batch.statements[0].sql, /^UPDATE finance_resolution_cases/);
-  assert.ok(batch.statements[1].sql.includes("INSERT INTO activity_journal"));
-  assert.ok(batch.statements[1].sql.includes("WHERE changes()=1"));
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_CONTEXT_REQUIRED");
+  assert.equal(fx.calls.some(call => call.operation === "batch"), false);
+  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("UPDATE finance_resolution_cases")), false);
 });
