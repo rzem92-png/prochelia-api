@@ -3116,10 +3116,27 @@ async function financeProblemResolve(request,env) {
   const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
+  // A case owner may escalate their own case, but may not self-approve a
+  // resolution that requires human review. Only manager roles can approve;
+  // explicitly prequalified AUTO_RESOLUTION_PROPOSED cases keep their path.
+  if(approved&&!manager&&row.status!=='AUTO_RESOLUTION_PROPOSED') {
+    return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  }
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  // D1 batch makes the compare-and-set update and audit insert one transaction.
+  // The INSERT is conditional on the immediately preceding UPDATE changing exactly one row.
+  const auditId=crypto.randomUUID();
+  const batch=await env.DB.batch([
+    env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`)
+      .bind(status,resolution,id,row.status),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`)
+      .bind(auditId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}))
+  ]);
+  if(Number(batch?.[0]?.meta?.changes||0)!==1) {
+    return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION},409);
+  }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
@@ -3582,7 +3599,7 @@ async function productionSafetySchema(env){
 
 async function productionSubjectHash(request, route){
   const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
+  return sha256Base64url(`${ip}|${route}`);
 }
 
 async function productionRateLimit(request,env){
