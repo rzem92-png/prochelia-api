@@ -47,7 +47,7 @@ test("Preview Worker, provision, backup and restore all use the one canonical lo
     assert.ok(content.includes(canonicalBucket), `${name} must use ${canonicalBucket}`);
     assert.doesNotMatch(content, /prochelia-preview-backups-eu-v2/);
   }
-  assert.match(generator, new RegExp(`bucket_name:\\s*"\\${canonicalBucket}"`));
+  assert.match(generator, /bucket_name:\\s*"prochelia-preview-backups-eu-locked"/);
   assert.match(workflow, new RegExp(canonicalBucket));
 });
 
