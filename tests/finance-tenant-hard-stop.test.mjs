@@ -28,7 +28,7 @@ function fixture(role) {
           return null;
         },
         async all() {
-          calls.push({ sql, operation: "all" });
+          calls.push({ sql, values: this.values || [], operation: "all" });
           return { results: [] };
         },
         async run() {
@@ -87,5 +87,5 @@ test("non-manager client finance access remains user-scoped", async () => {
   const paymentRead = fx.calls.find(call => call.operation === "all" && call.sql.includes("FROM payment_transactions"));
   assert.ok(paymentRead);
   assert.match(paymentRead.sql, /WHERE client_id=\?/);
-  assert.deepEqual(paymentRead.values || [], []);
+  assert.deepEqual(paymentRead.values, ["finance-user-1"]);
 });
