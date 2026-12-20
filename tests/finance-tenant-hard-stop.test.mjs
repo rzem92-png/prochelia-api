@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+
+function fixture(role) {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          calls.push({ sql, operation: "first" });
+          if (sql.includes("FROM sessions s")) {
+            return {
+              id: "finance-user-1",
+              role,
+              email: "finance-user@example.test",
+              first_name: "Finance",
+              last_name: "User",
+              phone: null,
+              status: "active",
+              created_at: "2026-01-01 00:00:00",
+              updated_at: "2026-01-01 00:00:00",
+              session_id: "session-1"
+            };
+          }
+          return null;
+        },
+        async all() {
+          calls.push({ sql, operation: "all" });
+          return { results: [] };
+        },
+        async run() {
+          calls.push({ sql, operation: "run" });
+          return { success: true, meta: { changes: 1 } };
+        }
+      };
+      return statement;
+    }
+  };
+  return { env: { DB }, calls };
+}
+
+function request(path, method = "GET", body) {
+  return new Request("https://api.example.test" + path, {
+    method,
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      ...(body === undefined ? {} : { "content-type": "application/json" })
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+}
+
+test("global finance roles fail closed on every finance route until tenant context exists", async () => {
+  const routes = [
+    request("/api/finance/dashboard"),
+    request("/api/finance/export"),
+    request("/api/finance/entry", "POST", { amount_eur: 10, entry_type: "ADJUSTMENT" }),
+    request("/api/finance/problem", "POST", { issue_type: "PAYMENT_FAILED" }),
+    request("/api/finance/problem/resolve", "POST", { case_id: "case-1", approve: true })
+  ];
+
+  for (const role of ["GERANTE", "ADMIN", "FINANCE"]) {
+    for (const req of routes) {
+      const fx = fixture(role);
+      const response = await worker.fetch(req.clone(), fx.env);
+      const body = await response.json();
+      assert.equal(response.status, 503, role + " " + req.url);
+      assert.equal(body.error, "TENANT_CONTEXT_REQUIRED");
+      // Only the session lookup may run; no global finance read, DDL or mutation.
+      assert.equal(fx.calls.length, 1);
+      assert.equal(fx.calls[0].operation, "first");
+      assert.match(fx.calls[0].sql, /FROM sessions s/);
+    }
+  }
+});
+
+test("non-manager client finance access remains user-scoped", async () => {
+  const fx = fixture("CLIENT");
+  const response = await worker.fetch(request("/api/finance/dashboard"), fx.env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  const paymentRead = fx.calls.find(call => call.operation === "all" && call.sql.includes("FROM payment_transactions"));
+  assert.ok(paymentRead);
+  assert.match(paymentRead.sql, /WHERE client_id=\?/);
+  assert.deepEqual(paymentRead.values || [], []);
+});
