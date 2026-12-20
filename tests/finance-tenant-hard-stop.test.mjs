@@ -90,3 +90,16 @@ test("non-manager client finance access remains user-scoped", async () => {
   assert.match(paymentRead.sql, /WHERE client_id=\?/);
   assert.deepEqual(paymentRead.values, ["finance-user-1"]);
 });
+
+test("legacy global finance summary fails closed before schema or aggregate reads", async () => {
+  const fx = fixture("GERANTE");
+  const response = await worker.fetch(request("/api/finance/summary"), fx.env);
+  const body = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_CONTEXT_REQUIRED");
+  // The trusted role/session check is the only database operation.
+  assert.equal(fx.calls.length, 1);
+  assert.equal(fx.calls[0].operation, "first");
+  assert.match(fx.calls[0].sql, /FROM sessions s/);
+});
