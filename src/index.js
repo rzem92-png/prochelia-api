@@ -1803,8 +1803,19 @@ async function consolidatedInfo(env) {
   return json({ok:true,version:VERSION,architecture:'UNIQUE_TRANSVERSAL_ENGINE',phase,automation:'simple_low_impact_auto_sensitive_manager',mobile_pc:'responsive_web_required',domains:['B2C','B2B','missions','matching','metiers','incidents','remplacement','paiements','finance','comptabilite','reclamations','commercial','recrutement','RGPD','securite','audit','copilote'],b2b_rule:'societe paie intervenant; PROCHÉLIA facture commissions/service',b2c_rule:'client paie la prestation; orchestration du reversement intervenant',note:'Aucune opération financière réelle n’est simulée : les fonds passent par un PSP configuré et vérifié.'});
 }
 
+async function financeTenantContextRequired(request, env) {
+  const gate=await requireAuthRole(request,env,['gerante']);
+  if(gate.error)return gate.error;
+  // Global finance aggregates are not tenant-scoped yet. Refuse before schema
+  // creation or any aggregate read/write until a trusted tenant context exists.
+  return json({ok:false,error:'TENANT_CONTEXT_REQUIRED',version:VERSION},503);
+}
+
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
+  if(url.pathname==='/api/finance/summary' && request.method==='GET') {
+    return financeTenantContextRequired(request,env);
+  }
   const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
@@ -2503,6 +2514,9 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  if(url.pathname==='/api/finance/forecast' && request.method==='POST') {
+    return financeTenantContextRequired(request,env);
+  }
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
     '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
@@ -2917,6 +2931,11 @@ async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
+  // Legacy finance tables are not tenant-scoped. Block privileged global views
+  // until a trusted session-to-membership tenant context is available.
+  if (['GERANTE','ADMIN','FINANCE'].includes(String(auth.user.role || '').toUpperCase())) {
+    return { response: json({ok:false,error:'TENANT_CONTEXT_REQUIRED',version:VERSION},503) };
+  }
   await ensureFinanceWorkspaceSchema(env);
   return { auth };
 }
