@@ -52,7 +52,10 @@ function fixture({ role = "client", userId = "client-1", caseOwner = "client-1",
     },
     async batch(statements) {
       calls.push({ sql: "BATCH", statements, operation: "batch" });
-      return statements.map(() => ({ meta: { changes: 1 } }));
+      return [
+        { meta: { changes: updateChanges } },
+        { meta: { changes: updateChanges === 1 ? 1 : 0 } }
+      ];
     }
   };
   return { env: { DB }, calls };
@@ -84,7 +87,10 @@ test("case owner can escalate their own high-severity finance case", async () =>
   const { response, body } = await resolveCase(fx, false);
   assert.equal(response.status, 200);
   assert.equal(body.status, "ESCALATED");
-  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("UPDATE finance_resolution_cases")), true);
+  const batch = fx.calls.find(call => call.operation === "batch");
+  assert.ok(batch);
+  assert.match(batch.statements[0].sql, /^UPDATE finance_resolution_cases/);
+  assert.match(batch.statements[1].sql, /INSERT INTO activity_journal[\\s\\S]*WHERE changes\\(\\)=1/);
 });
 
 test("prequalified automatic-resolution cases retain their owner resolution path", async () => {
@@ -107,5 +113,8 @@ test("concurrent finance case state change prevents a stale resolution update", 
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 409);
   assert.equal(body.error, "CASE_STATE_CHANGED");
-  assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("UPDATE finance_resolution_cases")), true);
+  const batch = fx.calls.find(call => call.operation === "batch");
+  assert.ok(batch);
+  assert.match(batch.statements[0].sql, /^UPDATE finance_resolution_cases/);
+  assert.match(batch.statements[1].sql, /INSERT INTO activity_journal[\\s\\S]*WHERE changes\\(\\)=1/);
 });
