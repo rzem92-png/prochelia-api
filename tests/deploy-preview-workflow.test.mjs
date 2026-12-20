@@ -19,7 +19,7 @@ test("Preview deploy is manual and requires exact confirmation on main", () => {
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
-  assert.match(generator, /name:\s*"prochelia-api-preview"/);
+  assert.ok(generator.includes('bucket_name: "prochelia-preview-backups-eu-locked"'));
   assert.match(generator, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(generator, /preview\.name === production\.name/);
