@@ -92,7 +92,7 @@ test("non-manager client finance access remains user-scoped", async () => {
 });
 
 test("legacy global finance summary fails closed before schema or aggregate reads", async () => {
-  const fx = fixture("GERANTE");
+  const fx = fixture("gerante");
   const response = await worker.fetch(request("/api/finance/summary"), fx.env);
   const body = await response.json();
 
