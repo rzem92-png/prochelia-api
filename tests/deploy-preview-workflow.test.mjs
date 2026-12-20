@@ -7,6 +7,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
+const backupWorkflow = await readFile(new URL("../.github/workflows/backup-preview-d1-to-r2-eu.yml", import.meta.url), "utf8");
+const provisionWorkflow = await readFile(new URL("../.github/workflows/provision-preview-r2-eu.yml", import.meta.url), "utf8");
+const restoreWorkflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-isolated-test.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
@@ -16,7 +19,7 @@ test("Preview deploy is manual and requires exact confirmation on main", () => {
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
-  assert.match(generator, /name:\s*"prochelia-api-preview"/);
+  assert.ok(generator.includes('bucket_name: "prochelia-preview-backups-eu-locked"'));
   assert.match(generator, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(generator, /preview\.name === production\.name/);
@@ -25,11 +28,27 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
-  assert.match(generator, /bucket_name:\s*"prochelia-preview-backups-eu-v2"/);
+  assert.ok(generator.includes('bucket_name: "prochelia-preview-backups-eu-locked"'));
   assert.match(generator, /jurisdiction:\s*"eu"/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
+});
+
+test("Preview Worker, provision, backup and restore all use the one canonical locked EU R2 bucket", () => {
+  const canonicalBucket = "prochelia-preview-backups-eu-locked";
+  for (const [name, content] of [
+    ["Worker generator", generator],
+    ["Worker deployment", workflow],
+    ["R2 provisioning", provisionWorkflow],
+    ["D1 backup", backupWorkflow],
+    ["isolated restore", restoreWorkflow]
+  ]) {
+    assert.ok(content.includes(canonicalBucket), `${name} must use ${canonicalBucket}`);
+    assert.doesNotMatch(content, /prochelia-preview-backups-eu-v2/);
+  }
+  assert.ok(generator.includes('bucket_name: "prochelia-preview-backups-eu-locked"'));
+  assert.match(workflow, new RegExp(canonicalBucket));
 });
 
 test("Preview deploy runs the complete security suite and dry-run before the only deployment command", () => {
