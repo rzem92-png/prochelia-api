@@ -8,6 +8,7 @@ function fixture({ role = "client", userId = "client-1", caseOwner = "client-1",
     prepare(sql) {
       const entry = { sql, values: [] };
       const statement = {
+        sql,
         bind(...values) { entry.values = values; return statement; },
         async run() {
           calls.push({ ...entry, operation: "run" });
