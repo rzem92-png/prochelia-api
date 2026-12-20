@@ -159,6 +159,61 @@ jobs:
           }
           echo "PASS: Preview D1 identity and EU jurisdiction confirmed before export."
 
+      - name: Refuse non-empty or divergent migration history before any schema write
+        shell: bash
+        run: |
+          set -euo pipefail
+          objects_request="$RUNNER_TEMP/preview-schema-inventory-request.json"
+          objects_response="$RUNNER_TEMP/preview-schema-inventory-response.json"
+          registry_request="$RUNNER_TEMP/preview-migration-inventory-request.json"
+          registry_response="$RUNNER_TEMP/preview-migration-inventory-response.json"
+
+          jq -n '{sql:"SELECT type, name FROM sqlite_master ORDER BY type, name",params:[]}' > "$objects_request"
+          status="$(curl --silent --show-error --output "$objects_response" --write-out '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @"$objects_request" \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
+          test "$status" = "200" || { echo "::error::Unable to read isolated Preview schema inventory (HTTP $status)."; exit 1; }
+          jq -e '.success == true' "$objects_response" >/dev/null
+
+          if jq -e '.result[0].results[]? | select(.type == "table" and .name == "d1_migrations")' "$objects_response" >/dev/null; then
+            jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY name",params:[]}' > "$registry_request"
+            status="$(curl --silent --show-error --output "$registry_response" --write-out '%{http_code}' \
+              -X POST \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data-binary @"$registry_request" \
+              "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
+            test "$status" = "200" || { echo "::error::Unable to read Preview migration registry (HTTP $status)."; exit 1; }
+            jq -e '.success == true' "$registry_response" >/dev/null
+          else
+            printf '{"success":true,"result":[{"results":[]}]}' > "$registry_response"
+          fi
+
+          python3 - "$objects_response" "$registry_response" <<'PY'
+          import json, pathlib, sys
+          objects=json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]
+          registry=json.loads(pathlib.Path(sys.argv[2]).read_text())["result"][0]["results"]
+          registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
+          remote=set(row["name"] for row in registry)
+          local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
+          if len(local) != 23:
+              print(f"::error::Expected exactly 23 canonical migrations; found {len(local)}.")
+              raise SystemExit(1)
+          non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
+          if not remote and not non_internal:
+              print("PASS: new EU Preview D1 has no application schema or applied migrations; all 23 canonical migrations are pending.")
+          elif registry_present and remote == local:
+              print("PASS: exact 23-entry canonical migration registry is already applied; rerun is idempotent.")
+          else:
+              print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
+              print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
+              print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
+              raise SystemExit(1)
+          PY
+
       - name: Export only Preview D1 before migration
         shell: bash
         run: |
@@ -232,61 +287,6 @@ jobs:
             ${{ runner.temp }}/prochelia-backup/README.txt
           if-no-files-found: error
           retention-days: 7
-
-      - name: Refuse non-empty or divergent migration history before any schema write
-        shell: bash
-        run: |
-          set -euo pipefail
-          objects_request="$RUNNER_TEMP/preview-schema-inventory-request.json"
-          objects_response="$RUNNER_TEMP/preview-schema-inventory-response.json"
-          registry_request="$RUNNER_TEMP/preview-migration-inventory-request.json"
-          registry_response="$RUNNER_TEMP/preview-migration-inventory-response.json"
-
-          jq -n '{sql:"SELECT type, name FROM sqlite_master ORDER BY type, name",params:[]}' > "$objects_request"
-          status="$(curl --silent --show-error --output "$objects_response" --write-out '%{http_code}' \
-            -X POST \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary @"$objects_request" \
-            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
-          test "$status" = "200" || { echo "::error::Unable to read isolated Preview schema inventory (HTTP $status)."; exit 1; }
-          jq -e '.success == true' "$objects_response" >/dev/null
-
-          if jq -e '.result[0].results[]? | select(.type == "table" and .name == "d1_migrations")' "$objects_response" >/dev/null; then
-            jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY name",params:[]}' > "$registry_request"
-            status="$(curl --silent --show-error --output "$registry_response" --write-out '%{http_code}' \
-              -X POST \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              -H "Content-Type: application/json" \
-              --data-binary @"$registry_request" \
-              "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
-            test "$status" = "200" || { echo "::error::Unable to read Preview migration registry (HTTP $status)."; exit 1; }
-            jq -e '.success == true' "$registry_response" >/dev/null
-          else
-            printf '{"success":true,"result":[{"results":[]}]}' > "$registry_response"
-          fi
-
-          python3 - "$objects_response" "$registry_response" <<'PY'
-          import json, pathlib, sys
-          objects=json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]
-          registry=json.loads(pathlib.Path(sys.argv[2]).read_text())["result"][0]["results"]
-          registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
-          remote=set(row["name"] for row in registry)
-          local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
-          if len(local) != 23:
-              print(f"::error::Expected exactly 23 canonical migrations; found {len(local)}.")
-              raise SystemExit(1)
-          non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
-          if not remote and not non_internal:
-              print("PASS: new EU Preview D1 has no application schema or applied migrations; all 23 canonical migrations are pending.")
-          elif registry_present and remote == local:
-              print("PASS: exact 23-entry canonical migration registry is already applied; rerun is idempotent.")
-          else:
-              print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
-              print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
-              print("Missing expected names:", ", ".join(sorted(local-remote)) or "(none)")
-              raise SystemExit(1)
-          PY
 
       - name: Apply migrations to Preview D1 only
         shell: bash
