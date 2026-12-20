@@ -59,7 +59,9 @@ jobs:
           done
           test "${#AWS_ACCESS_KEY_ID}" -eq 32 || { echo "::error::R2 S3 Access Key ID must be 32 characters."; exit 1; }
           [[ "$RESTORE_DB_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || { echo "::error::Invalid isolated D1 name."; exit 1; }
-          [[ "$RESTORE_DB_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "::error::Invalid isolated D1 UUID."; exit 1; }
+          [[ "$RESTORE_DB_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || { echo "::error::Invalid isolated D1 UUID."; exit 1; }
+          test "$RESTORE_DB_NAME" != "$SOURCE_DB_NAME" || { echo "::error::Source Preview database cannot be a restore target."; exit 1; }
+          test "$RESTORE_DB_NAME" != "prochelia-db" || { echo "::error::Production database cannot be a restore target."; exit 1; }
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID" || { echo "::error::Preview D1 cannot be a restore target."; exit 1; }
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID" || { echo "::error::Production D1 cannot be a restore target."; exit 1; }
           if ! [[ "$BACKUP_OBJECT_KEY" =~ ^preview-d1/prochelia-preview-eu-2026-11-17/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]+-[0-9a-f]{12}\.sql\.gpg$ ]]; then
