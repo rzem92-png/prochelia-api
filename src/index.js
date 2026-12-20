@@ -3124,12 +3124,19 @@ async function financeProblemResolve(request,env) {
   }
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  // Compare-and-set the state read above so concurrent approvals/escalations cannot overwrite one another.
-  const update=await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`).bind(status,resolution,id,row.status).run();
-  if(Number(update?.meta?.changes||0)!==1) {
+  // D1 batch makes the compare-and-set update and audit insert one transaction.
+  // The INSERT is conditional on the immediately preceding UPDATE changing exactly one row.
+  const auditId=crypto.randomUUID();
+  const batch=await env.DB.batch([
+    env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`)
+      .bind(status,resolution,id,row.status),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`)
+      .bind(auditId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}))
+  ]);
+  if(Number(batch?.[0]?.meta?.changes||0)!==1) {
     return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION},409);
   }
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
