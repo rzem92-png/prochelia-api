@@ -55,20 +55,21 @@ function request(path, method = "GET", body) {
 
 test("global finance roles fail closed on every finance route until tenant context exists", async () => {
   const routes = [
-    request("/api/finance/dashboard"),
-    request("/api/finance/export"),
-    request("/api/finance/entry", "POST", { amount_eur: 10, entry_type: "ADJUSTMENT" }),
-    request("/api/finance/problem", "POST", { issue_type: "PAYMENT_FAILED" }),
-    request("/api/finance/problem/resolve", "POST", { case_id: "case-1", approve: true })
+    ["/api/finance/dashboard", "GET"],
+    ["/api/finance/export", "GET"],
+    ["/api/finance/entry", "POST", { amount_eur: 10, entry_type: "ADJUSTMENT" }],
+    ["/api/finance/problem", "POST", { issue_type: "PAYMENT_FAILED" }],
+    ["/api/finance/problem/resolve", "POST", { case_id: "case-1", approve: true }]
   ];
 
   for (const role of ["GERANTE", "ADMIN", "FINANCE"]) {
-    for (const req of routes) {
+    for (const [path, method, body] of routes) {
       const fx = fixture(role);
-      const response = await worker.fetch(req.clone(), fx.env);
-      const body = await response.json();
-      assert.equal(response.status, 503, role + " " + req.url);
-      assert.equal(body.error, "TENANT_CONTEXT_REQUIRED");
+      const req = request(path, method, body);
+      const response = await worker.fetch(req, fx.env);
+      const responseBody = await response.json();
+      assert.equal(response.status, 503, role + " " + path + " body=" + JSON.stringify(responseBody));
+      assert.equal(responseBody.error, "TENANT_CONTEXT_REQUIRED");
       // Only the session lookup may run; no global finance read, DDL or mutation.
       assert.equal(fx.calls.length, 1);
       assert.equal(fx.calls[0].operation, "first");
