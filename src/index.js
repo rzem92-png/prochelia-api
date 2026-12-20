@@ -2917,6 +2917,11 @@ async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
+  // Legacy finance tables are not tenant-scoped. Block privileged global views
+  // until a trusted session-to-membership tenant context is available.
+  if (['GERANTE','ADMIN','FINANCE'].includes(String(auth.user.role || '').toUpperCase())) {
+    return { response: json({ok:false,error:'TENANT_CONTEXT_REQUIRED',version:VERSION},503) };
+  }
   await ensureFinanceWorkspaceSchema(env);
   return { auth };
 }
