@@ -90,7 +90,8 @@ test("case owner can escalate their own high-severity finance case", async () =>
   const batch = fx.calls.find(call => call.operation === "batch");
   assert.ok(batch);
   assert.match(batch.statements[0].sql, /^UPDATE finance_resolution_cases/);
-  assert.match(batch.statements[1].sql, /INSERT INTO activity_journal[\\s\\S]*WHERE changes\\(\\)=1/);
+  assert.ok(batch.statements[1].sql.includes("INSERT INTO activity_journal"));
+  assert.ok(batch.statements[1].sql.includes("WHERE changes()=1"));
 });
 
 test("prequalified automatic-resolution cases retain their owner resolution path", async () => {
@@ -116,5 +117,6 @@ test("concurrent finance case state change prevents a stale resolution update", 
   const batch = fx.calls.find(call => call.operation === "batch");
   assert.ok(batch);
   assert.match(batch.statements[0].sql, /^UPDATE finance_resolution_cases/);
-  assert.match(batch.statements[1].sql, /INSERT INTO activity_journal[\\s\\S]*WHERE changes\\(\\)=1/);
+  assert.ok(batch.statements[1].sql.includes("INSERT INTO activity_journal"));
+  assert.ok(batch.statements[1].sql.includes("WHERE changes()=1"));
 });
