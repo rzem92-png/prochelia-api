@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { paymentsConfigured } from "../src/index.js";
+import worker, { paymentsConfigured } from "../src/index.js";
 
 test("provider name and webhook secret alone never enable payments", () => {
   assert.equal(paymentsConfigured({
@@ -100,4 +100,101 @@ test("payment status is read-only and does not create wallet or schema while PSP
   assert.ok(schema>gate);
   assert.match(body.slice(gate,schema),/payments_configured:false/);
   assert.doesNotMatch(body.slice(0,schema),/INSERT INTO wallets/);
+});
+
+
+function paymentRouteFixture(role = "intervenant") {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const entry = { sql, values: [] };
+      const statement = {
+        bind(...values) { entry.values = values; return statement; },
+        async first() {
+          calls.push({ ...entry, operation: "first" });
+          if (sql.includes("FROM sessions s")) {
+            return {
+              id: role.toLowerCase() + "-1",
+              role,
+              email: role.toLowerCase() + "@example.test",
+              first_name: "Test",
+              last_name: "User",
+              phone: null,
+              status: "active",
+              created_at: "2026-01-01 00:00:00",
+              updated_at: "2026-01-01 00:00:00",
+              session_id: "session-1"
+            };
+          }
+          return null;
+        },
+        async run() {
+          calls.push({ ...entry, operation: "run" });
+          return { success: true, meta: { changes: 1 } };
+        },
+        async all() {
+          calls.push({ ...entry, operation: "all" });
+          return { results: [] };
+        }
+      };
+      return statement;
+    },
+    async batch(statements) {
+      calls.push({ operation: "batch", statements });
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+    }
+  };
+  return { env: { DB, CORS_ORIGIN: "https://api.example.test" }, calls };
+}
+
+test("GET payment status reaches its handler and stays read-only while PSP is disabled", async () => {
+  const fx = paymentRouteFixture("intervenant");
+  const response = await worker.fetch(new Request("https://api.example.test/api/payments/status", {
+    headers: { cookie: "prochelia_session=valid-session-token" }
+  }), fx.env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.payments_configured, false);
+  assert.equal(body.next, "PAYMENT_PROVIDER_NOT_CONFIGURED");
+  assert.equal(body.wallet, null);
+  assert.equal(fx.calls.length, 1, "only authenticated session lookup is allowed");
+  assert.match(fx.calls[0].sql, /FROM sessions s/);
+});
+
+test("POST payment onboarding is routed but fails closed before payment D1 writes", async () => {
+  const fx = paymentRouteFixture("intervenant");
+  const response = await worker.fetch(new Request("https://api.example.test/api/payments/onboard", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      origin: "https://api.example.test",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ provider_account_id: "test-account" })
+  }), fx.env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "PAYMENT_PROVIDER_NOT_CONFIGURED");
+  assert.equal(body.write_enabled, false);
+  assert.ok(fx.calls.some(call => call.operation === "first" && /FROM sessions s/.test(call.sql)));
+  assert.equal(fx.calls.some(call => /payment_accounts|payment_transactions|payout_requests|payment_audit|INSERT INTO wallets/.test(call.sql)), false);
+});
+
+test("POST mission payment creation is routed but fails closed before payment D1 writes", async () => {
+  const fx = paymentRouteFixture("gerante");
+  const response = await worker.fetch(new Request("https://api.example.test/api/payments/mission/create", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      origin: "https://api.example.test",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ mission_id: "m-1", client_id: "c-1", intervenant_id: "i-1", gross_eur: 100, commission_eur: 15 })
+  }), fx.env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "PAYMENT_PROVIDER_NOT_CONFIGURED");
+  assert.equal(body.write_enabled, false);
+  assert.ok(fx.calls.some(call => call.operation === "first" && /FROM sessions s/.test(call.sql)));
+  assert.equal(fx.calls.some(call => /payment_accounts|payment_transactions|payout_requests|payment_audit/.test(call.sql)), false);
 });
