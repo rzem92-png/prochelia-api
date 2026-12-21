@@ -67,7 +67,7 @@ test("company OWNER reads only missions explicitly assigned to the selected acti
   const result = await body(response);
 
   assert.equal(response.status, 200);
-  assert.deepEqual(result.scope, { type: "organization", organization_id: "org-a" });
+  assert.deepEqual(result.scope, { type: "organization", organization_id: "org-a", role: "OWNER" });
   assert.equal(result.read_only, true);
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].id, "mission-a");
