@@ -1149,11 +1149,18 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
+export async function directoryList(request, env, kind, resolveSession = getSessionUser, resolveTenant = resolveMissionTenantContext) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!env?.DB?.prepare) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  if (!['clients','intervenants'].includes(kind)) return json({ok:false,error:'INVALID_DIRECTORY_KIND',version:VERSION},400);
+
+  const tenant = await resolveTenant(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+  const membershipRole = String(tenant.tenantContext?.membership_role || '').toUpperCase();
+  if (!tenant.tenantContext || !['OWNER','MANAGER'].includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ACCESS_REQUIRED',version:VERSION},403);
+  }
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
@@ -1161,37 +1168,44 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 
   const pageSize = 100;
   const limit = pageSize + 1;
+  const organizationId = tenant.tenantContext.organization_id;
   let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  try {
+    if (kind === 'clients') {
+      rows = await env.DB.prepare(
+        `SELECT c.id,c.user_id,c.city,c.postal_code,c.created_at,c.updated_at,
+                u.first_name,u.last_name,u.status AS user_status
+           FROM clients c JOIN users u ON u.id=c.user_id
+          WHERE c.tenant_id = ?
+          ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
+      ).bind(organizationId,limit,offset).all();
+    } else {
+      rows = await env.DB.prepare(
+        `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                u.first_name,u.last_name,u.status AS user_status
+           FROM intervenants i JOIN users u ON u.id=i.user_id
+          WHERE i.tenant_id = ?
+          ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
+      ).bind(organizationId,limit,offset).all();
+    }
+  } catch (_) {
+    return json({ok:false,error:'DIRECTORY_READ_UNAVAILABLE',version:VERSION},503);
   }
 
-  const fetched = rows.results || [];
+  const fetched = rows?.results || [];
   const hasMore = fetched.length > pageSize;
-  const items = fetched.slice(0, pageSize);
+  const items = fetched.slice(0,pageSize);
   return json({
     ok:true,
     version:VERSION,
     items,
+    scope:{type:'organization',organization_id:organizationId,role:membershipRole},
     pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
     has_more:hasMore,
     next_offset:hasMore ? offset + pageSize : null
   });
 }
-
 
 
 /* ============================================================================
