@@ -255,7 +255,7 @@ jobs:
             'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,created_at,activated_at) VALUES',
             membershipValues + ';',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
-            clientValues + ',\\n' + decoyClientValue + ';',
+            clientValues + ',\n' + decoyClientValue + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
