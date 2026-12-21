@@ -7,10 +7,14 @@ on:
         description: "Type RUN_PREVIEW_DIRECTORY_E2E to seed synthetic Preview data and test the live Pages-to-Worker path"
         required: true
         type: string
-  workflow_run:
-    workflows:
-      - Deploy PROCHÉLIA API preview only (manual)
-    types: [completed]
+      pages_deployment_id:
+        description: "Exact Cloudflare Pages Preview deployment UUID to validate"
+        required: true
+        type: string
+      pages_commit_sha:
+        description: "Exact frontend commit SHA deployed to that Pages Preview deployment"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,21 +27,18 @@ jobs:
   preview-directory-e2e:
     if: >-
       github.ref == 'refs/heads/main' &&
-      (
-        (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'RUN_PREVIEW_DIRECTORY_E2E') ||
-        (github.event_name == 'workflow_run' &&
-         github.event.workflow_run.event == 'workflow_dispatch' &&
-         github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.head_branch == 'main')
-      )
+      github.event_name == 'workflow_dispatch' &&
+      inputs.confirmation == 'RUN_PREVIEW_DIRECTORY_E2E' &&
+      inputs.pages_deployment_id != '' &&
+      inputs.pages_commit_sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      PAGES_PREVIEW_URL: https://83a36d32.prochelia.pages.dev
-      PAGES_DEPLOYMENT_ID: 83a36d32-4880-4417-a684-f9247e42debf
+      PAGES_DEPLOYMENT_ID: ${{ inputs.pages_deployment_id }}
+      PAGES_EXPECTED_COMMIT: ${{ inputs.pages_commit_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -86,7 +87,7 @@ jobs:
           }
           cf_request "Pages Preview deployment access" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$PAGES_DEPLOYMENT_ID" "$RUNNER_TEMP/pages-preview.json"
-          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "3846562300e97a1816b2aa7e317448449270c2bc" '
+          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "$PAGES_EXPECTED_COMMIT" '
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
@@ -95,7 +96,7 @@ jobs:
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
             echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "e69fde70fb28405aa8117eaf041aed618d3da664" '
+            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "$PAGES_EXPECTED_COMMIT" '
               {
                 expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
                 observed: {
