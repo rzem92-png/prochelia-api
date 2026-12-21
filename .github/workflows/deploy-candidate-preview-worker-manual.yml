@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   deploy-candidate:
-    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_CANDIDATE_PREVIEW_ONLY'
+    if: github.ref == 'refs/heads/belybuz/candidate-preview-deploy-sha-20261221' && inputs.confirmation == 'DEPLOY_CANDIDATE_PREVIEW_ONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
