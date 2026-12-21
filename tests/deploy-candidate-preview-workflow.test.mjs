@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const workflow = await readFile(new URL("../.github/workflows/deploy-candidate-preview-worker-manual.yml", import.meta.url), "utf8");
+const generator = await readFile(new URL("../scripts/generate-preview-candidate-config.mjs", import.meta.url), "utf8");
+
+test("candidate deployment is manual, exact-SHA and confirmation gated on main", () => {
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /DEPLOY_CANDIDATE_PREVIEW_ONLY/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /source_sha/);
+  assert.match(workflow, /pages_preview_origin/);
+});
+
+test("candidate config is SHA-derived and pins only Preview D1 and verified EU R2", () => {
+  assert.match(generator, /PREVIEW_SOURCE_SHA/);
+  assert.match(generator, /PREVIEW_PAGES_ORIGIN/);
+  assert.match(generator, /belybuz-api-candidate-/);
+  assert.match(generator, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
+  assert.match(generator, /prochelia-preview-backups-eu/);
+  assert.match(generator, /jurisdiction:\s*"eu"/);
+});
+
+test("dry-run and security tests precede deployment; existing candidate is never overwritten", () => {
+  const tests = workflow.indexOf("Run backend contract and security regression suite");
+  const dryRun = workflow.indexOf("Validate candidate bundle without deployment");
+  const verify = workflow.indexOf("Verify Cloudflare account, unused candidate name and EU Preview R2");
+  const deploy = workflow.indexOf("Deploy ONLY the new isolated candidate Worker");
+  assert.ok(tests >= 0 && dryRun > tests && verify > dryRun && deploy > verify);
+  assert.match(workflow, /--dry-run/);
+  assert.match(workflow, /Candidate Worker already exists or Worker access failed; refusing overwrite/);
+  assert.doesNotMatch(workflow, /d1 migrations apply|wrangler d1 migrations/);
+  assert.match(workflow, /No Pages binding changed/);
+});
+
+test("checkout and setup actions are pinned to immutable SHAs", () => {
+  assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
+  assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
+});
+
+test("candidate config generator rejects invalid inputs and emits isolated bindings", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "belybuz-candidate-config-"));
+  try {
+    await writeFile(join(directory, "wrangler.jsonc"), JSON.stringify({
+      name: "prochelia-api",
+      d1_databases: [{ binding: "DB", database_id: "04f52830-ef5a-4f17-a640-42bbc2381bba" }]
+    }));
+    const script = fileURLToPath(new URL("../scripts/generate-preview-candidate-config.mjs", import.meta.url));
+    const env = { ...process.env, PREVIEW_SOURCE_SHA: "a".repeat(40), PREVIEW_PAGES_ORIGIN: "https://48523c24.prochelia.pages.dev" };
+    const result = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const generated = JSON.parse(await readFile(join(directory, "wrangler.preview.candidate.generated.json"), "utf8"));
+    assert.equal(generated.name, "belybuz-api-candidate-aaaaaaaaaaaa");
+    assert.equal(generated.vars.APP_ENV, "preview");
+    assert.equal(generated.vars.CORS_ORIGIN, "https://48523c24.prochelia.pages.dev");
+    assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+    assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu");
+    assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
+    assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
+    const bad = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { ...env, PREVIEW_PAGES_ORIGIN: "https://example.com" } });
+    assert.notEqual(bad.status, 0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
