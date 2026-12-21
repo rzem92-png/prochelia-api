@@ -23,7 +23,7 @@ test("candidate config is SHA-derived and pins only Preview D1 and verified EU R
   assert.match(generator, /belybuz-api-candidate-/);
   assert.match(generator, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
-  assert.match(generator, /prochelia-preview-backups-eu/);
+  assert.match(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
 });
 
@@ -60,7 +60,7 @@ test("candidate config generator rejects invalid inputs and emits isolated bindi
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.vars.CORS_ORIGIN, "https://48523c24.prochelia.pages.dev");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
-    assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu");
+    assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-v2");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
     const badOrigin = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { ...env, PREVIEW_PAGES_ORIGIN: "https://example.com" } });
