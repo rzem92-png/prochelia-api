@@ -3191,6 +3191,19 @@ async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    // Payment operations remain unavailable until PSP, atomic settlement,
+    // and tenant-scoped persistence have passed Preview acceptance.
+    // Enforce this at the top-level router before any feature handler can
+    // initialize schemas or mutate financial state.
+    if (url.pathname.startsWith('/api/payments/')) {
+      return json({
+        ok: false,
+        error: 'PAYMENT_FLOW_NOT_ENABLED',
+        message: 'Les parcours de paiement restent fermés jusqu’à validation du PSP, du règlement atomique et du cloisonnement par organisation.',
+        version: VERSION,
+        write_enabled: false
+      }, 503, { 'cache-control': 'no-store' });
+    }
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
