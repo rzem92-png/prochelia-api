@@ -57,7 +57,7 @@ test("R2 verifier rejects downloaded byte-size mismatch", async () => {
 });
 
 test("R2 verifier rejects checksum mismatch", async () => {
-  const bucket = bucketFixture({ body: "tampered-payload" });
+  const bucket = bucketFixture({ body: payload.slice(0, -1) + "X" });
   await assert.rejects(
     verifyBackupObject(bucket, "backup.enc", bytes, checksum),
     /R2_OBJECT_CHECKSUM_MISMATCH/
