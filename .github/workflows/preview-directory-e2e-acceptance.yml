@@ -166,23 +166,15 @@ jobs:
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Exact isolated Preview D1 identity verified."
 
-      - name: Read current directory offsets without reading personal rows
+      - name: Use deterministic offsets for a unique synthetic tenant
         shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          payload='{"sql":"SELECT (SELECT COUNT(*) FROM clients) AS clients, (SELECT COUNT(*) FROM intervenants) AS intervenants"}'
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-counts.json" --write-out '%{http_code}' \
-            -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
-            --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
-          [[ "$status" == "200" ]]
-          jq -e '.success == true' "$RUNNER_TEMP/preview-counts.json" >/dev/null
-          clients="$(jq -r '.result[0].results[0].clients' "$RUNNER_TEMP/preview-counts.json")"
-          intervenants="$(jq -r '.result[0].results[0].intervenants' "$RUNNER_TEMP/preview-counts.json")"
-          [[ "$clients" =~ ^[0-9]+$ && "$intervenants" =~ ^[0-9]+$ ]]
-          printf 'E2E_CLIENT_OFFSET=%s\nE2E_INTERVENANT_OFFSET=%s\n' "$clients" "$intervenants" >> "$GITHUB_ENV"
-          echo "Existing row counts captured; no personal row data read."
+          # Each workflow run creates a never-reused organization ID, so its
+          # first synthetic page always starts at offset zero. Never count
+          # unrelated tenant rows to calculate offsets.
+          printf 'E2E_CLIENT_OFFSET=0\nE2E_INTERVENANT_OFFSET=0\n' >> "$GITHUB_ENV"
+          echo "Unique synthetic tenant offsets pinned to zero; no existing rows read."
 
       - name: Generate synthetic test fixtures and guaranteed cleanup SQL
         shell: bash
@@ -205,6 +197,7 @@ jobs:
             last: '\u{10FFFF}E2E' + run
           }));
           const providerId = prefix + 'provider-user';
+          const organizationId = prefix + 'organization';
           const users = [
             [managerId,'gerante',`e2e+${run}-manager@example.test`,'E2E','Manager'],
             ...clientUsers.map(u=>[u.id,'client',u.email,u.first,u.last]),
@@ -216,34 +209,45 @@ jobs:
           const userValues = users.map(u=>'('+[...u.map(q),q('active'),q(hash(randomBytes(48).toString('base64url')))].join(',')+')').join(',\n');
           const clientValues = clientUsers.map((u,i)=>'('+[
             q(prefix+'client-'+String(i).padStart(3,'0')),q(u.id),
-            q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')
+            q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)
           ].join(',')+')').join(',\n');
           const sessionValues = [
             [prefix+'manager-session',managerId,hash(managerToken)],
             [prefix+'client-session',clientUsers[0].id,hash(clientToken)]
           ].map(x=>'('+[...x.map(q),"datetime('now','+2 hours')"].join(',')+')').join(',\n');
+          const membershipValues = [
+            [prefix+'owner-membership',organizationId,managerId,'OWNER','active',managerId],
+            [prefix+'client-membership',organizationId,clientUsers[0].id,'CLIENT','active',managerId],
+            [prefix+'provider-membership',organizationId,providerId,'PROVIDER','active',managerId]
+          ].map(x=>'('+[...x.map(q),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+')').join(',\\n');
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
-            'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at) VALUES',
+            'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id,created_at,updated_at) VALUES',
+            '('+[q(organizationId),q('Synthetic E2E Org '+run),q('Synthetic E2E Org '+run),q('FR'),q('active'),q(managerId),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+');',
+            'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,created_at,activated_at) VALUES',
+            membershipValues + ';',
+            'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
             clientValues + ';',
-            'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at) VALUES',
-            '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+');',
+            'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
+            '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
-          ].join('\n');
+          ].join('\\n');
           const cleanup = [
             `DELETE FROM sessions WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_memberships WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM clients WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organizations WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM users WHERE id LIKE ${q(prefix+'%')};`
-          ].join('\n');
+          ].join('\\n');
           const seedPath = process.env.RUNNER_TEMP + '/preview-e2e-seed.sql';
           const cleanupPath = process.env.RUNNER_TEMP + '/preview-e2e-cleanup.sql';
           writeFileSync(seedPath,seed,{mode:0o600});
           writeFileSync(cleanupPath,cleanup,{mode:0o600});
           appendFileSync(process.env.GITHUB_ENV,
-            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\n`);
+            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\nE2E_ORG_ID=${organizationId}\n`);
           console.log('::add-mask::' + managerToken);
           console.log('::add-mask::' + clientToken);
           console.log('Synthetic fixture SQL and cleanup SQL prepared; no credentials or personal data printed.');
@@ -270,6 +274,7 @@ jobs:
             throw new Error('A verified deployment-specific Pages Preview URL is required');
           }
           const prefix = process.env.E2E_PREFIX;
+          const organizationId = process.env.E2E_ORG_ID;
           const manager = process.env.E2E_MANAGER_TOKEN;
           const client = process.env.E2E_CLIENT_TOKEN;
           const clientOffset = Number(process.env.E2E_CLIENT_OFFSET);
@@ -288,8 +293,16 @@ jobs:
           await expectStatus('/api/intervenants', null, 401);
           await expectStatus('/api/clients', client, 403);
           await expectStatus('/api/intervenants', client, 403);
-          await expectStatus('/api/clients?offset=not-a-number', manager, 400);
-          const first = await expectStatus('/api/clients?offset=' + clientOffset, manager, 200);
+          const organizations = await expectStatus('/api/organizations', manager, 200);
+          const organizationBody = await organizations.json();
+          if (!Array.isArray(organizationBody.items) || organizationBody.items.length !== 1 ||
+              organizationBody.items[0].organization_id !== organizationId ||
+              organizationBody.items[0].membership_role !== 'OWNER') {
+            throw new Error('Authenticated organization picker did not return the synthetic active membership');
+          }
+          const scope = '?organization_id=' + encodeURIComponent(organizationId);
+          await expectStatus('/api/clients' + scope + '&offset=not-a-number', manager, 400);
+          const first = await expectStatus('/api/clients' + scope + '&offset=' + clientOffset, manager, 200);
           const firstBody = await first.json();
           if (!Array.isArray(firstBody.items) || firstBody.items.length !== 100 || firstBody.has_more !== true || firstBody.next_offset !== clientOffset + 100) {
             throw new Error('Client directory first-page pagination contract mismatch');
@@ -297,12 +310,12 @@ jobs:
           if (!firstBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
             throw new Error('Client directory page contains an unexpected row or sort offset');
           }
-          const second = await expectStatus('/api/clients?offset=' + (clientOffset + 100), manager, 200);
+          const second = await expectStatus('/api/clients' + scope + '&offset=' + (clientOffset + 100), manager, 200);
           const secondBody = await second.json();
           if (secondBody.items.length !== 1 || secondBody.has_more !== false || secondBody.next_offset !== null || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
             throw new Error('Client directory final-page contract mismatch');
           }
-          const providers = await expectStatus('/api/intervenants?offset=' + providerOffset, manager, 200);
+          const providers = await expectStatus('/api/intervenants' + scope + '&offset=' + providerOffset, manager, 200);
           const providerBody = await providers.json();
           if (!providerBody.items.some(row => row.id === prefix + 'intervenant')) {
             throw new Error('Intervenant directory did not return the synthetic Preview fixture');
@@ -326,10 +339,10 @@ jobs:
           fi
           [[ "$PREVIEW_DB_ID" == "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f" ]]
           npx --yes wrangler@4 d1 execute "$PREVIEW_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.preview.json" --file="$RUNNER_TEMP/preview-e2e-cleanup.sql" --yes
-          payload="{\"sql\":\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants\"}"
+          payload="{\"sql\":\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM organization_memberships WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS memberships, (SELECT COUNT(*) FROM organizations WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS organizations, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants\"}"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/cleanup-check.json" --write-out '%{http_code}' \
             -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
             --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
           [[ "$status" == "200" ]]
-          jq -e '.success == true and .result[0].results[0].users == 0 and .result[0].results[0].sessions == 0 and .result[0].results[0].clients == 0 and .result[0].results[0].intervenants == 0' "$RUNNER_TEMP/cleanup-check.json" >/dev/null
+          jq -e '.success == true and .result[0].results[0].users == 0 and .result[0].results[0].sessions == 0 and .result[0].results[0].memberships == 0 and .result[0].results[0].organizations == 0 and .result[0].results[0].clients == 0 and .result[0].results[0].intervenants == 0' "$RUNNER_TEMP/cleanup-check.json" >/dev/null
           echo "PASS: all synthetic Preview test rows and sessions removed."
