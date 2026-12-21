@@ -18,6 +18,15 @@ function fixture(memberships, { failFinanceRead = false } = {}) {
         },
         async all(){
           calls.push({sql,values:this.values,op:"all"});
+          if(sql.startsWith("PRAGMA table_info(")) {
+            const cols={
+              finance_workspace_entries:["id","user_id","role","entry_type","direction","amount_cents","currency","label","reference_type","reference_id","status","metadata_json","created_at","updated_at","tenant_id"],
+              finance_export_log:["id","user_id","role","format","period_start","period_end","row_count","created_at","tenant_id"],
+              finance_resolution_cases:["id","user_id","role","issue_type","status","severity","description","proposed_solution","resolution","amount_cents","reference_id","metadata_json","created_at","resolved_at","tenant_id"]
+            };
+            const table=sql.slice("PRAGMA table_info(".length,-1);
+            return {results:(cols[table]||[]).map(name=>({name}))};
+          }
           if(sql.includes("FROM organization_memberships")) {
             let rows=memberships.filter(m=>m.membership_status==="active"&&m.organization_status==="active"&&["OWNER","MANAGER","FINANCE"].includes(m.membership_role));
             if(this.values.length>1) rows=rows.filter(m=>m.organization_id===this.values[1]);
@@ -141,4 +150,20 @@ test("legacy finance summary route uses the authenticated tenant scope", async (
     assert.match(read.sql,/WHERE tenant_id=\?/);
     assert.deepEqual(read.values,["org-a"]);
   }
+});
+
+
+test("finance workspace refuses schema without required tenant columns", async () => {
+  const fx=fixture([membership("org-a")]);
+  const original=fx.env.DB.prepare;
+  fx.env.DB.prepare=function(sql) {
+    const q=original.call(this,sql);
+    if(sql==="PRAGMA table_info(finance_workspace_entries)") q.all=async()=>({results:[{name:"id"},{name:"user_id"}]});
+    return q;
+  };
+  const response=await worker.fetch(req(),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,"FINANCE_SCHEMA_NOT_MIGRATED");
+  assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
 });
