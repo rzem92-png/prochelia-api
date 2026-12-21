@@ -209,3 +209,35 @@ test("global rate limiter uses the available SHA-256 helper before payment route
   assert.match(helper, /sha256Base64url\(/);
   assert.doesNotMatch(helper, /sha256Hex\(/);
 });
+
+
+test("POST payout is rejected by the outer preflight before rate-limit or payment D1 writes", async () => {
+  const fx = paymentRouteFixture("intervenant");
+  const response = await worker.fetch(new Request("https://api.example.test/api/payments/payout", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ amount_eur: 25, mode: "standard", idempotency_key: "test-payout-1" })
+  }), fx.env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "PAYMENT_PROVIDER_NOT_CONFIGURED");
+  assert.equal(body.write_enabled, false);
+  assert.equal(fx.calls.length, 1, "only authenticated session lookup is allowed before payout hard-stop");
+  assert.match(fx.calls[0].sql, /FROM sessions s/);
+});
+
+test("POST webhook is routed and rejects an invalid signature before payment schema writes", async () => {
+  const fx = paymentRouteFixture("intervenant");
+  const response = await worker.fetch(new Request("https://api.example.test/api/payments/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "evt-invalid", type: "payment_succeeded", data: {} })
+  }), fx.env);
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "INVALID_WEBHOOK_SIGNATURE");
+  assert.equal(fx.calls.some(call => /CREATE TABLE IF NOT EXISTS payment_webhook_events|INSERT INTO payment_webhook_events|CREATE TABLE IF NOT EXISTS payment_accounts/.test(call.sql)), false);
+});
