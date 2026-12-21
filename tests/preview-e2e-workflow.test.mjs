@@ -18,7 +18,11 @@ test("Preview E2E requires an explicit Pages deployment and exact frontend commi
 
 test("Preview E2E pins the isolated D1 and Worker but never a stale Pages deployment", () => {
   assert.ok(workflow.includes("PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"));
-  assert.ok(workflow.includes("prochelia-api-preview"));
+  assert.ok(workflow.includes("Candidate API Worker settings access"));
+  assert.ok(workflow.includes("/workers/scripts/$PAGES_EXPECTED_API_SERVICE/settings"));
+  assert.ok(workflow.includes("Exact Pages API Worker D1 binding verified."));
+  assert.ok(workflow.includes("No synthetic fixtures will be seeded."));
+  assert.ok(!workflow.includes(".result.d1_databases.DB.id"));
   assert.ok(workflow.includes("PAGES_PREVIEW_URL"));
   assert.ok(workflow.includes("const base = process.env.PAGES_PREVIEW_URL"));
   assert.ok(!workflow.includes("const base = 'https://prochelia-api-preview.rzem92.workers.dev'"));
