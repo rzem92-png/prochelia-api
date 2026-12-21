@@ -103,6 +103,24 @@ jobs:
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
           test "$status" = "200" || { echo "::error::EU R2 bucket lookup failed (HTTP $status); no export performed."; exit 1; }
           jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-r2-eu.json" >/dev/null || { echo "::error::R2 bucket jurisdiction is not explicitly EU."; exit 1; }
+
+          # The bucket selected by this workflow must be the bucket actually bound
+          # to the deployed Preview Worker. A generated config alone is not proof.
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-worker-settings.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/workers/scripts/prochelia-api-preview/settings" -H "Authorization: Bearer $token")"
+          test "$status" = "200" || { echo "::error::Preview Worker settings lookup failed; no backup performed."; exit 1; }
+          jq -e --arg bucket "$R2_BUCKET" '.success == true and ([.result.bindings[]? | select(.name == "BACKUP_BUCKET" and .type == "r2_bucket" and .bucket_name == $bucket)] | length == 1)' "$RUNNER_TEMP/preview-worker-settings.json" >/dev/null || {
+            echo "::error::R2_BUCKET does not match the BACKUP_BUCKET binding on the deployed Preview Worker; no export performed."
+            exit 1
+          }
+
+          # Require an enabled Object Lock rule covering the backup object prefix.
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::R2 Object Lock lookup failed; no backup performed."; exit 1; }
+          jq -e '[.result.rules[]? | select(.enabled == true) | select((.prefix // "") as $p | ($p == "" or ("preview-d1/" | startswith($p)))) | select(.condition.type == "Age" or .condition.type == "Date" or .condition.type == "Indefinite")] | length > 0' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+            echo "::error::No enabled R2 Object Lock rule covers preview-d1/; no export performed."
+            exit 1
+          }
+
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-d1-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
           test "$status" = "200" || { echo "::error::Preview D1 metadata lookup failed (HTTP $status); no export performed."; exit 1; }
           jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-d1-eu.json" >/dev/null || { echo "::error::Preview D1 is not the exact EU database."; exit 1; }

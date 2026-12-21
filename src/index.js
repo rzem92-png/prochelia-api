@@ -1803,8 +1803,19 @@ async function consolidatedInfo(env) {
   return json({ok:true,version:VERSION,architecture:'UNIQUE_TRANSVERSAL_ENGINE',phase,automation:'simple_low_impact_auto_sensitive_manager',mobile_pc:'responsive_web_required',domains:['B2C','B2B','missions','matching','metiers','incidents','remplacement','paiements','finance','comptabilite','reclamations','commercial','recrutement','RGPD','securite','audit','copilote'],b2b_rule:'societe paie intervenant; PROCHÉLIA facture commissions/service',b2c_rule:'client paie la prestation; orchestration du reversement intervenant',note:'Aucune opération financière réelle n’est simulée : les fonds passent par un PSP configuré et vérifié.'});
 }
 
+async function financeTenantContextRequired(request, env) {
+  const gate=await requireAuthRole(request,env,['gerante']);
+  if(gate.error)return gate.error;
+  // Global finance aggregates are not tenant-scoped yet. Refuse before schema
+  // creation or any aggregate read/write until a trusted tenant context exists.
+  return json({ok:false,error:'TENANT_CONTEXT_REQUIRED',version:VERSION},503);
+}
+
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
+  if(url.pathname==='/api/finance/summary' && request.method==='GET') {
+    return financeTenantContextRequired(request,env);
+  }
   const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
@@ -2178,18 +2189,6 @@ async function strategicDashboard(request, env) {
 
 async function handleStrategic(request, env) {
   const url = new URL(request.url);
-  const strategicPaths = [
-    '/api/strategic/promotions/recommend',
-    '/api/strategic/promotions',
-    '/api/strategic/promotions/activate',
-    '/api/strategic/dashboard'
-  ];
-
-  if (strategicPaths.includes(url.pathname)) {
-    try { await ensureStrategicSchema(env); }
-    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
-
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
     return recommendPromotions(request, env);
 
@@ -2503,6 +2502,9 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  if(url.pathname==='/api/finance/forecast' && request.method==='POST') {
+    return financeTenantContextRequired(request,env);
+  }
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
     '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
@@ -2917,6 +2919,11 @@ async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
   if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
+  // Legacy finance tables are not tenant-scoped. Block privileged global views
+  // until a trusted session-to-membership tenant context is available.
+  if (['GERANTE','ADMIN','FINANCE','SOCIETE','COMPANY'].includes(String(auth.user.role || '').toUpperCase())) {
+    return { response: json({ok:false,error:'TENANT_CONTEXT_REQUIRED',version:VERSION},503) };
+  }
   await ensureFinanceWorkspaceSchema(env);
   return { auth };
 }
@@ -3116,10 +3123,27 @@ async function financeProblemResolve(request,env) {
   const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
+  // A case owner may escalate their own case, but may not self-approve a
+  // resolution that requires human review. Only manager roles can approve;
+  // explicitly prequalified AUTO_RESOLUTION_PROPOSED cases keep their path.
+  if(approved&&!manager&&row.status!=='AUTO_RESOLUTION_PROPOSED') {
+    return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  }
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  // D1 batch makes the compare-and-set update and audit insert one transaction.
+  // The INSERT is conditional on the immediately preceding UPDATE changing exactly one row.
+  const auditId=crypto.randomUUID();
+  const batch=await env.DB.batch([
+    env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`)
+      .bind(status,resolution,id,row.status),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json)
+      SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`)
+      .bind(auditId,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}))
+  ]);
+  if(Number(batch?.[0]?.meta?.changes||0)!==1) {
+    return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION},409);
+  }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
@@ -3582,7 +3606,7 @@ async function productionSafetySchema(env){
 
 async function productionSubjectHash(request, route){
   const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
+  return sha256Base64url(`${ip}|${route}`);
 }
 
 async function productionRateLimit(request,env){
