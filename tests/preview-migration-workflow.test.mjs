@@ -241,9 +241,11 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
 });
 
 test("Preview post-migration registry expects each tenant migration exactly once", () => {
-  const match = workflow.match(/expected_migrations=sorted\\(\\[([\\s\\S]*?)\\]\\)/);
-  assert.ok(match, "expected exact remote migration inventory block");
-  const names = [...match[1].matchAll(/"(\\d{4}_[^"]+\\.sql)"/g)].map(item => item[1]);
+  const start = workflow.indexOf("expected_migrations=sorted([");
+  const end = workflow.indexOf("\n          ])", start);
+  assert.ok(start >= 0 && end > start, "expected exact remote migration inventory block");
+  const block = workflow.slice(start, end);
+  const names = [...block.matchAll(/"([^"]+\.sql)"/g)].map(item => item[1]);
   assert.deepEqual(names, [
     "0016_security_identity_schema.sql",
     "0020_auth_login_rate_limits.sql",
