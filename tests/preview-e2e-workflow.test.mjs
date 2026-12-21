@@ -59,7 +59,7 @@ test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", ()
 
 
 test("Preview directory acceptance exercises Pages BFF to the Preview Worker and deterministic synthetic ordering", () => {
-  assert.match(workflow, /--arg worker "prochelia-api-preview"/);
+  assert.ok(workflow.includes('--arg worker "$PAGES_EXPECTED_API_SERVICE"'));
   assert.match(workflow, /const base = process\.env\.PAGES_PREVIEW_URL/);
   assert.match(workflow, /created_at,updated_at/);
   assert.match(workflow, /9999-12-31 23:59:59/);
