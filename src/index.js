@@ -2872,58 +2872,23 @@ async function growthDashboard(request,env){
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
 async function ensureFinanceWorkspaceSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql = [
-    `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      entry_type TEXT NOT NULL,
-      direction TEXT NOT NULL DEFAULT 'IN',
-      amount_cents INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      label TEXT,
-      reference_type TEXT,
-      reference_id TEXT,
-      status TEXT NOT NULL DEFAULT 'posted',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_user ON finance_workspace_entries(user_id, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_ref ON finance_workspace_entries(reference_type, reference_id)`,
-    `CREATE TABLE IF NOT EXISTS finance_export_log (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      format TEXT NOT NULL,
-      period_start TEXT,
-      period_end TEXT,
-      row_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_export_user ON finance_export_log(user_id, created_at DESC)`,
-    `CREATE TABLE IF NOT EXISTS finance_resolution_cases (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      issue_type TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      severity TEXT NOT NULL DEFAULT 'LOW',
-      description TEXT,
-      proposed_solution TEXT,
-      resolution TEXT,
-      amount_cents INTEGER,
-      reference_id TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      resolved_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`
-  ];
-  for (const q of sql) await env.DB.prepare(q).run();
+  if (!env?.DB?.prepare) throw new Error('DATABASE_REQUIRED');
+  const required = {
+    finance_workspace_entries: ['id','user_id','role','entry_type','direction','amount_cents','currency','label','reference_type','reference_id','status','metadata_json','created_at','updated_at','tenant_id'],
+    finance_export_log: ['id','user_id','role','format','period_start','period_end','row_count','created_at','tenant_id'],
+    finance_resolution_cases: ['id','user_id','role','issue_type','status','severity','description','proposed_solution','resolution','amount_cents','reference_id','metadata_json','created_at','resolved_at','tenant_id']
+  };
+  const missing = [];
+  for (const [table, columns] of Object.entries(required)) {
+    let rows;
+    try { rows = await env.DB.prepare('PRAGMA table_info(' + table + ')').all(); }
+    catch (_) { throw new Error('FINANCE_SCHEMA_UNAVAILABLE'); }
+    const found = new Set((rows?.results || []).map(row => String(row.name)));
+    if (!found.size) missing.push(table);
+    else for (const column of columns) if (!found.has(column)) missing.push(table + '.' + column);
+  }
+  if (missing.length) throw new Error('FINANCE_SCHEMA_NOT_MIGRATED:' + missing.join(','));
 }
-
 function financeRoleAllowed(role) {
   return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
 }
@@ -2954,7 +2919,8 @@ async function financeAuth(request, env) {
     if(tenant.response)return tenant;
     auth.tenantContext=tenant.tenantContext;
   }
-  await ensureFinanceWorkspaceSchema(env);
+  try { await ensureFinanceWorkspaceSchema(env); }
+  catch (_) { return { response: json({ok:false,error:'FINANCE_SCHEMA_NOT_MIGRATED',version:VERSION,write_enabled:false},503) }; }
   return { auth };
 }
 
