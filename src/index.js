@@ -1334,6 +1334,17 @@ export async function listMyOrganizations(request, env, resolveSession = getSess
   const auth = await resolveSession(request, env);
   if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
   if (!env?.DB?.prepare) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  const url = new URL(request.url);
+  const rawOffset = url.searchParams.get('offset') ?? '0';
+  const rawLimit = url.searchParams.get('limit') ?? '100';
+  if (!/^(0|[1-9]\\d*)$/.test(rawOffset) || !/^[1-9]\\d*$/.test(rawLimit)) {
+    return json({ok:false,error:'INVALID_PAGINATION',version:VERSION},400);
+  }
+  const offset = Number(rawOffset);
+  const limit = Number(rawLimit);
+  if (!Number.isSafeInteger(offset) || offset > 1000000 || !Number.isSafeInteger(limit) || limit > 100) {
+    return json({ok:false,error:'INVALID_PAGINATION',version:VERSION},400);
+  }
   try {
     const rows = await env.DB.prepare(
       `SELECT o.id AS organization_id,o.display_name,m.role AS membership_role
@@ -1341,15 +1352,16 @@ export async function listMyOrganizations(request, env, resolveSession = getSess
          JOIN organizations o ON o.id=m.organization_id
         WHERE m.user_id=? AND m.status='active' AND o.status='active'
         ORDER BY o.display_name ASC,o.id ASC
-        LIMIT 101`
-    ).bind(auth.user.id).all();
+        LIMIT ? OFFSET ?`
+    ).bind(auth.user.id, limit + 1, offset).all();
     const fetched = rows?.results || [];
-    const items = fetched.slice(0,100).map(row => ({
+    const items = fetched.slice(0,limit).map(row => ({
       organization_id: row.organization_id,
       display_name: row.display_name,
       membership_role: row.membership_role
     }));
-    return json({ok:true,version:VERSION,items,has_more:fetched.length>100},200);
+    const hasMore = fetched.length > limit;
+    return json({ok:true,version:VERSION,items,pagination:{offset,limit,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+items.length:null}},200);
   } catch (_) {
     return json({ok:false,error:'ORGANIZATION_LIST_UNAVAILABLE',version:VERSION},503);
   }
