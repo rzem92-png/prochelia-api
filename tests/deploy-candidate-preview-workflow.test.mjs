@@ -9,10 +9,10 @@ import { fileURLToPath } from "node:url";
 const workflow = await readFile(new URL("../.github/workflows/deploy-candidate-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-candidate-config.mjs", import.meta.url), "utf8");
 
-test("candidate deployment is manual, exact-SHA and confirmation gated on main", () => {
+test("candidate deployment is manual, exact-SHA and confirmation gated to its dedicated review branch", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_CANDIDATE_PREVIEW_ONLY/);
-  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/belybuz\/candidate-preview-deploy-sha-20261221'/);
   assert.match(workflow, /source_sha/);
   assert.match(workflow, /pages_preview_origin/);
   assert.match(workflow, /Prove source SHA belongs to the approved API candidate branch/);
