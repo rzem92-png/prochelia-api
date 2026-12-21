@@ -43,6 +43,8 @@ jobs:
       SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
       RESTORE_DB_NAME: ${{ inputs.restore_database_name }}
       RESTORE_DB_ID: ${{ inputs.restore_database_id }}
+      ALLOWED_RESTORE_DB_NAME: ${{ vars.BELYBUZ_RESTORE_DB_NAME }}
+      ALLOWED_RESTORE_DB_ID: ${{ vars.BELYBUZ_RESTORE_DB_ID }}
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
       R2_BUCKET: prochelia-preview-backups-eu-locked
@@ -60,6 +62,9 @@ jobs:
           test "${#AWS_ACCESS_KEY_ID}" -eq 32 || { echo "::error::R2 S3 Access Key ID must be 32 characters."; exit 1; }
           [[ "$RESTORE_DB_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || { echo "::error::Invalid isolated D1 name."; exit 1; }
           [[ "$RESTORE_DB_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || { echo "::error::Invalid isolated D1 UUID."; exit 1; }
+          test -n "$ALLOWED_RESTORE_DB_NAME" && test -n "$ALLOWED_RESTORE_DB_ID" || { echo "::error::Restore target allowlist repository variables are not configured."; exit 1; }
+          test "$RESTORE_DB_NAME" = "$ALLOWED_RESTORE_DB_NAME" || { echo "::error::Restore database name is not allowlisted."; exit 1; }
+          test "$RESTORE_DB_ID" = "$ALLOWED_RESTORE_DB_ID" || { echo "::error::Restore database UUID is not allowlisted."; exit 1; }
           test "$RESTORE_DB_NAME" != "$SOURCE_DB_NAME" || { echo "::error::Source Preview database cannot be a restore target."; exit 1; }
           test "$RESTORE_DB_NAME" != "prochelia-db" || { echo "::error::Production database cannot be a restore target."; exit 1; }
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID" || { echo "::error::Preview D1 cannot be a restore target."; exit 1; }
