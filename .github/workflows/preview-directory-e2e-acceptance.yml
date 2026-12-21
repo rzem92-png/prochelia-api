@@ -109,7 +109,7 @@ jobs:
           }
           cf_request "Pages Preview deployment access" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$PAGES_DEPLOYMENT_ID" "$RUNNER_TEMP/pages-preview.json"
-          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
+          if ! jq -e --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
@@ -117,13 +117,13 @@ jobs:
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
             echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
+            jq -c --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
               {
-                expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
+                expected: {environment: "preview", uses_functions: true, worker_service: $worker, commit_hash: $commit},
                 observed: {
                   environment: .result.environment,
                   uses_functions: .result.uses_functions,
-                  d1_database_id: .result.d1_databases.DB.id,
+                  api_service: .result.services.PROCHELIA_API.service,
                   worker_service: .result.services.PROCHELIA_API.service,
                   commit_hash: .result.deployment_trigger.metadata.commit_hash
                 }
