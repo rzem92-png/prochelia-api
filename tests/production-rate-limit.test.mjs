@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { productionRateLimit } from "../src/index.js";
+
+function fakeDb(counterValue) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      const statement = {
+        bind(...values) { statement.values = values; return statement; },
+        async first() {
+          calls.push({ kind: "first", sql, values: statement.values || [] });
+          if (sql.includes("RETURNING request_count")) return counterValue;
+          throw new Error("Unexpected first(): " + sql);
+        },
+        async run() {
+          calls.push({ kind: "run", sql, values: statement.values || [] });
+          return { meta: { changes: 1 } };
+        }
+      };
+      return statement;
+    }
+  };
+}
+
+test("sensitive mutation rate limit uses one atomic D1 upsert and blocks above threshold", async () => {
+  const DB = fakeDb({ request_count: 21 });
+  const request = new Request("https://api.example.test/api/auth/login", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+    body: JSON.stringify({ email: "fixture@example.invalid" })
+  });
+
+  const result = await productionRateLimit(request, { DB });
+  assert.equal(result.ok, false);
+  assert.equal(result.response.status, 429);
+  assert.equal(result.response.headers.get("retry-after") !== null, true);
+  assert.equal((await result.response.json()).error, "RATE_LIMITED");
+
+  const counter = DB.calls.find(call => call.sql.includes("RETURNING request_count"));
+  assert.ok(counter, "counter must be returned by the atomic statement");
+  assert.match(counter.sql, /INSERT INTO security_rate_limits/);
+  assert.match(counter.sql, /ON CONFLICT\(bucket,subject_hash,window_start\) DO UPDATE/);
+  assert.match(counter.sql, /request_count=security_rate_limits\.request_count\+1/);
+  assert.doesNotMatch(DB.calls.map(call => call.sql).join("\n"), /SELECT request_count FROM security_rate_limits/);
+  assert.doesNotMatch(DB.calls.map(call => call.sql).join("\n"), /UPDATE security_rate_limits SET request_count/);
+  assert.ok(DB.calls.some(call => call.sql.includes("INSERT INTO production_security_events")));
+});
+
+test("sensitive mutation at the exact limit is allowed", async () => {
+  const DB = fakeDb({ request_count: 20 });
+  const request = new Request("https://api.example.test/api/auth/login", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.11" },
+    body: "{}"
+  });
+  const result = await productionRateLimit(request, { DB });
+  assert.deepEqual(result, { ok: true });
+});
+
+test("read-only requests do not touch the rate-limit database", async () => {
+  let calls = 0;
+  const result = await productionRateLimit(
+    new Request("https://api.example.test/api/auth/status", { method: "GET" }),
+    { DB: { prepare() { calls += 1; throw new Error("must not query D1"); } } }
+  );
+  assert.deepEqual(result, { ok: true });
+  assert.equal(calls, 0);
+});
+
+test("missing atomic counter result fails closed", async () => {
+  const DB = fakeDb(null);
+  const request = new Request("https://api.example.test/api/payments/payout", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.12" },
+    body: "{}"
+  });
+  await assert.rejects(() => productionRateLimit(request, { DB }), /RATE_LIMIT_COUNTER_UNAVAILABLE/);
+});

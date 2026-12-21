@@ -37,6 +37,7 @@ function fakeDb(rows = [], options = {}) {
         get sql() { return call.sql; },
         get values() { return call.values; },
         bind(...values) { call.values = values; return this; },
+        async run() { return { success: true, meta: { changes: 1 } }; },
         async all() {
           if (sql.includes("sqlite_master")) return { results: tables.map(name => ({ name })) };
           if (sql === "PRAGMA table_info(organizations)") return { results: orgColumns.map(name => ({ name })) };
@@ -45,6 +46,7 @@ function fakeDb(rows = [], options = {}) {
           return { results: [] };
         },
         async first() {
+          if (sql.includes("RETURNING request_count")) return { request_count: 1 };
           if (sql.includes("organization_creation_requests")) return options.priorRequest || null;
           if (sql.includes("FROM idempotency_records")) return options.priorProvisioning || null;
           if (sql.includes("FROM organizations o") && sql.includes("WHERE o.id = ?")) {
@@ -459,6 +461,7 @@ test("Preview demo client provisioning creates a tenant-bound client atomically"
         get values() { return values; },
         bind(...args) { values = args; return this; },
         async first() {
+          if (sql.includes("RETURNING request_count")) return { request_count: 1 };
           if (sql.includes("FROM sessions s")) return {
             id: "demo-manager-001", role: "gerante", email: "manager@example.invalid",
             first_name: "Demo", last_name: "Manager", phone: null, status: "active",
