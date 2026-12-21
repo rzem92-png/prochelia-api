@@ -18,6 +18,7 @@ test("candidate deployment is manual, exact-SHA and confirmation gated on main",
   assert.match(workflow, /Prove source SHA belongs to the approved API candidate branch/);
   assert.match(workflow, /git merge-base --is-ancestor/);
   assert.ok(workflow.includes("belybuz/active-organization-picker-api-20261221"));
+  assert.match(workflow, /persist-credentials: true/);
 });
 
 test("candidate config is SHA-derived and pins only Preview D1 and verified EU R2", () => {
