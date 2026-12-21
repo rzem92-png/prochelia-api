@@ -12,18 +12,18 @@ test("strategic promotion routes authenticate before any strategic schema creati
   assert.doesNotMatch(dispatcher, /ensureStrategicSchema/,
     "dispatcher must not create D1 schema before route-specific authentication");
 
-  for (const [name, next] of [
-    ["recommendPromotions", "createPromotion"],
-    ["createPromotion", "promotionList"],
-    ["promotionList", "activatePromotion"],
-    ["activatePromotion", "strategicDashboard"],
-    ["strategicDashboard", "handleStrategic"]
+  for (const [name, next, authExpression] of [
+    ["recommendPromotions", "createPromotion", "requireAuthRole(request, env, ['gerante'])"],
+    ["createPromotion", "promotionList", "requireAuthRole(request, env, ['gerante'])"],
+    ["promotionList", "activatePromotion", "requireAuthRole(request, env, ['gerante','entreprise','client'])"],
+    ["activatePromotion", "strategicDashboard", "requireAuthRole(request, env, ['gerante'])"],
+    ["strategicDashboard", "handleStrategic", "requireAuthRole(request, env, ['gerante'])"]
   ]) {
     const start = source.indexOf("async function " + name + "(");
     const end = source.indexOf("async function " + next + "(", start);
     assert.ok(start >= 0 && end > start, "expected function " + name);
     const body = source.slice(start, end);
-    const auth = body.indexOf("requireAuthRole(request, env, ['gerante'])");
+    const auth = body.indexOf(authExpression);
     const schema = body.indexOf("ensureStrategicSchema(env)");
     assert.ok(auth >= 0, name + " must authenticate");
     assert.ok(schema > auth, name + " must create/access schema only after authentication");
