@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { directoryList, resolveDirectoryTenantContext } from "../src/index.js";
+import { directoryList, listUserOrganizations, resolveDirectoryTenantContext } from "../src/index.js";
 
 function fakeDb({ memberships = [], clients = [], intervenants = [], failMemberships = false } = {}) {
   const calls = [];
@@ -145,4 +145,47 @@ test("directory resolver fails closed when tenant schema is unavailable", async 
   );
   assert.equal(result.response.status, 503);
   assert.equal((await result.response.json()).error, "TENANT_SCHEMA_NOT_READY");
+});
+
+test("organization selector lists only the authenticated user's active memberships", async () => {
+  const db = fakeDb({
+    memberships: [
+      { organization_id: "org-a", display_name: "Entreprise A", membership_role: "OWNER" },
+      { organization_id: "org-b", display_name: "Entreprise B", membership_role: "MANAGER" }
+    ]
+  });
+  const response = await listUserOrganizations(
+    new Request("https://api.example/api/organizations/mine"),
+    { DB: db },
+    async () => ({ user })
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.organizations.length, 2);
+  assert.match(db.calls[0].sql, /m\.user_id = \?/);
+  assert.match(db.calls[0].sql, /m\.status = 'active'/);
+  assert.match(db.calls[0].sql, /o\.status = 'active'/);
+  assert.deepEqual(db.calls[0].params, ["user-a"]);
+});
+
+test("organization selector rejects anonymous callers without querying D1", async () => {
+  const db = fakeDb();
+  const response = await listUserOrganizations(
+    new Request("https://api.example/api/organizations/mine"),
+    { DB: db },
+    async () => null
+  );
+  assert.equal(response.status, 401);
+  assert.equal(db.calls.length, 0);
+});
+
+test("organization selector fails closed when membership schema is unavailable", async () => {
+  const db = fakeDb({ failMemberships: true });
+  const response = await listUserOrganizations(
+    new Request("https://api.example/api/organizations/mine"),
+    { DB: db },
+    async () => ({ user })
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "ORGANIZATION_LIST_UNAVAILABLE");
 });
