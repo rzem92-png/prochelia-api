@@ -1195,20 +1195,6 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
-  // Payment handlers are intentionally not exposed yet: the PSP adapter,
-  // atomic settlement ledger and tenant-scoped payment schema are not
-  // production-validated. Return an explicit fail-closed response rather
-  // than a misleading 404 for routes advertised by /api/info.
-  if (url.pathname.startsWith('/api/payments/')) {
-    return json({
-      ok: false,
-      error: 'PAYMENT_FLOW_NOT_ENABLED',
-      message: 'Les parcours de paiement restent fermés jusqu’à validation du PSP, du règlement atomique et du cloisonnement par organisation.',
-      version: VERSION,
-      write_enabled: false
-    }, 503, { 'cache-control': 'no-store' });
-  }
-
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
     return directoryList(request,env,'clients');
