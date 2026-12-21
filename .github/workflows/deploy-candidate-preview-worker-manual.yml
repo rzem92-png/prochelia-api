@@ -89,11 +89,20 @@ jobs:
           token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//')"
           name="belybuz-api-candidate-${SOURCE_SHA:0:12}"
           verify_http="$(curl --silent --show-error --output "$RUNNER_TEMP/token.json" --write-out '%{http_code}' https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $token")"
-          test "$verify_http" = "200" && jq -e '.success == true and .result.status == "active"' "$RUNNER_TEMP/token.json" >/dev/null
+          if [[ "$verify_http" != "200" ]] || ! jq -e '.success == true and .result.status == "active"' "$RUNNER_TEMP/token.json" >/dev/null; then
+            echo "::error::Cloudflare token verification failed"
+            exit 1
+          fi
           scripts_http="$(curl --silent --show-error --output "$RUNNER_TEMP/workers.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" -H "Authorization: Bearer $token")"
-          test "$scripts_http" = "200" && jq -e --arg name "$name" '(.result | map(.id) | index($name)) == null' "$RUNNER_TEMP/workers.json" >/dev/null || { echo "::error::Candidate Worker already exists or Worker access failed; refusing overwrite"; exit 1; }
+          if [[ "$scripts_http" != "200" ]] || ! jq -e --arg name "$name" '(.result | map(.id) | index($name)) == null' "$RUNNER_TEMP/workers.json" >/dev/null; then
+            echo "::error::Candidate Worker already exists or Worker access failed; refusing overwrite"
+            exit 1
+          fi
           bucket_http="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/prochelia-preview-backups-eu" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
-          test "$bucket_http" = "200" && jq -e '.success == true and .result.name == "prochelia-preview-backups-eu" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-r2.json" >/dev/null || { echo "::error::Dedicated Preview R2 EU bucket not verified"; exit 1; }
+          if [[ "$bucket_http" != "200" ]] || ! jq -e '.success == true and .result.name == "prochelia-preview-backups-eu" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-r2.json" >/dev/null; then
+            echo "::error::Dedicated Preview R2 EU bucket not verified"
+            exit 1
+          fi
 
       - name: Deploy ONLY the new isolated candidate Worker
         working-directory: source
