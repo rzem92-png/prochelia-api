@@ -124,3 +124,21 @@ test("finance dashboard fails closed when a tenant-scoped D1 read fails", async 
   assert.equal(body.error,"INTERNAL_ERROR");
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM finance_workspace_entries")),false);
 });
+
+
+test("legacy finance summary route uses the authenticated tenant scope", async () => {
+  const fx=fixture([membership("org-a")]);
+  const response=await worker.fetch(new Request("https://api.example.test/api/finance/summary",{
+    headers:{cookie:"prochelia_session=valid-session-token"}
+  }),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.scope.tenant_scoped,true);
+  assert.equal(body.scope.organization_id,"org-a");
+  for(const table of ["payment_transactions","finance_workspace_entries","payout_requests"]){
+    const read=fx.calls.find(x=>x.sql.includes("FROM "+table));
+    assert.ok(read, "expected tenant-scoped "+table+" read");
+    assert.match(read.sql,/WHERE tenant_id=\?/);
+    assert.deepEqual(read.values,["org-a"]);
+  }
+});
