@@ -3684,6 +3684,19 @@ handle = async function(request,env){
       const response = await __procheliaProductionSafetyHandle(new Request(request.url,{method:'GET',headers:request.headers}),env);
       return new Response(null,{status:response.status,headers:response.headers});
     }
+    // For payouts, authenticate and enforce the PSP hard-stop before the
+    // global rate limiter can create/update its D1 counters. Authentication
+    // necessarily performs the session lookup; no payout schema or wallet
+    // access and no rate-limit write occurs while the PSP is unavailable.
+    if (preflightPath === '/api/payments/payout' && preflightMethod === 'POST') {
+      const payoutAuth = await getSessionUser(request,env).catch(() => null);
+      if (!requireRole(payoutAuth,['intervenant'])) {
+        return json({ok:false,error:payoutAuth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},payoutAuth?.user?403:401);
+      }
+      if (!paymentsConfigured(env)) {
+        return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+      }
+    }
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
     if (isMutatingMethod(preflightMethod) && !env?.DB) {
