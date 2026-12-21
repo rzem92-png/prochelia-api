@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
           pages_http="$(curl --silent --show-error --output "$RUNNER_TEMP/pages-deployments.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments?env=preview&per_page=50" -H "Authorization: Bearer $token")"
-          if [[ "$pages_http" != "200" ]] || ! jq -e --arg origin "$PAGES_ORIGIN" --arg commit "$PAGES_COMMIT_SHA" '[.result[] | select(.environment == "preview" and .url == $origin and .uses_functions == true and .latest_stage.status == "success" and .deployment_trigger.metadata.commit_hash == $commit)] | length == 1' "$RUNNER_TEMP/pages-deployments.json" >/dev/null; then
+          if [[ "$pages_http" != "200" ]] || ! jq -e --arg origin "$PAGES_ORIGIN" --arg commit "$PAGES_COMMIT_SHA" '[.result[] | select(.environment == "preview" and (.url == $origin or ((.aliases // []) | index($origin) != null)) and .uses_functions == true and .latest_stage.status == "success" and .deployment_trigger.metadata.commit_hash == $commit)] | length == 1' "$RUNNER_TEMP/pages-deployments.json" >/dev/null; then
             echo "::error::Pages Preview origin, frontend SHA, environment or successful deployment could not be proven; refusing candidate deployment."
             exit 1
           fi
