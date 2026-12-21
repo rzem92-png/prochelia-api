@@ -42,7 +42,8 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0019_backup_verifications.sql",
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
-    "0022_supra_persisted_approvals.sql"
+    "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -89,11 +90,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 23-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the exact 26-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 23/);
+  assert.match(workflow, /len\(local\) != 26/);
   assert.match(workflow, /remote == local/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
@@ -134,11 +135,14 @@ test("Preview migration refuses to export D1 unless R2 bucket jurisdiction is ve
 });
 
 
-test("Preview migration workflow pins the exact reviewed migration source commit", () => {
-  assert.match(workflow, /ref: 1fc258c9c8d25e5e7b89241504218bf102afbf27/);
+test("Preview migration workflow checks out the exact dispatched source commit", () => {
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.doesNotMatch(workflow, /ref: integration\/nexus-supra-core-preview-2026-11-16/);
   assert.match(workflow, /0021_supra_audit_events\.sql/);
   assert.match(workflow, /0022_supra_persisted_approvals\.sql/);
+  assert.match(workflow, /0023_organization_membership_foundation\.sql/);
+  assert.match(workflow, /0024_nullable_tenant_scope_columns\.sql/);
+  assert.match(workflow, /0025_payment_tenant_scope\.sql/);
 });
 
 test("Preview migration workflow verifies every persisted approval table, index and trigger", () => {
@@ -170,7 +174,7 @@ test("Preview migration commands use only the dedicated migration-only D1 config
   assert.doesNotMatch(workflow, /Path\("wrangler\.jsonc"\)/);
 });
 
-test("all canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
+test("all 26 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
   const expected = [
     "0000_auth_foundation.sql", "0001_core_business_schema.sql", "0002_server_pricing.sql",
     "0003_route_address_provenance.sql", "0004_atomic_wallet_ledger.sql",
