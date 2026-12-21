@@ -3,8 +3,8 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 
 const worker = exports.default;
-const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
-const IMMUTABLE_ORIGIN = "https://201fac7e.prochelia.pages.dev";
+const ORIGIN = "https://belybuz-commercial-copilot-b.prochelia.pages.dev";
+const IMMUTABLE_ORIGIN = "https://073643de.prochelia.pages.dev";
 const tokenFor = (id) => `nexus-runtime-${id}-session-token`;
 
 function base64url(bytes) {
