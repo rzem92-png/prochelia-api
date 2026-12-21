@@ -58,3 +58,23 @@ test("Preview backup token assignments close the command substitution and quoted
   assert.equal(lines.length, 2);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
 });
+
+
+test("Preview backup refuses to export unless the deployed Worker binding matches the selected R2 bucket", () => {
+  const guard = workflow.indexOf("Preview Worker settings lookup failed");
+  const exportStep = workflow.indexOf("Export preview D1 (read-only)");
+  assert.ok(guard >= 0 && exportStep > guard);
+  assert.match(workflow, /workers\/scripts\/prochelia-api-preview\/settings/);
+  assert.match(workflow, /\.name == "BACKUP_BUCKET" and \.type == "r2_bucket" and \.bucket_name == \$bucket/);
+  assert.match(workflow, /R2_BUCKET does not match the BACKUP_BUCKET binding/);
+});
+
+test("Preview backup refuses to export unless an enabled Object Lock rule covers preview-d1/", () => {
+  const guard = workflow.indexOf("R2 Object Lock lookup failed");
+  const exportStep = workflow.indexOf("Export preview D1 (read-only)");
+  assert.ok(guard >= 0 && exportStep > guard);
+  assert.match(workflow, /r2\/buckets\/\$R2_BUCKET\/lock/);
+  assert.match(workflow, /\.result\.rules\[\]\?/);
+  assert.match(workflow, /startswith\("preview-d1\/"\)/);
+  assert.match(workflow, /No enabled R2 Object Lock rule covers preview-d1/);
+});
