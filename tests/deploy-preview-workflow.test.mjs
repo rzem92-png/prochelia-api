@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const nexusWorkflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const nexusConfig = await readFile(new URL("../wrangler.nexus-preview.jsonc", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -97,9 +98,15 @@ test("NEXUS deployment refuses missing scoped credentials and never runs D1 SQL 
 
 
 test("NEXUS Preview deployment requires active Object Lock on the exact EU backup prefix", () => {
-  assert.match(nexusWorkflow, /r2\\/buckets\\/prochelia-preview-backups-eu-locked\\/lock/);
-  assert.match(nexusWorkflow, /any\\(\\.result\\.rules\\[\\]\\?/);
-  assert.match(nexusWorkflow, /\\.enabled == true/);
-  assert.match(nexusWorkflow, /preview-d1\\//);
-  assert.match(nexusWorkflow, /No enabled Object Lock rule covers preview-d1\\//);
+  assert.ok(nexusWorkflow.includes("/r2/buckets/prochelia-preview-backups-eu-locked/lock"));
+  assert.ok(nexusWorkflow.includes("any(.result.rules[]?"));
+  assert.ok(nexusWorkflow.includes(".enabled == true"));
+  assert.ok(nexusWorkflow.includes('("preview-d1/" | startswith($p))'));
+  assert.ok(nexusWorkflow.includes("No enabled Object Lock rule covers preview-d1/"));
+});
+
+test("NEXUS Preview origin allowlist pins the reviewed Pages Preview deployment", () => {
+  assert.ok(nexusConfig.includes("https://belybuz-commercial-copilot-b.prochelia.pages.dev"));
+  assert.ok(nexusConfig.includes("https://073643de.prochelia.pages.dev"));
+  assert.doesNotMatch(nexusConfig, /\\*\\.prochelia\\.pages\\.dev/);
 });
