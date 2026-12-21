@@ -3672,6 +3672,26 @@ handle = async function(request,env){
     if (isMutatingMethod(preflightMethod) && !env?.DB) {
       return json({ok:false,error:'DATABASE_UNAVAILABLE',database:false,version:VERSION},503);
     }
+    // Strategic mutations must authenticate and pass RBAC before the global
+    // rate limiter creates or updates any D1 counters. The route handlers keep
+    // their own authorization checks as defense in depth.
+    const strategicMutationRoles = new Map([
+      ['/api/strategic/promotions/recommend', 'gerante'],
+      ['/api/strategic/promotions', 'gerante'],
+      ['/api/strategic/promotions/activate', 'gerante']
+    ]);
+    const strategicRequiredRole = preflightMethod === 'POST'
+      ? strategicMutationRoles.get(preflightPath)
+      : null;
+    if (strategicRequiredRole) {
+      const strategicAuth = await getSessionUser(request,env).catch(() => null);
+      if (!strategicAuth?.user) {
+        return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+      }
+      if (strategicAuth.user.role !== strategicRequiredRole) {
+        return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+      }
+    }
     const rate=await productionRateLimit(request,env);
     if(!rate.ok) return rate.response;
     const u=new URL(request.url);
