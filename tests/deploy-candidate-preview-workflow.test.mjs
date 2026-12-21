@@ -20,6 +20,7 @@ test("candidate deployment is manual, exact-SHA and confirmation gated to its de
   assert.match(workflow, /pages\/projects\/prochelia\/deployments\?env=preview&per_page=50/);
   assert.match(workflow, /deployment_trigger\.metadata\.commit_hash == \$commit/);
   assert.match(workflow, /refusing candidate deployment/);
+  assert.match(workflow, /\\.aliases \\?\\? \\[\\]/);
   assert.match(workflow, /Prove source SHA belongs to the approved API candidate branch/);
   assert.match(workflow, /git merge-base --is-ancestor/);
   assert.ok(workflow.includes("belybuz/active-organization-picker-api-20261221"));
