@@ -84,3 +84,12 @@ test("Preview E2E fixtures create an explicit tenant and active owner membership
   assert.match(workflow, /Authenticated organization picker did not return the synthetic active membership/);
   assert.match(workflow, /organization_id=/);
 });
+
+test("Preview E2E includes a second-tenant decoy to prove directory isolation", () => {
+  assert.match(workflow, /other-organization/);
+  assert.match(workflow, /other-tenant-client/);
+  assert.match(workflow, /Synthetic cross-tenant decoy/);
+  assert.match(workflow, /tenant_id\) VALUES/);
+  assert.match(workflow, /items\.every\(row => row\.id\.startsWith\(prefix \+ 'client-'\)\)/);
+  assert.match(workflow, /secondBody\.items\.length !== 1/);
+});
