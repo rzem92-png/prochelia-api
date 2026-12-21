@@ -1326,8 +1326,42 @@ export async function listTenantMissions(request, env, resolveSession = getSessi
     pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+pageSize:null}});
 }
 
+/* ============================================================================
+   BELYBUZ — active organization choices for the authenticated account
+   Returns only the caller's own active memberships; never accepts a user id.
+============================================================================ */
+export async function listMyOrganizations(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  if (!env?.DB?.prepare) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT o.id AS organization_id,o.display_name,m.role AS membership_role
+         FROM organization_memberships m
+         JOIN organizations o ON o.id=m.organization_id
+        WHERE m.user_id=? AND m.status='active' AND o.status='active'
+        ORDER BY o.display_name ASC,o.id ASC
+        LIMIT 101`
+    ).bind(auth.user.id).all();
+    const fetched = rows?.results || [];
+    const items = fetched.slice(0,100).map(row => ({
+      organization_id: row.organization_id,
+      display_name: row.display_name,
+      membership_role: row.membership_role
+    }));
+    return json({ok:true,version:VERSION,items,has_more:fetched.length>100},200);
+  } catch (_) {
+    return json({ok:false,error:'ORGANIZATION_LIST_UNAVAILABLE',version:VERSION},503);
+  }
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
+
+  if (url.pathname === '/api/organizations') {
+    if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    return listMyOrganizations(request,env);
+  }
 
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
