@@ -108,5 +108,5 @@ test("NEXUS Preview deployment requires active Object Lock on the exact EU backu
 test("NEXUS Preview origin allowlist pins the reviewed Pages Preview deployment", () => {
   assert.ok(nexusConfig.includes("https://belybuz-commercial-copilot-b.prochelia.pages.dev"));
   assert.ok(nexusConfig.includes("https://073643de.prochelia.pages.dev"));
-  assert.doesNotMatch(nexusConfig, /\\*\\.prochelia\\.pages\\.dev/);
+  assert.ok(!nexusConfig.includes("*.prochelia.pages.dev"));
 });
