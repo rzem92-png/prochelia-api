@@ -54,12 +54,14 @@ function request(path, method = "GET", body) {
 }
 
 test("manager and company finance roles fail closed until trusted tenant context exists", async () => {
-  // GET routes expose the existing global finance reads. Mutating requests
-  // are separately blocked by the current production rate-limit hash defect
-  // until the independent #1085 fix is integrated.
+  // Cover both reads and writes. Mutations pass through the persistent
+  // production rate limiter first, then must fail before finance schema/data access.
   const routes = [
     ["/api/finance/dashboard", "GET"],
-    ["/api/finance/export", "GET"]
+    ["/api/finance/export", "GET"],
+    ["/api/finance/entry", "POST", { entry_type: "expense", amount_cents: 1000 }],
+    ["/api/finance/problem", "POST", { description: "test-only" }],
+    ["/api/finance/problem/resolve", "POST", { case_id: "case-test", approve: true }]
   ];
 
   for (const role of ["GERANTE", "ADMIN", "FINANCE", "SOCIETE", "COMPANY"]) {
@@ -70,10 +72,15 @@ test("manager and company finance roles fail closed until trusted tenant context
       const responseBody = await response.json();
       assert.equal(response.status, 503, role + " " + path + " body=" + JSON.stringify(responseBody));
       assert.equal(responseBody.error, "TENANT_CONTEXT_REQUIRED");
-      // Only the session lookup may run; no global finance read, DDL or mutation.
-      assert.equal(fx.calls.length, 1);
-      assert.equal(fx.calls[0].operation, "first");
-      assert.match(fx.calls[0].sql, /FROM sessions s/);
+      // Session auth must occur, but finance schema/data must remain untouched.
+      assert.ok(fx.calls.some(call => call.operation === "first" && /FROM sessions s/.test(call.sql)));
+      assert.equal(fx.calls.some(call =>
+        /finance_workspace_entries|finance_resolution_cases|payment_transactions|accounting_ledger|finance_export_log|finance_forecasts/.test(call.sql)
+      ), false);
+      if (method === "POST") {
+        assert.ok(fx.calls.some(call => /security_rate_limits/.test(call.sql)),
+          "mutating routes must still pass through the persistent rate limiter");
+      }
     }
   }
 });
