@@ -10,6 +10,7 @@ const workflow = await readFile(new URL("../.github/workflows/deploy-preview-wor
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 const belybuzWorkflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
 const bffAccountsWorkflow = await readFile(new URL("../.github/workflows/preview-bff-accounts-e2e.yml", import.meta.url), "utf8");
+const v7SecurityWorkflow = await readFile(new URL("../.github/workflows/v7-security-tests.yml", import.meta.url), "utf8");
 const apiSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
@@ -138,4 +139,16 @@ test("tenant rollout requires an existing EU bucket and enabled Object Lock befo
   assert.match(belybuzWorkflow, /Pre-provisioned EU R2 bucket/);
   const bucketPreflight = belybuzWorkflow.slice(belybuzWorkflow.indexOf("ensure_eu_bucket()"), lockGate);
   assert.doesNotMatch(bucketPreflight, /-X POST/);
+});
+
+
+test("V7 Preview E2E resolves only an unexpired credential artifact from the exact PR head branch", () => {
+  assert.match(v7SecurityWorkflow, /PR_HEAD_BRANCH:\s*\$\{\{ github\.event\.pull_request\.head\.ref \}\}/);
+  assert.match(v7SecurityWorkflow, /actions\/artifacts\?name=belybuz-preview-demo-credentials&per_page=100/);
+  assert.match(v7SecurityWorkflow, /workflow_run\.head_branch == \$branch/);
+  assert.match(v7SecurityWorkflow, /\.expired == false/);
+  assert.match(v7SecurityWorkflow, /expires_at/);
+  assert.match(v7SecurityWorkflow, /fromdateiso8601/);
+  assert.doesNotMatch(v7SecurityWorkflow, /API_ARTIFACT_ID/);
+  assert.doesNotMatch(v7SecurityWorkflow, /actions\/artifacts\/16707004275/);
 });
