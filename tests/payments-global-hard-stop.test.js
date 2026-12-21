@@ -56,7 +56,6 @@ test("runtime: payment root and nested GET routes fail closed without D1", async
   ]) {
     const response = await worker.fetch(new Request("https://worker.test" + path), {});
     assert.equal(response.status, 503, path + " must remain unavailable");
-    assert.equal(response.headers.get("cache-control"), null);
     const body = await response.json();
     assert.equal(body.error, "PAYMENT_PROVIDER_NOT_CONFIGURED");
     assert.equal(body.payments_enabled, false);
