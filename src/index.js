@@ -1149,6 +1149,37 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+export async function listUserOrganizations(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth) return json({ ok:false, error:'UNAUTHENTICATED', version:VERSION },401);
+  if (!env?.DB) return json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION },503);
+
+  try {
+    const result = await env.DB.prepare(
+      `SELECT o.id AS organization_id,
+              o.display_name,
+              o.legal_name,
+              o.country_code,
+              m.role AS membership_role
+         FROM organization_memberships m
+         JOIN organizations o ON o.id = m.organization_id
+        WHERE m.user_id = ?
+          AND m.status = 'active'
+          AND o.status = 'active'
+        ORDER BY o.display_name, o.id
+        LIMIT 50`
+    ).bind(auth.user.id).all();
+    return json({
+      ok:true,
+      version:VERSION,
+      organizations:result?.results || []
+    });
+  } catch (error) {
+    console.error('ORGANIZATION_LIST_FAILED', error?.name || 'D1_ERROR');
+    return json({ ok:false, error:'ORGANIZATION_LIST_UNAVAILABLE', version:VERSION },503);
+  }
+}
+
 export async function resolveDirectoryTenantContext(request, env, user) {
   if (!env?.DB) {
     return { response: json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION },503) };
@@ -1272,6 +1303,11 @@ export async function directoryList(
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
+
+  if (url.pathname === '/api/organizations/mine') {
+    if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    return listUserOrganizations(request,env);
+  }
 
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
