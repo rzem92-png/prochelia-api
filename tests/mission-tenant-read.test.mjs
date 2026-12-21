@@ -213,3 +213,39 @@ test("mission listing route is GET-only for reads and preserves the disabled POS
   assert.match(route, /request\.method === 'GET'.*listTenantMissions/);
   assert.match(route, /request\.method === 'POST'.*postMissions/);
 });
+
+
+test("an organization CLIENT membership sees only that client's tenant missions", async () => {
+  const { env, calls } = fixture({ memberships: [managerMembership("CLIENT")], missionRows: [mission] });
+  const response = await listTenantMissions(request(), env, async () => ({
+    user: { id: "org-client-user", role: "client" }
+  }));
+  const result = await body(response);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(result.scope, { type: "organization", organization_id: "org-a", role: "CLIENT" });
+  assert.equal(result.items[0].price_client, 80);
+  assert.equal("price_intervenant" in result.items[0], false);
+  assert.equal("commission" in result.items[0], false);
+  const missionQuery = calls.find(call => call.sql.includes("FROM missions m"));
+  assert.match(missionQuery.sql, /m\.tenant_id = \? AND m\.client_id IN/);
+  assert.match(missionQuery.sql, /clients WHERE user_id = \? AND tenant_id = \?/);
+  assert.deepEqual(missionQuery.params, ["org-a", "org-client-user", "org-a", 51, 0]);
+});
+
+test("an organization PROVIDER membership sees only that provider's tenant missions", async () => {
+  const { env, calls } = fixture({ memberships: [managerMembership("PROVIDER")], missionRows: [mission] });
+  const response = await listTenantMissions(request(), env, async () => ({
+    user: { id: "org-provider-user", role: "intervenant" }
+  }));
+  const result = await body(response);
+
+  assert.equal(response.status, 200);
+  assert.equal(result.items[0].price_intervenant, 60);
+  assert.equal("price_client" in result.items[0], false);
+  assert.equal("commission" in result.items[0], false);
+  const missionQuery = calls.find(call => call.sql.includes("FROM missions m"));
+  assert.match(missionQuery.sql, /m\.tenant_id = \? AND m\.intervenant_id IN/);
+  assert.match(missionQuery.sql, /intervenants WHERE user_id = \? AND tenant_id = \?/);
+  assert.deepEqual(missionQuery.params, ["org-a", "org-provider-user", "org-a", 51, 0]);
+});
