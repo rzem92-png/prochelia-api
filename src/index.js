@@ -2178,18 +2178,6 @@ async function strategicDashboard(request, env) {
 
 async function handleStrategic(request, env) {
   const url = new URL(request.url);
-  const strategicPaths = [
-    '/api/strategic/promotions/recommend',
-    '/api/strategic/promotions',
-    '/api/strategic/promotions/activate',
-    '/api/strategic/dashboard'
-  ];
-
-  if (strategicPaths.includes(url.pathname)) {
-    try { await ensureStrategicSchema(env); }
-    catch (e) { return json({ok:false,error:'STRATEGIC_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
-  }
-
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
     return recommendPromotions(request, env);
 
@@ -3683,6 +3671,26 @@ handle = async function(request,env){
     // needs the persistent rate limiter but D1 is not bound.
     if (isMutatingMethod(preflightMethod) && !env?.DB) {
       return json({ok:false,error:'DATABASE_UNAVAILABLE',database:false,version:VERSION},503);
+    }
+    // Strategic mutations must authenticate and pass RBAC before the global
+    // rate limiter creates or updates any D1 counters. The route handlers keep
+    // their own authorization checks as defense in depth.
+    const strategicMutationRoles = new Map([
+      ['/api/strategic/promotions/recommend', 'gerante'],
+      ['/api/strategic/promotions', 'gerante'],
+      ['/api/strategic/promotions/activate', 'gerante']
+    ]);
+    const strategicRequiredRole = preflightMethod === 'POST'
+      ? strategicMutationRoles.get(preflightPath)
+      : null;
+    if (strategicRequiredRole) {
+      const strategicAuth = await getSessionUser(request,env).catch(() => null);
+      if (!strategicAuth?.user) {
+        return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+      }
+      if (strategicAuth.user.role !== strategicRequiredRole) {
+        return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
+      }
     }
     const rate=await productionRateLimit(request,env);
     if(!rate.ok) return rate.response;
