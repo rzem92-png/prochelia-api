@@ -541,3 +541,19 @@ test("NEXUS catalog contains 23 unique advisory specialists and all added domain
   const source = await read("../src/belybuz/nexus-supra-agent.js");
   for (const [domain] of added) assert.match(source, new RegExp(domain + ': "'));
 });
+
+
+test("NEXUS dedicated Preview worker stays dark until an explicit reviewed feature-flag change", async () => {
+  const entry = await read("../src/nexus-entry.js");
+  const config = await read("../wrangler.nexus-preview.jsonc");
+  const testConfig = await read("../wrangler.nexus-test.jsonc");
+  assert.match(config, /"NEXUS_SUPRA_ENABLED":\s*"false"/);
+  assert.match(testConfig, /"NEXUS_SUPRA_ENABLED":\s*"true"/);
+  assert.match(testConfig, /"name":\s*"belybuz-nexus-supra-test-only"/);
+  const routeStart = entry.indexOf('if (url.pathname.startsWith("/agents/nexus-supra/"))');
+  const flagGuard = entry.indexOf('if (env.NEXUS_SUPRA_ENABLED !== "true")', routeStart);
+  const authResolution = entry.indexOf("const tenant = await resolveNexusSupraTenant(request, env);", routeStart);
+  assert.ok(routeStart >= 0);
+  assert.ok(flagGuard > routeStart && flagGuard < authResolution);
+  assert.match(entry, /NEXUS_SUPRA_DISABLED/);
+});

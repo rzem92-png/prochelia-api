@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: "./wrangler.nexus-preview.jsonc" },
+      wrangler: { configPath: "./wrangler.nexus-test.jsonc" },
       remoteBindings: false
     })
   ],
