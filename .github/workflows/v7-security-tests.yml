@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 8
     env:
       PAGES_PREVIEW_URL: https://belybuz-auth-bff-body-limit.prochelia.pages.dev
-      API_ARTIFACT_ID: "16707004275"
+      PR_HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
     steps:
       - name: Download one-day Preview demo credentials without printing them
         env:
@@ -72,10 +72,28 @@ jobs:
         run: |
           set -euo pipefail
           set +x
+          artifacts_json="$(curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts?name=belybuz-preview-demo-credentials&per_page=100")"
+          if ! artifact_id="$(jq -er --arg branch "$PR_HEAD_BRANCH" '
+            [.artifacts[]?
+              | select(.name == "belybuz-preview-demo-credentials"
+                and .expired == false
+                and .workflow_run.head_branch == $branch
+                and (.expires_at | fromdateiso8601) > now)]
+            | sort_by(.created_at)
+            | last
+            | .id
+          ' <<< "$artifacts_json")"; then
+            echo "::error::No unexpired BELYBUZ demo-credentials artifact exists for the pull request branch. Run the guarded Preview tenant rollout first."
+            exit 1
+          fi
+          echo "Using the newest unexpired same-branch Preview credential artifact (ID masked from logs)."
           curl --fail --silent --show-error --location \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$API_ARTIFACT_ID/zip" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" \
             --output "$RUNNER_TEMP/demo-credentials.zip"
           unzip -p "$RUNNER_TEMP/demo-credentials.zip" '*.txt' > "$RUNNER_TEMP/demo-credentials.txt"
           test -s "$RUNNER_TEMP/demo-credentials.txt"
