@@ -35,7 +35,7 @@ test("candidate config is SHA-derived and pins only Preview D1 and verified EU R
 test("dry-run and security tests precede deployment; existing candidate is never overwritten", () => {
   const tests = workflow.indexOf("Run backend contract and security regression suite");
   const dryRun = workflow.indexOf("Validate candidate bundle without deployment");
-  const verify = workflow.indexOf("Verify Cloudflare account, unused candidate name and EU Preview R2");
+  const verify = workflow.indexOf("Verify Cloudflare account and unused private candidate name");
   const deploy = workflow.indexOf("Deploy ONLY the new isolated candidate Worker");
   assert.ok(tests >= 0 && dryRun > tests && verify > dryRun && deploy > verify);
   assert.match(workflow, /--dry-run/);
