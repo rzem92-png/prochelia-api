@@ -33,6 +33,7 @@ jobs:
       FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
       R2_BUCKET: prochelia-preview-backups-eu-locked
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+      MIN_R2_RETENTION_SECONDS: ${{ vars.BELYBUZ_R2_MIN_RETENTION_SECONDS }}
     steps:
       - name: Enforce preview-only branch and exact workflow commit
         shell: bash
@@ -107,6 +108,25 @@ jobs:
           test "$status" = "200" || { echo "::error::Preview D1 metadata lookup failed (HTTP $status); no export performed."; exit 1; }
           jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-d1-eu.json" >/dev/null || { echo "::error::Preview D1 is not the exact EU database."; exit 1; }
           echo "PASS: exact D1 and R2 resources confirmed in EU before backup."
+
+      - name: Verify enabled R2 Object Lock rule covers Preview backup objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          test -n "$token"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Could not verify EU R2 Object Lock rules; no export or upload performed."; exit 1; }
+          min_retention="${MIN_R2_RETENTION_SECONDS:-}"
+          [[ "$min_retention" =~ ^[1-9][0-9]*$ ]] || {
+            echo "::error::Set repository variable BELYBUZ_R2_MIN_RETENTION_SECONDS to the approved positive retention duration in seconds; no export or upload performed."
+            exit 1
+          }
+          jq -e --argjson min "$min_retention" '.success == true and any(.result.rules[]?; .enabled == true and ((.prefix // "") as $p | ($p == "" or ("preview-d1/" | startswith($p)))) and .condition.type == "Age" and (.condition.maxAgeSeconds | type == "number") and .condition.maxAgeSeconds >= $min)' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+            echo "::error::No enabled EU Object Lock rule covers preview-d1/ with the approved minimum Age retention. No export or upload performed."
+            exit 1
+          }
+          echo "PASS: an enabled EU R2 Object Lock rule covers Preview backups for at least the approved minimum retention."
 
       - name: Install local restore-validation tools
         shell: bash

@@ -20,7 +20,7 @@ test("Preview R2 backup is manually gated to main and pinned to the reviewed EU 
 
 test("Cloudflare token normalization strips actual CR and LF characters without deleting token characters", () => {
   const lines = workflow.split("\n").filter(line => line.includes("tr -d"));
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   const expected = "tr -d '" + String.fromCharCode(92) + "r" + String.fromCharCode(92) + "n'";
   for (const line of lines) assert.ok(line.includes(expected), line);
 });
@@ -55,6 +55,24 @@ test("Preview backup is encrypted, round-trip verified and cannot mutate D1 or P
 
 test("Preview backup token assignments close the command substitution and quoted value", () => {
   const lines = workflow.split("\n").filter(line => line.includes("token=" + String.fromCharCode(34) + "$(printf"));
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
+});
+
+
+test("Preview backup refuses to export unless an enabled Object Lock rule covers the backup prefix", () => {
+  const lockStep = workflow.indexOf("Verify enabled R2 Object Lock rule covers Preview backup objects");
+  const exportStep = workflow.indexOf("Export preview D1 (read-only)");
+  assert.ok(lockStep >= 0 && exportStep > lockStep);
+  assert.ok(workflow.includes("/r2/buckets/$R2_BUCKET/lock"));
+  assert.ok(workflow.includes(".result.rules[]?"));
+  assert.ok(workflow.includes(".enabled == true"));
+  assert.ok(workflow.includes("preview-d1/"));
+  assert.ok(workflow.includes("startswith($p)"));
+  assert.ok(workflow.includes("MIN_R2_RETENTION_SECONDS: ${{ vars.BELYBUZ_R2_MIN_RETENTION_SECONDS }}"));
+  assert.ok(workflow.includes("BELYBUZ_R2_MIN_RETENTION_SECONDS"));
+  assert.ok(workflow.includes("positive retention duration in seconds"));
+  assert.ok(workflow.includes(".condition.type == \"Age\""));
+  assert.ok(workflow.includes(".condition.maxAgeSeconds >= $min"));
+  assert.ok(workflow.includes("approved minimum Age retention"));
 });
