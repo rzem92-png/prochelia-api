@@ -1337,7 +1337,7 @@ export async function listMyOrganizations(request, env, resolveSession = getSess
   const url = new URL(request.url);
   const rawOffset = url.searchParams.get('offset') ?? '0';
   const rawLimit = url.searchParams.get('limit') ?? '100';
-  if (!/^(0|[1-9]\\d*)$/.test(rawOffset) || !/^[1-9]\\d*$/.test(rawLimit)) {
+  if (!/^(0|[1-9]\d*)$/.test(rawOffset) || !/^[1-9]\d*$/.test(rawLimit)) {
     return json({ok:false,error:'INVALID_PAGINATION',version:VERSION},400);
   }
   const offset = Number(rawOffset);
