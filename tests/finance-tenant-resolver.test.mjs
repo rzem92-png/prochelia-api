@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-function fixture(memberships, { failFinanceRead = false } = {}) {
+function fixture(memberships, { failFinanceRead = false, globalRole = "gerante" } = {}) {
   const calls=[];
   const DB={
     prepare(sql){
@@ -10,7 +10,7 @@ function fixture(memberships, { failFinanceRead = false } = {}) {
         async first(){
           calls.push({sql,values:this.values,op:"first"});
           if(sql.includes("FROM sessions s")) return {
-            id:"manager-1",role:"gerante",email:"manager@example.test",
+            id:"manager-1",role:globalRole,email:"manager@example.test",
             first_name:"Manager",last_name:"Test",phone:null,status:"active",
             created_at:"2026-01-01",updated_at:"2026-01-01",session_id:"session-1"
           };
@@ -166,4 +166,38 @@ test("finance workspace refuses schema without required tenant columns", async (
   assert.equal(response.status,503);
   assert.equal(body.error,"FINANCE_SCHEMA_NOT_MIGRATED");
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
+});
+
+
+test("active organization membership role grants tenant scope regardless of stale global user role", async () => {
+  const fx=fixture([membership("org-a")], { globalRole: "client" });
+  const response=await worker.fetch(req(),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.workspace.owner.role,"MANAGER");
+  assert.equal(body.workspace.summary.role,"MANAGER");
+  for(const table of ["payment_transactions","finance_workspace_entries","payout_requests"]){
+    const read=fx.calls.find(x=>x.sql.includes("FROM "+table));
+    assert.ok(read);
+    assert.match(read.sql,/WHERE tenant_id=\?/);
+    assert.deepEqual(read.values,["org-a"]);
+  }
+});
+
+test("global manager role without active organization membership is denied", async () => {
+  const fx=fixture([], { globalRole: "gerante" });
+  const response=await worker.fetch(req(),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,403);
+  assert.equal(body.error,"ACTIVE_ORGANIZATION_REQUIRED");
+  assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
+});
+
+test("personal client access remains limited to the authenticated user without membership", async () => {
+  const fx=fixture([], { globalRole: "client" });
+  const response=await worker.fetch(req(),fx.env);
+  assert.equal(response.status,200);
+  const payment=fx.calls.find(x=>x.sql.includes("FROM payment_transactions"));
+  assert.match(payment.sql,/WHERE client_id=\?/);
+  assert.deepEqual(payment.values,["manager-1"]);
 });
