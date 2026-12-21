@@ -27,8 +27,9 @@ test("candidate config is SHA-derived and pins only Preview D1 and verified EU R
   assert.match(generator, /belybuz-api-candidate-/);
   assert.match(generator, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
-  assert.match(generator, /prochelia-preview-backups-eu-v2/);
-  assert.match(generator, /jurisdiction:\s*"eu"/);
+  assert.match(generator, /workers_dev:\s*false/);
+  assert.match(generator, /No R2 binding/);
+  assert.doesNotMatch(generator, /r2_buckets/);
 });
 
 test("dry-run and security tests precede deployment; existing candidate is never overwritten", () => {
@@ -39,6 +40,7 @@ test("dry-run and security tests precede deployment; existing candidate is never
   assert.ok(tests >= 0 && dryRun > tests && verify > dryRun && deploy > verify);
   assert.match(workflow, /--dry-run/);
   assert.match(workflow, /Candidate Worker already exists or Worker access failed; refusing overwrite/);
+  assert.match(workflow, /no R2 binding/i);
   assert.doesNotMatch(workflow, /d1 migrations apply|wrangler d1 migrations/);
   assert.match(workflow, /No Pages binding changed/);
 });
@@ -64,8 +66,8 @@ test("candidate config generator rejects invalid inputs and emits isolated bindi
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.vars.CORS_ORIGIN, "https://48523c24.prochelia.pages.dev");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
-    assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-v2");
-    assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
+    assert.equal(generated.workers_dev, false);
+    assert.equal(generated.r2_buckets, undefined);
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
     const badOrigin = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { ...env, PREVIEW_PAGES_ORIGIN: "https://example.com" } });
     assert.notEqual(badOrigin.status, 0);
