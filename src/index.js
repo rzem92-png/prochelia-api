@@ -1352,8 +1352,9 @@ async function handleBase(request, env) {
   }
 
   if (url.pathname === '/api/missions') {
-    if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
-    return postMissions(request, env);
+    if (request.method === 'GET') return listTenantMissions(request, env);
+    if (request.method === 'POST') return postMissions(request, env);
+    return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405, {'allow':'GET, POST'});
   }
 
   if (url.pathname === '/api/auth/status') {
