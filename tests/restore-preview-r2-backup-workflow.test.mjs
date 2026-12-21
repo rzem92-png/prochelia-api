@@ -31,6 +31,11 @@ test("Both source and isolated restore D1 identities and EU jurisdictions are ch
   assert.ok(workflow.includes("RESTORE_DB_ID: ${{ inputs.restore_database_id }}"));
   assert.ok(workflow.includes("Invalid isolated D1 name."));
   assert.ok(workflow.includes("Invalid isolated D1 UUID."));
+  assert.ok(workflow.includes("ALLOWED_RESTORE_DB_NAME: ${{ vars.BELYBUZ_RESTORE_DB_NAME }}"));
+  assert.ok(workflow.includes("ALLOWED_RESTORE_DB_ID: ${{ vars.BELYBUZ_RESTORE_DB_ID }}"));
+  assert.ok(workflow.includes("Restore target allowlist repository variables are not configured."));
+  assert.ok(workflow.includes("Restore database name is not allowlisted."));
+  assert.ok(workflow.includes("Restore database UUID is not allowlisted."));
   assert.ok(workflow.includes("Source Preview database cannot be a restore target."));
   assert.ok(workflow.includes("Production database cannot be a restore target."));
   assert.ok(!workflow.includes("belybuz-restore-validation-20261213"));
