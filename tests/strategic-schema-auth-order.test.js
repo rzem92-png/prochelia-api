@@ -39,3 +39,29 @@ test("every strategic route handler authenticates before schema creation", () =>
     assert.ok(schema > auth, name + " must create schema only after authorization");
   }
 });
+
+test("strategic mutations authenticate and enforce manager RBAC before global rate-limit D1 writes", () => {
+  const wrapper = source.slice(source.lastIndexOf("handle = async function(request,env)"));
+  const databaseGate = wrapper.indexOf("if (isMutatingMethod(preflightMethod) && !env?.DB)");
+  const routeMap = wrapper.indexOf("const strategicMutationRoles = new Map([");
+  const sessionLookup = wrapper.indexOf("await getSessionUser(request,env).catch(() => null)", routeMap);
+  const rateLimiter = wrapper.indexOf("const rate=await productionRateLimit(request,env)");
+  assert.ok(databaseGate >= 0 && routeMap > databaseGate, "database availability must be checked before strategic auth");
+  assert.ok(sessionLookup > routeMap && rateLimiter > sessionLookup, "session and RBAC preflight must precede rate-limit writes");
+  for (const route of [
+    "['/api/strategic/promotions/recommend', 'gerante']",
+    "['/api/strategic/promotions', 'gerante']",
+    "['/api/strategic/promotions/activate', 'gerante']"
+  ]) assert.ok(wrapper.includes(route), "missing manager preflight for " + route);
+  assert.match(wrapper.slice(sessionLookup, rateLimiter), /UNAUTHENTICATED/);
+  assert.match(wrapper.slice(sessionLookup, rateLimiter), /FORBIDDEN/);
+});
+
+test("strategic read-only routes are not added to the mutation preflight map", () => {
+  const wrapper = source.slice(source.lastIndexOf("handle = async function(request,env)"));
+  const mapStart = wrapper.indexOf("const strategicMutationRoles = new Map([");
+  const mapEnd = wrapper.indexOf("]);", mapStart);
+  const routeMap = wrapper.slice(mapStart, mapEnd);
+  assert.doesNotMatch(routeMap, /strategic\/dashboard/);
+  assert.doesNotMatch(routeMap, /method:\s*'GET'/);
+});
