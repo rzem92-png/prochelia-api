@@ -47,7 +47,7 @@ test("organization picker returns only active organizations belonging to the aut
   assert.match(calls[0].sql, /m\.user_id=\?/);
   assert.match(calls[0].sql, /m\.status='active'/);
   assert.match(calls[0].sql, /o\.status='active'/);
-  assert.deepEqual(calls[0].params, ["user-1"]);
+  assert.deepEqual(calls[0].params, ["user-1", 101, 0]);
   assert.doesNotMatch(calls[0].sql, /SELECT \*|password|email|phone/);
 });
 
