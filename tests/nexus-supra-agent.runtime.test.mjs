@@ -35,11 +35,12 @@ async function seedMember({ userId, organizationId }) {
   return token;
 }
 
-async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path = "status", method = "GET", body }) {
+async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path = "status", method = "GET", body, extraHeaders = {} }) {
   const headers = {
     cookie: `prochelia_session=${token}`,
     origin,
-    "x-belybuz-organization-id": organizationId
+    "x-belybuz-organization-id": organizationId,
+    ...extraHeaders
   };
   if (body !== undefined) headers["content-type"] = "application/json";
   return worker.fetch(new Request(
@@ -180,6 +181,24 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     expect((await responseA2.json()).agent.heartbeatCount).toBe(2);
 
     expect(await heartbeatCount("runtime-org-a")).toBe(2);
+    expect(await heartbeatCount("runtime-org-b")).toBe(1);
+  });
+
+  it("overwrites forged internal NEXUS tenant, actor, role and permission headers", async () => {
+    const response = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-org-a",
+      extraHeaders: {
+        "x-nexus-tenant-id": "runtime-org-b",
+        "x-nexus-actor-id": "runtime-user-b",
+        "x-nexus-membership-role": "OWNER",
+        "x-nexus-permissions": "nexus:execute,nexus:approve,admin:*"
+      }
+    });
+
+    expect(response.status, `forged internal headers response: ${await response.clone().text()}`).toBe(200);
+    expect((await response.json()).agent.heartbeatCount).toBe(3);
+    expect(await heartbeatCount("runtime-org-a")).toBe(3);
     expect(await heartbeatCount("runtime-org-b")).toBe(1);
   });
 
