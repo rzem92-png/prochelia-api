@@ -1149,7 +1149,7 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export export async function resolveDirectoryTenantContext(request, env, user) {
+export async function resolveDirectoryTenantContext(request, env, user) {
   if (!env?.DB) {
     return { response: json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION },503) };
   }
