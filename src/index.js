@@ -1192,6 +1192,126 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   });
 }
 
+
+
+/* ============================================================================
+   BELYBUZ — tenant-scoped read-only mission listing
+   Legacy unassigned records remain private to their linked individual account.
+   Company users only see missions explicitly assigned to their active tenant.
+   No mission writes are enabled by this endpoint.
+============================================================================ */
+async function resolveMissionTenantContext(request, env, user) {
+  const requestedId = String(request.headers.get('x-organization-id') ||
+    new URL(request.url).searchParams.get('organization_id') || '').trim();
+  let result;
+  try {
+    const query = `SELECT o.id AS organization_id,o.status AS organization_status,
+        m.role AS membership_role,m.status AS membership_status
+      FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
+      WHERE m.user_id=? AND m.status='active' AND o.status='active'
+        AND m.role IN ('OWNER','MANAGER','FINANCE','CLIENT','PROVIDER')
+      ${requestedId ? 'AND o.id=?' : ''}
+      ORDER BY o.id LIMIT 3`;
+    const statement = env.DB.prepare(query);
+    result = requestedId ? await statement.bind(user.id,requestedId).all() : await statement.bind(user.id).all();
+  } catch (_) {
+    return {response:json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503)};
+  }
+  const memberships = result.results || [];
+  if (!memberships.length) {
+    if (requestedId) return {response:json({ok:false,error:'ORGANIZATION_ACCESS_DENIED',version:VERSION},403)};
+    return {tenantContext:null};
+  }
+  if (memberships.length > 1) return {response:json({ok:false,error:'ORGANIZATION_SELECTION_REQUIRED',version:VERSION},409)};
+  return {tenantContext:memberships[0]};
+}
+
+function parseMissionListOffset(url) {
+  const raw = url.searchParams.get('offset') ?? '0';
+  if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export async function listTenantMissions(request, env, resolveSession = getSessionUser) {
+  if (!env?.DB?.prepare) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  const auth = await resolveSession(request, env);
+  if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+
+  const tenant = await resolveMissionTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+
+  const url = new URL(request.url);
+  const offset = parseMissionListOffset(url);
+  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  const pageSize = 50;
+  const params = [];
+  let where;
+  let scope;
+  let actorRole;
+
+  if (tenant.tenantContext) {
+    actorRole = String(tenant.tenantContext.membership_role || '').toUpperCase();
+    const organizationId = tenant.tenantContext.organization_id;
+    if (actorRole === 'OWNER' || actorRole === 'MANAGER') {
+      where = 'm.tenant_id = ?';
+      params.push(organizationId);
+    } else if (actorRole === 'CLIENT') {
+      where = 'm.tenant_id = ? AND m.client_id IN (SELECT id FROM clients WHERE user_id = ? AND tenant_id = ?)';
+      params.push(organizationId,auth.user.id,organizationId);
+    } else if (actorRole === 'PROVIDER') {
+      where = 'm.tenant_id = ? AND m.intervenant_id IN (SELECT id FROM intervenants WHERE user_id = ? AND tenant_id = ?)';
+      params.push(organizationId,auth.user.id,organizationId);
+    } else {
+      return json({ok:false,error:'MISSION_ACCESS_DENIED',version:VERSION},403);
+    }
+    scope = {type:'organization',organization_id:organizationId,role:actorRole};
+  } else {
+    actorRole = String(auth.user.role || '').toUpperCase();
+    if (actorRole === 'CLIENT') {
+      where = "m.tenant_id IS NULL AND m.client_id IN (SELECT id FROM clients WHERE user_id = ? AND tenant_id IS NULL)";
+    } else if (actorRole === 'INTERVENANT') {
+      where = "m.tenant_id IS NULL AND m.intervenant_id IN (SELECT id FROM intervenants WHERE user_id = ? AND tenant_id IS NULL)";
+    } else {
+      return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+    }
+    params.push(auth.user.id);
+    scope = {type:'personal'};
+  }
+
+  let rows;
+  try {
+    rows = await env.DB.prepare(
+      `SELECT m.id,m.client_id,m.intervenant_id,m.prestation_id,m.start_at,m.end_at,m.address,
+              m.price_client,m.price_intervenant,m.commission,m.status,m.created_at,m.updated_at
+         FROM missions m
+        WHERE ${where}
+        ORDER BY m.start_at DESC,m.id DESC
+        LIMIT ? OFFSET ?`
+    ).bind(...params,pageSize + 1,offset).all();
+  } catch (_) {
+    return json({ok:false,error:'MISSION_READ_UNAVAILABLE',version:VERSION},503);
+  }
+
+  const fetched = rows?.results || [];
+  const hasMore = fetched.length > pageSize;
+  const selected = fetched.slice(0,pageSize);
+  const items = selected.map(row => {
+    if (actorRole === 'CLIENT') {
+      return {id:row.id,prestation_id:row.prestation_id,start_at:row.start_at,end_at:row.end_at,
+        address:row.address,price_client:row.price_client,status:row.status,created_at:row.created_at,updated_at:row.updated_at};
+    }
+    if (actorRole === 'INTERVENANT' || actorRole === 'PROVIDER') {
+      return {id:row.id,prestation_id:row.prestation_id,start_at:row.start_at,end_at:row.end_at,
+        address:row.address,price_intervenant:row.price_intervenant,status:row.status,created_at:row.created_at,updated_at:row.updated_at};
+    }
+    return row;
+  });
+
+  return json({ok:true,version:VERSION,items,scope,read_only:true,
+    pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore?offset+pageSize:null}});
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
@@ -1267,8 +1387,9 @@ async function handleBase(request, env) {
   }
 
   if (url.pathname === '/api/missions') {
-    if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
-    return postMissions(request, env);
+    if (request.method === 'GET') return listTenantMissions(request, env);
+    if (request.method === 'POST') return postMissions(request, env);
+    return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405, {'allow':'GET, POST'});
   }
 
   if (url.pathname === '/api/auth/status') {
