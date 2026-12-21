@@ -63,8 +63,10 @@ test("candidate config generator rejects invalid inputs and emits isolated bindi
     assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
-    const bad = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { ...env, PREVIEW_PAGES_ORIGIN: "https://example.com" } });
-    assert.notEqual(bad.status, 0);
+    const badOrigin = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { ...env, PREVIEW_PAGES_ORIGIN: "https://example.com" } });
+    assert.notEqual(badOrigin.status, 0);
+    const badSha = spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { ...env, PREVIEW_SOURCE_SHA: "not-a-commit" } });
+    assert.notEqual(badSha.status, 0);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
