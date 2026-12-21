@@ -3234,7 +3234,7 @@ async function backupHash(text){
 }
 async function backupTables(env){
   // D1 internal tables (for example _cf_KV) are not user data and may reject SELECT.
-  const r=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`).all();
+  const r=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name`).all();
   return (r.results||[]).map(x=>String(x.name));
 }
 async function verifyBackupObject(bucket,key,expectedBytes,expectedChecksum){
