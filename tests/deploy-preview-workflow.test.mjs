@@ -94,3 +94,12 @@ test("NEXUS deployment refuses missing scoped credentials and never runs D1 SQL 
   assert.match(nexusWorkflow, /APP_ENV.*preview/);
   assert.match(nexusWorkflow, /prochelia-preview-backups-eu-locked/);
 });
+
+
+test("NEXUS Preview deployment requires active Object Lock on the exact EU backup prefix", () => {
+  assert.match(nexusWorkflow, /r2\\/buckets\\/prochelia-preview-backups-eu-locked\\/lock/);
+  assert.match(nexusWorkflow, /any\\(\\.result\\.rules\\[\\]\\?/);
+  assert.match(nexusWorkflow, /\\.enabled == true/);
+  assert.match(nexusWorkflow, /preview-d1\\//);
+  assert.match(nexusWorkflow, /No enabled Object Lock rule covers preview-d1\\//);
+});
