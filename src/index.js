@@ -3237,7 +3237,7 @@ async function backupTables(env){
   const r=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name`).all();
   return (r.results||[]).map(x=>String(x.name));
 }
-async function verifyBackupObject(bucket,key,expectedBytes,expectedChecksum){
+export async function verifyBackupObject(bucket,key,expectedBytes,expectedChecksum){
   const head=await bucket.head(key);
   if(!head) throw new Error('R2_OBJECT_MISSING_AFTER_PUT');
   if(Number(head.size)!==Number(expectedBytes)) throw new Error('R2_OBJECT_SIZE_MISMATCH');
