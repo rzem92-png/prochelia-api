@@ -123,8 +123,8 @@ test("NEXUS keeps tenant and external authorities explicitly blocked", async () 
 
 test("NEXUS origin policy requires an exact configured current Preview origin and rejects lookalikes", async () => {
   const { securityOriginAllowed } = await import("../src/index.js");
-  const stable = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
-  const immutable = "https://201fac7e.prochelia.pages.dev";
+  const stable = "https://belybuz-commercial-copilot-b.prochelia.pages.dev";
+  const immutable = "https://073643de.prochelia.pages.dev";
   const request = (origin) => new Request("https://api.example.test/agents/nexus-supra/executive/status", {
     headers: origin ? { origin } : {}
   });
@@ -134,7 +134,7 @@ test("NEXUS origin policy requires an exact configured current Preview origin an
   assert.equal(securityOriginAllowed(request("https://979f6dc7.prochelia.pages.dev"), previewEnv), false);
   assert.equal(securityOriginAllowed(request("https://evil.example"), previewEnv), false);
   assert.equal(securityOriginAllowed(request("http://belybuz-fail-closed-pages-se.prochelia.pages.dev"), previewEnv), false);
-  assert.equal(securityOriginAllowed(request("https://belybuz-fail-closed-pages-se.prochelia.pages.dev.evil.example"), previewEnv), false);
+  assert.equal(securityOriginAllowed(request("https://belybuz-commercial-copilot-b.prochelia.pages.dev.evil.example"), previewEnv), false);
   assert.equal(securityOriginAllowed(request(stable), {
     APP_ENV: "production",
     CORS_ORIGIN: "https://app.belybuz.example"
