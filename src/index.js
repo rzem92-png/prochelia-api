@@ -947,8 +947,8 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
-  // Never reserve or debit an internal wallet while no reviewed PSP adapter exists.
-  // This gate must precede schema setup and every D1 read/write.
+  // Authentication is checked first; then stop before payment schema setup,
+  // payout-account/wallet reads, and every payout reservation or wallet debit.
   if (!paymentsConfigured(env)) {
     return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
   }
