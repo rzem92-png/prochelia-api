@@ -18,6 +18,9 @@ test("Preview E2E requires an explicit Pages deployment and exact frontend commi
 test("Preview E2E pins the isolated D1 and Worker but never a stale Pages deployment", () => {
   assert.ok(workflow.includes("PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"));
   assert.ok(workflow.includes("prochelia-api-preview"));
+  assert.ok(workflow.includes("PAGES_PREVIEW_URL"));
+  assert.ok(workflow.includes("const base = process.env.PAGES_PREVIEW_URL"));
+  assert.ok(!workflow.includes("const base = 'https://prochelia-api-preview.rzem92.workers.dev'"));
   assert.ok(workflow.includes("PAGES_EXPECTED_COMMIT: ${{ inputs.pages_commit_sha }}"));
   assert.ok(workflow.includes("PAGES_DEPLOYMENT_ID: ${{ inputs.pages_deployment_id }}"));
   assert.ok(!workflow.includes("83a36d32-4880-4417-a684-f9247e42debf"));
