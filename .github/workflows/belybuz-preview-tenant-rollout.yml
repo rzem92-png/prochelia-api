@@ -120,27 +120,35 @@ jobs:
             status="$(curl --silent --show-error -o "$body" -w '%{http_code}' \
               "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$name" \
               -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
-            if [ "$status" = "404" ]; then
-              status="$(curl --silent --show-error -o "$body" -w '%{http_code}' -X POST \
-                "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets" \
-                -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu' \
-                -H 'Content-Type: application/json' --data "$(jq -nc --arg name "$name" '{name:$name, locationHint:"weur", storageClass:"Standard"}')")"
-            fi
-            if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
-              echo "::error::Cloudflare R2 bucket $name preflight failed (HTTP $status): $(jq -c '{success,errors,messages}' "$body" 2>/dev/null || echo 'non-JSON response')"
+            if [ "$status" != "200" ]; then
+              echo "::error::Pre-provisioned EU R2 bucket $name is required (HTTP $status); this workflow never creates buckets."
               rm -f "$body"
               return 1
             fi
             jq -e --arg name "$name" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$body" >/dev/null || {
-              echo "::error::R2 bucket $name exists or was created outside EU jurisdiction; refusing to continue."
+              echo "::error::R2 bucket $name is not verified in EU jurisdiction; refusing to continue."
               rm -f "$body"
               return 1
             }
             rm -f "$body"
-            echo "PASS: R2 bucket $name is verified in EU jurisdiction."
+            echo "PASS: pre-provisioned R2 bucket $name is verified in EU jurisdiction."
           }
           ensure_eu_bucket "$R2_BUCKET"
           ensure_eu_bucket "$R2_WORKER_BUCKET"
+
+          # Object Lock must cover the complete backup namespace before export or upload.
+          lock_status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" \
+            -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$lock_status" = "200" || {
+            echo "::error::R2 Object Lock lookup failed; no D1 export, migration or upload performed."
+            exit 1
+          }
+          jq -e '[.result.rules[]? | select(.enabled == true) | select((.prefix // "") as $p | ($p == "" or ("preview-d1/" | startswith($p)))) | select(.condition.type == "Age" or .condition.type == "Date" or .condition.type == "Indefinite")] | length > 0' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+            echo "::error::No enabled R2 Object Lock rule covers the complete preview-d1/ namespace; no D1 export, migration or upload performed."
+            exit 1
+          }
+          echo "PASS: enabled EU R2 Object Lock rule covers preview-d1/ before any backup or migration."
           db="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
           printf '%s' "$db" | jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
           echo "PASS: active token, expected account, Preview D1 and EU R2 bucket verified."
