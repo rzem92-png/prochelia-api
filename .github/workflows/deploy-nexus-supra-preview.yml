@@ -147,6 +147,23 @@ jobs:
             .result.jurisdiction == "eu"
           ' >/dev/null || { echo "Exact BELYBUZ backup bucket is not verified in EU jurisdiction; refusing deployment."; exit 1; }
           echo "PASS: exact BELYBUZ Preview backup bucket is verified in EU jurisdiction."
+      - name: Require an enabled EU R2 Object Lock rule for Preview backups
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "Missing NEXUS_CLOUDFLARE_READ_TOKEN; refusing deployment."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/nexus-r2-lock.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "cf-r2-jurisdiction: eu" \
+            "https://api.cloudflare.com/client/v4/accounts/f2a79e9fa41566a8ec80fb24c02c60eb/r2/buckets/prochelia-preview-backups-eu-locked/lock")"
+          test "$status" = "200" || { echo "R2 Object Lock rules could not be verified; refusing NEXUS deployment."; exit 1; }
+          jq -e '.success == true and any(.result.rules[]?; .enabled == true and ((.prefix // "") as $p | $p == "" or ("preview-d1/" | startswith($p))))' "$RUNNER_TEMP/nexus-r2-lock.json" >/dev/null || {
+            echo "No enabled Object Lock rule covers preview-d1/ backups; refusing NEXUS deployment."
+            exit 1
+          }
+          echo "PASS: enabled EU Object Lock rule covers Preview backup objects."
       - name: Deploy ONLY the isolated NEXUS Preview Worker (no D1 migrations)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN }}
