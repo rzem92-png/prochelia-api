@@ -2889,8 +2889,10 @@ async function ensureFinanceWorkspaceSchema(env) {
   }
   if (missing.length) throw new Error('FINANCE_SCHEMA_NOT_MIGRATED:' + missing.join(','));
 }
-function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+function financePersonalRoleAllowed(role) {
+  // Individual finance views are limited to a user's own client/intervenant rows.
+  // Company/manager authority must come from an active organization membership.
+  return ['CLIENT','CLIENT_SOCIAL','INTERVENANT'].includes(String(role||'').toUpperCase());
 }
 
 async function resolveFinanceTenantContext(request, env, user) {
@@ -2905,7 +2907,10 @@ async function resolveFinanceTenantContext(request, env, user) {
     result=requestedId?await stmt.bind(user.id,requestedId).all():await stmt.bind(user.id).all();
   } catch (_) { return {response:json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503)}; }
   const memberships=result.results||[];
-  if(!memberships.length)return {response:json({ok:false,error:requestedId?'ORGANIZATION_ACCESS_DENIED':'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403)};
+  if(!memberships.length) {
+    if(requestedId)return {response:json({ok:false,error:'ORGANIZATION_ACCESS_DENIED',version:VERSION},403)};
+    return {tenantContext:null};
+  }
   if(memberships.length>1)return {response:json({ok:false,error:'ORGANIZATION_SELECTION_REQUIRED',version:VERSION},409)};
   return {tenantContext:memberships[0]};
 }
@@ -2913,11 +2918,18 @@ async function resolveFinanceTenantContext(request, env, user) {
 async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
-  if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
-  if(['GERANTE','ADMIN','FINANCE'].includes(String(auth.user.role||'').toUpperCase())){
-    const tenant=await resolveFinanceTenantContext(request,env,auth.user);
-    if(tenant.response)return tenant;
+  // Active membership is the authority for company finance access. The global
+  // users.role is only a fallback for strictly personal client/intervenant views.
+  const tenant=await resolveFinanceTenantContext(request,env,auth.user);
+  if(tenant.response)return tenant;
+  if(tenant.tenantContext) {
     auth.tenantContext=tenant.tenantContext;
+    auth.financeRole=String(tenant.tenantContext.membership_role||'').toUpperCase();
+  } else {
+    if(!financePersonalRoleAllowed(auth.user.role)) {
+      return {response:json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403)};
+    }
+    auth.financeRole=String(auth.user.role||'').toUpperCase();
   }
   try { await ensureFinanceWorkspaceSchema(env); }
   catch (_) { return { response: json({ok:false,error:'FINANCE_SCHEMA_NOT_MIGRATED',version:VERSION,write_enabled:false},503) }; }
@@ -2935,9 +2947,9 @@ function financeIso(v) {
 }
 
 async function financeRowsForUser(env, user, tenantContext = null) {
-  const role=String(user.role||'').toUpperCase(), uid=user.id;
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
-  if(manager&&!tenantContext?.organization_id)throw new Error('TENANT_CONTEXT_REQUIRED');
+  const role=String(tenantContext?.membership_role || user.role || '').toUpperCase(), uid=user.id;
+  const manager=Boolean(tenantContext?.organization_id);
+  if(manager&&!['OWNER','MANAGER','FINANCE'].includes(role))throw new Error('TENANT_ROLE_NOT_AUTHORIZED');
   const params=[]; let where='';
   if(manager){where='tenant_id=?';params.push(tenantContext.organization_id);}
   else if(role==='INTERVENANT'){where='intervenant_id=?';params.push(uid);}
@@ -3035,9 +3047,9 @@ function financeProblemSolution(issueType) {
 
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, rows=await financeRowsForUser(env,auth.user,auth.tenantContext), summary=financeSummaryFromRows(rows,auth.user);
+  const {auth}=a, financeUser={...auth.user,role:auth.financeRole}, rows=await financeRowsForUser(env,auth.user,auth.tenantContext), summary=financeSummaryFromRows(rows,financeUser);
   return json({ok:true,version:VERSION,workspace:{
-    owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
+    owner:{id:auth.user.id,role:auth.financeRole,email:auth.user.email},
     summary,
     payments:rows.payments,
     payouts:rows.payouts||[],
@@ -3061,11 +3073,11 @@ async function financeExport(request,env) {
     remuneration_intervenant_eur:financeMoney(x.net_intervenant_cents), devise:x.currency||'EUR',
     motif:x.reason||''
   }));
-  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},auth.user);
+  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},{...auth.user,role:auth.financeRole});
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count,tenant_id) VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,format,start,end,data.length,auth.tenantContext?.organization_id||null).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
+    .bind(id,auth.user.id,auth.financeRole,format,start,end,data.length,auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
   if(format==='html' || format==='pdf') {
@@ -3086,8 +3098,8 @@ async function financeEntryCreate(request,env) {
   if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
+    .bind(id,auth.user.id,auth.financeRole,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3099,8 +3111,8 @@ async function financeProblemCreate(request,env) {
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
+    .bind(id,auth.user.id,auth.financeRole,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
 
@@ -3108,7 +3120,7 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const role=String(auth.user.role||'').toUpperCase(), manager=['GERANTE','ADMIN','FINANCE'].includes(role);
+  const role=String(auth.financeRole||'').toUpperCase(), manager=Boolean(auth.tenantContext?.organization_id);
   const row=manager
     ? await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND tenant_id=? LIMIT 1').bind(id,auth.tenantContext.organization_id).first()
     : await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
@@ -3120,7 +3132,7 @@ async function financeProblemResolve(request,env) {
   const status=approved?'RESOLVED':'ESCALATED';
   if(manager) await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`).bind(status,resolution,id,auth.tenantContext.organization_id).run();
   else await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`).bind(status,resolution,id,auth.user.id).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
