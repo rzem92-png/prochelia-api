@@ -1778,6 +1778,28 @@ async function financeSummary(request, env) {
   return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
 }
 
+
+async function financeSummaryTenantScoped(request, env) {
+  const access=await financeAuth(request,env);
+  if(access.response)return access.response;
+  const {auth}=access;
+  const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
+  const summary=financeSummaryFromRows(rows,auth.user);
+  const pending=rows.payments.filter(x=>['pending','processing','held'].includes(String(x.status||'').toLowerCase()));
+  const paid=rows.payments.filter(x=>String(x.status||'').toLowerCase()==='paid');
+  const payoutsPending=rows.payouts.filter(x=>['requested','processing'].includes(String(x.status||'').toLowerCase()));
+  return json({ok:true,version:VERSION,finance:{
+    ...summary,
+    pending_cents:pending.reduce((n,x)=>n+Number(x.gross_cents||0),0),
+    pending_transactions:pending.length,
+    paid_cents:paid.reduce((n,x)=>n+Number(x.gross_cents||0),0),
+    paid_transactions:paid.length,
+    payouts_pending_cents:payoutsPending.reduce((n,x)=>n+Number(x.amount_cents||0),0),
+    payouts_pending:payoutsPending.length
+  },scope:{organization_id:auth.tenantContext?.organization_id||null,tenant_scoped:true},
+  models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'}});
+}
+
 async function complaintCreate(request, env) {
   const gate=await requireAuthRole(request,env,['gerante','client','entreprise']); if(gate.error)return gate.error;
   const b=await readJson(request)||{};if(!b.category)return json({ok:false,error:'CATEGORY_REQUIRED',version:VERSION},400);
@@ -1811,7 +1833,7 @@ async function financeTenantContextRequired(request, env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  if(url.pathname==='/api/finance/summary'&&request.method==='GET')return financeTenantContextRequired(request,env);
+  if(url.pathname==='/api/finance/summary'&&request.method==='GET')return financeSummaryTenantScoped(request,env);
   const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
