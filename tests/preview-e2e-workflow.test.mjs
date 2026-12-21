@@ -40,7 +40,7 @@ test("Pages binding mismatch diagnostics expose only non-secret deployment metad
   const start = workflow.indexOf(marker);
   assert.notEqual(start, -1, "safe mismatch diagnostic must exist");
   const block = workflow.slice(start, workflow.indexOf("exit 1", start));
-  for (const field of ["environment", "uses_functions", "d1_database_id", "worker_service", "commit_hash"]) {
+  for (const field of ["environment", "uses_functions", "api_service", "worker_service", "commit_hash"]) {
     assert.match(block, new RegExp(field));
   }
   assert.doesNotMatch(block, /CLOUDFLARE_API_TOKEN|Authorization|Bearer/);
