@@ -131,3 +131,27 @@ test("authenticated non-manager strategic mutation is rejected before rate-limit
   assert.equal(fx.calls.filter(call => call.sql.includes("security_rate_limits")).length, 0);
   assert.equal(fx.calls.some(call => call.operation === "run"), false, "denied role must not cause D1 writes");
 });
+
+
+test("all strategic mutation routes reject authenticated non-managers before rate-limit writes", async () => {
+  const routes = [
+    ["/api/strategic/promotions/recommend", { phase: "TEST" }],
+    ["/api/strategic/promotions", { code: "TEST", name: "Test", type: "LOYALTY" }],
+    ["/api/strategic/promotions/activate", { promotion_id: "fixture-promotion" }]
+  ];
+  for (const [path, payload] of routes) {
+    const fx = sessionFixture("client");
+    const response = await worker.fetch(new Request("https://api.example.test" + path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: "prochelia_session=fixture-session-token"
+      },
+      body: JSON.stringify(payload)
+    }), fx.env);
+    assert.equal(response.status, 403, path);
+    assert.equal((await response.json()).error, "FORBIDDEN", path);
+    assert.equal(fx.calls.filter(call => call.sql.includes("security_rate_limits")).length, 0, path);
+    assert.equal(fx.calls.some(call => call.operation === "run"), false, path + " must not write to D1");
+  }
+});
