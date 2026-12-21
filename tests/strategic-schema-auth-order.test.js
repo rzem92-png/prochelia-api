@@ -13,7 +13,7 @@ function bodyOf(name, nextName) {
 }
 
 test("strategic dispatcher never creates schema before selecting an authenticated handler", () => {
-  const dispatcher = bodyOf("handleStrategic", "handleOperational");
+  const dispatcher = bodyOf("handleStrategic", "ensureOperationalSchema");
   assert.doesNotMatch(dispatcher, /ensureStrategicSchema\s*\(/);
   for (const route of [
     "'/api/strategic/promotions/recommend'",
