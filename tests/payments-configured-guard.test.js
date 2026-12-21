@@ -198,3 +198,14 @@ test("POST mission payment creation is routed but fails closed before payment D1
   assert.ok(fx.calls.some(call => call.operation === "first" && /FROM sessions s/.test(call.sql)));
   assert.equal(fx.calls.some(call => /payment_accounts|payment_transactions|payout_requests|payment_audit/.test(call.sql)), false);
 });
+
+
+test("global rate limiter uses the available SHA-256 helper before payment routes", async () => {
+  const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function productionSubjectHash(request, route)");
+  const end = source.indexOf("async function productionRateLimit(request,env)", start + 1);
+  assert.ok(start >= 0 && end > start);
+  const helper = source.slice(start, end);
+  assert.match(helper, /sha256Base64url\(/);
+  assert.doesNotMatch(helper, /sha256Hex\(/);
+});
