@@ -49,6 +49,18 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Prove source SHA belongs to the approved API candidate branch
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/belybuz/active-organization-picker-api-20261221
+          git merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD || {
+            echo "::error::The selected source SHA is not part of the approved BELYBUZ API candidate branch."
+            exit 1
+          }
+
       - name: Generate SHA-pinned isolated candidate config
         working-directory: source
         env:
