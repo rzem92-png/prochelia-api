@@ -80,7 +80,7 @@ test("onboarding and mission payment creation stop before D1 while PSP is disabl
     const end=source.indexOf(`async function ${next}(request, env)`,start+1);
     assert.ok(start>=0&&end>start,`missing handler ${name}`);
     const body=source.slice(start,end);
-    const auth=body.indexOf("getSessionUser(request, env)");
+    const auth=body.search(/getSessionUser\\(request,\\s*env\\)/);
     const gate=body.indexOf("paymentsConfigured(env)");
     const schema=body.indexOf("ensurePaymentSchema(env)");
     assert.ok(auth>=0&&gate>auth,`${name} must authenticate before PSP hard-stop`);
