@@ -214,9 +214,12 @@ jobs:
           }));
           const providerId = prefix + 'provider-user';
           const organizationId = prefix + 'organization';
+          const otherOrganizationId = prefix + 'other-organization';
+          const otherTenantClientUserId = prefix + 'other-tenant-client-user';
           const users = [
             [managerId,'gerante',`e2e+${run}-manager@example.test`,'E2E','Manager'],
             ...clientUsers.map(u=>[u.id,'client',u.email,u.first,u.last]),
+            [otherTenantClientUserId,'client',`e2e+${run}-other-tenant@example.test`,'OtherTenant','Decoy'],
             [providerId,'intervenant',`e2e+${run}-provider@example.test`,'E2EProvider','\u{10FFFF}E2E'+run]
           ];
           // The production users schema requires password_hash even for synthetic E2E accounts.
@@ -231,6 +234,14 @@ jobs:
             [prefix+'manager-session',managerId,hash(managerToken)],
             [prefix+'client-session',clientUsers[0].id,hash(clientToken)]
           ].map(x=>'('+[...x.map(q),"datetime('now','+2 hours')"].join(',')+')').join(',\n');
+          const organizationValues = [
+            [organizationId,'Synthetic E2E Org '+run,'Synthetic E2E Org '+run,'FR','active',managerId],
+            [otherOrganizationId,'Synthetic Other Tenant '+run,'Synthetic Other Tenant '+run,'FR','active',managerId]
+          ].map(x=>'('+[...x.map(q),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+')').join(',\n');
+          const decoyClientValue = '('+[
+            q(prefix+'other-tenant-client'),q(otherTenantClientUserId),q('Synthetic decoy address'),q('Other Test City'),q('00000'),
+            q('Synthetic cross-tenant decoy'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(otherOrganizationId)
+          ].join(',')+')';
           const membershipValues = [
             [prefix+'owner-membership',organizationId,managerId,'OWNER','active',managerId],
             [prefix+'client-membership',organizationId,clientUsers[0].id,'CLIENT','active',managerId],
@@ -240,11 +251,11 @@ jobs:
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
             'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id,created_at,updated_at) VALUES',
-            '('+[q(organizationId),q('Synthetic E2E Org '+run),q('Synthetic E2E Org '+run),q('FR'),q('active'),q(managerId),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+');',
+            organizationValues + ';',
             'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,created_at,activated_at) VALUES',
             membershipValues + ';',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
-            clientValues + ';',
+            clientValues + ',\\n' + decoyClientValue + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
@@ -339,7 +350,7 @@ jobs:
           if (providerBody.has_more !== false || providerBody.next_offset !== null) {
             throw new Error('Intervenant directory pagination end marker mismatch');
           }
-          console.log('PASS: Preview Worker endpoints; unauthenticated 401; client role 403; invalid offset 400; manager directory pagination and provider listing verified.');
+          console.log('PASS: Pages BFF to Preview Worker; authenticated organization picker; client role 403; tenant isolation; deterministic pagination and provider listing verified.');
           NODE
 
       - name: Always remove synthetic Preview fixtures and verify cleanup
