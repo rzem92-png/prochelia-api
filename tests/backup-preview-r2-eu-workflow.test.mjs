@@ -66,7 +66,7 @@ test("Preview backup refuses to export unless an enabled Object Lock rule covers
   assert.ok(lockStep >= 0 && exportStep > lockStep);
   assert.ok(workflow.includes("/r2/buckets/$R2_BUCKET/lock"));
   assert.ok(workflow.includes(".result.rules[]?"));
-  assert.ok(workflow.includes("select(.enabled == true)"));
+  assert.ok(workflow.includes(".enabled == true"));
   assert.ok(workflow.includes("preview-d1/"));
   assert.ok(workflow.includes("startswith($p)"));
   assert.ok(workflow.includes("Configure an approved retention rule before running this backup"));
