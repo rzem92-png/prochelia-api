@@ -38,3 +38,19 @@ test("payout request is rejected after authentication but before payment D1 acce
   assert.match(afterGate.slice(0, afterGate.indexOf("await ensurePaymentSchema(env)")), /PAYMENT_PROVIDER_NOT_CONFIGURED/);
   assert.match(afterGate.slice(0, afterGate.indexOf("await ensurePaymentSchema(env)")), /write_enabled:false/);
 });
+
+
+test("outer payout preflight authenticates and blocks disabled PSP before global D1 rate-limit writes", async () => {
+  const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const wrapper = source.slice(source.lastIndexOf("handle = async function(request,env)"));
+  const payoutPreflight = wrapper.indexOf("preflightPath === '/api/payments/payout'");
+  const auth = wrapper.indexOf("await getSessionUser(request,env)", payoutPreflight);
+  const gate = wrapper.indexOf("if (!paymentsConfigured(env))", auth);
+  const rateLimit = wrapper.indexOf("const rate=await productionRateLimit(request,env)");
+  assert.ok(payoutPreflight >= 0, "payout-specific preflight must exist");
+  assert.ok(auth > payoutPreflight, "authenticate payout request before PSP decision");
+  assert.ok(gate > auth, "PSP hard-stop must follow authentication");
+  assert.ok(rateLimit > gate, "PSP hard-stop must run before global rate limiter D1 writes");
+  assert.match(wrapper.slice(gate, rateLimit), /PAYMENT_PROVIDER_NOT_CONFIGURED/);
+  assert.match(wrapper.slice(gate, rateLimit), /write_enabled:false/);
+});
