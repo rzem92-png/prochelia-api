@@ -3677,6 +3677,18 @@ handle = async function(request,env){
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
     }
+    // Payments have no reviewed PSP adapter or complete settlement ledger.
+    // Fail closed for every payment endpoint before the global rate limiter
+    // performs D1 writes; do not expose dormant handlers as live API routes.
+    if (preflightPath === '/api/payments' || preflightPath.startsWith('/api/payments/')) {
+      return json({
+        ok:false,
+        error:'PAYMENT_PROVIDER_NOT_CONFIGURED',
+        version:VERSION,
+        payments_enabled:false,
+        write_enabled:false
+      },503);
+    }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
       return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});
     }
