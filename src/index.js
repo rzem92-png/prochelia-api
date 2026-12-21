@@ -2189,13 +2189,6 @@ async function strategicDashboard(request, env) {
 
 async function handleStrategic(request, env) {
   const url = new URL(request.url);
-  const strategicPaths = [
-    '/api/strategic/promotions/recommend',
-    '/api/strategic/promotions',
-    '/api/strategic/promotions/activate',
-    '/api/strategic/dashboard'
-  ];
-
   if (url.pathname === '/api/strategic/promotions/recommend' && request.method === 'POST')
     return recommendPromotions(request, env);
 
