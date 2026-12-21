@@ -1193,12 +1193,39 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 }
 
 
+
 /* ============================================================================
    BELYBUZ — tenant-scoped read-only mission listing
    Legacy unassigned records remain private to their linked individual account.
    Company users only see missions explicitly assigned to their active tenant.
    No mission writes are enabled by this endpoint.
 ============================================================================ */
+async function resolveMissionTenantContext(request, env, user) {
+  const requestedId = String(request.headers.get('x-organization-id') ||
+    new URL(request.url).searchParams.get('organization_id') || '').trim();
+  let result;
+  try {
+    const query = `SELECT o.id AS organization_id,o.status AS organization_status,
+        m.role AS membership_role,m.status AS membership_status
+      FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
+      WHERE m.user_id=? AND m.status='active' AND o.status='active'
+        AND m.role IN ('OWNER','MANAGER','FINANCE','CLIENT','PROVIDER')
+      ${requestedId ? 'AND o.id=?' : ''}
+      ORDER BY o.id LIMIT 3`;
+    const statement = env.DB.prepare(query);
+    result = requestedId ? await statement.bind(user.id,requestedId).all() : await statement.bind(user.id).all();
+  } catch (_) {
+    return {response:json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503)};
+  }
+  const memberships = result.results || [];
+  if (!memberships.length) {
+    if (requestedId) return {response:json({ok:false,error:'ORGANIZATION_ACCESS_DENIED',version:VERSION},403)};
+    return {tenantContext:null};
+  }
+  if (memberships.length > 1) return {response:json({ok:false,error:'ORGANIZATION_SELECTION_REQUIRED',version:VERSION},409)};
+  return {tenantContext:memberships[0]};
+}
+
 function parseMissionListOffset(url) {
   const raw = url.searchParams.get('offset') ?? '0';
   if (!/^(0|[1-9][0-9]*)$/.test(raw)) return null;
@@ -1211,7 +1238,7 @@ export async function listTenantMissions(request, env, resolveSession = getSessi
   const auth = await resolveSession(request, env);
   if (!auth?.user) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
 
-  const tenant = await resolveFinanceTenantContext(request, env, auth.user);
+  const tenant = await resolveMissionTenantContext(request, env, auth.user);
   if (tenant.response) return tenant.response;
 
   const url = new URL(request.url);
@@ -1225,12 +1252,20 @@ export async function listTenantMissions(request, env, resolveSession = getSessi
 
   if (tenant.tenantContext) {
     actorRole = String(tenant.tenantContext.membership_role || '').toUpperCase();
-    if (!['OWNER','MANAGER'].includes(actorRole)) {
+    const organizationId = tenant.tenantContext.organization_id;
+    if (actorRole === 'OWNER' || actorRole === 'MANAGER') {
+      where = 'm.tenant_id = ?';
+      params.push(organizationId);
+    } else if (actorRole === 'CLIENT') {
+      where = 'm.tenant_id = ? AND m.client_id IN (SELECT id FROM clients WHERE user_id = ? AND tenant_id = ?)';
+      params.push(organizationId,auth.user.id,organizationId);
+    } else if (actorRole === 'PROVIDER') {
+      where = 'm.tenant_id = ? AND m.intervenant_id IN (SELECT id FROM intervenants WHERE user_id = ? AND tenant_id = ?)';
+      params.push(organizationId,auth.user.id,organizationId);
+    } else {
       return json({ok:false,error:'MISSION_ACCESS_DENIED',version:VERSION},403);
     }
-    where = 'm.tenant_id = ?';
-    params.push(tenant.tenantContext.organization_id);
-    scope = {type:'organization',organization_id:tenant.tenantContext.organization_id};
+    scope = {type:'organization',organization_id:organizationId,role:actorRole};
   } else {
     actorRole = String(auth.user.role || '').toUpperCase();
     if (actorRole === 'CLIENT') {
@@ -1266,7 +1301,7 @@ export async function listTenantMissions(request, env, resolveSession = getSessi
       return {id:row.id,prestation_id:row.prestation_id,start_at:row.start_at,end_at:row.end_at,
         address:row.address,price_client:row.price_client,status:row.status,created_at:row.created_at,updated_at:row.updated_at};
     }
-    if (actorRole === 'INTERVENANT') {
+    if (actorRole === 'INTERVENANT' || actorRole === 'PROVIDER') {
       return {id:row.id,prestation_id:row.prestation_id,start_at:row.start_at,end_at:row.end_at,
         address:row.address,price_intervenant:row.price_intervenant,status:row.status,created_at:row.created_at,updated_at:row.updated_at};
     }
