@@ -75,6 +75,7 @@ test("Preview backup refuses to export unless an enabled Object Lock rule covers
   assert.ok(guard >= 0 && exportStep > guard);
   assert.match(workflow, /r2\/buckets\/\$R2_BUCKET\/lock/);
   assert.match(workflow, /\.result\.rules\[\]\?/);
-  assert.match(workflow, /startswith\("preview-d1\/"\)/);
+  assert.match(workflow, /\("preview-d1\/" \| startswith\(\$p\)\)/);
+  assert.doesNotMatch(workflow, /\$p \| startswith\("preview-d1\/"\)/);
   assert.match(workflow, /No enabled R2 Object Lock rule covers preview-d1/);
 });
