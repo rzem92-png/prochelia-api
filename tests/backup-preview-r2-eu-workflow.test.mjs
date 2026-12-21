@@ -69,5 +69,10 @@ test("Preview backup refuses to export unless an enabled Object Lock rule covers
   assert.ok(workflow.includes(".enabled == true"));
   assert.ok(workflow.includes("preview-d1/"));
   assert.ok(workflow.includes("startswith($p)"));
-  assert.ok(workflow.includes("Configure an approved retention rule before running this backup"));
+  assert.ok(workflow.includes("MIN_R2_RETENTION_SECONDS: ${{ vars.BELYBUZ_R2_MIN_RETENTION_SECONDS }}"));
+  assert.ok(workflow.includes("BELYBUZ_R2_MIN_RETENTION_SECONDS"));
+  assert.ok(workflow.includes("positive retention duration in seconds"));
+  assert.ok(workflow.includes(".condition.type == \"Age\""));
+  assert.ok(workflow.includes(".condition.maxAgeSeconds >= $min"));
+  assert.ok(workflow.includes("approved minimum Age retention"));
 });
