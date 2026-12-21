@@ -176,6 +176,22 @@ jobs:
           printf 'E2E_CLIENT_OFFSET=0\nE2E_INTERVENANT_OFFSET=0\n' >> "$GITHUB_ENV"
           echo "Unique synthetic tenant offsets pinned to zero; no existing rows read."
 
+      - name: Verify Preview tenant schema before seeding
+        shell: bash
+        run: |
+          set -euo pipefail
+          sql="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('organizations','organization_memberships')) AS tenant_tables, (SELECT COUNT(*) FROM pragma_table_info('clients') WHERE name='tenant_id') AS clients_tenant_column, (SELECT COUNT(*) FROM pragma_table_info('intervenants') WHERE name='tenant_id') AS intervenants_tenant_column"
+          payload="$(jq -nc --arg sql "$sql" '{sql:$sql}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/tenant-schema.json" --write-out '%{http_code}' \
+            -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+            --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
+          [[ "$status" == "200" ]]
+          jq -e '.success == true and .result[0].results[0].tenant_tables == 2 and .result[0].results[0].clients_tenant_column == 1 and .result[0].results[0].intervenants_tenant_column == 1' "$RUNNER_TEMP/tenant-schema.json" >/dev/null || {
+            echo "::error::Preview D1 tenant schema is not ready; synthetic fixture insertion is refused."
+            exit 1
+          }
+          echo "Preview organization tables and tenant_id columns verified."
+
       - name: Generate synthetic test fixtures and guaranteed cleanup SQL
         shell: bash
         run: |
@@ -219,7 +235,7 @@ jobs:
             [prefix+'owner-membership',organizationId,managerId,'OWNER','active',managerId],
             [prefix+'client-membership',organizationId,clientUsers[0].id,'CLIENT','active',managerId],
             [prefix+'provider-membership',organizationId,providerId,'PROVIDER','active',managerId]
-          ].map(x=>'('+[...x.map(q),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+')').join(',\\n');
+          ].map(x=>'('+[...x.map(q),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+')').join(',\n');
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
@@ -233,7 +249,7 @@ jobs:
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
-          ].join('\\n');
+          ].join('\n');
           const cleanup = [
             `DELETE FROM sessions WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM organization_memberships WHERE id LIKE ${q(prefix+'%')};`,
@@ -241,7 +257,7 @@ jobs:
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM organizations WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM users WHERE id LIKE ${q(prefix+'%')};`
-          ].join('\\n');
+          ].join('\n');
           const seedPath = process.env.RUNNER_TEMP + '/preview-e2e-seed.sql';
           const cleanupPath = process.env.RUNNER_TEMP + '/preview-e2e-cleanup.sql';
           writeFileSync(seedPath,seed,{mode:0o600});
@@ -339,7 +355,7 @@ jobs:
           fi
           [[ "$PREVIEW_DB_ID" == "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f" ]]
           npx --yes wrangler@4 d1 execute "$PREVIEW_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.preview.json" --file="$RUNNER_TEMP/preview-e2e-cleanup.sql" --yes
-          payload="{\"sql\":\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM organization_memberships WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS memberships, (SELECT COUNT(*) FROM organizations WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS organizations, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants\"}"
+          payload="{\\"sql\\":\\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM organization_memberships WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS memberships, (SELECT COUNT(*) FROM organizations WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS organizations, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants\\"}"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/cleanup-check.json" --write-out '%{http_code}' \
             -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
             --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
