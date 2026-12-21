@@ -3233,8 +3233,20 @@ async function backupHash(text){
   return [...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 async function backupTables(env){
-  const r=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
+  // D1 internal tables (for example _cf_KV) are not user data and may reject SELECT.
+  const r=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`).all();
   return (r.results||[]).map(x=>String(x.name));
+}
+async function verifyBackupObject(bucket,key,expectedBytes,expectedChecksum){
+  const head=await bucket.head(key);
+  if(!head) throw new Error('R2_OBJECT_MISSING_AFTER_PUT');
+  if(Number(head.size)!==Number(expectedBytes)) throw new Error('R2_OBJECT_SIZE_MISMATCH');
+  const stored=await bucket.get(key);
+  if(!stored) throw new Error('R2_OBJECT_UNREADABLE_AFTER_PUT');
+  const actual=await stored.text();
+  if(new TextEncoder().encode(actual).byteLength!==Number(expectedBytes)) throw new Error('R2_OBJECT_READ_SIZE_MISMATCH');
+  if(await backupHash(actual)!==expectedChecksum) throw new Error('R2_OBJECT_CHECKSUM_MISMATCH');
+  return true;
 }
 async function runNationalBackup(env,trigger='MANUAL'){
   await ensureNationalContinuitySchema(env);
@@ -3243,7 +3255,7 @@ async function runNationalBackup(env,trigger='MANUAL'){
   if(!secret) throw new Error('BACKUP_ENCRYPTION_KEY_REQUIRED');
   const runId=crypto.randomUUID(), day=new Date().toISOString().slice(0,10);
   await env.DB.prepare(`INSERT INTO backup_runs(id,status,trigger_type,storage_provider,metadata_json) VALUES(?,?,?,?,?)`).bind(runId,'RUNNING',trigger,'R2',JSON.stringify({version:VERSION,scope:'FULL_LOGICAL_DB'})).run();
-  let objects=0,rowsTotal=0;
+  let objects=0,rowsTotal=0,verifiedObjects=0;
   try{
     for(const table of await backupTables(env)){
       let offset=0, tableRows=0;
@@ -3255,20 +3267,26 @@ async function runNationalBackup(env,trigger='MANUAL'){
         const enc=await backupEncrypt(plain,secret);
         const key=`prochelia/backups/${day}/${runId}/${table}/part-${String(offset/500).padStart(8,'0')}.json.enc`;
         await env.BACKUP_BUCKET.put(key,enc,{httpMetadata:{contentType:'application/octet-stream'}});
-        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,rows.length,new TextEncoder().encode(enc).byteLength,await backupHash(enc)).run();
-        objects++; rowsTotal+=rows.length; tableRows+=rows.length; offset+=rows.length;
+        const bytes=new TextEncoder().encode(enc).byteLength,checksum=await backupHash(enc);
+        await verifyBackupObject(env.BACKUP_BUCKET,key,bytes,checksum);
+        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,rows.length,bytes,checksum).run();
+        objects++; verifiedObjects++; rowsTotal+=rows.length; tableRows+=rows.length; offset+=rows.length;
         if(rows.length<500) break;
       }
       if(!tableRows){
         const key=`prochelia/backups/${day}/${runId}/${table}/empty.json.enc`,enc=await backupEncrypt('',secret);
         await env.BACKUP_BUCKET.put(key,enc,{httpMetadata:{contentType:'application/octet-stream'}});
-        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,0,new TextEncoder().encode(enc).byteLength,await backupHash(enc)).run();
-        objects++;
+        const bytes=new TextEncoder().encode(enc).byteLength,checksum=await backupHash(enc);
+        await verifyBackupObject(env.BACKUP_BUCKET,key,bytes,checksum);
+        await env.DB.prepare(`INSERT INTO backup_objects(id,backup_run_id,object_key,table_name,row_count,byte_size,checksum,encrypted) VALUES(?,?,?,?,?,?,?,1)`).bind(crypto.randomUUID(),runId,key,table,0,bytes,checksum).run();
+        objects++; verifiedObjects++;
       }
     }
+    await env.DB.prepare(`INSERT INTO backup_verifications(id,backup_run_id,status,verified_objects,failed_objects,report_json) VALUES(?,?,?,?,?,?)`).bind(crypto.randomUUID(),runId,'VERIFIED',verifiedObjects,0,JSON.stringify({bucket:'BACKUP_BUCKET',method:'HEAD+GET+SHA256',scope:'ALL_WRITTEN_OBJECTS'})).run();
     await env.DB.prepare(`UPDATE backup_runs SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=? WHERE id=?`).bind(objects,rowsTotal,runId).run();
-    return {ok:true,runId,status:'COMPLETED',objectCount:objects,rowCount:rowsTotal,storage:'R2',encrypted:true};
+    return {ok:true,runId,status:'COMPLETED',objectCount:objects,verifiedObjects,rowCount:rowsTotal,storage:'R2',encrypted:true};
   }catch(e){
+    await env.DB.prepare(`INSERT INTO backup_verifications(id,backup_run_id,status,verified_objects,failed_objects,report_json) VALUES(?,?,?,?,?,?)`).bind(crypto.randomUUID(),runId,'FAILED',verifiedObjects,1,JSON.stringify({method:'HEAD+GET+SHA256',error:String(e.message||e)})).run().catch(()=>{});
     await env.DB.prepare(`UPDATE backup_runs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,object_count=?,row_count=?,error_message=? WHERE id=?`).bind(objects,rowsTotal,String(e.message||e),runId).run();
     throw e;
   }
