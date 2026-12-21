@@ -4,20 +4,23 @@ import { readFile } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/preview-directory-e2e-acceptance.yml", import.meta.url), "utf8");
 
-test("Preview E2E is gated by explicit confirmation or a successful isolated Preview deployment", () => {
+test("Preview E2E requires an explicit Pages deployment and exact frontend commit", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /RUN_PREVIEW_DIRECTORY_E2E/);
-  assert.match(workflow, /workflow_run:/);
-  assert.match(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
-  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /pages_deployment_id:/);
+  assert.match(workflow, /pages_commit_sha:/);
+  assert.match(workflow, /inputs\\.pages_deployment_id/);
+  assert.match(workflow, /inputs\\.pages_commit_sha/);
+  assert.match(workflow, /github\\.ref == 'refs\\/heads\\/main'/);
+  assert.doesNotMatch(workflow, /workflow_run:/);
 });
 
-test("Preview E2E pins its own D1, Worker and Pages deployment", () => {
+test("Preview E2E pins the isolated D1 and Worker but never a stale Pages deployment", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /PAGES_DEPLOYMENT_ID: 83a36d32-4880-4417-a684-f9247e42debf/);
-  assert.match(workflow, /PAGES_PREVIEW_URL: https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(workflow, /prochelia-api-preview/);
-  assert.match(workflow, /3846562300e97a1816b2aa7e317448449270c2bc/);
+  assert.match(workflow, /PAGES_EXPECTED_COMMIT: \\$\\{\\{ inputs\\.pages_commit_sha \\}\\}/);
+  assert.match(workflow, /PAGES_DEPLOYMENT_ID: \\$\\{\\{ inputs\\.pages_deployment_id \\}\\}/);
+  assert.doesNotMatch(workflow, /83a36d32-4880-4417-a684-f9247e42debf/);
   assert.doesNotMatch(workflow, /PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
 
