@@ -29,3 +29,20 @@ test("payment hard-stop covers root and nested payment routes", () => {
   const gate = source.slice(index, index + 700);
   assert.match(gate, /preflightPath\.startsWith\('\/api\/payments\/'\)/);
 });
+
+test("payout authentication preflight is reachable before the global payment hard-stop", () => {
+  const marker = "handle = async function(request,env){";
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, "outer production safety handler must exist");
+  const wrapper = source.slice(start);
+  const payoutPreflight = wrapper.indexOf("preflightPath === '/api/payments/payout'");
+  const paymentGate = wrapper.indexOf("preflightPath === '/api/payments'");
+  const auth = wrapper.indexOf("await getSessionUser(request,env)", payoutPreflight);
+  const role = wrapper.indexOf("requireRole(payoutAuth,['intervenant'])", auth);
+  const rateLimit = wrapper.indexOf("const rate=await productionRateLimit(request,env)");
+  assert.ok(payoutPreflight >= 0, "payout preflight must exist");
+  assert.ok(auth > payoutPreflight, "payout must authenticate before global rejection");
+  assert.ok(role > auth, "payout role must be checked before global rejection");
+  assert.ok(paymentGate > role, "payout preflight must be reachable before the general payment gate");
+  assert.ok(rateLimit > paymentGate, "all payment paths must still stop before rate-limit D1 writes");
+});
