@@ -116,7 +116,7 @@ jobs:
           test -n "$token"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
           test "$status" = "200" || { echo "::error::Could not verify EU R2 Object Lock rules; no export or upload performed."; exit 1; }
-          jq -e --arg prefix "preview-d1/" '.success == true and ([.result.rules[]? | select(.enabled == true) | (.prefix // "")] | any(. == "" or ("preview-d1/" | startswith(.))))' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+          jq -e '.success == true and any(.result.rules[]?; .enabled == true and ((.prefix // "") as $p | $p == "" or ("preview-d1/" | startswith($p))))' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
             echo "::error::No enabled Object Lock rule covers preview-d1/ objects. Configure an approved retention rule before running this backup."
             exit 1
           }
