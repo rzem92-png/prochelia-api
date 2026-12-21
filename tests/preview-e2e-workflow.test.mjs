@@ -55,6 +55,10 @@ test("Synthetic Preview E2E fixtures are cleaned up and cleanup is verified", ()
   assert.match(workflow, /Generate synthetic test fixtures and guaranteed cleanup SQL/);
   assert.match(workflow, /Always remove synthetic Preview fixtures and verify cleanup/);
   assert.match(workflow, /all synthetic Preview test rows and sessions removed/);
+  assert.match(workflow, /DELETE FROM organization_memberships/);
+  assert.match(workflow, /DELETE FROM organizations/);
+  assert.match(workflow, /results\[0\]\.memberships == 0/);
+  assert.match(workflow, /results\[0\]\.organizations == 0/);
 });
 
 
@@ -66,4 +70,17 @@ test("Preview directory acceptance exercises Pages BFF to the Preview Worker and
   assert.match(workflow, /offset=not-a-number/);
   assert.doesNotMatch(workflow, /offset=50001/);
   assert.doesNotMatch(workflow, /https:\/\/prochelia-api-preview\.rzem92\.workers\.dev/);
+});
+
+test("Preview E2E fixtures create an explicit tenant and active owner membership", () => {
+  assert.match(workflow, /INSERT INTO organizations \(id,legal_name,display_name/);
+  assert.match(workflow, /INSERT INTO organization_memberships \(id,organization_id,user_id,role,status/);
+  assert.match(workflow, /'OWNER','active'/);
+  assert.match(workflow, /tenant_id\) VALUES/);
+  assert.match(workflow, /E2E_ORG_ID=/);
+  assert.match(workflow, /E2E_CLIENT_OFFSET=0/);
+  assert.match(workflow, /E2E_INTERVENANT_OFFSET=0/);
+  assert.match(workflow, /\/api\/organizations/);
+  assert.match(workflow, /Authenticated organization picker did not return the synthetic active membership/);
+  assert.match(workflow, /organization_id=/);
 });
