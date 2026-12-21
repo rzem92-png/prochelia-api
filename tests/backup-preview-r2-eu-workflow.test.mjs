@@ -64,9 +64,10 @@ test("Preview backup refuses to export unless an enabled Object Lock rule covers
   const lockStep = workflow.indexOf("Verify enabled R2 Object Lock rule covers Preview backup objects");
   const exportStep = workflow.indexOf("Export preview D1 (read-only)");
   assert.ok(lockStep >= 0 && exportStep > lockStep);
-  assert.match(workflow, /r2\\/buckets\\/\\$R2_BUCKET\\/lock/);
-  assert.match(workflow, /\\.result\\.rules\\[\\]\\?/);
-  assert.match(workflow, /select\\(\\.enabled == true\\)/);
-  assert.match(workflow, /preview-d1\\//);
-  assert.match(workflow, /Configure an approved retention rule before running this backup/);
+  assert.ok(workflow.includes("/r2/buckets/$R2_BUCKET/lock"));
+  assert.ok(workflow.includes(".result.rules[]?"));
+  assert.ok(workflow.includes("select(.enabled == true)"));
+  assert.ok(workflow.includes("preview-d1/"));
+  assert.ok(workflow.includes("startswith($p)"));
+  assert.ok(workflow.includes("Configure an approved retention rule before running this backup"));
 });
