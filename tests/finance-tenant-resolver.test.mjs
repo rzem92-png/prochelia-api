@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-function fixture(memberships) {
+function fixture(memberships, { failFinanceRead = false } = {}) {
   const calls=[];
   const DB={
     prepare(sql){
@@ -23,7 +23,7 @@ function fixture(memberships) {
             if(this.values.length>1) rows=rows.filter(m=>m.organization_id===this.values[1]);
             return {results:rows};
           }
-          if(sql.includes("FROM payment_transactions")) return {results:[]};
+          if(sql.includes("FROM payment_transactions")) { if(failFinanceRead) throw new Error("simulated D1 read failure"); return {results:[]}; }
           if(sql.includes("FROM finance_workspace_entries")) return {results:[]};
           if(sql.includes("FROM payout_requests")) return {results:[]};
           return {results:[]};
@@ -113,4 +113,14 @@ test("unsupported membership roles cannot obtain finance tenant context",async()
   assert.equal(response.status,403);
   assert.equal(body.error,"ACTIVE_ORGANIZATION_REQUIRED");
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
+});
+
+
+test("finance dashboard fails closed when a tenant-scoped D1 read fails", async () => {
+  const fx=fixture([membership("org-a")], { failFinanceRead: true });
+  const response=await worker.fetch(req(),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,500);
+  assert.equal(body.error,"INTERNAL_ERROR");
+  assert.equal(fx.calls.some(x=>x.sql.includes("FROM finance_workspace_entries")),false);
 });
