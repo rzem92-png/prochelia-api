@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-candidate-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-candidate-config.mjs", import.meta.url), "utf8");
+const securityWorkflow = await readFile(new URL("../.github/workflows/v7-security-tests.yml", import.meta.url), "utf8");
 
 test("candidate deployment is manual, exact-SHA and confirmation gated to its dedicated review branch", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -25,6 +26,15 @@ test("candidate deployment is manual, exact-SHA and confirmation gated to its de
   assert.match(workflow, /git merge-base --is-ancestor/);
   assert.ok(workflow.includes("belybuz/active-organization-picker-api-20261221"));
   assert.match(workflow, /persist-credentials: true/);
+});
+
+test("V7 security CI checks out and proves the exact pull-request source SHA", () => {
+  assert.match(securityWorkflow, /github\.event\.pull_request\.head\.sha \\|\\| github\.sha/);
+  assert.match(securityWorkflow, /EXPECTED_HEAD_SHA=/);
+  assert.match(securityWorkflow, /CHECKED_OUT_SHA=/);
+  assert.match(securityWorkflow, /test "\$actual" = "\$EXPECTED_HEAD_SHA"/);
+  assert.match(securityWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
+  assert.match(securityWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
 });
 
 test("candidate config is SHA-derived and pins only Preview D1 and verified EU R2", () => {
