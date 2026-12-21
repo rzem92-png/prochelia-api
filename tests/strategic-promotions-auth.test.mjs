@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import worker from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
@@ -37,4 +38,38 @@ test("strategic recommendations retain the frontend contract fields", () => {
   for (const field of ["recommendations: proposals", "discount_percent", "proposed_price_cents", "expected_margin_cents", "rationale"]) {
     assert.ok(body.includes(field), "missing recommendation contract field " + field);
   }
+});
+
+test("unauthenticated strategic recommendation does not create strategic D1 schema", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          calls.push({ sql, operation: "run" });
+          return { success: true, meta: { changes: 1 } };
+        },
+        async first() {
+          calls.push({ sql, operation: "first" });
+          return null;
+        },
+        async all() {
+          calls.push({ sql, operation: "all" });
+          return { results: [] };
+        }
+      };
+      return statement;
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/strategic/promotions/recommend", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ phase: "TEST" })
+  }), { DB });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  assert.equal(calls.some(call => /CREATE TABLE IF NOT EXISTS (promotions|promotion_recommendations|commercial_events|market_signals|client_value_scores|strategic_alerts)/i.test(call.sql)), false,
+    "strategic schema must not be created before authentication");
 });
