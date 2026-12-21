@@ -113,7 +113,6 @@ jobs:
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
-            .result.d1_databases.DB.id == $db and
             .result.services.PROCHELIA_API.service == $worker and
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
@@ -132,6 +131,20 @@ jobs:
             ' "$RUNNER_TEMP/pages-preview.json"
             exit 1
           fi
+          cf_request "Candidate API Worker settings access" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$PAGES_EXPECTED_API_SERVICE/settings" "$RUNNER_TEMP/api-worker-settings.json"
+          if ! jq -e --arg db "$PREVIEW_DB_ID" '
+            any(.result.bindings[]?; .name == "DB" and .type == "d1" and (.database_id // .id) == $db)
+          ' "$RUNNER_TEMP/api-worker-settings.json" >/dev/null; then
+            echo "::error::Pages API service is not bound to the exact isolated Preview D1. No synthetic fixtures will be seeded."
+            jq -c '{
+              expected_d1_database_id: "'"$PREVIEW_DB_ID"'",
+              observed_d1_bindings: [.result.bindings[]? | select(.type == "d1") | {name, type, database_id, id}]
+            }' "$RUNNER_TEMP/api-worker-settings.json"
+            exit 1
+          fi
+          echo "Exact Pages API Worker D1 binding verified."
+
           pages_url="$(jq -r '.result.url // empty' "$RUNNER_TEMP/pages-preview.json")"
           [[ "$pages_url" =~ ^https://[a-z0-9-]+\.prochelia\.pages\.dev$ ]] || {
             echo "::error::Cloudflare did not return a valid deployment-specific Pages Preview URL."
