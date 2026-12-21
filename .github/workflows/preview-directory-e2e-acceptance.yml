@@ -15,6 +15,10 @@ on:
         description: "Exact frontend commit SHA deployed to that Pages Preview deployment"
         required: true
         type: string
+      api_worker_service:
+        description: "Exact Cloudflare Worker service name bound as PROCHÉLIA_API in that Pages deployment"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -39,6 +43,7 @@ jobs:
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
       PAGES_DEPLOYMENT_ID: ${{ inputs.pages_deployment_id }}
       PAGES_EXPECTED_COMMIT: ${{ inputs.pages_commit_sha }}
+      PAGES_EXPECTED_API_SERVICE: ${{ inputs.api_worker_service }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -61,6 +66,10 @@ jobs:
           }
           [[ "$PAGES_EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::pages_commit_sha must be a 40-character lowercase Git SHA."
+            exit 1
+          }
+          [[ "$PAGES_EXPECTED_API_SERVICE" =~ ^[a-z0-9][a-z0-9-]{1,62}$ ]] || {
+            echo "::error::api_worker_service must be a valid Cloudflare Worker service name."
             exit 1
           }
 
@@ -100,7 +109,7 @@ jobs:
           }
           cf_request "Pages Preview deployment access" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$PAGES_DEPLOYMENT_ID" "$RUNNER_TEMP/pages-preview.json"
-          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "$PAGES_EXPECTED_COMMIT" '
+          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
@@ -109,7 +118,7 @@ jobs:
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
             echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "$PAGES_EXPECTED_COMMIT" '
+            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
               {
                 expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
                 observed: {
