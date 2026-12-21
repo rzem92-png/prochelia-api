@@ -153,8 +153,8 @@ test("V7 Preview E2E resolves only an unexpired credential artifact from the exa
   assert.match(v7SecurityWorkflow, /id: credentials/);
   assert.match(v7SecurityWorkflow, /available=false/);
   assert.match(v7SecurityWorkflow, /available=true/);
-  assert.match(v7SecurityWorkflow, /if: steps\.credentials\\.outputs\\.available == 'true'/);
-  assert.match(v7SecurityWorkflow, /if: steps\.credentials\\.outputs\\.available != 'true'/);
+  assert.match(v7SecurityWorkflow, /if: steps\.credentials\.outputs\\.available == 'true'/);
+  assert.match(v7SecurityWorkflow, /if: steps\.credentials\.outputs\\.available != 'true'/);
   assert.match(v7SecurityWorkflow, /This is a skipped acceptance test, not a passing E2E result/);
   assert.doesNotMatch(v7SecurityWorkflow, /actions\/artifacts\/16707004275/);
 });
