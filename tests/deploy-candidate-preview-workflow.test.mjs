@@ -29,7 +29,7 @@ test("candidate config is SHA-derived and pins only Preview D1 and verified EU R
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(generator, /workers_dev:\s*false/);
   assert.match(generator, /No R2 binding/);
-  assert.doesNotMatch(generator, /r2_buckets/);
+  assert.match(generator, /preview\.r2_buckets !== undefined/);
 });
 
 test("dry-run and security tests precede deployment; existing candidate is never overwritten", () => {
