@@ -24,7 +24,9 @@ const preview = {
   name: workerName,
   main: "src/index.js",
   compatibility_date: "2026-09-25",
-  workers_dev: true,
+  // The candidate is reachable only through an explicitly configured Service Binding.
+  // Do not publish a public workers.dev endpoint.
+  workers_dev: false,
   vars: {
     APP_ENV: "preview",
     CORS_ORIGIN: pagesOrigin
@@ -34,11 +36,8 @@ const preview = {
     database_name: "prochelia-preview-eu-2026-11-17",
     database_id: expectedPreviewId
   }],
-  r2_buckets: [{
-    binding: "BACKUP_BUCKET",
-    bucket_name: "prochelia-preview-backups-eu-v2",
-    jurisdiction: "eu"
-  }],
+  // No R2 binding until the EU backup bucket's retention/Object Lock policy
+  // has been independently verified. Backup routes must remain fail-closed.
   observability: { logs: { enabled: true, invocation_logs: true } }
 };
 
@@ -46,10 +45,11 @@ if (preview.name === production.name ||
     !preview.name.startsWith("belybuz-api-candidate-") ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
-    preview.r2_buckets[0].jurisdiction !== "eu" ||
-    preview.vars.APP_ENV !== "preview") {
-  throw new Error("Candidate Preview resources are not isolated and explicitly EU-scoped");
+    preview.workers_dev !== false ||
+    preview.vars.APP_ENV !== "preview" ||
+    preview.r2_buckets !== undefined) {
+  throw new Error("Candidate Preview resources are not isolated and private");
 }
 
 fs.writeFileSync("wrangler.preview.candidate.generated.json", JSON.stringify(preview, null, 2));
-console.log(`Verified isolated candidate Worker ${workerName}, Preview D1 and EU R2 bindings.`);
+console.log(`Verified private candidate Worker ${workerName}, dedicated Preview D1, no R2 binding.`);
