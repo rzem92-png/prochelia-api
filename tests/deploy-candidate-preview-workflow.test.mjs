@@ -29,12 +29,12 @@ test("candidate deployment is manual, exact-SHA and confirmation gated to its de
 });
 
 test("V7 security CI checks out and proves the exact pull-request source SHA", () => {
-  assert.match(securityWorkflow, /github\.event\.pull_request\.head\.sha \\|\\| github\.sha/);
-  assert.match(securityWorkflow, /EXPECTED_HEAD_SHA=/);
-  assert.match(securityWorkflow, /CHECKED_OUT_SHA=/);
-  assert.match(securityWorkflow, /test "\$actual" = "\$EXPECTED_HEAD_SHA"/);
-  assert.match(securityWorkflow, /actions\\/checkout@[0-9a-f]{40}/);
-  assert.match(securityWorkflow, /actions\\/setup-node@[0-9a-f]{40}/);
+  assert.ok(securityWorkflow.includes("github.event.pull_request.head.sha || github.sha"));
+  assert.ok(securityWorkflow.includes("EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}"));
+  assert.ok(securityWorkflow.includes("CHECKED_OUT_SHA=$actual"));
+  assert.ok(securityWorkflow.includes('test "$actual" = "$EXPECTED_HEAD_SHA"'));
+  assert.ok(securityWorkflow.includes("actions/checkout@11d5960a326750d5838078e36cf38b85af677262"));
+  assert.ok(securityWorkflow.includes("actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444"));
 });
 
 test("candidate config is SHA-derived and pins only Preview D1 and verified EU R2", () => {
