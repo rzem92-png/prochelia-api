@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("logical backup excludes D1 internal tables that reject user SELECTs", () => {
-  assert.match(source, /name NOT GLOB '_cf_\\*'/);
+  assert.ok(source.includes("name NOT GLOB '_cf_*'"));
   assert.match(source, /async function backupTables\(env\)/);
 });
 
