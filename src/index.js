@@ -3677,6 +3677,19 @@ handle = async function(request,env){
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
     }
+    // For payouts, authenticate and enforce the PSP hard-stop before the
+    // global rate limiter can create/update its D1 counters. Authentication
+    // necessarily performs the session lookup; no payout schema or wallet
+    // access and no rate-limit write occurs while the PSP is unavailable.
+    if (preflightPath === '/api/payments/payout' && preflightMethod === 'POST') {
+      const payoutAuth = await getSessionUser(request,env).catch(() => null);
+      if (!requireRole(payoutAuth,['intervenant'])) {
+        return json({ok:false,error:payoutAuth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},payoutAuth?.user?403:401);
+      }
+      if (!paymentsConfigured(env)) {
+        return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+      }
+    }
     // Payments have no reviewed PSP adapter or complete settlement ledger.
     // Fail closed for every payment endpoint before the global rate limiter
     // performs D1 writes; do not expose dormant handlers as live API routes.
@@ -3695,19 +3708,6 @@ handle = async function(request,env){
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod === 'HEAD') {
       const response = await __procheliaProductionSafetyHandle(new Request(request.url,{method:'GET',headers:request.headers}),env);
       return new Response(null,{status:response.status,headers:response.headers});
-    }
-    // For payouts, authenticate and enforce the PSP hard-stop before the
-    // global rate limiter can create/update its D1 counters. Authentication
-    // necessarily performs the session lookup; no payout schema or wallet
-    // access and no rate-limit write occurs while the PSP is unavailable.
-    if (preflightPath === '/api/payments/payout' && preflightMethod === 'POST') {
-      const payoutAuth = await getSessionUser(request,env).catch(() => null);
-      if (!requireRole(payoutAuth,['intervenant'])) {
-        return json({ok:false,error:payoutAuth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},payoutAuth?.user?403:401);
-      }
-      if (!paymentsConfigured(env)) {
-        return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
-      }
     }
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
