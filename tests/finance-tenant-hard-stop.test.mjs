@@ -53,7 +53,7 @@ function request(path, method = "GET", body) {
   });
 }
 
-test("global finance roles fail closed on every finance route until tenant context exists", async () => {
+test("manager and company finance roles fail closed until trusted tenant context exists", async () => {
   // GET routes expose the existing global finance reads. Mutating requests
   // are separately blocked by the current production rate-limit hash defect
   // until the independent #1085 fix is integrated.
@@ -62,7 +62,7 @@ test("global finance roles fail closed on every finance route until tenant conte
     ["/api/finance/export", "GET"]
   ];
 
-  for (const role of ["GERANTE", "ADMIN", "FINANCE"]) {
+  for (const role of ["GERANTE", "ADMIN", "FINANCE", "SOCIETE", "COMPANY"]) {
     for (const [path, method, body] of routes) {
       const fx = fixture(role);
       const req = request(path, method, body);
