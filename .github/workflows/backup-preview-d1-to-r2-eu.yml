@@ -116,7 +116,7 @@ jobs:
           # Require an enabled Object Lock rule covering the backup object prefix.
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
           test "$status" = "200" || { echo "::error::R2 Object Lock lookup failed; no backup performed."; exit 1; }
-          jq -e '[.result.rules[]? | select(.enabled == true) | select((.prefix // "") as $p | ($p == "" or ($p | startswith("preview-d1/")))) | select(.condition.type == "Age" or .condition.type == "Date" or .condition.type == "Indefinite")] | length > 0' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+          jq -e '[.result.rules[]? | select(.enabled == true) | select((.prefix // "") as $p | ($p == "" or ("preview-d1/" | startswith($p)))) | select(.condition.type == "Age" or .condition.type == "Date" or .condition.type == "Indefinite")] | length > 0' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
             echo "::error::No enabled R2 Object Lock rule covers preview-d1/; no export performed."
             exit 1
           }
