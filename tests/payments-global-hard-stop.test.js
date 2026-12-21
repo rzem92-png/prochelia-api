@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+
+test("all payment endpoints fail closed before global rate limiter and route dispatch", () => {
+  const marker = "handle = async function(request,env){";
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, "outer production safety handler must exist");
+  const wrapper = source.slice(start);
+  const paymentGate = wrapper.indexOf("preflightPath === '/api/payments'");
+  const rateLimit = wrapper.indexOf("const rate=await productionRateLimit(request,env)");
+  const routeDispatch = wrapper.indexOf("__procheliaProductionSafetyHandle(request,env)");
+  assert.ok(paymentGate >= 0, "payment hard-stop must exist");
+  assert.ok(rateLimit > paymentGate, "payment hard-stop must precede rate-limit D1 writes");
+  assert.ok(routeDispatch > paymentGate, "payment hard-stop must precede dormant route dispatch");
+  const gate = wrapper.slice(paymentGate, rateLimit);
+  assert.match(gate, /PAYMENT_PROVIDER_NOT_CONFIGURED/);
+  assert.match(gate, /payments_enabled:false/);
+  assert.match(gate, /write_enabled:false/);
+  assert.match(gate, /\},503\)/);
+});
+
+test("payment hard-stop covers root and nested payment routes", () => {
+  const marker = "preflightPath === '/api/payments'";
+  const index = source.indexOf(marker);
+  assert.ok(index >= 0);
+  const gate = source.slice(index, index + 700);
+  assert.match(gate, /preflightPath\.startsWith\('\/api\/payments\/'\)/);
+});
