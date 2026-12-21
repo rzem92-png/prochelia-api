@@ -947,6 +947,11 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  // Authentication is checked first; then stop before payment schema setup,
+  // payout-account/wallet reads, and every payout reservation or wallet debit.
+  if (!paymentsConfigured(env)) {
+    return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+  }
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -3671,6 +3676,31 @@ handle = async function(request,env){
     if (preflightPath === '/api/missions/validate') {
       if (preflightMethod !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'POST'});
       return json({ok:false,error:'AUTHENTICATED_VALIDATION_REQUIRED',version:VERSION,write_enabled:false},403);
+    }
+    // For payouts, authenticate and enforce the PSP hard-stop before the
+    // global rate limiter can create/update its D1 counters. Authentication
+    // necessarily performs the session lookup; no payout schema or wallet
+    // access and no rate-limit write occurs while the PSP is unavailable.
+    if (preflightPath === '/api/payments/payout' && preflightMethod === 'POST') {
+      const payoutAuth = await getSessionUser(request,env).catch(() => null);
+      if (!requireRole(payoutAuth,['intervenant'])) {
+        return json({ok:false,error:payoutAuth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},payoutAuth?.user?403:401);
+      }
+      if (!paymentsConfigured(env)) {
+        return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+      }
+    }
+    // Payments have no reviewed PSP adapter or complete settlement ledger.
+    // Fail closed for every payment endpoint before the global rate limiter
+    // performs D1 writes; do not expose dormant handlers as live API routes.
+    if (preflightPath === '/api/payments' || preflightPath.startsWith('/api/payments/')) {
+      return json({
+        ok:false,
+        error:'PAYMENT_PROVIDER_NOT_CONFIGURED',
+        version:VERSION,
+        payments_enabled:false,
+        write_enabled:false
+      },503);
     }
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod !== 'GET' && preflightMethod !== 'HEAD') {
       return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET, HEAD'});
