@@ -123,6 +123,12 @@ jobs:
             ' "$RUNNER_TEMP/pages-preview.json"
             exit 1
           fi
+          pages_url="$(jq -r '.result.url // empty' "$RUNNER_TEMP/pages-preview.json")"
+          [[ "$pages_url" =~ ^https://[a-z0-9-]+\.prochelia\.pages\.dev$ ]] || {
+            echo "::error::Cloudflare did not return a valid deployment-specific Pages Preview URL."
+            exit 1
+          }
+          printf 'PAGES_PREVIEW_URL=%s\n' "$pages_url" >> "$GITHUB_ENV"
           [[ "$PREVIEW_DB_ID" != "04f52830-ef5a-4f17-a640-42bbc2381bba" ]]
           cat > "$RUNNER_TEMP/wrangler.preview.json" <<'JSON'
           {
@@ -237,7 +243,10 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const base = 'https://prochelia-api-preview.rzem92.workers.dev';
+          const base = process.env.PAGES_PREVIEW_URL;
+          if (!base || !base.startsWith('https://') || !base.endsWith('.prochelia.pages.dev')) {
+            throw new Error('A verified deployment-specific Pages Preview URL is required');
+          }
           const prefix = process.env.E2E_PREFIX;
           const manager = process.env.E2E_MANAGER_TOKEN;
           const client = process.env.E2E_CLIENT_TOKEN;
