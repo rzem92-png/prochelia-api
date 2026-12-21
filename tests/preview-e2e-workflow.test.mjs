@@ -9,6 +9,7 @@ test("Preview E2E requires an explicit Pages deployment and exact frontend commi
   assert.ok(workflow.includes("RUN_PREVIEW_DIRECTORY_E2E"));
   assert.ok(workflow.includes("pages_deployment_id:"));
   assert.ok(workflow.includes("pages_commit_sha:"));
+  assert.ok(workflow.includes("api_worker_service:"));
   assert.ok(workflow.includes("inputs.pages_deployment_id"));
   assert.ok(workflow.includes("inputs.pages_commit_sha"));
   assert.ok(workflow.includes("github.ref == 'refs/heads/main'"));
@@ -22,6 +23,9 @@ test("Preview E2E pins the isolated D1 and Worker but never a stale Pages deploy
   assert.ok(workflow.includes("const base = process.env.PAGES_PREVIEW_URL"));
   assert.ok(!workflow.includes("const base = 'https://prochelia-api-preview.rzem92.workers.dev'"));
   assert.ok(workflow.includes("PAGES_EXPECTED_COMMIT: ${{ inputs.pages_commit_sha }}"));
+  assert.ok(workflow.includes("PAGES_EXPECTED_API_SERVICE: ${{ inputs.api_worker_service }}"));
+  assert.ok(workflow.includes('--arg worker "$PAGES_EXPECTED_API_SERVICE"'));
+  assert.ok(!workflow.includes('--arg worker "prochelia-api-preview"'));
   assert.ok(workflow.includes("PAGES_DEPLOYMENT_ID: ${{ inputs.pages_deployment_id }}"));
   assert.ok(!workflow.includes("83a36d32-4880-4417-a684-f9247e42debf"));
   assert.ok(!workflow.includes("PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba"));
