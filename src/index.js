@@ -2980,7 +2980,7 @@ async function financeRowsForUser(env, user, tenantContext = null) {
         ORDER BY created_at DESC LIMIT 5000`
     ).bind(...params).all();
     payments = r.results || [];
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
   let ledger = [];
   try {
@@ -2997,7 +2997,7 @@ async function financeRowsForUser(env, user, tenantContext = null) {
       ).bind(uid).all();
       ledger = r.results || [];
     }
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
   let payouts=[];
   try {
@@ -3005,7 +3005,7 @@ async function financeRowsForUser(env, user, tenantContext = null) {
       ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE tenant_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
       : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
     const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
   return {payments,ledger,payouts};
 }
 
