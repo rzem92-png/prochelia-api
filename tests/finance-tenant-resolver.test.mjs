@@ -18,7 +18,11 @@ function fixture(memberships) {
         },
         async all(){
           calls.push({sql,values:this.values,op:"all"});
-          if(sql.includes("FROM organization_memberships")) return {results:memberships};
+          if(sql.includes("FROM organization_memberships")) {
+            let rows=memberships.filter(m=>m.membership_status==="active"&&m.organization_status==="active"&&["OWNER","MANAGER","FINANCE"].includes(m.membership_role));
+            if(this.values.length>1) rows=rows.filter(m=>m.organization_id===this.values[1]);
+            return {results:rows};
+          }
           if(sql.includes("FROM payment_transactions")) return {results:[]};
           if(sql.includes("FROM finance_workspace_entries")) return {results:[]};
           if(sql.includes("FROM payout_requests")) return {results:[]};
@@ -78,4 +82,35 @@ test("missing membership fails closed before finance schema access",async()=>{
   assert.equal(response.status,403);
   assert.equal(body.error,"ACTIVE_ORGANIZATION_REQUIRED");
   assert.equal(fx.calls.some(x=>x.sql.startsWith("CREATE TABLE")),false);
+});
+
+
+test("explicit selection among multiple active organizations scopes every finance read to the selected tenant",async()=>{
+  const fx=fixture([membership("org-a"),membership("org-b")]);
+  const response=await worker.fetch(req({"x-organization-id":"org-b"}),fx.env);
+  assert.equal(response.status,200);
+  for(const table of ["payment_transactions","finance_workspace_entries","payout_requests"]){
+    const read=fx.calls.find(x=>x.sql.includes(`FROM ${table}`));
+    assert.ok(read,`expected ${table} read`);
+    assert.match(read.sql,/WHERE tenant_id=\?/);
+    assert.deepEqual(read.values,["org-b"]);
+  }
+});
+
+test("suspended organizations are excluded even when membership status is active",async()=>{
+  const fx=fixture([{...membership("org-suspended"),organization_status:"suspended"}]);
+  const response=await worker.fetch(req(),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,403);
+  assert.equal(body.error,"ACTIVE_ORGANIZATION_REQUIRED");
+  assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
+});
+
+test("unsupported membership roles cannot obtain finance tenant context",async()=>{
+  const fx=fixture([{...membership("org-client"),membership_role:"CLIENT"}]);
+  const response=await worker.fetch(req(),fx.env);
+  const body=await response.json();
+  assert.equal(response.status,403);
+  assert.equal(body.error,"ACTIVE_ORGANIZATION_REQUIRED");
+  assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
 });
