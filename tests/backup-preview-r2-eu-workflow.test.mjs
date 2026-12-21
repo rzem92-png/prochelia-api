@@ -20,7 +20,7 @@ test("Preview R2 backup is manually gated to main and pinned to the reviewed EU 
 
 test("Cloudflare token normalization strips actual CR and LF characters without deleting token characters", () => {
   const lines = workflow.split("\n").filter(line => line.includes("tr -d"));
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   const expected = "tr -d '" + String.fromCharCode(92) + "r" + String.fromCharCode(92) + "n'";
   for (const line of lines) assert.ok(line.includes(expected), line);
 });
@@ -55,7 +55,7 @@ test("Preview backup is encrypted, round-trip verified and cannot mutate D1 or P
 
 test("Preview backup token assignments close the command substitution and quoted value", () => {
   const lines = workflow.split("\n").filter(line => line.includes("token=" + String.fromCharCode(34) + "$(printf"));
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   for (const line of lines) assert.ok(line.endsWith(")\""), line);
 });
 
