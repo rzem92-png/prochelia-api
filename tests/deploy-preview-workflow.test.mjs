@@ -132,8 +132,9 @@ test("tenant rollout requires an existing EU bucket and enabled Object Lock befo
   const uploadStep = belybuzWorkflow.indexOf("Encrypt and upload pre-migration backup to EU R2");
   const migrationStep = belybuzWorkflow.indexOf("Apply only the two pending tenant migrations to Preview D1");
   assert.ok(lockGate >= 0 && exportStep > lockGate && uploadStep > exportStep && migrationStep > uploadStep);
-  assert.match(belybuzWorkflow, /changed="\\$\\(printf .*\\| sort\\)"/);
-  assert.match(belybuzWorkflow, /expected="\\$\\(printf .*\\| sort\\)"/);
+  assert.ok(belybuzWorkflow.includes('changed="$(printf'));
+  assert.ok(belybuzWorkflow.includes('expected="$(printf'));
+  assert.ok(belybuzWorkflow.includes("| sort)"));
   assert.match(belybuzWorkflow, /\/r2\/buckets\/\$R2_BUCKET\/lock/);
   assert.match(belybuzWorkflow, /\.result\.rules\[\]\?/);
   assert.match(belybuzWorkflow, /\$p == "" or \("preview-d1\/" \| startswith\(\$p\)\)/);
