@@ -103,15 +103,6 @@ function sessionFixture(role) {
   return { env: { DB }, calls };
 }
 
-async function sessionCookie(token) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  const bytes = new Uint8Array(digest);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  const hash = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
-  return { token, hash };
-}
-
 test("anonymous strategic mutation is rejected before any D1 query or rate-limit write", async () => {
   const fx = sessionFixture("client");
   const response = await worker.fetch(new Request("https://api.example.test/api/strategic/promotions/recommend", {
@@ -126,7 +117,7 @@ test("anonymous strategic mutation is rejected before any D1 query or rate-limit
 
 test("authenticated non-manager strategic mutation is rejected before rate-limit D1 writes", async () => {
   const fx = sessionFixture("client");
-  const { token } = await sessionCookie("fixture-session-token");
+  const token = "fixture-session-token";
   const response = await worker.fetch(new Request("https://api.example.test/api/strategic/promotions", {
     method: "POST",
     headers: {
