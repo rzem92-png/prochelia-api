@@ -129,12 +129,13 @@ test("tenant rollout requires an existing EU bucket and enabled Object Lock befo
   const lockGate = belybuzWorkflow.indexOf("Object Lock must cover the complete backup namespace");
   const exportStep = belybuzWorkflow.indexOf("Export Preview D1 and verify local restore");
   const uploadStep = belybuzWorkflow.indexOf("Encrypt and upload pre-migration backup to EU R2");
-  const migrationStep = belybuzWorkflow.indexOf("Run reviewed Preview tenant migrations");
+  const migrationStep = belybuzWorkflow.indexOf("Apply only the two pending tenant migrations to Preview D1");
   assert.ok(lockGate >= 0 && exportStep > lockGate && uploadStep > exportStep && migrationStep > uploadStep);
   assert.match(belybuzWorkflow, /\/r2\/buckets\/\$R2_BUCKET\/lock/);
   assert.match(belybuzWorkflow, /\.result\.rules\[\]\?/);
   assert.match(belybuzWorkflow, /\$p == "" or \("preview-d1\/" \| startswith\(\$p\)\)/);
   assert.match(belybuzWorkflow, /No enabled R2 Object Lock rule covers the complete preview-d1\//);
   assert.match(belybuzWorkflow, /Pre-provisioned EU R2 bucket/);
-  assert.doesNotMatch(belybuzWorkflow, /r2\/buckets" \\s+-H 'cf-r2-jurisdiction: eu' \\s+-H 'Content-Type: application\/json' \\s+--data/);
+  const bucketPreflight = belybuzWorkflow.slice(belybuzWorkflow.indexOf("ensure_eu_bucket()"), lockGate);
+  assert.doesNotMatch(bucketPreflight, /-X POST/);
 });
