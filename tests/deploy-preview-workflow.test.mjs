@@ -8,6 +8,10 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const belybuzWorkflow = await readFile(new URL("../.github/workflows/belybuz-preview-tenant-rollout.yml", import.meta.url), "utf8");
+const bffAccountsWorkflow = await readFile(new URL("../.github/workflows/preview-bff-accounts-e2e.yml", import.meta.url), "utf8");
+const v7SecurityWorkflow = await readFile(new URL("../.github/workflows/v7-security-tests.yml", import.meta.url), "utf8");
+const apiSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -25,7 +29,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
-  assert.match(generator, /bucket_name:\s*"prochelia-preview-backups-eu-v2"/);
+  assert.match(generator, /bucket_name:\s*"belybuz-preview-worker-backups-eu"/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
@@ -69,4 +73,91 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("Worker build validation never bundles against the production D1 configuration", async () => {
+  const validation = await readFile(new URL("../.github/workflows/worker-build-validation.yml", import.meta.url), "utf8");
+  assert.match(validation, /Assert generated config is isolated to Preview/);
+  assert.match(validation, /wrangler\.preview\.generated\.json/);
+  assert.doesNotMatch(validation, /deploy --dry-run --config wrangler\.jsonc/);
+  assert.match(validation, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
+  assert.match(validation, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+});
+
+test("BELYBUZ Preview bootstrap waits for Worker/D1 readiness and retries only secret propagation", () => {
+  assert.ok(belybuzWorkflow.includes("api/health"));
+  assert.ok(belybuzWorkflow.includes("api/auth/status"));
+  assert.ok(belybuzWorkflow.includes("for attempt in {1..10}"));
+  assert.ok(belybuzWorkflow.includes("BOOTSTRAP_NOT_CONFIGURED"));
+  assert.ok(belybuzWorkflow.includes("manager_ready=true"));
+  assert.ok(belybuzWorkflow.includes("secret delete BOOTSTRAP_TOKEN"));
+});
+
+test("demo tenant provisioning passes the global tenant guard only on its authenticated POST routes", () => {
+  assert.match(apiSource, /tenantBusinessExact = new Set\([\s\S]*?'\/api\/demo\/clients',[\s\S]*?'\/api\/demo\/intervenants'/);
+  assert.match(apiSource, /tenantDemoProvisionPath =\s*preflightPath === '\/api\/demo\/clients'[\s\S]*?preflightPath === '\/api\/demo\/intervenants'[\s\S]*?tenantDemoProvisionPath && preflightMethod !== 'POST'[\s\S]*?return json\([\s\S]*?METHOD_NOT_ALLOWED[\s\S]*?\},405,[\s\S]*?const tenantScopedDemoProvision =\s*preflightMethod === 'POST' && tenantDemoProvisionPath[\s\S]*?const requiresTenantContext =/);
+  assert.match(apiSource, /!tenantScopedDemoProvision/);
+  assert.match(apiSource, /requiresTenantContext &&\s*!tenantScopedDemoProvision/);
+  assert.match(belybuzWorkflow, /organization-directory\.json/);
+  assert.match(belybuzWorkflow, /belybuz-demo-org-primary-v1/);
+  assert.match(belybuzWorkflow, /belybuz-demo-org-secondary-v1/);
+  assert.doesNotMatch(belybuzWorkflow, /belybuz-demo-org-\$GITHUB_RUN_ID/);
+});
+
+test("Preview bootstrap can rotate only the reserved fictitious manager and prints safe provider failure reason", () => {
+  assert.ok(apiSource.includes("BOOTSTRAP_DEMO_RESET_NOT_ALLOWED"));
+  assert.ok(apiSource.includes('email === "gerante.belybuz@example.invalid"'));
+  assert.ok(apiSource.includes('env.APP_ENV === "preview"'));
+  assert.ok(apiSource.includes("Number(total?.total || 0) !== 1"));
+  assert.ok(belybuzWorkflow.includes(".created == true or .reset == true"));
+  assert.ok(belybuzWorkflow.includes("Preview intervenant provisioning failed"));
+  assert.ok(belybuzWorkflow.includes("provider_create_status"));
+});
+
+
+test("authenticated Pages BFF E2E selects the newest unexpired credential artifact from the same branch", () => {
+  assert.match(bffAccountsWorkflow, /actions\/artifacts\?name=belybuz-preview-demo-credentials&per_page=100/);
+  assert.match(bffAccountsWorkflow, /workflow_run\.head_branch == \$branch/);
+  assert.match(bffAccountsWorkflow, /\.expired == false/);
+  assert.match(bffAccountsWorkflow, /expires_at/);
+  assert.match(bffAccountsWorkflow, /fromdateiso8601/);
+  assert.doesNotMatch(bffAccountsWorkflow, /API_ARTIFACT_ID:\s*["']\d+/);
+  assert.doesNotMatch(bffAccountsWorkflow, /actions\/artifacts\/16707004275/);
+});
+
+
+test("tenant rollout requires an existing EU bucket and enabled Object Lock before export or migration", () => {
+  const lockGate = belybuzWorkflow.indexOf("Object Lock must cover the complete backup namespace");
+  const exportStep = belybuzWorkflow.indexOf("Export Preview D1 and verify local restore");
+  const uploadStep = belybuzWorkflow.indexOf("Encrypt and upload pre-migration backup to EU R2");
+  const migrationStep = belybuzWorkflow.indexOf("Apply only the two pending tenant migrations to Preview D1");
+  assert.ok(lockGate >= 0 && exportStep > lockGate && uploadStep > exportStep && migrationStep > uploadStep);
+  assert.ok(belybuzWorkflow.includes('changed="$(printf'));
+  assert.ok(belybuzWorkflow.includes('expected="$(printf'));
+  assert.ok(belybuzWorkflow.includes("| sort)"));
+  assert.match(belybuzWorkflow, /\/r2\/buckets\/\$R2_BUCKET\/lock/);
+  assert.match(belybuzWorkflow, /\.result\.rules\[\]\?/);
+  assert.match(belybuzWorkflow, /\$p == "" or \("preview-d1\/" \| startswith\(\$p\)\)/);
+  assert.match(belybuzWorkflow, /No enabled R2 Object Lock rule covers the complete preview-d1\//);
+  assert.match(belybuzWorkflow, /Pre-provisioned EU R2 bucket/);
+  const bucketPreflight = belybuzWorkflow.slice(belybuzWorkflow.indexOf("ensure_eu_bucket()"), lockGate);
+  assert.doesNotMatch(bucketPreflight, /-X POST/);
+});
+
+
+test("V7 Preview E2E resolves only an unexpired credential artifact from the exact PR head branch", () => {
+  assert.match(v7SecurityWorkflow, /PR_HEAD_BRANCH:\s*\$\{\{ github\.event\.pull_request\.head\.ref \}\}/);
+  assert.match(v7SecurityWorkflow, /actions\/artifacts\?name=belybuz-preview-demo-credentials&per_page=100/);
+  assert.match(v7SecurityWorkflow, /workflow_run\.head_branch == \$branch/);
+  assert.match(v7SecurityWorkflow, /\.expired == false/);
+  assert.match(v7SecurityWorkflow, /expires_at/);
+  assert.match(v7SecurityWorkflow, /fromdateiso8601/);
+  assert.doesNotMatch(v7SecurityWorkflow, /API_ARTIFACT_ID/);
+  assert.match(v7SecurityWorkflow, /id: credentials/);
+  assert.match(v7SecurityWorkflow, /available=false/);
+  assert.match(v7SecurityWorkflow, /available=true/);
+  assert.match(v7SecurityWorkflow, /if: steps\.credentials\.outputs\.available == 'true'/);
+  assert.match(v7SecurityWorkflow, /if: steps\.credentials\.outputs\.available != 'true'/);
+  assert.match(v7SecurityWorkflow, /This is a skipped acceptance test, not a passing E2E result/);
+  assert.doesNotMatch(v7SecurityWorkflow, /actions\/artifacts\/16707004275/);
 });

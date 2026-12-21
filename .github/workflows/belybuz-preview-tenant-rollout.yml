@@ -1,0 +1,533 @@
+name: BELYBUZ — guarded Preview tenant rollout
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_operation:
+        description: "Type BELYBUZ_PREVIEW_TENANT_ROLLOUT to back up, migrate and deploy Preview only"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prochelia-preview-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  preview-tenant-rollout:
+    if: ${{ github.ref == 'refs/heads/belybuz/tenant-nullable-schema-20261213' && inputs.confirm_operation == 'BELYBUZ_PREVIEW_TENANT_ROLLOUT' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
+      EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+      R2_BUCKET: belybuz-preview-d1-backups-eu
+      R2_WORKER_BUCKET: belybuz-preview-worker-backups-eu
+      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+      CANDIDATE_PARENT_SHA: 78b500d3889cca01eb8d72986b681e86b013be9b
+
+    steps:
+      - name: Checkout the reviewed candidate plus this workflow only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prove branch, parent commit and immutable Preview target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/belybuz/tenant-nullable-schema-20261213"
+          git merge-base --is-ancestor "$CANDIDATE_PARENT_SHA" HEAD || {
+            echo "::error::The reviewed candidate is not an ancestor of this rollout branch."
+            exit 1
+          }
+          changed="$(git diff --name-only "$CANDIDATE_PARENT_SHA"..HEAD)"
+          expected="$(printf '%s\n' '.github/workflows/belybuz-preview-tenant-rollout.yml' '.github/workflows/preview-bff-accounts-e2e.yml' '.github/workflows/worker-build-validation.yml' '.github/workflows/v7-security-tests.yml' 'scripts/generate-preview-wrangler-config.mjs' 'scripts/tenant-backfill-audit.sql' 'src/index.js' 'src/intervenant-provisioning.js' 'src/request-body.js' 'src/tenant-context.js' 'tests/demo-client-provisioning.test.mjs' 'tests/deploy-preview-workflow.test.mjs' 'tests/request-body-limit.test.mjs' 'tests/tenant-backfill-audit.test.mjs' 'tests/tenant-context.test.mjs' 'tests/test_preview_canonical_migrations.py' 'tests/v7-security.test.js')"
+          changed="$(printf '%s\n' "$changed" | sort)"
+          expected="$(printf '%s\n' "$expected" | sort)"
+          test "$changed" = "$expected" || {
+            echo "::error::The exact reviewed candidate file set must match the pinned candidate parent. Changed paths: $changed"
+            exit 1
+          }
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$BACKUP_ENCRYPTION_KEY"
+          test -n "$AWS_ACCESS_KEY_ID"
+          test -n "$AWS_SECRET_ACCESS_KEY"
+          test "${#AWS_ACCESS_KEY_ID}" -eq 32 || {
+            echo "::error::R2_EU_ACCESS_KEY_ID must be the 32-character S3 Access Key ID."
+            exit 1
+          }
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads("\n".join(
+              line for line in Path("wrangler.preview-migrations.jsonc").read_text().splitlines()
+              if not line.lstrip().startswith("//")
+          ))
+          dbs = config.get("d1_databases", [])
+          assert len(dbs) == 1, "Expected exactly one D1 binding"
+          db = dbs[0]
+          assert db == {
+              "binding": "PREVIEW_DB",
+              "database_name": "prochelia-preview-eu-2026-11-17",
+              "database_id": "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f",
+              "migrations_dir": "migrations-preview-canonical",
+          }, "Preview D1 configuration drift; stopping before any remote operation"
+          files = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
+          expected = [f"{i:04d}_{name}.sql" for i, name in enumerate([
+              "auth_foundation", "core_business_schema", "server_pricing",
+              "route_address_provenance", "atomic_wallet_ledger", "security_rate_limits",
+              "copilot_schema", "trust_passport_schema", "commercial_recruitment_schema",
+              "finance_workspace_schema", "strategic_schema", "final_hardening_schema",
+              "national_continuity_schema", "master_complement_schema", "operational_schema",
+              "production_security_events", "security_identity_schema", "document_security_scans",
+              "consolidated_business_schema", "backup_verifications", "auth_login_rate_limits",
+              "supra_audit_events", "supra_persisted_approvals",
+              "organization_membership_foundation", "nullable_tenant_scope_columns",
+              "payment_tenant_scope"
+          ])]
+          assert files == expected, f"Canonical migration chain mismatch: {files}"
+          print("PASS: reviewed candidate parent, exact Preview D1 and 26 migrations including the immutable Preview 0023 name.")
+          PY
+
+      - name: Verify Cloudflare identity and EU resource jurisdictions
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "CLOUDFLARE_API_TOKEN=$token" >> "$GITHUB_ENV"
+          identity="$(curl --fail --silent --show-error https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $token")"
+          printf '%s' "$identity" | jq -e '.success == true and .result.status == "active"' >/dev/null
+          account="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID" -H "Authorization: Bearer $token")"
+          printf '%s' "$account" | jq -e --arg id "$EXPECTED_ACCOUNT_ID" '.success == true and .result.id == $id' >/dev/null
+          ensure_eu_bucket() {
+            local name="$1" body status
+            body="$(mktemp)"
+            status="$(curl --silent --show-error -o "$body" -w '%{http_code}' \
+              "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$name" \
+              -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+            if [ "$status" != "200" ]; then
+              echo "::error::Pre-provisioned EU R2 bucket $name is required (HTTP $status); this workflow never creates buckets."
+              rm -f "$body"
+              return 1
+            fi
+            jq -e --arg name "$name" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$body" >/dev/null || {
+              echo "::error::R2 bucket $name is not verified in EU jurisdiction; refusing to continue."
+              rm -f "$body"
+              return 1
+            }
+            rm -f "$body"
+            echo "PASS: pre-provisioned R2 bucket $name is verified in EU jurisdiction."
+          }
+          ensure_eu_bucket "$R2_BUCKET"
+          ensure_eu_bucket "$R2_WORKER_BUCKET"
+
+          # Object Lock must cover the complete backup namespace before export or upload.
+          lock_status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" \
+            -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$lock_status" = "200" || {
+            echo "::error::R2 Object Lock lookup failed; no D1 export, migration or upload performed."
+            exit 1
+          }
+          jq -e '[.result.rules[]? | select(.enabled == true) | select((.prefix // "") as $p | ($p == "" or ("preview-d1/" | startswith($p)))) | select(.condition.type == "Age" or .condition.type == "Date" or .condition.type == "Indefinite")] | length > 0' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+            echo "::error::No enabled R2 Object Lock rule covers the complete preview-d1/ namespace; no D1 export, migration or upload performed."
+            exit 1
+          }
+          echo "PASS: enabled EU R2 Object Lock rule covers preview-d1/ before any backup or migration."
+          db="$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
+          printf '%s' "$db" | jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' >/dev/null
+          echo "PASS: active token, expected account, Preview D1 and EU R2 bucket verified."
+
+      - name: Install local backup verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sqlite3 gnupg awscli
+
+      - name: Verify current Preview migration ledger before backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          curl --fail --silent --show-error -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data '{"sql":"SELECT name FROM d1_migrations ORDER BY name"}' \
+            > "$RUNNER_TEMP/preview-migrations-before.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-before.json")))
+          assert body.get("success") is True, "D1 migration ledger query failed"
+          rows=body["result"][0]["results"]
+          actual=[r["name"] for r in rows]
+          local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
+          assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
+          legacy_0023="0023_organization_membership_foundation.sql"
+          expected_legacy=local[:23]+[legacy_0023]
+          expected_complete=local[:23]+[legacy_0023]+local[24:]
+          if actual == expected_legacy:
+              print("PASS: Preview has the exact reviewed pre-tenant migration chain; 0024/0025 remain pending.")
+          elif actual == expected_complete:
+              # A prior controlled operation may already have recorded 0024/0025.
+              # Never trust the ledger alone: independently inspect the live schema.
+              token=os.environ["CLOUDFLARE_API_TOKEN"].strip()
+              if token.lower().startswith("bearer "):
+                  token=token[7:].strip()
+              import subprocess
+              query_url=f"https://api.cloudflare.com/client/v4/accounts/{os.environ['EXPECTED_ACCOUNT_ID']}/d1/database/{os.environ['EXPECTED_DB_ID']}/query"
+              schema=subprocess.run([
+                  "curl","--fail","--silent","--show-error","-X","POST",query_url,
+                  "-H",f"Authorization: Bearer {token}","-H","Content-Type: application/json",
+                  "--data",'{"sql":"SELECT name, sql FROM sqlite_master WHERE type = \'table\'"}'
+              ],check=True,capture_output=True,text=True)
+              schema_body=json.loads(schema.stdout)
+              assert schema_body.get("success") is True, "Preview schema introspection failed"
+              rows_schema=schema_body["result"][0]["results"]
+              definitions={row["name"]: (row.get("sql") or "") for row in rows_schema}
+              expected_tenant_tables=[
+                  "clients","intervenants","missions","paiements","disponibilites","evaluations","documents","conflits","journal","business_profiles","pricing_route_estimates","pricing_quotes","wallets","payment_wallet_ledger","copilot_interactions","copilot_action_plans","commercial_prospects","recruitment_candidates","sales_results","finance_workspace_entries","finance_export_log","finance_resolution_cases","promotions","promotion_recommendations","commercial_events","client_value_scores","strategic_alerts","operational_cases","case_actions","copilot_log","activity_journal","commercial_tasks","recruitment_tasks","complaints","accounting_ledger","business_expenses","notification_outbox","compliance_events","support_cases","support_case_events","action_outbox","copilot_briefings","loyalty_events","loyalty_balances","quality_events","b2b_leads","capacity_snapshots","finance_forecasts","mission_security","mission_security_attempts","security_audit","document_security_scans","supra_audit_events","tarifs","trust_verifications","copilot_growth_actions","identity_verifications","payment_transactions","payout_requests","payment_disputes","payment_reconciliation","payment_audit"
+              ]
+              missing=[name for name in expected_tenant_tables if "tenant_id" not in definitions.get(name,"")]
+              assert not missing, f"Preview ledger says 0024/0025 applied but tenant columns are missing: {missing}"
+              index_query=subprocess.run([
+                  "curl","--fail","--silent","--show-error","-X","POST",query_url,
+                  "-H",f"Authorization: Bearer {token}","-H","Content-Type: application/json",
+                  "--data",'{"sql":"SELECT COUNT(*) AS n FROM sqlite_master WHERE type = \'index\' AND name LIKE \'idx_%_tenant_id\'"}'
+              ],check=True,capture_output=True,text=True)
+              index_body=json.loads(index_query.stdout)
+              assert index_body.get("success") is True, "Preview tenant index verification failed"
+              index_count=index_body["result"][0]["results"][0]["n"]
+              assert index_count == 62, f"Expected 62 tenant indexes after 0024/0025, found {index_count}"
+              print("PASS: Preview already has exact 0024/0025 ledger plus all 62 tenant columns and 62 tenant indexes; Wrangler will skip recorded migrations after backup.")
+          else:
+              raise AssertionError(
+                  "Preview migration history is neither the reviewed pre-tenant nor complete tenant state; refusing all writes. "
+                  f"Preview tail={actual[-5:]}, expected pre-tenant tail={expected_legacy[-3:]}, complete tail={expected_complete[-3:]}"
+              )
+          PY
+
+      - name: Export Preview D1 and verify local restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/belybuz-preview"
+          npx --yes wrangler@4 d1 export "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/belybuz-preview/preview.sql"
+          test -s "$RUNNER_TEMP/belybuz-preview/preview.sql"
+          sha256sum "$RUNNER_TEMP/belybuz-preview/preview.sql" | awk '{print $1}' > "$RUNNER_TEMP/belybuz-preview/plain.sha256"
+          sqlite3 "$RUNNER_TEMP/belybuz-preview/restore.sqlite" < "$RUNNER_TEMP/belybuz-preview/preview.sql"
+          test "$(sqlite3 "$RUNNER_TEMP/belybuz-preview/restore.sqlite" 'PRAGMA integrity_check;')" = "ok"
+          test -z "$(sqlite3 "$RUNNER_TEMP/belybuz-preview/restore.sqlite" 'PRAGMA foreign_key_check;')"
+          echo "PASS: pre-migration Preview export restores locally with clean integrity and foreign keys."
+
+      - name: Encrypt and upload pre-migration backup to EU R2
+        id: backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/belybuz-preview/preview.sql.gpg" "$RUNNER_TEMP/belybuz-preview/preview.sql"
+          cp "$RUNNER_TEMP/belybuz-preview/plain.sha256" "$RUNNER_TEMP/belybuz-preview/manifest.sha256"
+          key="preview-d1/$EXPECTED_DB_NAME/tenant-rollout/$(date -u +%Y%m%dT%H%M%SZ)-$GITHUB_RUN_ID.sql.gpg"
+          echo "R2_OBJECT_KEY=$key" >> "$GITHUB_ENV"
+          aws s3 cp "$RUNNER_TEMP/belybuz-preview/preview.sql.gpg" "s3://$R2_BUCKET/$key" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/belybuz-preview/manifest.sha256" "s3://$R2_BUCKET/$key.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/belybuz-preview/roundtrip.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key.sha256" "$RUNNER_TEMP/belybuz-preview/roundtrip.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          cmp "$RUNNER_TEMP/belybuz-preview/preview.sql.gpg" "$RUNNER_TEMP/belybuz-preview/roundtrip.sql.gpg"
+          cmp "$RUNNER_TEMP/belybuz-preview/manifest.sha256" "$RUNNER_TEMP/belybuz-preview/roundtrip.sha256"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/belybuz-preview/roundtrip.sql.gpg" > "$RUNNER_TEMP/belybuz-preview/roundtrip.sql"
+          test "$(sha256sum "$RUNNER_TEMP/belybuz-preview/roundtrip.sql" | awk '{print $1}')" = "$(cat "$RUNNER_TEMP/belybuz-preview/manifest.sha256")"
+          sqlite3 "$RUNNER_TEMP/belybuz-preview/roundtrip.sqlite" < "$RUNNER_TEMP/belybuz-preview/roundtrip.sql"
+          test "$(sqlite3 "$RUNNER_TEMP/belybuz-preview/roundtrip.sqlite" 'PRAGMA integrity_check;')" = "ok"
+          test -z "$(sqlite3 "$RUNNER_TEMP/belybuz-preview/roundtrip.sqlite" 'PRAGMA foreign_key_check;')"
+          echo "PASS: encrypted backup uploaded, downloaded, decrypted and independently restored from EU R2."
+          echo "Pre-migration backup: s3://$R2_BUCKET/$key" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run candidate security, tenant and payment regression tests
+        run: |
+          set -euo pipefail
+          node --test \
+            tests/v7-security.test.js \
+            tests/tenant-context.test.mjs \
+            tests/organization-directory-fail-closed.test.mjs \
+            tests/payment-webhook-security.test.js \
+            tests/payment-webhook-settlement-gate.test.js \
+            tests/payment-settlement-guard.test.js \
+            tests/payout-atomicity.test.js \
+            tests/bootstrap-atomic.test.js \
+            tests/demo-client-provisioning.test.mjs \
+            tests/preview-e2e-workflow.test.mjs
+          python3 tests/test_preview_canonical_migrations.py
+
+      - name: Validate Preview Worker bundle without deploying
+        run: |
+          set -euo pipefail
+          node scripts/generate-preview-wrangler-config.mjs
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/belybuz-preview/dry-run"
+
+      - name: Build a rollout-only migration directory preserving Preview's immutable legacy 0023
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          source=pathlib.Path("migrations-preview-canonical")
+          target=pathlib.Path("migrations-preview-rollout")
+          if target.exists():
+              shutil.rmtree(target)
+          target.mkdir()
+          for path in sorted(source.glob("*.sql")):
+              if path.name == "0023_organization_tenant_foundation.sql":
+                  continue
+              shutil.copy2(path, target/path.name)
+          # Wrangler keys applied migrations by filename. Preserve the actual
+          # Preview migration identity; this no-op placeholder is skipped only
+          # after the exact remote 0023 name was verified above.
+          (target/"0023_organization_membership_foundation.sql").write_text(
+              "-- Already applied immutable legacy Preview migration 0023; never replayed.\n",
+              encoding="utf-8"
+          )
+          raw=pathlib.Path("wrangler.preview-migrations.jsonc").read_text()
+          config=json.loads("\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("//")))
+          config["d1_databases"][0]["migrations_dir"]="migrations-preview-rollout"
+          pathlib.Path("wrangler.preview.rollout.generated.json").write_text(json.dumps(config,indent=2))
+          print("PASS: rollout migration set preserves legacy 0023 and contains pending 0024/0025 only.")
+          PY
+
+      - name: Apply only the two pending tenant migrations to Preview D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 migrations apply "$EXPECTED_DB_NAME" --remote --config wrangler.preview.rollout.generated.json
+
+      - name: Verify Preview migration ledger and D1 integrity after migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          curl --fail --silent --show-error -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data '{"sql":"SELECT name FROM d1_migrations ORDER BY name"}' \
+            > "$RUNNER_TEMP/preview-migrations-after.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          body=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-migrations-after.json")))
+          assert body.get("success") is True, "D1 migration ledger query failed"
+          actual=[r["name"] for r in body["result"][0]["results"]]
+          local=[p.name for p in sorted(Path("migrations-preview-canonical").glob("*.sql"))]
+          expected=local[:23]+["0023_organization_membership_foundation.sql"]+local[24:]
+          assert len(local) == 26, f"Expected 26 candidate migrations, found {len(local)}"
+          assert actual == expected, f"Unexpected Preview migration ledger after apply: {actual}; expected {expected}"
+          print("PASS: Preview retains legacy 0023 and records candidate 0024/0025 exactly.")
+          PY
+          curl --fail --silent --show-error -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query" \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data '{"sql":"PRAGMA quick_check"}' > "$RUNNER_TEMP/preview-quick-check.json"
+          python3 - <<'PY'
+          import json, os
+          b=json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "preview-quick-check.json")))
+          assert b.get("success") is True
+          values=[v for row in b["result"][0]["results"] for v in row.values()]
+          assert values == ["ok"], f"PRAGMA quick_check failed: {values}"
+          print("PASS: Preview D1 PRAGMA quick_check=ok.")
+          PY
+
+      - name: Deploy only the Preview Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.preview.generated.json
+
+      - name: Create fictitious manager and provider; verify authenticated tenant isolation
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          set +x
+          api="https://prochelia-api-preview.rzem92.workers.dev"
+          bootstrap_token="$(openssl rand -hex 32)"
+          manager_password="$(openssl rand -hex 18)"
+          provider_password="$(openssl rand -hex 18)"
+          client_password="$(openssl rand -hex 18)"
+          echo "::add-mask::$bootstrap_token"
+          echo "::add-mask::$manager_password"
+          echo "::add-mask::$provider_password"
+          echo "::add-mask::$client_password"
+          trap 'npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$bootstrap_token" | npx --yes wrangler@4 secret put BOOTSTRAP_TOKEN --config wrangler.preview.generated.json
+
+          # A secret upload creates a Worker version asynchronously. Confirm the
+          # deployed Preview Worker and D1 binding are serving requests before bootstrap.
+          health_ready=false
+          for attempt in {1..10}; do
+            health_status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-health.json" --write-out '%{http_code}' "$api/api/health" || true)"
+            if [ "$health_status" = "200" ] && jq -e '.ok == true and .database == true' "$RUNNER_TEMP/preview-health.json" >/dev/null 2>&1; then
+              health_ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$health_ready" = true || {
+            echo "::error::Preview Worker/D1 health check did not become ready after the secret upload."
+            exit 1
+          }
+
+          curl --fail --silent --show-error "$api/api/auth/status" > "$RUNNER_TEMP/preview-auth-status.json"
+          jq -e '.ok == true' "$RUNNER_TEMP/preview-auth-status.json" >/dev/null || {
+            echo "::error::Preview auth status is unavailable; refusing bootstrap."
+            exit 1
+          }
+
+          manager_body="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,first_name:"Gérante",last_name:"Démo",password:$password}')"
+          manager_ready=false
+          for attempt in {1..10}; do
+            bootstrap_status="$(curl --silent --show-error --output "$RUNNER_TEMP/manager-bootstrap.json" --write-out '%{http_code}' -X POST "$api/api/auth/bootstrap" -H "Authorization: Bearer $bootstrap_token" -H 'Content-Type: application/json' --data "$manager_body" || true)"
+            if { [ "$bootstrap_status" = "201" ] || [ "$bootstrap_status" = "200" ]; } && jq -e '.ok == true and (.created == true or .reset == true) and .user.role == "gerante" and .user.email == "gerante.belybuz@example.invalid"' "$RUNNER_TEMP/manager-bootstrap.json" >/dev/null 2>&1; then
+              manager_ready=true
+              break
+            fi
+            bootstrap_error="$(jq -r '.error // (if .database == false then "DATABASE_UNAVAILABLE" else "UNKNOWN" end)' "$RUNNER_TEMP/manager-bootstrap.json" 2>/dev/null || echo UNKNOWN)"
+            if [ "$bootstrap_status" = "503" ] && [ "$bootstrap_error" = "BOOTSTRAP_NOT_CONFIGURED" ]; then
+              echo "Preview has not exposed BOOTSTRAP_TOKEN yet; retrying safely (attempt $attempt/10)."
+              sleep 3
+              continue
+            fi
+            echo "::error::Preview demo manager bootstrap failed (HTTP $bootstrap_status; reason $bootstrap_error)."
+            break
+          done
+          test "$manager_ready" = true || {
+            echo "::error::Preview demo manager could not be created or safely rotated."
+            exit 1
+          }
+          npx --yes wrangler@4 secret delete BOOTSTRAP_TOKEN --config wrangler.preview.generated.json >/dev/null
+          manager_login="$(jq -n --arg email 'gerante.belybuz@example.invalid' --arg password "$manager_password" '{email:$email,password:$password}')"
+          curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$manager_login" -c "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/manager-login.json"
+          jq -e '.ok == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-login.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/manager-me.json"
+          jq -e '.authenticated == true and .user.role == "gerante"' "$RUNNER_TEMP/manager-me.json" >/dev/null
+          # Reuse an existing demo organization on retries; do not create a new tenant per workflow run.
+          curl --fail --silent --show-error "$api/api/organizations" -b "$RUNNER_TEMP/manager.cookies" > "$RUNNER_TEMP/organization-directory.json"
+          jq -e '.ok == true and (.organizations | type == "array")' "$RUNNER_TEMP/organization-directory.json" >/dev/null
+          org_id="$(jq -r '[.organizations[] | select(.display_name == "BELYBUZ Organisation Démo" and .role == "OWNER")][0].id // empty' "$RUNNER_TEMP/organization-directory.json")"
+          if [ -z "$org_id" ]; then
+            org_body="$(jq -n '{display_name:"BELYBUZ Organisation Démo",country_code:"FR",idempotency_key:"belybuz-demo-org-primary-v1"}')"
+            curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$org_body" > "$RUNNER_TEMP/organization.json"
+            org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization.json")"
+          fi
+          test -n "$org_id" && test "$org_id" != "null"
+          second_org_id="$(jq -r '[.organizations[] | select(.display_name == "BELYBUZ Organisation Démo Secondaire" and .role == "OWNER")][0].id // empty' "$RUNNER_TEMP/organization-directory.json")"
+          if [ -z "$second_org_id" ]; then
+            second_org_body="$(jq -n '{display_name:"BELYBUZ Organisation Démo Secondaire",country_code:"FR",idempotency_key:"belybuz-demo-org-secondary-v1"}')"
+            curl --fail --silent --show-error -X POST "$api/api/organizations" -H 'Content-Type: application/json' -b "$RUNNER_TEMP/manager.cookies" --data "$second_org_body" > "$RUNNER_TEMP/organization-secondary.json"
+            second_org_id="$(jq -r '.organization.id' "$RUNNER_TEMP/organization-secondary.json")"
+          fi
+          test -n "$second_org_id" && test "$second_org_id" != "null"
+          provider_body="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,first_name:"Intervenant",last_name:"Démo",password:$password,professional_status:"Intervenant de démonstration",service_area:"Yvelines",hourly_rate:25}')"
+          provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-provider-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$provider_body" || true)"
+          if [ "$provider_create_status" != "201" ] && [ "$provider_create_status" != "200" ]; then
+            provider_error="$(jq -r '.error // "UNKNOWN"' "$RUNNER_TEMP/provider-create.json" 2>/dev/null || echo UNKNOWN)"
+            echo "::error::Preview intervenant provisioning failed (HTTP $provider_create_status; reason $provider_error)."
+            exit 1
+          fi
+          jq -e --arg org "$org_id" '.ok == true and .user.role == "intervenant" and .intervenant.tenant_id == $org and .membership.role == "PROVIDER"' "$RUNNER_TEMP/provider-create.json" >/dev/null
+          provider_login="$(jq -n --arg email 'intervenant.belybuz@example.invalid' --arg password "$provider_password" '{email:$email,password:$password}')"
+          curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$provider_login" -c "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-login.json"
+          jq -e '.ok == true and .user.role == "intervenant"' "$RUNNER_TEMP/provider-login.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-me.json"
+          jq -e '.authenticated == true and .user.role == "intervenant"' "$RUNNER_TEMP/provider-me.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/tenant/context" -b "$RUNNER_TEMP/provider.cookies" > "$RUNNER_TEMP/provider-tenant.json"
+          jq -e --arg org "$org_id" '.ok == true and .tenant.id == $org and .tenant.role == "PROVIDER"' "$RUNNER_TEMP/provider-tenant.json" >/dev/null
+
+          client_body="$(jq -n --arg email 'client.belybuz@example.invalid' --arg password "$client_password" '{email:$email,first_name:"Client",last_name:"Démo",password:$password,city:"Aubergenville",postal_code:"78410"}')"
+          curl --fail --silent --show-error -X POST "$api/api/demo/clients" -H 'Content-Type: application/json' -H 'Idempotency-Key: belybuz-demo-client-001' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/manager.cookies" --data "$client_body" > "$RUNNER_TEMP/client-create.json"
+          jq -e --arg org "$org_id" '.ok == true and .user.role == "client" and .client.tenant_id == $org and .membership.role == "CLIENT"' "$RUNNER_TEMP/client-create.json" >/dev/null
+          client_login="$(jq -n --arg email 'client.belybuz@example.invalid' --arg password "$client_password" '{email:$email,password:$password}')"
+          curl --fail --silent --show-error -X POST "$api/api/auth/login" -H 'Content-Type: application/json' --data "$client_login" -c "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-login.json"
+          jq -e '.ok == true and .user.role == "client"' "$RUNNER_TEMP/client-login.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/auth/me" -b "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-me.json"
+          jq -e '.authenticated == true and .user.role == "client"' "$RUNNER_TEMP/client-me.json" >/dev/null
+          curl --fail --silent --show-error "$api/api/tenant/context" -b "$RUNNER_TEMP/client.cookies" > "$RUNNER_TEMP/client-tenant.json"
+          jq -e --arg org "$org_id" '.ok == true and .tenant.id == $org and .tenant.role == "CLIENT"' "$RUNNER_TEMP/client-tenant.json" >/dev/null
+          client_cross_status="$(curl --silent --show-error --output "$RUNNER_TEMP/client-cross-tenant.json" --write-out '%{http_code}' "$api/api/tenant/context" -b "$RUNNER_TEMP/client.cookies" -H "x-belybuz-organization-id: $second_org_id")"
+          test "$client_cross_status" = "403"
+          curl --fail --silent --show-error -X POST "$api/api/auth/logout" -b "$RUNNER_TEMP/client.cookies" -c "$RUNNER_TEMP/client.cookies" > /dev/null
+          client_me_status="$(curl --silent --show-error --output "$RUNNER_TEMP/client-after-logout.json" --write-out '%{http_code}' "$api/api/auth/me" -b "$RUNNER_TEMP/client.cookies")"
+          test "$client_me_status" = "401"
+          cross_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-cross-tenant.json" --write-out '%{http_code}' "$api/api/tenant/context" -b "$RUNNER_TEMP/provider.cookies" -H "x-belybuz-organization-id: $second_org_id")"
+          test "$cross_status" = "403"
+          provider_create_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-forbidden-create.json" --write-out '%{http_code}' -X POST "$api/api/demo/intervenants" -H 'Content-Type: application/json' -H 'Idempotency-Key: provider-must-not-provision' -H "x-belybuz-organization-id: $org_id" -b "$RUNNER_TEMP/provider.cookies" --data "$provider_body")"
+          test "$provider_create_status" = "403"
+          curl --fail --silent --show-error -X POST "$api/api/auth/logout" -b "$RUNNER_TEMP/provider.cookies" -c "$RUNNER_TEMP/provider.cookies" > /dev/null
+          provider_me_status="$(curl --silent --show-error --output "$RUNNER_TEMP/provider-after-logout.json" --write-out '%{http_code}' "$api/api/auth/me" -b "$RUNNER_TEMP/provider.cookies")"
+          test "$provider_me_status" = "401"
+          curl --fail --silent --show-error -X POST "$api/api/auth/logout" -b "$RUNNER_TEMP/manager.cookies" -c "$RUNNER_TEMP/manager.cookies" > /dev/null
+          manager_me_status="$(curl --silent --show-error --output "$RUNNER_TEMP/manager-after-logout.json" --write-out '%{http_code}' "$api/api/auth/me" -b "$RUNNER_TEMP/manager.cookies")"
+          test "$manager_me_status" = "401"
+          {
+            echo "## BELYBUZ fictitious Preview accounts"
+            echo "- Manager: gerante.belybuz@example.invalid"
+            echo "- Provider: intervenant.belybuz@example.invalid"
+          echo "- Client: client.belybuz@example.invalid"
+            echo "- Organization isolation: PASS (provider denied access to second organization)"
+            echo "- Role boundary: PASS (provider cannot provision another provider)"
+            echo "- Client and provider login, session, /me and logout: PASS"
+          echo "- Client and provider cross-tenant access denied: PASS"
+            echo "- Passwords are in the short-retention, access-controlled artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            printf 'GERANTE_EMAIL=gerante.belybuz@example.invalid\n'
+            printf 'GERANTE_PASSWORD=%s\n' "$manager_password"
+            printf 'INTERVENANT_EMAIL=intervenant.belybuz@example.invalid\n'
+            printf 'INTERVENANT_PASSWORD=%s\n' "$provider_password"
+            printf 'CLIENT_EMAIL=client.belybuz@example.invalid\n'
+            printf 'CLIENT_PASSWORD=%s\n' "$client_password"
+            printf 'ORGANIZATION_ID=%s\n' "$org_id"
+            printf 'SECOND_ORGANIZATION_ID=%s\n' "$second_org_id"
+          } > "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
+          chmod 600 "$RUNNER_TEMP/belybuz-preview-demo-credentials.txt"
+
+      - name: Publish short-retention fictitious account credentials
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: belybuz-preview-demo-credentials
+          path: ${{ runner.temp }}/belybuz-preview-demo-credentials.txt
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Record exact scope and remaining acceptance gates
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "BELYBUZ Preview tenant rollout workflow."
+            echo "Candidate source parent: $CANDIDATE_PARENT_SHA"
+            echo "Target D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID), account $EXPECTED_ACCOUNT_ID."
+            echo "Target Worker: prochelia-api-preview only."
+            echo "R2 backup bucket: $R2_BUCKET (EU); Worker binding bucket: $R2_WORKER_BUCKET (EU)."; echo "R2 backup key: ${R2_OBJECT_KEY:-not-created}."
+            echo "No Production D1, Worker, secrets, Stripe Live, payments or transfers are in scope."
+            echo "Authenticated multi-account HTTP E2E, full business journeys and independent security/legal acceptance remain separate gates."
+          } >> "$GITHUB_STEP_SUMMARY"

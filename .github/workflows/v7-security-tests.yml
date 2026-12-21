@@ -6,6 +6,8 @@ on:
       - "src/v7.js"
       - "src/v7-routes.js"
       - "src/index.js"
+      - "src/intervenant-provisioning.js"
+      - "src/request-body.js"
       - "src/tenant-context.js"
       - "migrations-preview-canonical/**"
       - "tests/**"
@@ -16,6 +18,7 @@ on:
       - ".github/workflows/provision-preview-r2-eu.yml"
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
       - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
+      - ".github/workflows/belybuz-preview-tenant-rollout.yml"
   push:
     branches: [main]
     paths:
@@ -33,6 +36,7 @@ on:
       - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -47,8 +51,164 @@ jobs:
       - name: Lint guarded Preview deployment workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/apply-preview-d1-migrations.yml .github/workflows/preview-directory-e2e-acceptance.yml .github/workflows/provision-preview-r2-eu.yml .github/workflows/backup-preview-d1-to-r2-eu.yml .github/workflows/restore-preview-r2-backup-isolated-test.yml
+          "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml .github/workflows/apply-preview-d1-migrations.yml .github/workflows/preview-directory-e2e-acceptance.yml .github/workflows/provision-preview-r2-eu.yml .github/workflows/backup-preview-d1-to-r2-eu.yml .github/workflows/restore-preview-r2-backup-isolated-test.yml .github/workflows/belybuz-preview-tenant-rollout.yml .github/workflows/preview-bff-accounts-e2e.yml
       - name: Validate canonical Preview migration chain (local SQLite only)
         run: python3 tests/test_preview_canonical_migrations.py
       - name: Run V7 authorization regression tests
-        run: node --experimental-default-type=module --test tests/v7-security.test.js tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/production-subject-hash.test.mjs tests/organization-directory-fail-closed.test.mjs tests/tenant-context.test.mjs tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs
+        run: node --experimental-default-type=module --test tests/v7-security.test.js tests/deploy-preview-workflow.test.mjs tests/preview-e2e-workflow.test.mjs tests/payment-webhook-security.test.js tests/mission-security-atomic.test.js tests/payout-atomicity.test.js tests/payment-settlement-guard.test.js tests/payment-webhook-settlement-gate.test.js tests/payments-configured-guard.test.js tests/production-subject-hash.test.mjs tests/organization-directory-fail-closed.test.mjs tests/tenant-context.test.mjs tests/tenant-backfill-audit.test.mjs tests/demo-client-provisioning.test.mjs tests/request-body-limit.test.mjs tests/bootstrap-atomic.test.js tests/preview-migration-workflow.test.mjs tests/provision-preview-r2-eu-workflow.test.mjs tests/backup-preview-r2-eu-workflow.test.mjs tests/restore-preview-r2-backup-workflow.test.mjs
+
+  preview-bff-accounts-e2e:
+    needs: v7-security
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'belybuz/tenant-nullable-schema-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      PAGES_PREVIEW_URL: https://belybuz-auth-bff-body-limit.prochelia.pages.dev
+      PR_HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - name: Download one-day Preview demo credentials without printing them
+        id: credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          set +x
+          artifacts_json="$(curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts?name=belybuz-preview-demo-credentials&per_page=100")"
+          if ! artifact_id="$(jq -er --arg branch "$PR_HEAD_BRANCH" '
+            [.artifacts[]?
+              | select(.name == "belybuz-preview-demo-credentials"
+                and .expired == false
+                and .workflow_run.head_branch == $branch
+                and (.expires_at | fromdateiso8601) > now)]
+            | sort_by(.created_at)
+            | last
+            | .id
+          ' <<< "$artifacts_json")"; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Authenticated Preview E2E skipped: no unexpired same-branch demo-credentials artifact exists. The guarded tenant rollout and immutable backup prerequisites must run first."
+            exit 0
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          echo "Using the newest unexpired same-branch Preview credential artifact (ID masked from logs)."
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" \
+            --output "$RUNNER_TEMP/demo-credentials.zip"
+          unzip -p "$RUNNER_TEMP/demo-credentials.zip" '*.txt' > "$RUNNER_TEMP/demo-credentials.txt"
+          test -s "$RUNNER_TEMP/demo-credentials.txt"
+          chmod 600 "$RUNNER_TEMP/demo-credentials.txt"
+
+      - name: Authenticate manager, provider and client through Pages BFF
+        if: steps.credentials.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          credentials="$RUNNER_TEMP/demo-credentials.txt"
+          value() { awk -F= -v key="$1" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$credentials"; }
+          manager_email="$(value GERANTE_EMAIL)"
+          manager_password="$(value GERANTE_PASSWORD)"
+          provider_email="$(value INTERVENANT_EMAIL)"
+          provider_password="$(value INTERVENANT_PASSWORD)"
+          client_email="$(value CLIENT_EMAIL)"
+          client_password="$(value CLIENT_PASSWORD)"
+          organization_id="$(value ORGANIZATION_ID)"
+          second_organization_id="$(value SECOND_ORGANIZATION_ID)"
+          test -n "$manager_email" && test -n "$manager_password"
+          test -n "$provider_email" && test -n "$provider_password"
+          test -n "$client_email" && test -n "$client_password"
+          test -n "$organization_id" && test -n "$second_organization_id"
+          for password in "$manager_password" "$provider_password" "$client_password"; do
+            echo "::add-mask::$password"
+          done
+
+          tenant_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+            --output "$RUNNER_TEMP/unauth-tenant.json" --write-out '%{http_code}' \
+            "$PAGES_PREVIEW_URL/api/tenant/context" -H "x-belybuz-organization-id: $organization_id")"
+          echo "SAFE unauthenticated tenant context HTTP=$tenant_status"
+          jq -c '{ok,error}' "$RUNNER_TEMP/unauth-tenant.json" 2>/dev/null || true
+          test "$tenant_status" = "401"
+
+          login_and_verify() {
+            local label="$1" email="$2" password="$3" role="$4" tenant_role="$5"
+            local cookie="$RUNNER_TEMP/$label.cookies"
+            local login_json status
+            login_json="$(jq -cn --arg email "$email" --arg password "$password" '{email:$email,password:$password}')"
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-login.json" --write-out '%{http_code}' \
+              -X POST "$PAGES_PREVIEW_URL/api/auth/login" \
+              -H 'Content-Type: application/json' -H "Origin: $PAGES_PREVIEW_URL" --data "$login_json" -c "$cookie")"
+            echo "SAFE $label login HTTP=$status"
+            jq -c '{ok,error,authenticated,user_role:(.user.role // null)}' "$RUNNER_TEMP/$label-login.json" 2>/dev/null || true
+            test "$status" = "200"
+            jq -e --arg role "$role" '.ok == true and .user.role == $role' "$RUNNER_TEMP/$label-login.json" >/dev/null
+
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-me.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/auth/me" -b "$cookie")"
+            echo "SAFE $label me HTTP=$status"
+            jq -c '{ok,error,authenticated,user_role:(.user.role // null)}' "$RUNNER_TEMP/$label-me.json" 2>/dev/null || true
+            test "$status" = "200"
+            jq -e --arg role "$role" '.ok == true and .authenticated == true and .user.role == $role' "$RUNNER_TEMP/$label-me.json" >/dev/null
+
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-tenant.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/tenant/context" -b "$cookie" \
+              -H "x-belybuz-organization-id: $organization_id")"
+            echo "SAFE $label tenant HTTP=$status"
+            jq -c '{ok,error,tenant_role:(.tenant.role // null),has_tenant:(.tenant.id != null)}' "$RUNNER_TEMP/$label-tenant.json" 2>/dev/null || true
+            test "$status" = "200"
+            jq -e --arg org "$organization_id" --arg role "$tenant_role" \
+              '.ok == true and .tenant.id == $org and .tenant.role == $role' \
+              "$RUNNER_TEMP/$label-tenant.json" >/dev/null
+
+            if [[ "$label" != "manager" ]]; then
+              status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+                --output "$RUNNER_TEMP/$label-cross-tenant.json" --write-out '%{http_code}' \
+                "$PAGES_PREVIEW_URL/api/tenant/context" -b "$cookie" \
+                -H "x-belybuz-organization-id: $second_organization_id")"
+              echo "SAFE $label cross-tenant HTTP=$status"
+              test "$status" = "403"
+            fi
+
+            curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+              -X POST "$PAGES_PREVIEW_URL/api/auth/logout" -H "Origin: $PAGES_PREVIEW_URL" -b "$cookie" -c "$cookie" >/dev/null
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/$label-after-logout.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/auth/me" -b "$cookie")"
+            test "$status" = "401"
+            echo "PASS: $label login, /me, tenant membership, logout and session invalidation."
+          }
+
+          login_and_verify manager "$manager_email" "$manager_password" gerante OWNER
+          login_and_verify provider "$provider_email" "$provider_password" intervenant PROVIDER
+          login_and_verify client "$client_email" "$client_password" client CLIENT
+
+          manager_cookie="$RUNNER_TEMP/manager-directory.cookies"
+          manager_login="$(jq -cn --arg email "$manager_email" --arg password "$manager_password" '{email:$email,password:$password}')"
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+            -X POST "$PAGES_PREVIEW_URL/api/auth/login" -H 'Content-Type: application/json' \
+            -H "Origin: $PAGES_PREVIEW_URL" --data "$manager_login" -c "$manager_cookie" >/dev/null
+          for directory in clients intervenants; do
+            status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --output "$RUNNER_TEMP/manager-$directory.json" --write-out '%{http_code}' \
+              "$PAGES_PREVIEW_URL/api/$directory?offset=0" -b "$manager_cookie" \
+              -H "x-belybuz-organization-id: $organization_id")"
+            echo "SAFE manager $directory HTTP=$status"
+            jq -c '{ok,error,item_count:(.items | length? // null)}' "$RUNNER_TEMP/manager-$directory.json" 2>/dev/null || true
+            test "$status" = "200"
+            jq -e '.ok == true and (.items | type == "array")' \
+              "$RUNNER_TEMP/manager-$directory.json" >/dev/null
+            echo "PASS: manager can read tenant-scoped $directory directory."
+          done
+          curl --fail --silent --show-error -X POST "$PAGES_PREVIEW_URL/api/auth/logout" -H "Origin: $PAGES_PREVIEW_URL" \
+            -b "$manager_cookie" -c "$manager_cookie" >/dev/null
+      - name: Report authenticated E2E precondition
+        if: steps.credentials.outputs.available != 'true'
+        run: |
+          echo "Authenticated Pages-to-Worker tenant E2E was NOT run: no unexpired same-branch demo credential artifact is available." >> "$GITHUB_STEP_SUMMARY"
+          echo "This is a skipped acceptance test, not a passing E2E result. Provision isolated Preview demo accounts only after the Object Lock backup gate is satisfied." >> "$GITHUB_STEP_SUMMARY"
