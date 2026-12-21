@@ -3120,7 +3120,7 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const role=String(auth.financeRole||'').toUpperCase(), manager=Boolean(auth.tenantContext?.organization_id);
+  const manager=Boolean(auth.tenantContext?.organization_id);
   const row=manager
     ? await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND tenant_id=? LIMIT 1').bind(id,auth.tenantContext.organization_id).first()
     : await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
