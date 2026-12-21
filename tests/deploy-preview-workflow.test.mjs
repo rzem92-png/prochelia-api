@@ -7,7 +7,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
+const nexusWorkflow = await readFile(new URL("../.github/workflows/deploy-nexus-supra-preview.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const nexusConfig = await readFile(new URL("../wrangler.nexus-preview.jsonc", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -69,4 +71,42 @@ test("Preview deployment config generator emits only isolated EU Preview binding
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+
+test("NEXUS Preview deploy requires manual confirmation on main and a dedicated deploy token", () => {
+  assert.match(nexusWorkflow, /workflow_dispatch:/);
+  assert.match(nexusWorkflow, /DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY/);
+  assert.match(nexusWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(nexusWorkflow, /environment: nexus-supra-preview/);
+  assert.match(nexusWorkflow, /secrets\.NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN/);
+  assert.match(nexusWorkflow, /CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb/);
+  assert.match(nexusWorkflow, /secrets\.NEXUS_CLOUDFLARE_READ_TOKEN/);
+  assert.doesNotMatch(nexusWorkflow, /secrets\.CLOUDFLARE_API_TOKEN/);
+  assert.doesNotMatch(nexusWorkflow, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
+});
+
+test("NEXUS deployment refuses missing scoped credentials and never runs D1 SQL migrations", () => {
+  const deploy = nexusWorkflow.indexOf("Deploy ONLY the isolated NEXUS Preview Worker");
+  assert.ok(deploy >= 0);
+  assert.match(nexusWorkflow, /Missing NEXUS_CLOUDFLARE_PREVIEW_DEPLOY_TOKEN; refusing deployment/);
+  assert.match(nexusWorkflow, /wrangler@4 deploy --config wrangler\.nexus-preview\.jsonc/);
+  assert.doesNotMatch(nexusWorkflow, /d1 migrations apply/);
+  assert.match(nexusWorkflow, /APP_ENV.*preview/);
+  assert.match(nexusWorkflow, /prochelia-preview-backups-eu-locked/);
+});
+
+
+test("NEXUS Preview deployment requires active Object Lock on the exact EU backup prefix", () => {
+  assert.ok(nexusWorkflow.includes("/r2/buckets/prochelia-preview-backups-eu-locked/lock"));
+  assert.ok(nexusWorkflow.includes("any(.result.rules[]?"));
+  assert.ok(nexusWorkflow.includes(".enabled == true"));
+  assert.ok(nexusWorkflow.includes('("preview-d1/" | startswith($p))'));
+  assert.ok(nexusWorkflow.includes("No enabled Object Lock rule covers preview-d1/"));
+});
+
+test("NEXUS Preview origin allowlist pins the reviewed Pages Preview deployment", () => {
+  assert.ok(nexusConfig.includes("https://belybuz-commercial-copilot-b.prochelia.pages.dev"));
+  assert.ok(nexusConfig.includes("https://073643de.prochelia.pages.dev"));
+  assert.ok(!nexusConfig.includes("*.prochelia.pages.dev"));
 });
