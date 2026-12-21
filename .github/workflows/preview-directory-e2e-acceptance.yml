@@ -51,6 +51,19 @@ jobs:
       - name: Validate E2E workflow and synthetic fixture contract
         run: node --experimental-default-type=module --test tests/preview-e2e-workflow.test.mjs
 
+      - name: Validate explicit Pages deployment selectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PAGES_DEPLOYMENT_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+            echo "::error::pages_deployment_id must be a UUID."
+            exit 1
+          }
+          [[ "$PAGES_EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::pages_commit_sha must be a 40-character lowercase Git SHA."
+            exit 1
+          }
+
       - name: Verify Preview D1 identity and generate pinned Wrangler config
         shell: bash
         env:
