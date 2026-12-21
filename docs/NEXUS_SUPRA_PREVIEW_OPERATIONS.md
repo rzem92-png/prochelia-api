@@ -32,7 +32,7 @@ The bootstrap token is separate from the NEXUS read-only connector tokens. If it
 
 The frontend Pages BFF exposes the browser path `/api/nexus-supra/*` and forwards it only through the dedicated `NEXUS_SUPRA` Service Binding, rewriting it to the Worker route `/agents/nexus-supra/*`. The BFF preserves the session cookie, organization selector, and browser Origin for the NEXUS Worker to revalidate. Missing or malformed binding returns 503; redirects are blocked; there is no global-fetch fallback.
 
-Pages Preview must have two distinct Service Bindings:
+The NEXUS Preview CORS allowlist is pinned to the current Pages Preview deployment URLs: `https://belybuz-commercial-copilot-b.prochelia.pages.dev` and `https://073643de.prochelia.pages.dev`. Refresh this allowlist whenever the reviewed Pages Preview alias changes; do not broaden it to arbitrary `*.pages.dev` origins.\n\nPages Preview must have two distinct Service Bindings:
 - `PROCHELIA_API` → `prochelia-api-preview` (existing API Preview binding, fail_open=false).
 - `NEXUS_SUPRA` → `belybuz-nexus-supra-preview` (dedicated NEXUS Preview Worker, fail_open=false).
 
@@ -57,7 +57,7 @@ If any connector secret is absent or rejected, its status remains `NOT_CONNECTED
 1. Review and integrate the clean dependency chain in order: #870 → #871 → #872 → #873 → #874 → #875 → #876 → #877 → #879 → #880 → #884 → #885 → #886 → #887. Do not merge a dependent branch independently. #878 is closed as a duplicate; its Origin guard is included in #876.
 2. Confirm exact-head V7, Worker build, NEXUS Agent unit tests, two-tenant Workers runtime acceptance, and the NEXUS Worker dry-run.
 3. Verify that the Preview backup/restore evidence is current and the D1 Preview still matches the expected ID and EU jurisdiction.
-4. Before deployment, the workflow requires `NEXUS_CLOUDFLARE_READ_TOKEN` and performs a read-only GET of the exact bucket `prochelia-preview-backups-eu-locked` with `cf-r2-jurisdiction: eu`; it refuses deployment unless Cloudflare returns that exact bucket with `jurisdiction=eu`. This check does not itself prove a backup/restore test. Record and review the separate encrypted Preview backup-and-restore evidence before authorizing deployment.
+4. Before deployment, the workflow requires `NEXUS_CLOUDFLARE_READ_TOKEN`, verifies the exact bucket `prochelia-preview-backups-eu-locked` with `cf-r2-jurisdiction: eu`, and requires an enabled Object Lock rule covering `preview-d1/`. With no active lock rule, deployment is refused. This check does not itself prove a backup/restore test. Record and review the separate encrypted Preview backup-and-restore evidence before authorizing deployment.
 5. Deploy only through `.github/workflows/deploy-nexus-supra-preview.yml`, from `main`, with the exact confirmation `DEPLOY_NEXUS_SUPRA_PREVIEW_ONLY`. This workflow deploys only the dedicated Preview Worker and does not apply D1 SQL migrations.
 6. Run authenticated Preview smoke tests for OWNER, non-OWNER, missing membership, cross-tenant selector, revoked membership, status, evidence, and reasoning.
 7. Only after the deployed runtime acceptance is recorded may the tenant-isolation release gate be reconsidered. Do not declare the Agent healthy from CI alone.
