@@ -239,3 +239,19 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
     assert.ok(workflow.includes(previewId), "restore/verification target guard must forbid EU Preview D1");
   }
 });
+
+test("Preview post-migration registry expects each tenant migration exactly once", () => {
+  const match = workflow.match(/expected_migrations=sorted\\(\\[([\\s\\S]*?)\\]\\)/);
+  assert.ok(match, "expected exact remote migration inventory block");
+  const names = [...match[1].matchAll(/"(\\d{4}_[^"]+\\.sql)"/g)].map(item => item[1]);
+  assert.deepEqual(names, [
+    "0016_security_identity_schema.sql",
+    "0020_auth_login_rate_limits.sql",
+    "0021_supra_audit_events.sql",
+    "0022_supra_persisted_approvals.sql",
+    "0023_organization_membership_foundation.sql",
+    "0024_nullable_tenant_scope_columns.sql",
+    "0025_payment_tenant_scope.sql"
+  ]);
+  assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
+});
