@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import worker from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
@@ -45,4 +46,20 @@ test("payout authentication preflight is reachable before the global payment har
   assert.ok(role > auth, "payout role must be checked before global rejection");
   assert.ok(paymentGate > role, "payout preflight must be reachable before the general payment gate");
   assert.ok(rateLimit > paymentGate, "all payment paths must still stop before rate-limit D1 writes");
+});
+
+test("runtime: payment root and nested GET routes fail closed without D1", async () => {
+  for (const path of [
+    "/api/payments",
+    "/api/payments/status",
+    "/api/payments/refunds/example"
+  ]) {
+    const response = await worker.fetch(new Request("https://worker.test" + path), {});
+    assert.equal(response.status, 503, path + " must remain unavailable");
+    assert.equal(response.headers.get("cache-control"), null);
+    const body = await response.json();
+    assert.equal(body.error, "PAYMENT_PROVIDER_NOT_CONFIGURED");
+    assert.equal(body.payments_enabled, false);
+    assert.equal(body.write_enabled, false);
+  }
 });
