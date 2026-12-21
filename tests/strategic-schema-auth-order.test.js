@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import worker from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
@@ -64,4 +65,78 @@ test("strategic read-only routes are not added to the mutation preflight map", (
   const routeMap = wrapper.slice(mapStart, mapEnd);
   assert.doesNotMatch(routeMap, /strategic\/dashboard/);
   assert.doesNotMatch(routeMap, /method:\s*'GET'/);
+});
+
+
+function sessionFixture(role) {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const statement = {
+        bind(...values) { calls.push({ sql, values, operation: "bind" }); return statement; },
+        async first() {
+          calls.push({ sql, operation: "first" });
+          if (sql.includes("FROM sessions s")) {
+            return {
+              id: "fixture-user",
+              role,
+              email: "fixture@example.test",
+              first_name: "Fixture",
+              last_name: "User",
+              phone: null,
+              status: "active",
+              created_at: "2026-01-01 00:00:00",
+              updated_at: "2026-01-01 00:00:00",
+              session_id: "fixture-session"
+            };
+          }
+          return null;
+        },
+        async run() {
+          calls.push({ sql, operation: "run" });
+          return { success: true, meta: { changes: 1 } };
+        }
+      };
+      return statement;
+    }
+  };
+  return { env: { DB }, calls };
+}
+
+async function sessionCookie(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const bytes = new Uint8Array(digest);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const hash = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return { token, hash };
+}
+
+test("anonymous strategic mutation is rejected before any D1 query or rate-limit write", async () => {
+  const fx = sessionFixture("client");
+  const response = await worker.fetch(new Request("https://api.example.test/api/strategic/promotions/recommend", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ phase: "TEST" })
+  }), fx.env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  assert.equal(fx.calls.length, 0, "anonymous caller must not reach D1 or rate limiter");
+});
+
+test("authenticated non-manager strategic mutation is rejected before rate-limit D1 writes", async () => {
+  const fx = sessionFixture("client");
+  const { token } = await sessionCookie("fixture-session-token");
+  const response = await worker.fetch(new Request("https://api.example.test/api/strategic/promotions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      cookie: "prochelia_session=" + token
+    },
+    body: JSON.stringify({ code: "TEST", name: "Test", type: "LOYALTY" })
+  }), fx.env);
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "FORBIDDEN");
+  assert.equal(fx.calls.filter(call => call.sql.includes("security_rate_limits")).length, 0);
+  assert.equal(fx.calls.some(call => call.operation === "run"), false, "denied role must not cause D1 writes");
 });
