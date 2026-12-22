@@ -15,7 +15,7 @@ on:
       - ".github/workflows/backup-preview-d1-to-r2-eu.yml"
       - ".github/workflows/restore-preview-r2-backup-isolated-test.yml"
   push:
-    branches: [main]
+    branches: [main, belybuz/org-isolation-hardening-20261222-2042]
     paths:
       - "src/v7.js"
       - "src/v7-routes.js"
