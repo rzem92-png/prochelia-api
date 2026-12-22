@@ -192,3 +192,71 @@ Le laboratoire n'est « opérationnel » que si les ressources dédiées sont v�
 L'entreprise n'est « H24/7 opérationnelle » que si les agents réellement déployés, l'orchestrateur durable, les files, les alertes, l'astreinte humaine, la reprise et les preuves de fonctionnement continu ont été vérifiés.
 
 **Aucune de ces définitions ne vaut autorisation de Production. Production reste NO-GO jusqu'aux validations techniques, sécurité, juridiques, financières, opérationnelles et à l'approbation humaine explicite.**
+
+
+## 8. Cartographie des trois laboratoires — audit Cloudflare/GitHub du 22/12/2026
+
+Les termes « laboratoire » recouvrent trois périmètres distincts. Ils ne doivent pas être confondus.
+
+### A. BELYBUZ E2E Lab — recette métier API isolée
+
+**Ressources observées en lecture seule :**
+- D1 EU `belybuz-e2e-isolated-eu`, UUID `2367e26d-10b6-4766-8bce-2eb498327f93`.
+- Les 31 migrations `0000` à `0030` sont enregistrées dans `d1_migrations`; les tables métier/auth/tenant et Home Services existent. La requête SQL directe montre le schéma présent, malgré une métadonnée de liste D1 qui retourne `num_tables=0` : en cas de divergence, conserver la preuve SQL et ouvrir un contrôle de cohérence de métadonnées.
+- Comptages non sensibles observés : 6 organisations et 3 sessions ; les commentaires d'audit identifient les fixtures comme synthétiques. Le nettoyage complet n'est pas prouvé.
+- Worker `belybuz-api-e2e-isolated` présent et une version est servie à 100 % : version `d0baca87-261f-41bd-8e75-de1e422b91ba`, déploiement `f36749db-039d-4eaa-9071-0cf28f282b12`.
+- Les deux buckets R2 dédiés EU existent : `belybuz-e2e-isolated-backups-eu` et `belybuz-e2e-isolated-evidence-eu`.
+- Un run historique a enregistré une sauvegarde chiffrée de 107 objets et 152 lignes avec checksums SHA-256 ; cela ne prouve pas une restauration. Les issues API #1014 et #1015 suivent respectivement la preuve restore et la sortie du chemin de sauvegarde synchrone.
+
+**Blocages et écarts actuels :**
+- Le Worker actif annonce `APP_BUILD_SHA=50bc327e1676a88c0d7f1f7b978bd412519fcb4c`, qui est un merge ref de workflow, pas le HEAD source PR #1013 `eba63c35ee5eeb06c1225f8132c2ccf1195a6313`. La provenance exacte du code actif n'est donc pas alignée sur le HEAD de la PR.
+- Le binding `CORS_ORIGIN` de la version active pointe sur `https://prochelia.pages.dev`, origine Pages canonique/Production, et non une origine E2E dédiée. Ne pas ouvrir de parcours navigateur depuis cette configuration.
+- Les paramètres Cloudflare observés indiquent observabilité racine désactivée et non-redaction des query strings. À corriger et revalider dans une branche propre avant usage plus large.
+- Le projet Pages Preview `prochelia` n'a qu'un service binding `PROCHELIA_API` vers `prochelia-api-preview` ; aucun Pages/BFF dédié ne pointe vers le Worker E2E.
+- Le run exact-head PR #1013 `50104182651` a validé `validate-config`, mais `deploy-isolated-worker` et `deploy-preview` ont été SKIPPED. Il ne valide donc pas la version active ni une recette E2E sur ce HEAD.
+- La PR #1013 reste Draft et sa base est obsolète par rapport au HEAD actuel de #1011 (comparaison documentée : 46 commits en avance / 2 en retard). La pile doit être reconstruite/réconciliée avant toute nouvelle exécution.
+- La PR #1011 a déjà appliqué les 31 migrations sur la D1 E2E isolée lors d'un ancien run push à confirmation sentinelle. La D1 n'est plus vide : ne jamais relancer son workflow actuel qui exige une base vierge.
+- L'historique de #1013 signale un run antérieur où le Worker a été déployé alors que la vérification/promotion ou les contrôles post-déploiement échouaient. Un Worker actif ne suffit donc pas à déclarer le laboratoire certifié.
+
+**Décision :** conserver les ressources, ne pas refaire les migrations et ne pas redéployer à partir de la pile actuelle. Avant d'utiliser ce laboratoire pour une recette navigateur : réconcilier les branches/SHA, corriger CORS et observabilité, établir un BFF/Pages E2E strictement isolé, prouver health/readiness sur le SHA source exact, exécuter les parcours A/B et la matrice de rôles, puis nettoyer/révoquer les fixtures. Ajouter un restore réel dans une D1 de restauration vierge et distincte.
+
+### B. NEXUS SUPRA Lab — runtime d'agents et file durable
+
+**Ressources observées en lecture seule :**
+- D1 EU `belybuz-nexus-supra-lab-eu`, UUID `55057609-8c35-4d11-a350-49faf24266a0`.
+- Le registre `d1_migrations` contient 26 entrées, de `0000_auth_foundation.sql` à `0025_payment_tenant_scope.sql`. Les tables sont présentes ; les comptages non sensibles observés sont 0 organisation et 0 session.
+- La métadonnée de liste D1 retourne également `num_tables=0` alors que les requêtes SQL lisent les tables et migrations. Ne pas interpréter ce champ seul comme une base vide.
+- Le bucket R2 EU `belybuz-nexus-supra-lab-eu` existe.
+- Le Worker `belybuz-nexus-supra-preview` n'existe pas dans l'inventaire Cloudflare consulté ; ses endpoints de settings/deployments retournent 404.
+- Le Pages Preview `prochelia` ne possède pas de binding `NEXUS_SUPRA`.
+
+**GitHub et limites :**
+- API PR #989 est Draft, HEAD `a47d97873e6a8e254ecf04359b0b57110b1af44f`. Les contrôles exact-head V7, migration SQL, Worker build et validation NEXUS (tests sécurité/comportement et runtime deux tenants) sont SUCCESS, mais ce sont des tests de branche, pas un déploiement hébergé.
+- API PR #1018 ajoute un catalogue de 23 spécialistes à la file durable sur #989 ; tous restent consultatifs, sans outils externes ni droits d'écriture.
+- Frontend PR #157 raccorde l'interface à la file via le Pages BFF, mais son smoke test est structurel seulement ; le BFF renvoie explicitement `NEXUS_SERVICE_BINDING_UNAVAILABLE` si le binding manque.
+- Les tests runtime NEXUS utilisent des réponses modèle simulées/stubs ; ils ne prouvent pas une inférence Workers AI réelle, un crash recovery hébergé ou une exploitation H24/7.
+- Le restore NEXUS doit être propre à la D1/R2 NEXUS. Un succès de restauration du bucket Preview partagé ne valide pas ce laboratoire.
+
+**Décision :** le schéma de Lab existe désormais, mais le runtime NEXUS n'est pas déployé et le binding Pages manque. Ne pas rejouer les migrations 0000–0025. Prochaine séquence : vérifier lignée et restore propre au NEXUS Lab, réconcilier #989/#1018 avec la fondation tenant actuelle, déployer uniquement via procédure approuvée, vérifier le vrai appel Workers AI, puis E2E authentifié multi-tenant et binding Pages Preview.
+
+### C. BELYBUZ LIVE Lab — studio créateur et recette d'expérience
+
+- Frontend PR #155 est une expérience de studio LIVE avec interactions locales de démonstration (chat, invités, cadeaux, modération, tendances et calculateur de partage illustratif). Elle ne capture/diffuse pas de média réel, ne connecte pas une audience temps réel, n'exécute pas de vrais agents et ne traite aucun paiement.
+- Frontend PR #156 ajoute le panneau ÉLÉNA et la préparation locale d'un rapport vers NEXUS ; aucune surveillance 24/7 réelle, analyse de messages réels, connexion serveur ou sanction n'est activée.
+- Ce laboratoire valide l'expérience, les scénarios fictifs et l'ergonomie ; il n'est pas le laboratoire D1 E2E ni le runtime NEXUS.
+
+**Décision :** conserver les prototypes comme maquettes explicitement étiquetées. La connexion à une diffusion réelle, aux agents et à la modération exige les fondations sécurité, consentement, streaming, runtime et E2E dédiées.
+
+## 9. Synthèse de maturité vérifiée au 22/12/2026
+
+| Composant | État observé | Ce qui manque avant de le déclarer opérationnel |
+|---|---|---|
+| Organisation des agents | Gouvernance et catalogue documentés ; 23 spécialistes consultatifs sur une branche Draft | Runtimes, habilitations, outils connectés, alertes, budgets, logs et tests hébergés par agent |
+| NEXUS SUPRA | Queue et tests runtime sur branche Draft | Worker Cloudflare absent, D1/restore spécifique à certifier, binding Pages absent, vraie inférence et E2E hébergé |
+| ÉLÉNA | Spécification et UI de démonstration | Analyse LIVE réelle consentie, pipeline serveur, mesures qualité, recours, supervision et tests |
+| E2E Lab | D1 migrée, Worker déployé antérieurement, R2 EU présents, backup chiffré observé | Provenance SHA, CORS, observabilité, Pages/BFF isolé, exact-head health/readiness, E2E complet, nettoyage et restore |
+| LIVE Lab | Prototype frontend local | Diffusion réelle, infrastructure média, sécurité opérationnelle, intégration agents et recette serveur |
+| H24/7 entreprise | Architecture cible et automatisations planifiées | Orchestration durable en service, alertes acquittées, astreinte, reprise après panne et preuves continues |
+
+**Règle de statut :** « ressource créée », « migration appliquée », « Worker présent », « CI verte », « test E2E réussi » et « exploitation H24/7 » sont des preuves différentes. Ne jamais les fusionner en un seul statut « opérationnel ».
+
