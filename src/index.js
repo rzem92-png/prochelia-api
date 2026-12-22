@@ -3782,6 +3782,8 @@ async function strictProductionAudit(request,env){
 }
 
 const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
+  ['GET /api/clients', 'TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY'],
+  ['GET /api/intervenants', 'TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY'],
   ['POST /api/cases', 'TENANT_SCOPED_CASE_CREATE_NOT_READY'],
   ['POST /api/cases/approve', 'TENANT_SCOPED_CASE_APPROVAL_NOT_READY'],
   ['POST /api/complaints', 'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY'],
