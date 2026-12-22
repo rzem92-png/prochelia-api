@@ -139,6 +139,15 @@ test("Preview D1 migration requires an encrypted R2 EU backup round-trip before 
   assert.match(workflow, /R2 round-trip checksum mismatch/);
 });
 
+test("Preview migration refuses D1 export unless 90-day Object Lock covers the backup prefix", () => {
+  const lock = workflow.indexOf("Require 90-day Object Lock for Preview backup prefix before export");
+  const exportStep = workflow.indexOf("Export only Preview D1 before migration");
+  assert.ok(lock >= 0 && exportStep > lock);
+  assert.match(workflow, /condition\\.maxAgeSeconds >= 7776000/);
+  assert.match(workflow, /prefix == "preview-d1\\/"/);
+  assert.match(workflow, /refusing backup, D1 export and migration/);
+});
+
 test("Preview migration refuses to export D1 unless R2 bucket jurisdiction is verified as EU", () => {
   const eu = workflow.indexOf("Verify R2 backup bucket EU jurisdiction before exporting sensitive D1 data");
   const exportStep = workflow.indexOf("Export only Preview D1 before migration");
