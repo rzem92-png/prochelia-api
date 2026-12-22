@@ -68,8 +68,8 @@ test("E2E acceptance covers tenant isolation, idempotency, anonymous and foreign
   assert.match(workflow, /Idempotency: PASS/);
   assert.match(workflow, /foreign-tenant\.json/);
   assert.match(workflow, /anonymous\.json/);
-  assert.match(workflow, /status.*=\?"?403/);
-  assert.match(workflow, /status.*=\?"?401/);
+  assert.match(workflow, /test "\$status" = "403"/);
+  assert.match(workflow, /test "\$status" = "401"/);
 });
 
 test("E2E workflow does not reference Production D1, Pages bindings or payment credentials", () => {
