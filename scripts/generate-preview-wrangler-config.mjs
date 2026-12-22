@@ -4,6 +4,7 @@ const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
 const expectedPreviewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
 const expectedProductionId = "04f52830-ef5a-4f17-a640-42bbc2381bba";
 const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked";
+const belybuzPagesPreviewOrigin = "https://belybuz-secure-business-port.prochelia.pages.dev";
 
 if (production.name !== "prochelia-api") {
   throw new Error("Unexpected Production Worker config");
@@ -25,7 +26,8 @@ const preview = {
       "https://staging-prochelia-v14-restor.prochelia.pages.dev",
       "https://feat-supra-control-center-v1.prochelia.pages.dev",
       "https://db884f74.prochelia.pages.dev",
-      "https://repair-prochelia-frontend-xs.prochelia.pages.dev"
+      "https://repair-prochelia-frontend-xs.prochelia.pages.dev",
+      belybuzPagesPreviewOrigin
     ].join(",")
   },
   d1_databases: [{
@@ -45,9 +47,10 @@ if (preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
     preview.r2_buckets[0].bucket_name !== expectedPreviewBackupBucket ||
-    preview.r2_buckets[0].jurisdiction !== "eu") {
+    preview.r2_buckets[0].jurisdiction !== "eu" ||
+    !preview.vars.CORS_ORIGIN.split(",").includes(belybuzPagesPreviewOrigin)) {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 
 fs.writeFileSync("wrangler.preview.generated.json", JSON.stringify(preview, null, 2));
-console.log("Verified isolated Preview Worker, EU D1 and canonical EU R2 bucket.");
+console.log("Verified isolated Preview Worker, EU D1, canonical EU R2 bucket and BELYBUZ Pages origin.");
