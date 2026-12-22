@@ -1166,46 +1166,156 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+async function resolveDirectoryTenantContext(request, env, user) {
+  const requestedId = String(
+    request.headers.get("x-organization-id") ||
+    new URL(request.url).searchParams.get("organization_id") ||
+    ""
+  ).trim();
+
+  try {
+    const query = `SELECT o.id AS organization_id,
+                          o.status AS organization_status,
+                          m.role AS membership_role,
+                          m.status AS membership_status
+                     FROM organization_memberships m
+                     JOIN organizations o ON o.id = m.organization_id
+                    WHERE m.user_id = ?
+                      AND m.status = 'active'
+                      AND o.status = 'active'
+                      AND m.role IN ('OWNER','MANAGER')
+                      ${requestedId ? "AND o.id = ?" : ""}
+                    ORDER BY o.id
+                    LIMIT 2`;
+    const statement = env.DB.prepare(query);
+    const result = requestedId
+      ? await statement.bind(user.id, requestedId).all()
+      : await statement.bind(user.id).all();
+    const memberships = result.results || [];
+
+    if (!memberships.length) {
+      return {
+        response: json({
+          ok: false,
+          error: requestedId ? "ORGANIZATION_ACCESS_DENIED" : "ACTIVE_ORGANIZATION_REQUIRED",
+          version: VERSION
+        }, 403)
+      };
+    }
+    if (memberships.length > 1) {
+      return {
+        response: json({
+          ok: false,
+          error: "ORGANIZATION_SELECTION_REQUIRED",
+          version: VERSION
+        }, 409)
+      };
+    }
+    return {
+      organizationId: memberships[0].organization_id,
+      membershipRole: memberships[0].membership_role
+    };
+  } catch {
+    return {
+      response: json({ ok: false, error: "TENANT_SCHEMA_NOT_READY", version: VERSION }, 503)
+    };
+  }
+}
+
 export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (!env.DB) return json({ ok: false, database: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+  if (kind !== "clients" && kind !== "intervenants") {
+    return json({ ok: false, error: "INVALID_DIRECTORY_KIND", version: VERSION }, 400);
+  }
+
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+
+  const resourceType = kind === "clients" ? "client" : "intervenant";
+  const requiredLinkColumns = ["organization_id", "resource_type", "resource_id", "status"];
+  try {
+    const [entityColumns, linkColumns, userColumns] = await Promise.all([
+      getTableColumns(env, kind),
+      getTableColumns(env, "organization_resource_links"),
+      getTableColumns(env, "users")
+    ]);
+    if (!entityColumns.includes("tenant_id") ||
+        !requiredLinkColumns.every(column => linkColumns.includes(column)) ||
+        !["id", "first_name", "last_name", "email", "phone", "status"].every(column => userColumns.includes(column))) {
+      return json({
+        ok: false,
+        error: "DIRECTORY_TENANT_SCHEMA_NOT_READY",
+        version: VERSION,
+        read_enabled: false
+      }, 503);
+    }
+  } catch {
+    return json({ ok: false, error: "DIRECTORY_TENANT_SCHEMA_NOT_READY", version: VERSION, read_enabled: false }, 503);
+  }
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
-  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  if (offset === null) return json({ ok: false, error: "INVALID_OFFSET", version: VERSION }, 400);
 
   const pageSize = 100;
   const limit = pageSize + 1;
   let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  try {
+    if (kind === "clients") {
+      rows = await env.DB.prepare(
+        `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM organization_resource_links l
+           JOIN clients c
+             ON c.id = l.resource_id
+            AND c.tenant_id = l.organization_id
+           JOIN users u ON u.id = c.user_id
+          WHERE l.organization_id = ?
+            AND l.resource_type = ?
+            AND l.status = 'active'
+          ORDER BY c.created_at ASC,c.id ASC
+          LIMIT ? OFFSET ?`
+      ).bind(tenant.organizationId, resourceType, limit, offset).all();
+    } else {
+      rows = await env.DB.prepare(
+        `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM organization_resource_links l
+           JOIN intervenants i
+             ON i.id = l.resource_id
+            AND i.tenant_id = l.organization_id
+           JOIN users u ON u.id = i.user_id
+          WHERE l.organization_id = ?
+            AND l.resource_type = ?
+            AND l.status = 'active'
+          ORDER BY i.created_at ASC,i.id ASC
+          LIMIT ? OFFSET ?`
+      ).bind(tenant.organizationId, resourceType, limit, offset).all();
+    }
+  } catch {
+    return json({ ok: false, error: "DIRECTORY_READ_NOT_READY", version: VERSION, read_enabled: false }, 503);
   }
 
   const fetched = rows.results || [];
   const hasMore = fetched.length > pageSize;
   const items = fetched.slice(0, pageSize);
   return json({
-    ok:true,
-    version:VERSION,
+    ok: true,
+    version: VERSION,
+    scope: { tenant_scoped: true, organization_id: tenant.organizationId },
     items,
-    pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
-    has_more:hasMore,
-    next_offset:hasMore ? offset + pageSize : null
+    pagination: {
+      offset,
+      limit: pageSize,
+      returned: items.length,
+      has_more: hasMore,
+      next_offset: hasMore ? offset + pageSize : null
+    },
+    has_more: hasMore,
+    next_offset: hasMore ? offset + pageSize : null
   });
 }
 
