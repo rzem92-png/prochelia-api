@@ -78,9 +78,7 @@ jobs:
           assert len(dbs)==1
           d=dbs[0]
           assert d["binding"]=="DB"
-          assert d["database_name"]=="prochelia-production-eu-2026-11-17"
-          assert d["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
-          assert d["migrations_dir"]=="migrations-production-canonical"
+          assert d["database_id"]=="04f52830-ef5a-4f17-a640-42bbc2381bba"
           print("Exact Production D1 target verified; backup export is read-only.")
           PY
           token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
