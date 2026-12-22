@@ -191,6 +191,23 @@ async function tenantReadSchemaReady(env, tables) {
   }
 }
 
+// Mutations whose handlers still lack complete resource-level tenant ownership
+// are denied before schema DDL, reads, or writes.
+async function denyUnscopedOrganizationMutation(request, env, allowedMembershipRoles, errorCode) {
+  const auth = await getSessionUser(request, env);
+  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  const resolved = await resolveFinanceTenantContext(request, env, auth.user);
+  if (resolved.response) return resolved.response;
+  if (!resolved.tenantContext) {
+    return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  }
+  const membershipRole = String(resolved.tenantContext.membership_role || '').toUpperCase();
+  if (!allowedMembershipRoles.includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+  }
+  return json({ok:false,error:errorCode,version:VERSION,write_enabled:false},503);
+}
+
 function requireRole(auth, roles) {
   if (!auth?.user) return false;
   return roles.includes(auth.user.role);
@@ -1907,11 +1924,14 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
+  const consolidatedPath = ['/api/consolidated/info','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
+  if(url.pathname==='/api/cases' && request.method==='POST') return denyUnscopedOrganizationMutation(request,env,['OWNER','MANAGER'],'TENANT_SCOPED_CASE_CREATE_NOT_READY');
+  if(url.pathname==='/api/cases/approve' && request.method==='POST') return denyUnscopedOrganizationMutation(request,env,['OWNER','MANAGER'],'TENANT_SCOPED_CASE_APPROVAL_NOT_READY');
+  if(url.pathname==='/api/complaints' && request.method==='POST') return denyUnscopedOrganizationMutation(request,env,['OWNER','MANAGER'],'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY');
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
   if(url.pathname==='/api/cases' && request.method==='POST') return createOperationalCase(request,env);
