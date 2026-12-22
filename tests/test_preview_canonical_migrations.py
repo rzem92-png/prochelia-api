@@ -49,7 +49,7 @@ assert "organization_resource_links" in {
 }
 assert {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")
-} >= {"idx_org_resource_links_org", "idx_org_resource_links_resource"}
+} >= {"idx_org_resource_links_org", "idx_org_resource_links_resource", "idx_organizations_status"}
 
 
 TENANT_SCOPED_TABLES = [
@@ -368,7 +368,7 @@ legacy_preview_db.executescript((MIGRATIONS / "0026_organization_resource_links.
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_resource_links").fetchone()[0] == 2
 assert {
     row[0] for row in legacy_preview_db.execute("SELECT name FROM sqlite_master WHERE type='index'")
-} >= {"idx_org_resource_links_org", "idx_org_resource_links_resource"}
+} >= {"idx_org_resource_links_org", "idx_org_resource_links_resource", "idx_organizations_status"}
 assert legacy_preview_db.execute("SELECT display_name FROM organizations WHERE id='legacy-org'").fetchone()[0] == "Legacy Test Organization"
 assert legacy_preview_db.execute("SELECT status FROM organization_memberships WHERE id='legacy-membership'").fetchone()[0] == "active"
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_creation_requests").fetchone()[0] == 0
