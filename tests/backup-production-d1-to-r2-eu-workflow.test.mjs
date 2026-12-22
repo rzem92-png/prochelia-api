@@ -22,6 +22,8 @@ test("Production backup pins the exact Production D1 and dedicated EU R2 bucket,
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
   assert.match(workflow, /\.result\.running_in_region == "WEUR"/);
+  assert.match(workflow, /\.result\.jurisdiction == "eu"/);
+  assert.match(workflow, /observed jurisdiction=default/);
   assert.match(workflow, /test "\$EXPECTED_DB_ID" != "\$FORBIDDEN_PREVIEW_DB_ID"/);
 });
 
