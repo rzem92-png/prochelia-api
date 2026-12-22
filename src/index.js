@@ -195,6 +195,7 @@ async function tenantReadSchemaReady(env, tables) {
 // are denied before schema DDL, reads, or writes.
 async function denyUnscopedOrganizationRoute(request, env, allowedMembershipRoles, errorCode) {
   try {
+    console.log('TENANT_ROUTE_GUARD_ENTER');
     const auth = await getSessionUser(request, env);
     if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
     const resolved = await resolveFinanceTenantContext(request, env, auth.user);
@@ -3325,6 +3326,7 @@ async function handle(request,env){
       {path:'/api/strategic/dashboard',methods:['GET'],error:'TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY'}
     ];
     const tenantRoute = unscopedTenantRoutes.find(route => route.path === url.pathname && route.methods.includes(request.method));
+    console.log('TENANT_ROUTE_GUARD_MATCH', request.method, url.pathname, Boolean(tenantRoute));
     if (tenantRoute) return denyUnscopedOrganizationRoute(request,env,['OWNER','MANAGER'],tenantRoute.error);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
