@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const belybuzPagesPreviewOrigin = "https://belybuz-secure-business-port.prochelia.pages.dev";
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -28,6 +29,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
   assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
+  assert.match(generator, /belybuz-secure-business-port\.prochelia\.pages\.dev/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /prochelia-preview-backups-eu-locked/);
   assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-v2/);
@@ -57,7 +59,7 @@ test("checkout and Node setup actions are pinned to immutable SHAs", () => {
   assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
 });
 
-test("Preview deployment config generator emits only isolated EU Preview bindings", async () => {
+test("Preview deployment config generator emits only isolated EU Preview bindings and the exact BELYBUZ Pages origin", async () => {
   const directory = await mkdtemp(join(tmpdir(), "prochelia-preview-config-"));
   try {
     await writeFile(join(directory, "wrangler.jsonc"), JSON.stringify({
@@ -74,6 +76,7 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-locked");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
+    assert.ok(generated.vars.CORS_ORIGIN.split(",").includes(belybuzPagesPreviewOrigin));
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
