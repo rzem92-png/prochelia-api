@@ -1,6 +1,7 @@
--- Canonical reconciliation for the organization-to-resource links already
--- present in the EU Preview database. IF NOT EXISTS preserves its two existing
--- valid links while also creating the same schema in Lab and clean environments.
+-- Canonical reconciliation for the organization foundation and resource links.
+-- Preview already contains the resource-link table and two valid rows; Lab is
+-- missing that table and idx_organizations_status. IF NOT EXISTS preserves Preview
+-- data while bringing both environments to the same reviewed schema.
 -- Do not backfill or rewrite business records in this migration.
 
 CREATE TABLE IF NOT EXISTS organization_resource_links (
@@ -22,3 +23,6 @@ CREATE INDEX IF NOT EXISTS idx_org_resource_links_org
 
 CREATE INDEX IF NOT EXISTS idx_org_resource_links_resource
   ON organization_resource_links(resource_type, resource_id, status, organization_id);
+
+CREATE INDEX IF NOT EXISTS idx_organizations_status
+  ON organizations(status, created_at);
