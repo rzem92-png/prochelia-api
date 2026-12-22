@@ -1783,7 +1783,7 @@ async function financeSummaryTenantScoped(request, env) {
   if(access.response)return access.response;
   const {auth}=access;
   const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
-  const summary=financeSummaryFromRows(rows,auth.user);
+  const summary=financeSummaryFromRows(rows,{...auth.user,role:auth.financeRole});
   const pending=rows.payments.filter(x=>['pending','processing','held'].includes(String(x.status||'').toLowerCase()));
   const paid=rows.payments.filter(x=>String(x.status||'').toLowerCase()==='paid');
   const payoutsPending=rows.payouts.filter(x=>['requested','processing'].includes(String(x.status||'').toLowerCase()));
