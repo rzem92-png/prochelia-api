@@ -129,3 +129,131 @@ test("directory rejects unsupported resource kinds", async () => {
   assert.equal((await response.json()).error, "INVALID_DIRECTORY_KIND");
   assert.equal(fx.calls.length, 0);
 });
+
+
+function isolationFixture({ memberships, resources, links }) {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async all() {
+          calls.push({ sql, values: this.values });
+          if (sql.startsWith("PRAGMA table_info(")) {
+            const table = sql.slice("PRAGMA table_info(".length, -1);
+            return { results: (entityColumns[table] || []).map(name => ({ name })) };
+          }
+          if (sql.includes("FROM organization_memberships m")) {
+            const [userId, requestedOrganizationId] = this.values;
+            const rows = memberships.filter(row =>
+              row.user_id === userId &&
+              row.membership_status === "active" &&
+              row.organization_status === "active" &&
+              ["OWNER", "MANAGER"].includes(row.membership_role) &&
+              (!requestedOrganizationId || row.organization_id === requestedOrganizationId)
+            );
+            return { results: rows.slice(0, 2) };
+          }
+          if (sql.includes("FROM organization_resource_links l")) {
+            const [organizationId, resourceType, limit, offset] = this.values;
+            const visible = links
+              .filter(link =>
+                link.organization_id === organizationId &&
+                link.resource_type === resourceType &&
+                link.status === "active"
+              )
+              .map(link => {
+                const resource = resources.find(row => row.id === link.resource_id);
+                if (!resource || resource.tenant_id !== link.organization_id) return null;
+                return resource;
+              })
+              .filter(Boolean)
+              .sort((left, right) => left.id.localeCompare(right.id))
+              .slice(offset, offset + limit);
+            return { results: visible };
+          }
+          return { results: [] };
+        }
+      };
+      return statement;
+    }
+  };
+  return { env: { DB }, calls };
+}
+
+test("directory A cannot read resources from organization B, even through a forged resource link", async () => {
+  const fx = isolationFixture({
+    memberships: [
+      { user_id: "manager-1", ...membership("org-a") },
+      { user_id: "other-manager", ...membership("org-b") }
+    ],
+    resources: [
+      { id: "client-a", tenant_id: "org-a" },
+      { id: "client-b", tenant_id: "org-b" }
+    ],
+    links: [
+      { organization_id: "org-a", resource_type: "client", resource_id: "client-a", status: "active" },
+      { organization_id: "org-a", resource_type: "client", resource_id: "client-b", status: "active" },
+      { organization_id: "org-b", resource_type: "client", resource_id: "client-a", status: "active" }
+    ]
+  });
+  const response = await directoryList(
+    request("/api/clients", "org-a"),
+    fx.env,
+    "clients",
+    async () => manager
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.items.map(row => row.id), ["client-a"]);
+  assert.deepEqual(body.scope, { tenant_scoped: true, organization_id: "org-a" });
+  const resourceRead = fx.calls.find(call => call.sql.includes("FROM organization_resource_links l"));
+  assert.ok(resourceRead);
+  assert.match(resourceRead.sql, /l\\.organization_id = \\?/);
+  assert.match(resourceRead.sql, /c\\.tenant_id = l\\.organization_id/);
+  assert.match(resourceRead.sql, /l\\.status = 'active'/);
+  assert.deepEqual(resourceRead.values, ["org-a", "client", 101, 0]);
+});
+
+test("directory refuses a forged organization identifier not present in the session membership", async () => {
+  const fx = isolationFixture({
+    memberships: [{ user_id: "manager-1", ...membership("org-a") }],
+    resources: [{ id: "client-a", tenant_id: "org-a" }],
+    links: [{ organization_id: "org-a", resource_type: "client", resource_id: "client-a", status: "active" }]
+  });
+  const response = await directoryList(
+    request("/api/clients", "org-b"),
+    fx.env,
+    "clients",
+    async () => manager
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(body.error, "ORGANIZATION_ACCESS_DENIED");
+  assert.equal(fx.calls.some(call => call.sql.includes("FROM organization_resource_links l")), false);
+});
+
+test("directory refuses suspended memberships and suspended organizations", async () => {
+  for (const candidate of [
+    membership("org-a", "OWNER", "suspended", "active"),
+    membership("org-a", "OWNER", "active", "suspended")
+  ]) {
+    const fx = isolationFixture({
+      memberships: [{ user_id: "manager-1", ...candidate }],
+      resources: [{ id: "client-a", tenant_id: "org-a" }],
+      links: [{ organization_id: "org-a", resource_type: "client", resource_id: "client-a", status: "active" }]
+    });
+    const response = await directoryList(
+      request("/api/clients", "org-a"),
+      fx.env,
+      "clients",
+      async () => manager
+    );
+    assert.equal(response.status, 403);
+    assert.equal(fx.calls.some(call => call.sql.includes("FROM organization_resource_links l")), false);
+  }
+});
