@@ -115,5 +115,5 @@ test("intervenant directory returns the deterministic final-page contract", asyn
   assert.equal(body.items[0].id,"provider-1");
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
-  assert.match(query,/FROM intervenants i\\s+JOIN users u/);
+  assert.ok(query.includes("FROM intervenants i") && query.includes("JOIN users u ON u.id=i.user_id"));
 });
