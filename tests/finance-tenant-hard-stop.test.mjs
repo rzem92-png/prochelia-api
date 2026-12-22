@@ -75,6 +75,17 @@ function request(path) {
   });
 }
 
+function postRequest(path) {
+  return new Request("https://api.example.test" + path, {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "content-type": "application/json"
+    },
+    body: "{}"
+  });
+}
+
 test("operations dashboard reads every metric with the active tenant predicate", async () => {
   const fx = fixture([membership("org-a")]);
   const response = await worker.fetch(request("/api/ops/dashboard?organization_id=org-a"), fx.env);
@@ -167,5 +178,37 @@ test("finance-only membership cannot read owner/manager operational endpoints", 
     assert.equal(fx.calls.some(call =>
       /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox|accounting_ledger|copilot_log|activity_journal)/i.test(call.sql)
     ), false);
+  }
+});
+
+
+test("case and complaint mutations fail closed before request-time DDL or unscoped writes", async () => {
+  const cases = [
+    ["/api/cases", "TENANT_SCOPED_CASE_CREATE_NOT_READY"],
+    ["/api/cases/approve", "TENANT_SCOPED_CASE_APPROVAL_NOT_READY"],
+    ["/api/complaints", "TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY"]
+  ];
+  for (const [path, error] of cases) {
+    const fx = fixture([membership("org-a")]);
+    const response = await worker.fetch(postRequest(path), fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error, error);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\\s+|DELETE FROM/i.test(call.sql)), false);
+    assert.equal(fx.calls.some(call =>
+      /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox)/i.test(call.sql)
+    ), false);
+  }
+});
+
+test("case and complaint mutations reject global manager roles without active organization membership", async () => {
+  for (const path of ["/api/cases", "/api/cases/approve", "/api/complaints"]) {
+    const fx = fixture([]);
+    const response = await worker.fetch(postRequest(path), fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 403);
+    assert.equal(body.error, "ACTIVE_ORGANIZATION_REQUIRED");
+    assert.equal(fx.calls.some(call => /INSERT INTO|UPDATE\\s+|DELETE FROM/i.test(call.sql)), false);
   }
 });
