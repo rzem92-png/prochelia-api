@@ -195,7 +195,7 @@ test("case and complaint mutations fail closed before request-time DDL or unscop
     assert.equal(response.status, 503);
     assert.equal(body.error, error);
     assert.equal(body.write_enabled, false);
-    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\\s+|DELETE FROM/i.test(call.sql)), false);
+    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+|DELETE FROM/i.test(call.sql)), false);
     assert.equal(fx.calls.some(call =>
       /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox)/i.test(call.sql)
     ), false);
@@ -209,6 +209,6 @@ test("case and complaint mutations reject global manager roles without active or
     const body = await response.json();
     assert.equal(response.status, 403);
     assert.equal(body.error, "ACTIVE_ORGANIZATION_REQUIRED");
-    assert.equal(fx.calls.some(call => /INSERT INTO|UPDATE\\s+|DELETE FROM/i.test(call.sql)), false);
+    assert.equal(fx.calls.some(call => /INSERT INTO|UPDATE\s+|DELETE FROM/i.test(call.sql)), false);
   }
 });
