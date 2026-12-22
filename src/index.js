@@ -3078,8 +3078,8 @@ async function financeRowsForUser(env, user, tenantContext = null) {
   let walletLedger=[];
   try {
     const q=manager
-      ? env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json,created_at FROM payment_wallet_ledger WHERE tenant_id=? ORDER BY created_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
-      : env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json,created_at FROM payment_wallet_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`).bind(uid);
+      ? env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,created_at FROM payment_wallet_ledger WHERE tenant_id=? ORDER BY created_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
+      : env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,created_at FROM payment_wallet_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`).bind(uid);
     const r=await q.all(); walletLedger=r.results||[];
   } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
