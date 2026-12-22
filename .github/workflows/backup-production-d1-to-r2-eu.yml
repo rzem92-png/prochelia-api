@@ -31,6 +31,7 @@ jobs:
       EXPECTED_DB_NAME: prochelia-db
       EXPECTED_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
       FORBIDDEN_PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      # Must be provisioned with R2 jurisdiction=eu. Do not substitute prochelia-production-backups-eu (observed jurisdiction=default).
       R2_BUCKET: belybuz-production-backups-eu
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
     steps:
@@ -103,7 +104,7 @@ jobs:
           jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/production-r2-eu.json" >/dev/null || { echo "::error::R2 bucket jurisdiction is not explicitly EU."; exit 1; }
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/production-d1-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
           test "$status" = "200" || { echo "::error::Production D1 metadata lookup failed (HTTP $status); no export performed."; exit 1; }
-          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.running_in_region == "WEUR"' "$RUNNER_TEMP/production-d1-eu.json" >/dev/null || { echo "::error::Production D1 is not the exact EU database."; exit 1; }
+          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.running_in_region == "WEUR" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/production-d1-eu.json" >/dev/null || { echo "::error::Production D1 is not the exact EU-jurisdiction database in WEUR."; exit 1; }
           echo "PASS: exact D1 and R2 resources confirmed in EU before backup."
 
       - name: Install local restore-validation tools
