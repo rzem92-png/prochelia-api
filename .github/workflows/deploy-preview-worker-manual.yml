@@ -1,15 +1,6 @@
 name: Deploy PROCHÉLIA API preview only (manual)
 
 on:
-  push:
-    branches:
-      - belybuz/org-isolation-hardening-20261222-2042
-    paths:
-      - ".github/workflows/deploy-preview-worker-manual.yml"
-      - "scripts/**"
-      - "src/**"
-      - "tests/**"
-      - "wrangler.jsonc"
   workflow_dispatch:
     inputs:
       confirmation:
@@ -26,7 +17,7 @@ concurrency:
 
 jobs:
   preview-only:
-    if: github.ref == 'refs/heads/belybuz/org-isolation-hardening-20261222-2042' && (github.event_name == 'push' || inputs.confirmation == 'DEPLOY_PREVIEW_ONLY')
+    if: github.ref == 'refs/heads/belybuz/org-isolation-hardening-20261222-2042' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
