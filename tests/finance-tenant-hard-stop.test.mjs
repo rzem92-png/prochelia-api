@@ -249,7 +249,7 @@ test("remaining global operational, finance, copilot and strategic routes fail c
     assert.equal(body.error, error);
     assert.equal(body.read_enabled, false);
     assert.equal(body.write_enabled, false);
-    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\\s+|DELETE FROM/i.test(call.sql)), false);
+    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+|DELETE FROM/i.test(call.sql)), false);
     assert.equal(fx.calls.some(call =>
       /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox|accounting_ledger|copilot_log|finance_forecasts|clients|loyalty_balances|quality_events|promotion_campaigns|recruitment_candidates)/i.test(call.sql)
     ), false);
