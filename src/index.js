@@ -3280,6 +3280,7 @@ async function handleCommercialRecruitment(request,env){
 
 async function handle(request,env){
   try {
+    console.log('HANDLE_ENTRY', request.method, request.url);
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
     const unscopedTenantRoutes = [
@@ -3306,6 +3307,7 @@ async function handle(request,env){
       {path:'/api/strategic/dashboard',methods:['GET'],error:'TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY'}
     ];
     const tenantRoute = unscopedTenantRoutes.find(route => route.path === url.pathname && route.methods.includes(request.method));
+    console.log('TENANT_ROUTE_MATCH', request.method, url.pathname, Boolean(tenantRoute));
     if (tenantRoute) return json({ok:false,error:tenantRoute.error,version:VERSION,read_enabled:false,write_enabled:false},503);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
