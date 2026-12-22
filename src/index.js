@@ -3781,6 +3781,34 @@ async function strictProductionAudit(request,env){
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
+  ['POST /api/cases', 'TENANT_SCOPED_CASE_CREATE_NOT_READY'],
+  ['POST /api/cases/approve', 'TENANT_SCOPED_CASE_APPROVAL_NOT_READY'],
+  ['POST /api/complaints', 'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY'],
+  ['POST /api/ops/case/execute', 'TENANT_SCOPED_CASE_EXECUTION_NOT_READY'],
+  ['POST /api/ops/outbox/process', 'TENANT_SCOPED_OUTBOX_PROCESSING_NOT_READY'],
+  ['GET /api/copilot/briefing', 'TENANT_SCOPED_COPILOT_BRIEFING_NOT_READY'],
+  ['POST /api/clients/score', 'TENANT_SCOPED_CLIENT_SCORE_NOT_READY'],
+  ['POST /api/loyalty/update', 'TENANT_SCOPED_LOYALTY_UPDATE_NOT_READY'],
+  ['POST /api/quality', 'TENANT_SCOPED_QUALITY_EVENT_NOT_READY'],
+  ['GET /api/capacity/dashboard', 'TENANT_SCOPED_CAPACITY_READ_NOT_READY'],
+  ['POST /api/finance/forecast', 'TENANT_SCOPED_FINANCE_FORECAST_NOT_READY'],
+  ['GET /api/system/audit', 'TENANT_SCOPED_SYSTEM_AUDIT_NOT_READY'],
+  ['GET /api/copilot/next-actions', 'TENANT_SCOPED_COPILOT_ACTIONS_NOT_READY'],
+  ['POST /api/jobs/process', 'TENANT_SCOPED_BACKGROUND_JOBS_NOT_READY'],
+  ['POST /api/copilot/commercial/prospect', 'TENANT_SCOPED_COMMERCIAL_PROSPECT_NOT_READY'],
+  ['POST /api/copilot/commercial/prospect-sheet', 'TENANT_SCOPED_COMMERCIAL_SHEET_NOT_READY'],
+  ['POST /api/copilot/commercial/playbook', 'TENANT_SCOPED_COMMERCIAL_PLAYBOOK_NOT_READY'],
+  ['POST /api/copilot/recruitment/candidate', 'TENANT_SCOPED_RECRUITMENT_CANDIDATE_NOT_READY'],
+  ['POST /api/copilot/recruitment/sheet', 'TENANT_SCOPED_RECRUITMENT_SHEET_NOT_READY'],
+  ['GET /api/copilot/growth-dashboard', 'TENANT_SCOPED_GROWTH_DASHBOARD_NOT_READY'],
+  ['POST /api/strategic/promotions/recommend', 'TENANT_SCOPED_PROMOTION_RECOMMENDATION_NOT_READY'],
+  ['GET /api/strategic/promotions', 'TENANT_SCOPED_PROMOTIONS_NOT_READY'],
+  ['POST /api/strategic/promotions', 'TENANT_SCOPED_PROMOTIONS_NOT_READY'],
+  ['POST /api/strategic/promotions/activate', 'TENANT_SCOPED_PROMOTION_ACTIVATION_NOT_READY'],
+  ['GET /api/strategic/dashboard', 'TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY']
+]);
+
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -3796,6 +3824,13 @@ handle = async function(request,env){
     // the database is unavailable, instead of masking them as a generic 500.
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    }
+    // Block legacy routes before rate limiting, schema DDL, or any business query.
+    // These routes are not yet proven to enforce active organization membership
+    // and tenant ownership on every read/write; temporary 503 is fail-closed.
+    const tenantScopeBlock = TENANT_SCOPE_BLOCKED_ROUTES.get(`${preflightMethod} ${preflightPath}`);
+    if (tenantScopeBlock) {
+      return json({ok:false,error:tenantScopeBlock,version:VERSION,read_enabled:false,write_enabled:false},503);
     }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {
