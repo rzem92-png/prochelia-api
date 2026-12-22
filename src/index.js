@@ -194,18 +194,22 @@ async function tenantReadSchemaReady(env, tables) {
 // Mutations whose handlers still lack complete resource-level tenant ownership
 // are denied before schema DDL, reads, or writes.
 async function denyUnscopedOrganizationRoute(request, env, allowedMembershipRoles, errorCode) {
-  const auth = await getSessionUser(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  const resolved = await resolveFinanceTenantContext(request, env, auth.user);
-  if (resolved.response) return resolved.response;
-  if (!resolved.tenantContext) {
-    return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  try {
+    const auth = await getSessionUser(request, env);
+    if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+    const resolved = await resolveFinanceTenantContext(request, env, auth.user);
+    if (resolved.response) return resolved.response;
+    if (!resolved.tenantContext) {
+      return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+    }
+    const membershipRole = String(resolved.tenantContext.membership_role || '').toUpperCase();
+    if (!allowedMembershipRoles.includes(membershipRole)) {
+      return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+    }
+    return json({ok:false,error:errorCode,version:VERSION,read_enabled:false,write_enabled:false},503);
+  } catch {
+    return json({ok:false,error:'TENANT_CONTEXT_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
   }
-  const membershipRole = String(resolved.tenantContext.membership_role || '').toUpperCase();
-  if (!allowedMembershipRoles.includes(membershipRole)) {
-    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
-  }
-  return json({ok:false,error:errorCode,version:VERSION,read_enabled:false,write_enabled:false},503);
 }
 
 function requireRole(auth, roles) {
