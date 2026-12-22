@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/apply-preview-d1-migrations.yml", import.meta.url), "utf8");
+const resourceLinksMigration = await readFile(new URL("../migrations-preview-canonical/0026_organization_resource_links.sql", import.meta.url), "utf8");
 
 test("Preview migration is manually gated on main only", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
@@ -111,7 +112,7 @@ test("Preview migration preflight reconciles the existing resource-link schema w
   assert.match(workflow, /organization_resource_links exists with an unreviewed schema/);
   assert.match(workflow, /idx_org_resource_links_org/);
   assert.match(workflow, /idx_org_resource_links_resource/);
-  assert.match(workflow, /CREATE TABLE IF NOT EXISTS organization_resource_links/);
+  assert.match(resourceLinksMigration, /CREATE TABLE IF NOT EXISTS organization_resource_links/);
 });
 
 test("Preview migration workflow verifies the final registry exactly after applying the pending migrations", () => {
