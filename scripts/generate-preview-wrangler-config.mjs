@@ -3,7 +3,7 @@ import fs from "node:fs";
 const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
 const expectedPreviewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
 const expectedProductionId = "04f52830-ef5a-4f17-a640-42bbc2381bba";
-const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked";
+const expectedPreviewBackupBucket = "belybuz-preview-worker-backups-eu";
 const belybuzPagesPreviewOrigin = "https://belybuz-secure-business-port.prochelia.pages.dev";
 
 if (production.name !== "prochelia-api") {
