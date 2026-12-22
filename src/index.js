@@ -3334,7 +3334,7 @@ async function handle(request,env){
     if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   } catch(error) {
-    console.error('HANDLE_ERROR_CLASS', error?.name || 'Error');
+    console.error('HANDLE_ERROR_CLASS', error?.name || 'Error', String(error?.message || '').slice(0,200));
     return json({ok:false,error:'INTERNAL_ERROR',version:VERSION},500);
   }
 }
