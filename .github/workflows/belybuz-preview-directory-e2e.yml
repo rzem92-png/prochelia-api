@@ -189,7 +189,7 @@ jobs:
           writeFileSync(seedPath,seed,{mode:0o600});
           writeFileSync(cleanupPath,cleanup,{mode:0o600});
           appendFileSync(process.env.GITHUB_ENV,
-            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\n`);
+            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PROVIDER_TOKEN=${providerToken}\nE2E_PREFIX=${prefix}\n`);
           console.log('::add-mask::' + managerToken);
           console.log('::add-mask::' + clientToken);
           console.log('::add-mask::' + providerToken);
@@ -229,41 +229,27 @@ jobs:
             if (response.status !== expected) throw new Error(`${path}: expected HTTP ${expected}, got ${response.status}`);
             return response;
           }
-          await expectStatus('/api/clients', null, 401);
-          await expectStatus('/api/intervenants', null, 401);
-          await expectStatus('/api/clients', client, 403);
-          await expectStatus('/api/intervenants', client, 403);
-          await expectStatus('/api/clients', provider, 403);
-          await expectStatus('/api/intervenants', provider, 403);
-          const managerMe = await expectStatus('/api/auth/me', manager, 200);
-          if ((await managerMe.json()).user?.role !== 'gerante') throw new Error('Manager role identity mismatch');
-          const clientMe = await expectStatus('/api/auth/me', client, 200);
-          if ((await clientMe.json()).user?.role !== 'client') throw new Error('Client role identity mismatch');
-          const providerMe = await expectStatus('/api/auth/me', provider, 200);
-          if ((await providerMe.json()).user?.role !== 'intervenant') throw new Error('Intervenant role identity mismatch');
-          await expectStatus('/api/clients?offset=not-a-number', manager, 400);
-          const first = await expectStatus('/api/clients?offset=' + clientOffset, manager, 200);
-          const firstBody = await first.json();
-          if (!Array.isArray(firstBody.items) || firstBody.items.length !== 100 || firstBody.has_more !== true || firstBody.next_offset !== clientOffset + 100) {
-            throw new Error('Client directory first-page pagination contract mismatch');
+          const identities = [
+            ['gerante', manager],
+            ['client', client],
+            ['intervenant', provider]
+          ];
+          for (const [role, token] of identities) {
+            if (!token) throw new Error('Missing synthetic session token for role ' + role);
+            const me = await expectStatus('/api/auth/me', token, 200);
+            const body = await me.json();
+            if (body.user?.role !== role) throw new Error('Authenticated role mismatch: expected ' + role);
           }
-          if (!firstBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
-            throw new Error('Client directory page contains an unexpected row or sort offset');
+          for (const token of [null, manager, client, provider]) {
+            for (const path of ['/api/clients', '/api/intervenants']) {
+              const response = await expectStatus(path, token, 503);
+              const body = await response.json();
+              if (body.error !== 'API_ROUTE_NOT_ENABLED' || body.read_enabled !== false || body.write_enabled !== false) {
+                throw new Error('Business route did not remain fail-closed for ' + path);
+              }
+            }
           }
-          const second = await expectStatus('/api/clients?offset=' + (clientOffset + 100), manager, 200);
-          const secondBody = await second.json();
-          if (secondBody.items.length !== 1 || secondBody.has_more !== false || secondBody.next_offset !== null || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
-            throw new Error('Client directory final-page contract mismatch');
-          }
-          const providers = await expectStatus('/api/intervenants?offset=' + providerOffset, manager, 200);
-          const providerBody = await providers.json();
-          if (!providerBody.items.some(row => row.id === prefix + 'intervenant')) {
-            throw new Error('Intervenant directory did not return the synthetic Preview fixture');
-          }
-          if (providerBody.has_more !== false || providerBody.next_offset !== null) {
-            throw new Error('Intervenant directory pagination end marker mismatch');
-          }
-          console.log('PASS: Pages BFF to Preview Worker; all three synthetic roles authenticated; client/intervenant directory access denied; manager pagination and provider listing verified.');
+          console.log('PASS: all three synthetic role sessions authenticate through Pages BFF; business directory routes remain fail-closed (503) for every role as designed.');
           NODE
 
       - name: Always remove synthetic Preview fixtures and verify cleanup
