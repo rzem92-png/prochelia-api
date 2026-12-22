@@ -85,12 +85,12 @@ const directoryColumns = {
   users: ["id","first_name","last_name","email","phone","status"]
 };
 
-function directoryFixture(rows = []) {
+function directoryFixture(rows = [], membershipRole = "OWNER") {
   const calls = [];
   const membership = {
     organization_id: "org-a",
     organization_status: "active",
-    membership_role: "OWNER",
+    membership_role: membershipRole,
     membership_status: "active"
   };
   const DB = {
@@ -103,7 +103,7 @@ function directoryFixture(rows = []) {
             return { results: (directoryColumns[table] || []).map(name => ({ name })) };
           }
           if (sql.includes("FROM organization_memberships m")) {
-            return { results: this.values.length > 1 && this.values[1] !== "org-a" ? [] : [membership] };
+            return { results: (membership.membership_role === "OWNER" || membership.membership_role === "MANAGER") && !(this.values.length > 1 && this.values[1] !== "org-a") ? [membership] : [] };
           }
           if (sql.includes("FROM organization_resource_links l")) return { results: rows };
           return { results: [] };
@@ -116,7 +116,7 @@ function directoryFixture(rows = []) {
 }
 
 test("directory listing rejects anonymous and non-manager callers before resource reads", async () => {
-  const fx = directoryFixture();
+  const fx = directoryFixture([], "PROVIDER");
   const unauth = await directoryList(new Request("https://example.test/api/clients"), fx.env, "clients", async () => null);
   assert.equal(unauth.status, 401);
   assert.equal(fx.calls.length, 0);
@@ -127,8 +127,8 @@ test("directory listing rejects anonymous and non-manager callers before resourc
     "clients",
     async () => ({ user: { id: "client-1", role: "client" } })
   );
-  assert.equal(denied.status, 200);
-  assert.equal(fx.calls.some(call => call.sql.includes("FROM organization_resource_links l")), true);
+  assert.equal(denied.status, 403);
+  assert.equal(fx.calls.some(call => call.sql.includes("FROM organization_resource_links l")), false);
 });
 
 test("directory listing validates offsets and returns a bounded tenant pagination contract", async () => {
