@@ -102,6 +102,15 @@ test("Preview migration workflow accepts only an empty EU D1 or the exact 26-ent
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
 
+test("Preview migration preflight blocks the known untracked organization_resource_links table before backup/export", () => {
+  const guard = workflow.indexOf("Untracked Preview schema object detected");
+  const backup = workflow.indexOf("Export only Preview D1 before migration");
+  const migration = workflow.indexOf("Apply migrations to Preview D1 only");
+  assert.ok(guard >= 0 && backup > guard && migration > backup);
+  assert.match(workflow, /row\["name"\] == "organization_resource_links"/);
+  assert.match(workflow, /not created by migrations 0000-0025/);
+});
+
 test("Preview migration workflow verifies the final registry exactly after applying the pending migrations", () => {
   assert.match(workflow, /Verify exact reviewed Preview migration registry after apply/);
   assert.match(workflow, /expected=local/);
