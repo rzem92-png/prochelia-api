@@ -82,7 +82,7 @@ for (const kind of ["clients", "intervenants"]) {
     assert.match(resourceRead.sql, /l\.organization_id = \?/);
     assert.match(resourceRead.sql, /l\.resource_type = \?/);
     assert.match(resourceRead.sql, /l\.status = 'active'/);
-    assert.match(resourceRead.sql, new RegExp(kind.slice(0, -1) + " i|JOIN " + kind + " c"));
+    assert.match(resourceRead.sql, new RegExp("JOIN " + kind + " [ci]"));
     assert.match(resourceRead.sql, /\.tenant_id = l\.organization_id/);
     assert.deepEqual(resourceRead.values, ["org-a", resourceType, 101, 0]);
   });
