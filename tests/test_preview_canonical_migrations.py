@@ -30,6 +30,7 @@ EXPECTED = [
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
+    "0026_organization_resource_links.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -43,6 +44,12 @@ db.execute("PRAGMA foreign_keys = ON")
 # Start from a truly empty D1 database, matching the newly created EU Preview target.
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+assert "organization_resource_links" in {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+}
+assert {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")
+} >= {"idx_org_resource_links_org", "idx_org_resource_links_resource"}
 
 
 TENANT_SCOPED_TABLES = [
@@ -261,7 +268,7 @@ assert tenant_rows(
 ) == [("client-a",)], "Unassigned historical rows must not leak into a tenant"
 assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
-print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database; {len(TENANT_SCOPED_TABLES)} nullable tenant FKs/indexes verified; synthetic A/B read/write isolation + foreign_key_check=0.")
+print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database; resource-link table/indexes present; {len(TENANT_SCOPED_TABLES)} nullable tenant FKs/indexes verified; synthetic A/B read/write isolation + foreign_key_check=0.")
 
 
 # Preview compatibility: the live Preview database already has a legacy 0023
@@ -316,6 +323,35 @@ legacy_preview_db.execute(
     "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, ?, ?, 'OWNER', 'active')",
     ("legacy-membership", "legacy-org", "legacy-manager")
 )
+
+# Preview already contains this table outside the old 26-entry migration ledger.
+# Seed two synthetic links to prove the new idempotent migration preserves rows.
+legacy_preview_db.executescript("""
+CREATE TABLE organization_resource_links (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  resource_type TEXT NOT NULL CHECK (resource_type IN ('business_profile','client','intervenant','mission')),
+  resource_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','revoked')),
+  linked_by_user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  revoked_at TEXT,
+  UNIQUE (organization_id, resource_type, resource_id),
+  FOREIGN KEY (organization_id) REFERENCES organizations(id),
+  FOREIGN KEY (linked_by_user_id) REFERENCES users(id)
+);
+CREATE INDEX idx_org_resource_links_org
+  ON organization_resource_links(organization_id, resource_type, status, resource_id);
+CREATE INDEX idx_org_resource_links_resource
+  ON organization_resource_links(resource_type, resource_id, status, organization_id);
+""")
+legacy_preview_db.executemany(
+    "INSERT INTO organization_resource_links (id, organization_id, resource_type, resource_id, linked_by_user_id) VALUES (?, ?, ?, ?, ?)",
+    [
+        ("link-client", "legacy-org", "client", "legacy-client", "legacy-manager"),
+        ("link-provider", "legacy-org", "intervenant", "legacy-provider", "legacy-manager"),
+    ]
+)
 # This migration is intentionally exercised against the already-existing legacy
 # tables. CREATE TABLE IF NOT EXISTS must preserve their schema and rows.
 legacy_preview_db.executescript((MIGRATIONS / "0023_organization_membership_foundation.sql").read_text(encoding="utf-8"))
@@ -328,6 +364,11 @@ assert legacy_preview_db.execute("SELECT display_name FROM organizations WHERE i
 assert legacy_preview_db.execute("SELECT status FROM organization_memberships WHERE id='legacy-membership'").fetchone()[0] == "active"
 legacy_preview_db.executescript((MIGRATIONS / "0024_nullable_tenant_scope_columns.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0025_payment_tenant_scope.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0026_organization_resource_links.sql").read_text(encoding="utf-8"))
+assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_resource_links").fetchone()[0] == 2
+assert {
+    row[0] for row in legacy_preview_db.execute("SELECT name FROM sqlite_master WHERE type='index'")
+} >= {"idx_org_resource_links_org", "idx_org_resource_links_resource"}
 assert legacy_preview_db.execute("SELECT display_name FROM organizations WHERE id='legacy-org'").fetchone()[0] == "Legacy Test Organization"
 assert legacy_preview_db.execute("SELECT status FROM organization_memberships WHERE id='legacy-membership'").fetchone()[0] == "active"
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_creation_requests").fetchone()[0] == 0
@@ -337,4 +378,4 @@ for table in TENANT_SCOPED_TABLES:
     assert "tenant_id" in columns, f"legacy Preview {table} missing tenant_id"
     assert columns["tenant_id"][3] == 0, f"legacy Preview {table}.tenant_id must remain nullable"
 
-print("PASS: legacy Preview 0023 schema preserved; candidate 0023 is idempotent; 0024/0025 add nullable tenant scope without rebuilding existing organizations or memberships.")
+print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves both existing organization-resource links and their indexes.")
