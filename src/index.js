@@ -3793,6 +3793,8 @@ const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
   ['POST /api/quality', 'TENANT_SCOPED_QUALITY_EVENT_NOT_READY'],
   ['GET /api/capacity/dashboard', 'TENANT_SCOPED_CAPACITY_READ_NOT_READY'],
   ['POST /api/finance/forecast', 'TENANT_SCOPED_FINANCE_FORECAST_NOT_READY'],
+  ['POST /api/payments/dispute', 'TENANT_SCOPED_PAYMENT_DISPUTE_NOT_READY'],
+  ['POST /api/payments/dispute/resolve', 'TENANT_SCOPED_PAYMENT_DISPUTE_RESOLUTION_NOT_READY'],
   ['GET /api/system/audit', 'TENANT_SCOPED_SYSTEM_AUDIT_NOT_READY'],
   ['GET /api/copilot/next-actions', 'TENANT_SCOPED_COPILOT_ACTIONS_NOT_READY'],
   ['POST /api/jobs/process', 'TENANT_SCOPED_BACKGROUND_JOBS_NOT_READY'],
