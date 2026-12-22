@@ -207,7 +207,8 @@ async function denyUnscopedOrganizationRoute(request, env, allowedMembershipRole
       return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
     }
     return json({ok:false,error:errorCode,version:VERSION,read_enabled:false,write_enabled:false},503);
-  } catch {
+  } catch (error) {
+    console.error('TENANT_CONTEXT_GUARD_ERROR', error?.name || 'Error');
     return json({ok:false,error:'TENANT_CONTEXT_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
   }
 }
