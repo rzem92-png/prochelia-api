@@ -143,8 +143,8 @@ test("Preview migration refuses D1 export unless 90-day Object Lock covers the b
   const lock = workflow.indexOf("Require 90-day Object Lock for Preview backup prefix before export");
   const exportStep = workflow.indexOf("Export only Preview D1 before migration");
   assert.ok(lock >= 0 && exportStep > lock);
-  assert.match(workflow, /condition\\.maxAgeSeconds >= 7776000/);
-  assert.match(workflow, /prefix == "preview-d1\\/"/);
+  assert.match(workflow, /condition\.maxAgeSeconds >= 7776000/);
+  assert.match(workflow, /prefix == "preview-d1\/" /);
   assert.match(workflow, /refusing backup, D1 export and migration/);
 });
 
