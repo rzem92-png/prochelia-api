@@ -75,6 +75,18 @@ function request(path) {
   });
 }
 
+function postRequest(path) {
+  return new Request("https://api.example.test" + path, {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "content-type": "application/json",
+      origin: "https://prochelia.pages.dev"
+    },
+    body: "{}"
+  });
+}
+
 test("operations dashboard reads every metric with the active tenant predicate", async () => {
   const fx = fixture([membership("org-a")]);
   const response = await worker.fetch(request("/api/ops/dashboard?organization_id=org-a"), fx.env);
@@ -171,3 +183,71 @@ test("finance-only membership cannot read owner/manager operational endpoints", 
 });
 
 
+test("case and complaint mutations fail closed before request-time DDL or unscoped writes", async () => {
+  const cases = [
+    ["/api/cases", "TENANT_SCOPED_CASE_CREATE_NOT_READY"],
+    ["/api/cases/approve", "TENANT_SCOPED_CASE_APPROVAL_NOT_READY"],
+    ["/api/complaints", "TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY"]
+  ];
+  for (const [path, error] of cases) {
+    const fx = fixture([membership("org-a")]);
+    const response = await worker.fetch(postRequest(path), fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error, error);
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0);
+  }
+});
+
+test("case and complaint mutations remain disabled regardless of global role until resource ownership is tenant-scoped", async () => {
+  for (const path of ["/api/cases", "/api/cases/approve", "/api/complaints"]) {
+    const fx = fixture([]);
+    const response = await worker.fetch(postRequest(path), fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0);
+  }
+});
+
+
+test("remaining global operational, finance, copilot and strategic routes fail closed before D1 work", async () => {
+  const routes = [
+    ["POST","/api/ops/case/execute","TENANT_SCOPED_CASE_EXECUTION_NOT_READY"],
+    ["POST","/api/ops/outbox/process","TENANT_SCOPED_OUTBOX_PROCESSING_NOT_READY"],
+    ["GET","/api/copilot/briefing","TENANT_SCOPED_COPILOT_BRIEFING_NOT_READY"],
+    ["POST","/api/clients/score","TENANT_SCOPED_CLIENT_SCORE_NOT_READY"],
+    ["POST","/api/loyalty/update","TENANT_SCOPED_LOYALTY_UPDATE_NOT_READY"],
+    ["POST","/api/quality","TENANT_SCOPED_QUALITY_EVENT_NOT_READY"],
+    ["GET","/api/capacity/dashboard","TENANT_SCOPED_CAPACITY_READ_NOT_READY"],
+    ["POST","/api/finance/forecast","TENANT_SCOPED_FINANCE_FORECAST_NOT_READY"],
+    ["GET","/api/system/audit","TENANT_SCOPED_SYSTEM_AUDIT_NOT_READY"],
+    ["GET","/api/copilot/next-actions","TENANT_SCOPED_COPILOT_ACTIONS_NOT_READY"],
+    ["POST","/api/jobs/process","TENANT_SCOPED_BACKGROUND_JOBS_NOT_READY"],
+    ["POST","/api/copilot/commercial/prospect","TENANT_SCOPED_COMMERCIAL_PROSPECT_NOT_READY"],
+    ["POST","/api/copilot/commercial/prospect-sheet","TENANT_SCOPED_COMMERCIAL_SHEET_NOT_READY"],
+    ["POST","/api/copilot/commercial/playbook","TENANT_SCOPED_COMMERCIAL_PLAYBOOK_NOT_READY"],
+    ["POST","/api/copilot/recruitment/candidate","TENANT_SCOPED_RECRUITMENT_CANDIDATE_NOT_READY"],
+    ["POST","/api/copilot/recruitment/sheet","TENANT_SCOPED_RECRUITMENT_SHEET_NOT_READY"],
+    ["GET","/api/copilot/growth-dashboard","TENANT_SCOPED_GROWTH_DASHBOARD_NOT_READY"],
+    ["POST","/api/strategic/promotions/recommend","TENANT_SCOPED_PROMOTION_RECOMMENDATION_NOT_READY"],
+    ["GET","/api/strategic/promotions","TENANT_SCOPED_PROMOTIONS_NOT_READY"],
+    ["POST","/api/strategic/promotions","TENANT_SCOPED_PROMOTIONS_NOT_READY"],
+    ["POST","/api/strategic/promotions/activate","TENANT_SCOPED_PROMOTION_ACTIVATION_NOT_READY"],
+    ["GET","/api/strategic/dashboard","TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY"]
+  ];
+  for (const [method,path,error] of routes) {
+    const fx = fixture([membership("org-a")]);
+    const req = method === "GET" ? request(path) : postRequest(path);
+    const response = await worker.fetch(req, fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 503, method + " " + path);
+    assert.equal(body.error, error);
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0);
+  }
+});
