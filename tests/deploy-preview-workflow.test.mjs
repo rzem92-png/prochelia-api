@@ -10,10 +10,12 @@ const workflow = await readFile(new URL("../.github/workflows/deploy-preview-wor
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 const belybuzPagesPreviewOrigin = "https://belybuz-secure-business-port.prochelia.pages.dev";
 
-test("Preview deploy is manual and requires exact confirmation on main", () => {
+test("Preview deploy can run only on the dedicated BELYBUZ branch, with a guarded push or exact manual confirmation", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
-  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /refs\/heads\/belybuz\/org-isolation-hardening-20261222-2042/);
+  assert.match(workflow, /github\.event_name == 'push'/);
+  assert.match(workflow, /inputs\.confirmation == 'DEPLOY_PREVIEW_ONLY'/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
