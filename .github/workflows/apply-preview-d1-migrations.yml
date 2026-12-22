@@ -181,6 +181,22 @@ jobs:
           test "$status" = "200" || { echo "::error::Unable to read isolated Preview schema inventory (HTTP $status)."; exit 1; }
           jq -e '.success == true' "$objects_response" >/dev/null
 
+          # This table exists in the live Preview schema but is not created by any
+          # of the 26 reviewed canonical migrations. Matching migration names alone
+          # therefore cannot prove schema lineage. Fail closed before export/backup.
+          python3 - "$objects_response" <<'PY'
+          import json, pathlib, sys
+          objects=json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]
+          unexpected=sorted(
+              row["name"] for row in objects
+              if row["type"] == "table" and row["name"] == "organization_resource_links"
+          )
+          if unexpected:
+              print("::error::Untracked Preview schema object detected: " + ", ".join(unexpected))
+              print("The object is not created by migrations 0000-0025; migration and backup are blocked pending lineage review.")
+              raise SystemExit(1)
+          PY
+
           if jq -e '.result[0].results[]? | select(.type == "table" and .name == "d1_migrations")' "$objects_response" >/dev/null; then
             jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY name",params:[]}' > "$registry_request"
             status="$(curl --silent --show-error --output "$registry_response" --write-out '%{http_code}' \
