@@ -177,6 +177,23 @@ async function getSessionUser(request, env) {
   return { user: safeUser(row), session_id: row.session_id, token_hash: tokenHash };
 }
 
+// These legacy company-wide reads have no verified tenant predicate yet.
+// Resolve membership first, then fail closed without touching operational data.
+async function denyUnscopedOrganizationRead(request, env, allowedMembershipRoles, errorCode) {
+  const auth = await getSessionUser(request, env);
+  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  const resolved = await resolveFinanceTenantContext(request, env, auth.user);
+  if (resolved.response) return resolved.response;
+  if (!resolved.tenantContext) {
+    return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  }
+  const membershipRole = String(resolved.tenantContext.membership_role || '').toUpperCase();
+  if (!allowedMembershipRoles.includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+  }
+  return json({ok:false,error:errorCode,version:VERSION,read_enabled:false},503);
+}
+
 function requireRole(auth, roles) {
   if (!auth?.user) return false;
   return roles.includes(auth.user.role);
@@ -1587,28 +1604,15 @@ async function approveOperationalCase(request, env) {
 }
 
 async function getOperationsDashboard(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const queries={
-    open_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED')",
-    auto_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE status='RESOLVED' AND auto_mode='AUTO'",
-    complaints:"SELECT COUNT(*) AS n FROM complaints WHERE status NOT IN ('RESOLVED','CLOSED')",
-    commercial:"SELECT COUNT(*) AS n FROM commercial_tasks WHERE status='OPEN'",
-    recruitment:"SELECT COUNT(*) AS n FROM recruitment_tasks WHERE status='OPEN'",
-    notifications:"SELECT COUNT(*) AS n FROM notification_outbox WHERE status='PENDING'",
-    ledger:"SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger"
-  };
-  const out={}; for(const [k,q] of Object.entries(queries)){const r=await env.DB.prepare(q).first();out[k]=Number(r?.n||0);}
-  return json({ok:true,version:VERSION,phase:await getSetting(env,'project_phase','TEST'),automation:'simple_low_impact_auto_sensitive_manager',dashboard:out},200);
+  return denyUnscopedOrganizationRead(
+    request, env, ['OWNER','MANAGER'], 'TENANT_SCOPED_OPERATIONS_DASHBOARD_NOT_READY'
+  );
 }
 
 async function getJournal(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const type=new URL(request.url).searchParams.get('type');
-  const tables={copilot_log:'SELECT * FROM copilot_log ORDER BY created_at DESC LIMIT 200',activity_journal:'SELECT * FROM activity_journal ORDER BY created_at DESC LIMIT 200',commercial_tasks:'SELECT * FROM commercial_tasks ORDER BY created_at DESC LIMIT 200',recruitment_tasks:'SELECT * FROM recruitment_tasks ORDER BY created_at DESC LIMIT 200',operational_cases:'SELECT * FROM operational_cases ORDER BY created_at DESC LIMIT 200'};
-  if(type && !tables[type])return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
-  if(type){const r=await env.DB.prepare(tables[type]).all();return json({ok:true,version:VERSION,type,rows:r.results||[]});}
-  const all={};for(const [k,q] of Object.entries(tables)){const r=await env.DB.prepare(q).all();all[k]=r.results||[];}
-  return json({ok:true,version:VERSION,journals:all});
+  return denyUnscopedOrganizationRead(
+    request, env, ['OWNER','MANAGER'], 'TENANT_SCOPED_JOURNAL_NOT_READY'
+  );
 }
 
 async function metiers(request, env) {
@@ -1825,7 +1829,7 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
+  const consolidatedPath = ['/api/consolidated/info','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
