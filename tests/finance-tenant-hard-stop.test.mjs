@@ -7,6 +7,7 @@ const columns = {
   finance_export_log: ["id","user_id","role","format","period_start","period_end","row_count","created_at","tenant_id"],
   finance_resolution_cases: ["id","user_id","role","issue_type","status","severity","description","proposed_solution","resolution","amount_cents","reference_id","metadata_json","created_at","resolved_at","tenant_id"],
   payment_transactions: ["id","client_id","intervenant_id","tenant_id"],
+  payment_wallet_ledger: ["id","user_id","entry_type","available_delta_cents","pending_delta_cents","reserved_delta_cents","paid_delta_cents","tenant_id"],
   payout_requests: ["id","user_id","tenant_id"],
   activity_journal: ["id","tenant_id"],
   operational_cases: ["id","status","auto_mode","tenant_id"],
