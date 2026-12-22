@@ -253,14 +253,16 @@ test("remaining global operational, finance, copilot and strategic routes fail c
 });
 
 test("payment dispute routes remain fail-closed until tenant ownership and membership are enforced", async () => {
-  for (const path of ["/api/payments/dispute", "/api/payments/dispute/resolve"]) {
+  for (const path of ["/api/payments/mission/create", "/api/payments/dispute", "/api/payments/dispute/resolve"]) {
     const fx = fixture([]);
     const response = await worker.fetch(postRequest(path), fx.env);
     const body = await response.json();
     assert.equal(response.status, 503);
     assert.equal(body.error, path.endsWith("/resolve")
       ? "TENANT_SCOPED_PAYMENT_DISPUTE_RESOLUTION_NOT_READY"
-      : "TENANT_SCOPED_PAYMENT_DISPUTE_NOT_READY");
+      : path.endsWith("/create")
+        ? "TENANT_SCOPED_PAYMENT_CREATION_NOT_READY"
+        : "TENANT_SCOPED_PAYMENT_DISPUTE_NOT_READY");
     assert.equal(body.read_enabled, false);
     assert.equal(body.write_enabled, false);
     assert.equal(fx.calls.length, 0);
