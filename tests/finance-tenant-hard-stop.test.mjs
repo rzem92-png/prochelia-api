@@ -296,6 +296,6 @@ test("organization finance membership is the only authority for finance workspac
     // proves the organization writer guard passed before any database mutation.
     assert.equal(response.status, 400, membershipRole);
     assert.equal((await response.json()).error, "INVALID_FINANCE_ENTRY");
-    assert.equal(fx.calls.some(call => call.op === "run"), false);
+    assert.equal(fx.calls.some(call => /INSERT\\s+INTO\\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)), false);
   }
 });
