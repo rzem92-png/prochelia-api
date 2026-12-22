@@ -26,8 +26,11 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
+  assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
+  assert.match(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-v2/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
 });
