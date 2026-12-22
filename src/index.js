@@ -1414,7 +1414,14 @@ async function requireAuthRole(request, env, roles=[]) {
   return { auth };
 }
 
-async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}) {
+async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}, tenantId=null) {
+  if (tenantId) {
+    const columns = await getTableColumns(env, 'activity_journal');
+    if (!columns.includes('tenant_id')) throw new Error('TENANT_AUDIT_SCHEMA_NOT_READY');
+    await env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(crypto.randomUUID(),actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata),tenantId).run();
+    return;
+  }
   await env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata)).run();
 }
@@ -1768,15 +1775,28 @@ async function pricingQuote(request, env) {
 }
 
 async function financeSummary(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions`).first();
-  const ledger=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first();
-  const expenses=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first();
-  const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing','held')`).first();
-  const paid=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first();
-  const payouts=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first();
-  const disputed=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first().catch(()=>null);
-  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  return financeSummaryTenantScoped(request, env);
+}
+
+async function financeSummaryTenantScoped(request, env) {
+  const access=await financeAuth(request,env);
+  if(access.response)return access.response;
+  const {auth}=access;
+  const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
+  const summary=financeSummaryFromRows(rows,auth.user);
+  const pending=rows.payments.filter(x=>['pending','processing','held'].includes(String(x.status||'').toLowerCase()));
+  const paid=rows.payments.filter(x=>String(x.status||'').toLowerCase()==='paid');
+  const payoutsPending=rows.payouts.filter(x=>['requested','processing'].includes(String(x.status||'').toLowerCase()));
+  return json({ok:true,version:VERSION,finance:{
+    ...summary,
+    pending_cents:pending.reduce((n,x)=>n+Number(x.gross_cents||0),0),
+    pending_transactions:pending.length,
+    paid_cents:paid.reduce((n,x)=>n+Number(x.gross_cents||0),0),
+    paid_transactions:paid.length,
+    payouts_pending_cents:payoutsPending.reduce((n,x)=>n+Number(x.amount_cents||0),0),
+    payouts_pending:payoutsPending.length
+  },scope:{organization_id:auth.tenantContext?.organization_id||null,tenant_scoped:true},
+  models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'}});
 }
 
 async function complaintCreate(request, env) {
@@ -2857,67 +2877,70 @@ async function growthDashboard(request,env){
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
 async function ensureFinanceWorkspaceSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql = [
-    `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      entry_type TEXT NOT NULL,
-      direction TEXT NOT NULL DEFAULT 'IN',
-      amount_cents INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      label TEXT,
-      reference_type TEXT,
-      reference_id TEXT,
-      status TEXT NOT NULL DEFAULT 'posted',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_user ON finance_workspace_entries(user_id, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_ref ON finance_workspace_entries(reference_type, reference_id)`,
-    `CREATE TABLE IF NOT EXISTS finance_export_log (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      format TEXT NOT NULL,
-      period_start TEXT,
-      period_end TEXT,
-      row_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_export_user ON finance_export_log(user_id, created_at DESC)`,
-    `CREATE TABLE IF NOT EXISTS finance_resolution_cases (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      issue_type TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      severity TEXT NOT NULL DEFAULT 'LOW',
-      description TEXT,
-      proposed_solution TEXT,
-      resolution TEXT,
-      amount_cents INTEGER,
-      reference_id TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      resolved_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`
-  ];
-  for (const q of sql) await env.DB.prepare(q).run();
+  if (!env?.DB?.prepare) throw new Error('DATABASE_REQUIRED');
+  const required = {
+    finance_workspace_entries: ['id','user_id','role','entry_type','direction','amount_cents','currency','label','reference_type','reference_id','status','metadata_json','created_at','updated_at','tenant_id'],
+    finance_export_log: ['id','user_id','role','format','period_start','period_end','row_count','created_at','tenant_id'],
+    finance_resolution_cases: ['id','user_id','role','issue_type','status','severity','description','proposed_solution','resolution','amount_cents','reference_id','metadata_json','created_at','resolved_at','tenant_id'],
+    payment_transactions: ['id','client_id','intervenant_id','tenant_id'],
+    payout_requests: ['id','user_id','tenant_id'],
+    activity_journal: ['id','tenant_id']
+  };
+  const missing = [];
+  for (const [table, columns] of Object.entries(required)) {
+    let rows;
+    try { rows = await env.DB.prepare('PRAGMA table_info(' + table + ')').all(); }
+    catch (_) { throw new Error('FINANCE_SCHEMA_UNAVAILABLE'); }
+    const found = new Set((rows?.results || []).map(row => String(row.name)));
+    if (!found.size) missing.push(table);
+    else for (const column of columns) if (!found.has(column)) missing.push(table + '.' + column);
+  }
+  if (missing.length) throw new Error('FINANCE_SCHEMA_NOT_MIGRATED:' + missing.join(','));
+}
+function financePersonalRoleAllowed(role) {
+  // Individual finance views are limited to a user's own client/intervenant rows.
+  // Company/manager authority must come from an active organization membership.
+  return ['CLIENT','CLIENT_SOCIAL','INTERVENANT'].includes(String(role||'').toUpperCase());
 }
 
-function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+async function resolveFinanceTenantContext(request, env, user) {
+  const requestedId=String(request.headers.get('x-organization-id')||new URL(request.url).searchParams.get('organization_id')||'').trim();
+  let result;
+  try {
+    const query=`SELECT o.id AS organization_id,o.status AS organization_status,m.role AS membership_role,m.status AS membership_status
+      FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
+      WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','MANAGER','FINANCE')
+      ${requestedId?'AND o.id=?':''} ORDER BY o.id LIMIT 3`;
+    const stmt=env.DB.prepare(query);
+    result=requestedId?await stmt.bind(user.id,requestedId).all():await stmt.bind(user.id).all();
+  } catch (_) { return {response:json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503)}; }
+  const memberships=result.results||[];
+  if(!memberships.length) {
+    if(requestedId)return {response:json({ok:false,error:'ORGANIZATION_ACCESS_DENIED',version:VERSION},403)};
+    return {tenantContext:null};
+  }
+  if(memberships.length>1)return {response:json({ok:false,error:'ORGANIZATION_SELECTION_REQUIRED',version:VERSION},409)};
+  return {tenantContext:memberships[0]};
 }
 
 async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
-  if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
-  await ensureFinanceWorkspaceSchema(env);
+  // Active membership is the authority for company finance access. The global
+  // users.role is only a fallback for strictly personal client/intervenant views.
+  const tenant=await resolveFinanceTenantContext(request,env,auth.user);
+  if(tenant.response)return tenant;
+  if(tenant.tenantContext) {
+    auth.tenantContext=tenant.tenantContext;
+    auth.financeRole=String(tenant.tenantContext.membership_role||'').toUpperCase();
+  } else {
+    if(!financePersonalRoleAllowed(auth.user.role)) {
+      return {response:json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403)};
+    }
+    auth.financeRole=String(auth.user.role||'').toUpperCase();
+  }
+  try { await ensureFinanceWorkspaceSchema(env); }
+  catch (_) { return { response: json({ok:false,error:'FINANCE_SCHEMA_NOT_MIGRATED',version:VERSION,write_enabled:false},503) }; }
   return { auth };
 }
 
@@ -2931,18 +2954,14 @@ function financeIso(v) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-async function financeRowsForUser(env, user) {
-  const role = String(user.role||'').toUpperCase();
-  const uid = user.id;
-  const params = [];
-  let where = '';
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-    where = '1=1';
-  } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
-  } else {
-    where = 'client_id=?'; params.push(uid);
-  }
+async function financeRowsForUser(env, user, tenantContext = null) {
+  const role=String(tenantContext?.membership_role || user.role || '').toUpperCase(), uid=user.id;
+  const manager=Boolean(tenantContext?.organization_id);
+  if(manager&&!['OWNER','MANAGER','FINANCE'].includes(role))throw new Error('TENANT_ROLE_NOT_AUTHORIZED');
+  const params=[]; let where='';
+  if(manager){where='tenant_id=?';params.push(tenantContext.organization_id);}
+  else if(role==='INTERVENANT'){where='intervenant_id=?';params.push(uid);}
+  else{where='client_id=?';params.push(uid);}
 
   let payments = [];
   try {
@@ -2954,15 +2973,15 @@ async function financeRowsForUser(env, user) {
         ORDER BY created_at DESC LIMIT 5000`
     ).bind(...params).all();
     payments = r.results || [];
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
   let ledger = [];
   try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
+    if (manager) {
       const r = await env.DB.prepare(
         `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
+           FROM finance_workspace_entries WHERE tenant_id=? ORDER BY created_at DESC LIMIT 5000`
+      ).bind(tenantContext.organization_id).all();
       ledger = r.results || [];
     } else {
       const r = await env.DB.prepare(
@@ -2971,15 +2990,15 @@ async function financeRowsForUser(env, user) {
       ).bind(uid).all();
       ledger = r.results || [];
     }
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
   let payouts=[];
   try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
+    const q=manager
+      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE tenant_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
       : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
     const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
   return {payments,ledger,payouts};
 }
 
@@ -3036,9 +3055,9 @@ function financeProblemSolution(issueType) {
 
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
+  const {auth}=a, financeUser={...auth.user,role:auth.financeRole}, rows=await financeRowsForUser(env,auth.user,auth.tenantContext), summary=financeSummaryFromRows(rows,financeUser);
   return json({ok:true,version:VERSION,workspace:{
-    owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
+    owner:{id:auth.user.id,role:auth.financeRole,email:auth.user.email},
     summary,
     payments:rows.payments,
     payouts:rows.payouts||[],
@@ -3053,7 +3072,7 @@ async function financeExport(request,env) {
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const rows=await financeRowsForUser(env,auth.user);
+  const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
   let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
@@ -3062,11 +3081,11 @@ async function financeExport(request,env) {
     remuneration_intervenant_eur:financeMoney(x.net_intervenant_cents), devise:x.currency||'EUR',
     motif:x.reason||''
   }));
-  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},auth.user);
+  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},{...auth.user,role:auth.financeRole});
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,format,start,end,data.length).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
+  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count,tenant_id) VALUES(?,?,?,?,?,?,?,?)`)
+    .bind(id,auth.user.id,auth.financeRole,format,start,end,data.length,auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end},auth.tenantContext?.organization_id||null);
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
   if(format==='html' || format==='pdf') {
@@ -3086,9 +3105,9 @@ async function financeEntryCreate(request,env) {
   const amount=Math.round(Number(b.amount_eur)*100);
   if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
+  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,auth.user.id,auth.financeRole,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type},auth.tenantContext?.organization_id||null);
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3099,9 +3118,9 @@ async function financeProblemCreate(request,env) {
   const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'].includes(issueType);
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
+  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,auth.user.id,auth.financeRole,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto},auth.tenantContext?.organization_id||null);
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
 
@@ -3109,17 +3128,19 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? LIMIT 1').bind(id).first();
+  const manager=Boolean(auth.tenantContext?.organization_id);
+  const row=manager
+    ? await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND tenant_id=? LIMIT 1').bind(id,auth.tenantContext.organization_id).first()
+    : await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const role=String(auth.user.role||'').toUpperCase();
   const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  if(manager) await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`).bind(status,resolution,id,auth.tenantContext.organization_id).run();
+  else await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`).bind(status,resolution,id,auth.user.id).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved},auth.tenantContext?.organization_id||null);
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
