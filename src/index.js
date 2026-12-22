@@ -1915,9 +1915,6 @@ async function handleConsolidated(request, env) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
-  if(url.pathname==='/api/cases' && request.method==='POST') return json({ok:false,error:'TENANT_SCOPED_CASE_CREATE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503);
-  if(url.pathname==='/api/cases/approve' && request.method==='POST') return json({ok:false,error:'TENANT_SCOPED_CASE_APPROVAL_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503);
-  if(url.pathname==='/api/complaints' && request.method==='POST') return json({ok:false,error:'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
   if(url.pathname==='/api/cases' && request.method==='POST') return createOperationalCase(request,env);
@@ -3280,35 +3277,8 @@ async function handleCommercialRecruitment(request,env){
 
 async function handle(request,env){
   try {
-    console.log('HANDLE_ENTRY', request.method, request.url);
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
-    const unscopedTenantRoutes = [
-      {path:'/api/ops/case/execute',methods:['POST'],error:'TENANT_SCOPED_CASE_EXECUTION_NOT_READY'},
-      {path:'/api/ops/outbox/process',methods:['POST'],error:'TENANT_SCOPED_OUTBOX_PROCESSING_NOT_READY'},
-      {path:'/api/copilot/briefing',methods:['GET'],error:'TENANT_SCOPED_COPILOT_BRIEFING_NOT_READY'},
-      {path:'/api/clients/score',methods:['POST'],error:'TENANT_SCOPED_CLIENT_SCORE_NOT_READY'},
-      {path:'/api/loyalty/update',methods:['POST'],error:'TENANT_SCOPED_LOYALTY_UPDATE_NOT_READY'},
-      {path:'/api/quality',methods:['POST'],error:'TENANT_SCOPED_QUALITY_EVENT_NOT_READY'},
-      {path:'/api/capacity/dashboard',methods:['GET'],error:'TENANT_SCOPED_CAPACITY_READ_NOT_READY'},
-      {path:'/api/finance/forecast',methods:['POST'],error:'TENANT_SCOPED_FINANCE_FORECAST_NOT_READY'},
-      {path:'/api/system/audit',methods:['GET'],error:'TENANT_SCOPED_SYSTEM_AUDIT_NOT_READY'},
-      {path:'/api/copilot/next-actions',methods:['GET'],error:'TENANT_SCOPED_COPILOT_ACTIONS_NOT_READY'},
-      {path:'/api/jobs/process',methods:['POST'],error:'TENANT_SCOPED_BACKGROUND_JOBS_NOT_READY'},
-      {path:'/api/copilot/commercial/prospect',methods:['POST'],error:'TENANT_SCOPED_COMMERCIAL_PROSPECT_NOT_READY'},
-      {path:'/api/copilot/commercial/prospect-sheet',methods:['POST'],error:'TENANT_SCOPED_COMMERCIAL_SHEET_NOT_READY'},
-      {path:'/api/copilot/commercial/playbook',methods:['POST'],error:'TENANT_SCOPED_COMMERCIAL_PLAYBOOK_NOT_READY'},
-      {path:'/api/copilot/recruitment/candidate',methods:['POST'],error:'TENANT_SCOPED_RECRUITMENT_CANDIDATE_NOT_READY'},
-      {path:'/api/copilot/recruitment/sheet',methods:['POST'],error:'TENANT_SCOPED_RECRUITMENT_SHEET_NOT_READY'},
-      {path:'/api/copilot/growth-dashboard',methods:['GET'],error:'TENANT_SCOPED_GROWTH_DASHBOARD_NOT_READY'},
-      {path:'/api/strategic/promotions/recommend',methods:['POST'],error:'TENANT_SCOPED_PROMOTION_RECOMMENDATION_NOT_READY'},
-      {path:'/api/strategic/promotions',methods:['GET','POST'],error:'TENANT_SCOPED_PROMOTIONS_NOT_READY'},
-      {path:'/api/strategic/promotions/activate',methods:['POST'],error:'TENANT_SCOPED_PROMOTION_ACTIVATION_NOT_READY'},
-      {path:'/api/strategic/dashboard',methods:['GET'],error:'TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY'}
-    ];
-    const tenantRoute = unscopedTenantRoutes.find(route => route.path === url.pathname && route.methods.includes(request.method));
-    console.log('TENANT_ROUTE_MATCH', request.method, url.pathname, Boolean(tenantRoute));
-    if (tenantRoute) return json({ok:false,error:tenantRoute.error,version:VERSION,read_enabled:false,write_enabled:false},503);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
@@ -3336,7 +3306,6 @@ async function handle(request,env){
     if(request.url.startsWith('https://')) headers.set('strict-transport-security','max-age=31536000; includeSubDomains');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   } catch(error) {
-    console.error('HANDLE_ERROR_CLASS', error?.name || 'Error', String(error?.message || '').slice(0,200));
     return json({ok:false,error:'INTERNAL_ERROR',version:VERSION},500);
   }
 }
