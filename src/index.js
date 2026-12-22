@@ -3140,6 +3140,16 @@ async function financeAuth(request, env) {
   return { auth };
 }
 
+// Personal finance access is read-only. Mutating the organization finance workspace
+// requires an active OWNER/MANAGER/FINANCE membership selected by financeAuth().
+function requireFinanceOrganizationWriter(auth) {
+  const role = String(auth?.financeRole || '').toUpperCase();
+  if (!auth?.tenantContext?.organization_id || !['OWNER', 'MANAGER', 'FINANCE'].includes(role)) {
+    return json({ ok: false, error: 'ORGANIZATION_FINANCE_ROLE_REQUIRED', version: VERSION, write_enabled: false }, 403);
+  }
+  return null;
+}
+
 function financeMoney(cents) {
   return Number(cents || 0) / 100;
 }
@@ -3306,6 +3316,8 @@ async function financeExport(request,env) {
 
 async function financeEntryCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
+  const writeDenied = requireFinanceOrganizationWriter(a.auth);
+  if (writeDenied) return writeDenied;
   const {auth}=a, b=await readJson(request)||{};
   const amount=Math.round(Number(b.amount_eur)*100);
   if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
@@ -3318,6 +3330,8 @@ async function financeEntryCreate(request,env) {
 
 async function financeProblemCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
+  const writeDenied = requireFinanceOrganizationWriter(a.auth);
+  if (writeDenied) return writeDenied;
   const {auth}=a,b=await readJson(request)||{}, [issueType,solution]=financeProblemSolution(b.issue_type);
   const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(String(b.severity||'').toUpperCase())?String(b.severity).toUpperCase():'LOW';
   const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'].includes(issueType);
