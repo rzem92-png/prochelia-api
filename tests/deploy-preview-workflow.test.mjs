@@ -31,6 +31,10 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /prochelia-preview-backups-eu-locked/);
   assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-v2/);
+  assert.match(workflow, /r2\/buckets\/prochelia-preview-backups-eu-locked\/lock/);
+  assert.match(workflow, /preview-d1\//);
+  assert.match(workflow, /maxAgeSeconds >= 7776000/);
+  assert.match(workflow, /No active 90-day Object Lock rule covers preview-d1/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
 });
