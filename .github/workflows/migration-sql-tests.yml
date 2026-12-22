@@ -12,6 +12,8 @@ on:
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
       - ".github/workflows/restore-production-backup-isolated-test.yml"
       - ".github/workflows/migration-sql-tests.yml"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - "wrangler.preview-migrations.jsonc"
   push:
     branches: [main]
     paths:
@@ -21,6 +23,8 @@ on:
       - "tests/test_preview_canonical_migrations.py"
       - "scripts/tenant-backfill-audit.sql"
       - ".github/workflows/migration-sql-tests.yml"
+      - ".github/workflows/apply-preview-d1-migrations.yml"
+      - "wrangler.preview-migrations.jsonc"
 
 permissions:
   contents: read
