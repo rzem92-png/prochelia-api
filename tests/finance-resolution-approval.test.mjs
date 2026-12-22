@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-function fixture({ role = "client", userId = "client-1", caseOwner = "client-1", caseStatus = "OPEN", severity = "HIGH", updateChanges = 1 } = {}) {
+function fixture({ role = "client", userId = "client-1", caseOwner = "client-1", caseStatus = "OPEN", severity = "HIGH", updateChanges = 1, membershipRole = null } = {}) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -46,6 +46,7 @@ function fixture({ role = "client", userId = "client-1", caseOwner = "client-1",
         },
         async all() {
           calls.push({ ...entry, operation: "all" });
+          if (sql.includes("FROM organization_memberships")) return { results: membershipRole ? [{ organization_id: "org-a", organization_status: "active", membership_role: membershipRole, membership_status: "active" }] : [] };
           if (sql.startsWith("PRAGMA table_info(")) {
             const columns = {
               finance_workspace_entries: ["id","user_id","role","entry_type","direction","amount_cents","currency","label","reference_type","reference_id","status","metadata_json","created_at","updated_at","tenant_id"],
@@ -115,7 +116,7 @@ test("prequalified automatic-resolution cases retain their owner resolution path
 });
 
 test("FINANCE role may approve a high-severity case owned by another user", async () => {
-  const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "CRITICAL" });
+  const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "CRITICAL", membershipRole: "FINANCE" });
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 200);
   assert.equal(body.status, "RESOLVED");
