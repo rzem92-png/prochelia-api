@@ -3136,11 +3136,25 @@ async function financeProblemResolve(request,env) {
   const owner=String(row.user_id)===String(auth.user.id);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
+  // A case owner may escalate their own case, but may not self-approve a
+  // resolution that requires human review. Only an organization manager may
+  // approve it; prequalified AUTO_RESOLUTION_PROPOSED cases keep their path.
+  if(approved&&!manager&&row.status!=='AUTO_RESOLUTION_PROPOSED') {
+    return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  }
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  if(manager) await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`).bind(status,resolution,id,auth.tenantContext.organization_id).run();
-  else await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?`).bind(status,resolution,id,auth.user.id).run();
-  await journal(env,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved},auth.tenantContext?.organization_id||null);
+  const auditId=crypto.randomUUID();
+  const update=manager
+    ? env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status=?`).bind(status,resolution,id,auth.tenantContext.organization_id,row.status)
+    : env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status=?`).bind(status,resolution,id,auth.user.id,row.status);
+  const audit=env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json,tenant_id)
+    SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1`)
+    .bind(auditId,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}),auth.tenantContext?.organization_id||null);
+  const batch=await env.DB.batch([update,audit]);
+  if(Number(batch?.[0]?.meta?.changes||0)!==1) {
+    return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION},409);
+  }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
