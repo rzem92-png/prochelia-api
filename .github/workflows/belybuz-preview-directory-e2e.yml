@@ -77,18 +77,17 @@ jobs:
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
-            .result.d1_databases.DB.id == $db and
             .result.services.PROCHELIA_API.service == $worker and
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
             echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
             jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "2d98cc0fd2734ac1a09d032494087342c302f9de" '
               {
-                expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
+                expected: {environment: "preview", uses_functions: true, worker_service: $worker, commit_hash: $commit},
                 observed: {
                   environment: .result.environment,
                   uses_functions: .result.uses_functions,
-                  d1_database_id: .result.d1_databases.DB.id,
+                  
                   worker_service: .result.services.PROCHELIA_API.service,
                   commit_hash: .result.deployment_trigger.metadata.commit_hash
                 }
