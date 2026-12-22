@@ -1,0 +1,299 @@
+name: PROCHÉLIA — sauvegarde D1 preview chiffrée vers R2 EU
+
+on:
+  push:
+    branches:
+      - belybuz/org-isolation-hardening-20261222-2042
+    paths:
+      - ".github/workflows/belybuz-preview-backup-restore.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prochelia-preview-r2-backup
+  cancel-in-progress: false
+
+jobs:
+  backup-preview:
+    if: ${{ github.ref == 'refs/heads/belybuz/org-isolation-hardening-20261222-2042' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
+      EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+      RESTORE_DB_NAME: belybuz-restore-validation-20261222
+      RESTORE_DB_ID: 2af7248a-56e0-45ab-99dc-cb60c37f798f
+    steps:
+      - name: Enforce preview-only branch and exact workflow commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/belybuz/org-isolation-hardening-20261222-2042" || { echo "::error::Only the dedicated BELYBUZ branch is permitted."; exit 1; }
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
+          done
+          # R2 S3 Access Key IDs are 32 characters. Check shape early without ever printing secret values.
+          access_key_length="${#AWS_ACCESS_KEY_ID}"
+          if [[ "$access_key_length" -ne 32 ]]; then
+            echo "::error::R2_EU_ACCESS_KEY_ID is not a valid R2 S3 Access Key ID (received length: $access_key_length; expected: 32). Replace the GitHub secret with the Access Key ID from a Cloudflare R2 API token, not a Cloudflare API token or Secret Access Key."
+            exit 1
+          fi
+
+      - name: Checkout pinned reviewed Preview branch commit (D1 config)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 1fc258c9c8d25e5e7b89241504218bf102afbf27
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+
+      - name: Verify pinned Preview D1 target
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          raw=Path("wrangler.preview-migrations.jsonc").read_text()
+          clean="\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("//"))
+          c=json.loads(clean)
+          dbs=c["d1_databases"]
+          assert len(dbs)==1
+          d=dbs[0]
+          assert d["binding"]=="PREVIEW_DB"
+          assert d["database_name"]=="prochelia-preview-eu-2026-11-17"
+          assert d["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          assert d["migrations_dir"]=="migrations-preview-canonical"
+          print("Preview migration-only D1 target verified.")
+          PY
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          test -n "$token"
+          export CLOUDFLARE_API_TOKEN="$token"
+          identity="$(npx --yes wrangler@4 whoami 2>&1)" || {
+            echo "::error::Wrangler authentication failed. Check token validity and permissions."
+            exit 1
+          }
+          printf '%s' "$identity" | grep -Fq "$EXPECTED_ACCOUNT_ID"
+          echo "PASS: Wrangler authenticated to the expected Cloudflare account."
+
+      - name: Verify exact EU R2 bucket and Preview D1 jurisdiction before export
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          test -n "$token"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::EU R2 bucket lookup failed (HTTP $status); no export performed."; exit 1; }
+          jq -e --arg bucket "$R2_BUCKET" '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-r2-eu.json" >/dev/null || { echo "::error::R2 bucket jurisdiction is not explicitly EU."; exit 1; }
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-d1-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" -H "Authorization: Bearer $token")"
+          test "$status" = "200" || { echo "::error::Preview D1 metadata lookup failed (HTTP $status); no export performed."; exit 1; }
+          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-d1-eu.json" >/dev/null || { echo "::error::Preview D1 is not the exact EU database."; exit 1; }
+          echo "PASS: exact D1 and R2 resources confirmed in EU before backup."
+
+
+      - name: Require 90-day Object Lock for Preview backup prefix before export
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Preview R2 Object Lock lookup failed; refusing backup."; exit 1; }
+          jq -e 'any(.result.rules[]?; .enabled == true and .prefix == "preview-d1/" and .condition.type == "Age" and .condition.maxAgeSeconds >= 7776000)' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+            echo "::error::No active 90-day Object Lock rule covers preview-d1/; refusing backup and export."
+            exit 1
+          }
+          echo "PASS: active 90-day Object Lock covers preview-d1/."
+
+      - name: Install local restore-validation tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sqlite3 gnupg
+
+      - name: Export preview D1 (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/prochelia-r2"
+          npx --yes wrangler@4 d1 export "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/prochelia-r2/preview.sql"
+          test -s "$RUNNER_TEMP/prochelia-r2/preview.sql"
+          sha256sum "$RUNNER_TEMP/prochelia-r2/preview.sql" | awk '{print $1}' > "$RUNNER_TEMP/prochelia-r2/plain.sha256"
+          sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" < "$RUNNER_TEMP/prochelia-r2/preview.sql"
+          integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" 'PRAGMA integrity_check;')"
+          test "$integrity" = "ok" || { echo "::error::Local SQLite restore integrity_check failed: $integrity"; exit 1; }
+          foreign_keys="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" 'PRAGMA foreign_key_check;')"
+          test -z "$foreign_keys" || { echo "::error::Local SQLite restore foreign_key_check found violations."; exit 1; }
+          echo "PASS: exported Preview D1 dump restored locally; SQLite integrity_check=ok and foreign_key_check=empty."
+
+      - name: Encrypt backup AES-256 and prepare integrity manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg" "$RUNNER_TEMP/prochelia-r2/preview.sql"
+          test -s "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg"
+          cp "$RUNNER_TEMP/prochelia-r2/plain.sha256" "$RUNNER_TEMP/prochelia-r2/manifest.sha256"
+          rm -f "$RUNNER_TEMP/prochelia-r2/preview.sql"
+
+      - name: Install AWS CLI for S3-compatible Cloudflare R2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user --break-system-packages awscli
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Upload encrypted backup to private R2 EU bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          key="preview-d1/${EXPECTED_DB_NAME}/$(date -u +%Y/%m/%d)/${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}.sql.gpg"
+          echo "R2_OBJECT_KEY=$key" >> "$GITHUB_ENV"
+          aws s3 cp "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg" "s3://$R2_BUCKET/$key" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/prochelia-r2/manifest.sha256" "s3://$R2_BUCKET/$key.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          echo "R2_OBJECT_KEY=$key" >> "$GITHUB_OUTPUT"
+        id: upload
+
+      - name: Download backup and verify encryption/checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$R2_OBJECT_KEY"
+          aws s3 cp "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/prochelia-r2/roundtrip.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key.sha256" "$RUNNER_TEMP/prochelia-r2/roundtrip.manifest.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          cmp "$RUNNER_TEMP/prochelia-r2/manifest.sha256" "$RUNNER_TEMP/prochelia-r2/roundtrip.manifest.sha256"
+          cmp "$RUNNER_TEMP/prochelia-r2/preview.sql.gpg" "$RUNNER_TEMP/prochelia-r2/roundtrip.sql.gpg"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/prochelia-r2/roundtrip.sql.gpg" > "$RUNNER_TEMP/prochelia-r2/roundtrip.sql"
+          actual="$(sha256sum "$RUNNER_TEMP/prochelia-r2/roundtrip.sql" | awk '{print $1}')"
+          expected="$(cat "$RUNNER_TEMP/prochelia-r2/manifest.sha256")"
+          test "$actual" = "$expected" || {
+            echo "::error::Decrypted SQL checksum does not match the pre-encryption manifest."
+            exit 1
+          }
+          sqlite3 "$RUNNER_TEMP/prochelia-r2/roundtrip-validation.sqlite" < "$RUNNER_TEMP/prochelia-r2/roundtrip.sql"
+          roundtrip_integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/roundtrip-validation.sqlite" 'PRAGMA integrity_check;')"
+          test "$roundtrip_integrity" = "ok" || { echo "::error::Downloaded backup restore integrity_check failed: $roundtrip_integrity"; exit 1; }
+          roundtrip_foreign_keys="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/roundtrip-validation.sqlite" 'PRAGMA foreign_key_check;')"
+          test -z "$roundtrip_foreign_keys" || { echo "::error::Downloaded backup restore foreign_key_check found violations."; exit 1; }
+          echo "PASS: private R2 upload/download, decryption, checksum, integrity_check and foreign_key_check verified."
+
+      - name: Verify the new isolated restore target and generate pinned config
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RESTORE_DB_NAME" = "belybuz-restore-validation-20261222"
+          test "$RESTORE_DB_ID" = "2af7248a-56e0-45ab-99dc-cb60c37f798f"
+          test "$RESTORE_DB_ID" != "$EXPECTED_DB_ID"
+          test "$RESTORE_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          token="${CLOUDFLARE_API_TOKEN#Bearer }"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/restore-target.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$RESTORE_DB_ID" -H "Authorization: Bearer $token")"
+          test "$status" = "200" || { echo "::error::Isolated D1 metadata lookup failed."; exit 1; }
+          jq -e --arg id "$RESTORE_DB_ID" --arg name "$RESTORE_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu" and .result.num_tables == 0' "$RUNNER_TEMP/restore-target.json" >/dev/null || {
+            echo "::error::Restore target is not the exact empty EU D1. No remote restore performed."
+            exit 1
+          }
+          cat > "$RUNNER_TEMP/wrangler.restore.json" <<JSON
+          {
+            "name": "belybuz-restore-validator",
+            "compatibility_date": "2026-09-25",
+            "d1_databases": [{
+              "binding": "DB",
+              "database_name": "$RESTORE_DB_NAME",
+              "database_id": "$RESTORE_DB_ID"
+            }]
+          }
+          JSON
+          echo "PASS: exact new empty EU restore database verified."
+
+      - name: Restore decrypted backup only into the isolated D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/prochelia-r2/roundtrip.sql"
+          test "$RESTORE_DB_ID" = "2af7248a-56e0-45ab-99dc-cb60c37f798f"
+          test "$RESTORE_DB_ID" != "$EXPECTED_DB_ID"
+          test "$RESTORE_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-r2/roundtrip.sql" --yes
+          echo "PASS: backup restored only into the isolated EU validation database."
+
+      - name: Verify remote restore integrity, foreign keys and schema parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/restore-quick.json"
+          python3 - "$RUNNER_TEMP/restore-quick.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1],encoding="utf-8"))
+          found=[]
+          def walk(x):
+              if isinstance(x,dict):
+                  if "quick_check" in x: found.append(x["quick_check"])
+                  for v in x.values(): walk(v)
+              elif isinstance(x,list):
+                  for v in x: walk(v)
+          walk(p)
+          if found != ["ok"]: raise SystemExit("Remote quick_check did not return exactly ok.")
+          PY
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/restore-fk.json"
+          python3 - "$RUNNER_TEMP/restore-fk.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1],encoding="utf-8"))
+          sets=[]
+          def walk(x):
+              if isinstance(x,dict):
+                  if "results" in x and isinstance(x["results"],list): sets.append(x["results"])
+                  for v in x.values(): walk(v)
+              elif isinstance(x,list):
+                  for v in x: walk(v)
+          walk(p)
+          if not sets or any(sets): raise SystemExit("Remote foreign_key_check returned violations or could not be verified.")
+          PY
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/restore-inventory.json"
+          local_tables="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';")"
+          local_migrations="$(sqlite3 "$RUNNER_TEMP/prochelia-r2/restore-validation.sqlite" "SELECT COUNT(*) FROM d1_migrations;")"
+          export EXPECTED_TABLES="$local_tables" EXPECTED_MIGRATIONS="$local_migrations"
+          python3 - "$RUNNER_TEMP/restore-inventory.json" <<'PY'
+          import json,os,sys
+          p=json.load(open(sys.argv[1],encoding="utf-8"))
+          rows=[]
+          def walk(x):
+              if isinstance(x,dict):
+                  if "table_count" in x or "migration_count" in x: rows.append(x)
+                  for v in x.values(): walk(v)
+              elif isinstance(x,list):
+                  for v in x: walk(v)
+          walk(p)
+          valid=[r for r in rows if isinstance(r.get("table_count"),int) and isinstance(r.get("migration_count"),int)]
+          if len(valid)!=1: raise SystemExit("Remote table/migration inventory is ambiguous.")
+          r=valid[0]
+          if r["table_count"]!=int(os.environ["EXPECTED_TABLES"]) or r["migration_count"]!=int(os.environ["EXPECTED_MIGRATIONS"]):
+              raise SystemExit("Remote restored schema/migration counts differ from the verified local backup.")
+          print(json.dumps(r))
+          PY
+          echo "SUCCESS: remote isolated restore passed quick_check, foreign_key_check and exact table/migration inventory parity."
+          {
+            echo "## BELYBUZ Preview backup and isolated restore"
+            echo "- Source D1: $EXPECTED_DB_NAME ($EXPECTED_DB_ID)"
+            echo "- Restore D1: $RESTORE_DB_NAME ($RESTORE_DB_ID)"
+            echo "- R2 object: $R2_OBJECT_KEY"
+            echo "- R2 jurisdiction: EU; encryption: AES-256; SHA-256 verified"
+            echo "- Remote SQLite quick_check: ok; foreign_key_check: clean"
+            echo "- No Production resource was accessed for writing."
+          } >> "$GITHUB_STEP_SUMMARY"
