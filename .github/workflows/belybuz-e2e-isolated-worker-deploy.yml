@@ -244,7 +244,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f "$RUNNER_TEMP/deploy-sanitized.log" ]; then
-            body="$(printf 'Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.\n\n```text\n%s\n```' "$(cat "$RUNNER_TEMP/deploy-sanitized.log")")"
+            body="Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.\n\n```text\n$(cat "$RUNNER_TEMP/deploy-sanitized.log")\n```"
             gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
           fi
 
@@ -283,7 +283,7 @@ jobs:
           set -euo pipefail
           base="https://belybuz-api-e2e-isolated.rzem92.workers.dev"
           matched=false
-          for attempt in $(seq 1 36); do
+          for _ in $(seq 1 36); do
             status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/health.json" --write-out '%{http_code}' "$base/api/health" || true)"
             if [ "$status" = "200" ] && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .database == true and .build_sha == $sha' "$RUNNER_TEMP/health.json" >/dev/null; then
               matched=true
@@ -297,7 +297,7 @@ jobs:
             exit 1
           }
           ready=false
-          for attempt in $(seq 1 36); do
+          for _ in $(seq 1 36); do
             status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/readiness.json" --write-out '%{http_code}' "$base/api/readiness" || true)"
             if [ "$status" = "200" ] && jq -e --arg sha "$GITHUB_SHA" '.ok == true and .ready == true and .database == true and .missions_schema == true and .users_schema == true and .writes == false and .build_sha == $sha' "$RUNNER_TEMP/readiness.json" >/dev/null; then
               ready=true
@@ -328,7 +328,7 @@ jobs:
 
           if [ "$E2E_TEST_BOOTSTRAP_REQUIRED" = "true" ]; then
             status="000"
-            for attempt in $(seq 1 12); do
+            for _ in $(seq 1 12); do
               status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/bootstrap.json" --write-out '%{http_code}' -X POST "$base/api/auth/bootstrap" -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg email "$E2E_TEST_EMAIL" --arg password "$E2E_TEST_PASSWORD" '{email:$email,first_name:"BELYBUZ",last_name:"E2E",password:$password}')")" || status="000"
               if [ "$status" = "201" ]; then break; fi
               if [ "$status" != "401" ] && [ "$status" != "503" ] && [ "$status" != "000" ]; then
