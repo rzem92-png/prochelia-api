@@ -268,3 +268,33 @@ test("payment dispute routes remain fail-closed until tenant ownership and membe
     assert.equal(fx.calls.length, 0);
   }
 });
+
+
+test("personal finance roles are read-only and cannot create organization finance entries or cases", async () => {
+  for (const role of ["client", "client_social", "intervenant"]) {
+    for (const path of ["/api/finance/entry", "/api/finance/problem"]) {
+      const fx = fixture([], { role });
+      const response = await worker.fetch(postRequest(path), fx.env);
+      const body = await response.json();
+
+      assert.equal(response.status, 403, role + " " + path);
+      assert.equal(body.error, "ORGANIZATION_FINANCE_ROLE_REQUIRED");
+      assert.equal(body.write_enabled, false);
+      assert.equal(fx.calls.some(call =>
+        call.op === "run" || /INSERT\\s+INTO\\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)
+      ), false, "personal role must be rejected before any financial write");
+    }
+  }
+});
+
+test("organization finance membership is the only authority for finance workspace mutations", async () => {
+  for (const membershipRole of ["OWNER", "MANAGER", "FINANCE"]) {
+    const fx = fixture([membership("org-a", membershipRole)]);
+    const response = await worker.fetch(postRequest("/api/finance/entry"), fx.env);
+    // The test request intentionally has no valid amount/type; reaching validation
+    // proves the organization writer guard passed before any database mutation.
+    assert.equal(response.status, 400, membershipRole);
+    assert.equal((await response.json()).error, "INVALID_FINANCE_ENTRY");
+    assert.equal(fx.calls.some(call => call.op === "run"), false);
+  }
+});
