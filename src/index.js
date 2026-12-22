@@ -177,21 +177,18 @@ async function getSessionUser(request, env) {
   return { user: safeUser(row), session_id: row.session_id, token_hash: tokenHash };
 }
 
-// These legacy company-wide reads have no verified tenant predicate yet.
-// Resolve membership first, then fail closed without touching operational data.
-async function denyUnscopedOrganizationRead(request, env, allowedMembershipRoles, errorCode) {
-  const auth = await getSessionUser(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  const resolved = await resolveFinanceTenantContext(request, env, auth.user);
-  if (resolved.response) return resolved.response;
-  if (!resolved.tenantContext) {
-    return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+// Verify tenant columns before any organization-wide operational read.
+// Legacy rows with NULL tenant_id stay invisible; schemas without the column fail closed.
+async function tenantReadSchemaReady(env, tables) {
+  try {
+    for (const table of tables) {
+      const columns = await getTableColumns(env, table);
+      if (!columns.includes('tenant_id')) return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
-  const membershipRole = String(resolved.tenantContext.membership_role || '').toUpperCase();
-  if (!allowedMembershipRoles.includes(membershipRole)) {
-    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
-  }
-  return json({ok:false,error:errorCode,version:VERSION,read_enabled:false},503);
 }
 
 function requireRole(auth, roles) {
@@ -1604,15 +1601,87 @@ async function approveOperationalCase(request, env) {
 }
 
 async function getOperationsDashboard(request, env) {
-  return denyUnscopedOrganizationRead(
-    request, env, ['OWNER','MANAGER'], 'TENANT_SCOPED_OPERATIONS_DASHBOARD_NOT_READY'
-  );
+  const gate = await financeAuth(request, env);
+  if (gate.response) return gate.response;
+  const auth = gate.auth;
+  const membershipRole = String(auth.tenantContext?.membership_role || '').toUpperCase();
+  if (!auth.tenantContext) return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  if (!['OWNER','MANAGER'].includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+  }
+
+  const tenantId = auth.tenantContext.organization_id;
+  const requiredTables = [
+    'operational_cases','complaints','commercial_tasks','recruitment_tasks',
+    'notification_outbox','accounting_ledger'
+  ];
+  if (!(await tenantReadSchemaReady(env, requiredTables))) {
+    return json({ok:false,error:'TENANT_SCOPE_SCHEMA_NOT_READY',version:VERSION,read_enabled:false},503);
+  }
+
+  const queries = {
+    open_cases: "SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id=? AND status NOT IN ('RESOLVED','CLOSED')",
+    auto_cases: "SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id=? AND status='RESOLVED' AND auto_mode='AUTO'",
+    complaints: "SELECT COUNT(*) AS n FROM complaints WHERE tenant_id=? AND status NOT IN ('RESOLVED','CLOSED')",
+    commercial: "SELECT COUNT(*) AS n FROM commercial_tasks WHERE tenant_id=? AND status='OPEN'",
+    recruitment: "SELECT COUNT(*) AS n FROM recruitment_tasks WHERE tenant_id=? AND status='OPEN'",
+    notifications: "SELECT COUNT(*) AS n FROM notification_outbox WHERE tenant_id=? AND status='PENDING'",
+    ledger: "SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger WHERE tenant_id=?"
+  };
+  try {
+    const out = {};
+    for (const [key, sql] of Object.entries(queries)) {
+      const result = await env.DB.prepare(sql).bind(tenantId).first();
+      out[key] = Number(result?.n || 0);
+    }
+    return json({
+      ok:true,version:VERSION,phase:await getSetting(env,'project_phase','TEST'),
+      automation:'simple_low_impact_auto_sensitive_manager',scope:{tenant_scoped:true,organization_id:tenantId},
+      dashboard:out
+    },200);
+  } catch {
+    return json({ok:false,error:'TENANT_SCOPED_OPERATIONS_READ_FAILED',version:VERSION},503);
+  }
 }
 
 async function getJournal(request, env) {
-  return denyUnscopedOrganizationRead(
-    request, env, ['OWNER','MANAGER'], 'TENANT_SCOPED_JOURNAL_NOT_READY'
-  );
+  const gate = await financeAuth(request, env);
+  if (gate.response) return gate.response;
+  const auth = gate.auth;
+  const membershipRole = String(auth.tenantContext?.membership_role || '').toUpperCase();
+  if (!auth.tenantContext) return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  if (!['OWNER','MANAGER'].includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+  }
+
+  const tables = {
+    copilot_log:'SELECT * FROM copilot_log WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    activity_journal:'SELECT * FROM activity_journal WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    commercial_tasks:'SELECT * FROM commercial_tasks WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    recruitment_tasks:'SELECT * FROM recruitment_tasks WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    operational_cases:'SELECT * FROM operational_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200'
+  };
+  const type = new URL(request.url).searchParams.get('type');
+  if (type && !tables[type]) return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
+  if (!(await tenantReadSchemaReady(env, Object.keys(tables)))) {
+    return json({ok:false,error:'TENANT_SCOPE_SCHEMA_NOT_READY',version:VERSION,read_enabled:false},503);
+  }
+
+  const tenantId = auth.tenantContext.organization_id;
+  try {
+    if (type) {
+      const result = await env.DB.prepare(tables[type]).bind(tenantId).all();
+      return json({ok:true,version:VERSION,type,scope:{tenant_scoped:true,organization_id:tenantId},rows:result.results||[]});
+    }
+    const journals = {};
+    for (const [key, sql] of Object.entries(tables)) {
+      const result = await env.DB.prepare(sql).bind(tenantId).all();
+      journals[key] = result.results || [];
+    }
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenantId},journals});
+  } catch {
+    return json({ok:false,error:'TENANT_SCOPED_JOURNAL_READ_FAILED',version:VERSION},503);
+  }
 }
 
 async function metiers(request, env) {
