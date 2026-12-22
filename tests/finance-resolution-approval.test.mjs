@@ -124,7 +124,7 @@ test("FINANCE role may approve a high-severity case owned by another user", asyn
 
 
 test("concurrent finance case state change prevents a stale resolution update", async () => {
-  const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH", updateChanges: 0 });
+  const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH", updateChanges: 0, membershipRole: "FINANCE" });
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 409);
   assert.equal(body.error, "CASE_STATE_CHANGED");
