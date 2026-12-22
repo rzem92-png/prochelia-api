@@ -112,7 +112,9 @@ test("Preview migration preflight reconciles the existing resource-link schema w
   assert.match(workflow, /organization_resource_links exists with an unreviewed schema/);
   assert.match(workflow, /idx_org_resource_links_org/);
   assert.match(workflow, /idx_org_resource_links_resource/);
+  assert.match(workflow, /idx_organizations_status/);
   assert.match(resourceLinksMigration, /CREATE TABLE IF NOT EXISTS organization_resource_links/);
+  assert.match(resourceLinksMigration, /CREATE INDEX IF NOT EXISTS idx_organizations_status/);
 });
 
 test("Preview migration workflow verifies the final registry exactly after applying the pending migrations", () => {
