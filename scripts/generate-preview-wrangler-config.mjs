@@ -17,7 +17,7 @@ const preview = {
   name: "prochelia-api-preview",
   main: "src/index.js",
   compatibility_date: "2026-09-25",
-  workers_dev: true,
+  workers_dev: false,
   vars: {
     APP_ENV: "preview",
     CORS_ORIGIN: [
