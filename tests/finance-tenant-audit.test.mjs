@@ -45,6 +45,7 @@ test("finance schema gate requires tenant columns on all finance sources and the
     "finance_export_log",
     "finance_resolution_cases",
     "payment_transactions",
+    "payment_wallet_ledger",
     "payout_requests",
     "activity_journal"
   ]) {
