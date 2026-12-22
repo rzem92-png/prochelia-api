@@ -193,26 +193,6 @@ async function tenantReadSchemaReady(env, tables) {
 
 // Mutations whose handlers still lack complete resource-level tenant ownership
 // are denied before schema DDL, reads, or writes.
-async function denyUnscopedOrganizationRoute(request, env, allowedMembershipRoles, errorCode) {
-  try {
-    console.log('TENANT_ROUTE_GUARD_ENTER');
-    const auth = await getSessionUser(request, env);
-    if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-    const resolved = await resolveFinanceTenantContext(request, env, auth.user);
-    if (resolved.response) return resolved.response;
-    if (!resolved.tenantContext) {
-      return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
-    }
-    const membershipRole = String(resolved.tenantContext.membership_role || '').toUpperCase();
-    if (!allowedMembershipRoles.includes(membershipRole)) {
-      return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
-    }
-    return json({ok:false,error:errorCode,version:VERSION,read_enabled:false,write_enabled:false},503);
-  } catch (error) {
-    console.error('TENANT_CONTEXT_GUARD_ERROR', error?.name || 'Error');
-    return json({ok:false,error:'TENANT_CONTEXT_UNAVAILABLE',version:VERSION,read_enabled:false,write_enabled:false},503);
-  }
-}
 
 function requireRole(auth, roles) {
   if (!auth?.user) return false;
@@ -1935,9 +1915,9 @@ async function handleConsolidated(request, env) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
   if(url.pathname==='/api/consolidated/info' && request.method==='GET') return consolidatedInfo(env);
-  if(url.pathname==='/api/cases' && request.method==='POST') return denyUnscopedOrganizationRoute(request,env,['OWNER','MANAGER'],'TENANT_SCOPED_CASE_CREATE_NOT_READY');
-  if(url.pathname==='/api/cases/approve' && request.method==='POST') return denyUnscopedOrganizationRoute(request,env,['OWNER','MANAGER'],'TENANT_SCOPED_CASE_APPROVAL_NOT_READY');
-  if(url.pathname==='/api/complaints' && request.method==='POST') return denyUnscopedOrganizationRoute(request,env,['OWNER','MANAGER'],'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY');
+  if(url.pathname==='/api/cases' && request.method==='POST') return json({ok:false,error:'TENANT_SCOPED_CASE_CREATE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503);
+  if(url.pathname==='/api/cases/approve' && request.method==='POST') return json({ok:false,error:'TENANT_SCOPED_CASE_APPROVAL_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503);
+  if(url.pathname==='/api/complaints' && request.method==='POST') return json({ok:false,error:'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503);
   if(url.pathname==='/api/ops/dashboard' && request.method==='GET') return getOperationsDashboard(request,env);
   if(url.pathname==='/api/journal' && request.method==='GET') return getJournal(request,env);
   if(url.pathname==='/api/cases' && request.method==='POST') return createOperationalCase(request,env);
@@ -3326,8 +3306,7 @@ async function handle(request,env){
       {path:'/api/strategic/dashboard',methods:['GET'],error:'TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY'}
     ];
     const tenantRoute = unscopedTenantRoutes.find(route => route.path === url.pathname && route.methods.includes(request.method));
-    console.log('TENANT_ROUTE_GUARD_MATCH', request.method, url.pathname, Boolean(tenantRoute));
-    if (tenantRoute) return denyUnscopedOrganizationRoute(request,env,['OWNER','MANAGER'],tenantRoute.error);
+    if (tenantRoute) return json({ok:false,error:tenantRoute.error,version:VERSION,read_enabled:false,write_enabled:false},503);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
