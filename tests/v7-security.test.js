@@ -83,7 +83,7 @@ test("directory listing rejects anonymous and non-manager callers before databas
   const env={DB:{prepare(sql){requests.push(sql);return {bind(){return this;},async all(){return {results:[]};}};}}};
   const unauth=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>null);
   assert.equal(unauth.status,401);
-  const denied=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"client-1",role:"client"}}));
+  const denied=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"client-1",role:"client"}}),async()=>({tenantContext:null}));
   assert.equal(denied.status,403);
   assert.equal(requests.length,0);
 });
@@ -92,28 +92,28 @@ test("directory listing validates offsets and returns a bounded pagination contr
   const rows=Array.from({length:101},(_,i)=>({id:"client-"+i}));
   let boundValues;
   const env={DB:{prepare(){return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
-  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}),async()=>({tenantContext:{organization_id:"org-a",membership_role:"OWNER"}}));
   assert.equal(invalid.status,400);
-  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}),async()=>({tenantContext:{organization_id:"org-a",membership_role:"OWNER"}}));
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items.length,100);
   assert.equal(body.has_more,true);
   assert.equal(body.next_offset,100);
-  assert.deepEqual(boundValues,[101,0]);
-  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.deepEqual(boundValues,["org-a",101,0]);
+  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}),async()=>({tenantContext:{organization_id:"org-a",membership_role:"OWNER"}}));
   assert.equal(large.status,200);
-  assert.deepEqual(boundValues,[101,50001]);
+  assert.deepEqual(boundValues,["org-a",101,50001]);
 });
 
 test("intervenant directory returns the deterministic final-page contract", async () => {
   let query;
   const env={DB:{prepare(sql){query=sql;return {bind(){return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
+  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}),async()=>({tenantContext:{organization_id:"org-a",membership_role:"OWNER"}}));
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items[0].id,"provider-1");
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
-  assert.match(query,/FROM intervenants i JOIN users u/);
+  assert.ok(query.includes("FROM intervenants i") && query.includes("JOIN users u ON u.id=i.user_id"));
 });

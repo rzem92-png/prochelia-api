@@ -1149,11 +1149,107 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
+export async function listUserOrganizations(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth) return json({ ok:false, error:'UNAUTHENTICATED', version:VERSION },401);
+  if (!env?.DB) return json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION },503);
+
+  try {
+    const result = await env.DB.prepare(
+      `SELECT o.id AS organization_id,
+              o.display_name,
+              o.legal_name,
+              o.country_code,
+              m.role AS membership_role
+         FROM organization_memberships m
+         JOIN organizations o ON o.id = m.organization_id
+        WHERE m.user_id = ?
+          AND m.status = 'active'
+          AND o.status = 'active'
+        ORDER BY o.display_name, o.id
+        LIMIT 50`
+    ).bind(auth.user.id).all();
+    return json({
+      ok:true,
+      version:VERSION,
+      organizations:result?.results || []
+    });
+  } catch (error) {
+    console.error('ORGANIZATION_LIST_FAILED', error?.name || 'D1_ERROR');
+    return json({ ok:false, error:'ORGANIZATION_LIST_UNAVAILABLE', version:VERSION },503);
+  }
+}
+
+export async function resolveDirectoryTenantContext(request, env, user) {
+  if (!env?.DB) {
+    return { response: json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION },503) };
+  }
+
+  const requestedId = String(
+    request.headers.get('x-organization-id') ||
+    new URL(request.url).searchParams.get('organization_id') ||
+    ''
+  ).trim();
+
+  let result;
+  try {
+    const query = `SELECT o.id AS organization_id,
+                          o.status AS organization_status,
+                          m.role AS membership_role,
+                          m.status AS membership_status
+                     FROM organization_memberships m
+                     JOIN organizations o ON o.id = m.organization_id
+                    WHERE m.user_id = ?
+                      AND m.status = 'active'
+                      AND o.status = 'active'
+                      AND m.role IN ('OWNER','MANAGER')
+                      ${requestedId ? 'AND o.id = ?' : ''}
+                    ORDER BY o.id
+                    LIMIT 3`;
+    const statement = env.DB.prepare(query);
+    result = requestedId
+      ? await statement.bind(user.id, requestedId).all()
+      : await statement.bind(user.id).all();
+  } catch (error) {
+    console.error('DIRECTORY_TENANT_RESOLUTION_FAILED', error?.name || 'D1_ERROR');
+    return { response: json({ ok:false, error:'TENANT_SCHEMA_NOT_READY', version:VERSION },503) };
+  }
+
+  const memberships = result?.results || [];
+  if (!memberships.length) {
+    return {
+      response: json({
+        ok:false,
+        error:requestedId ? 'ORGANIZATION_ACCESS_DENIED' : 'ACTIVE_ORGANIZATION_REQUIRED',
+        version:VERSION
+      },403)
+    };
+  }
+  if (memberships.length > 1) {
+    return { response: json({ ok:false, error:'ORGANIZATION_SELECTION_REQUIRED', version:VERSION },409) };
+  }
+
+  return { tenantContext: memberships[0] };
+}
+
+export async function directoryList(
+  request,
+  env,
+  kind,
+  resolveSession = getSessionUser,
+  resolveTenant = resolveDirectoryTenantContext
+) {
   const auth = await resolveSession(request, env);
   if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  if (!['clients','intervenants'].includes(kind)) {
+    return json({ok:false,error:'INVALID_DIRECTORY_KIND',version:VERSION},400);
+  }
+
+  const tenant = await resolveTenant(request, env, auth.user);
+  if (tenant?.response) return tenant.response;
+  const organizationId = tenant?.tenantContext?.organization_id;
+  if (!organizationId) return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
@@ -1162,21 +1258,32 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   const pageSize = 100;
   const limit = pageSize + 1;
   let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  try {
+    if (kind === 'clients') {
+      rows = await env.DB.prepare(
+        `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM clients c
+           JOIN users u ON u.id=c.user_id
+          WHERE c.tenant_id = ?
+          ORDER BY c.created_at ASC,c.id ASC
+          LIMIT ? OFFSET ?`
+      ).bind(organizationId, limit, offset).all();
+    } else {
+      rows = await env.DB.prepare(
+        `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM intervenants i
+           JOIN users u ON u.id=i.user_id
+          WHERE i.tenant_id = ?
+          ORDER BY i.created_at ASC,i.id ASC
+          LIMIT ? OFFSET ?`
+      ).bind(organizationId, limit, offset).all();
+    }
+  } catch (error) {
+    console.error('DIRECTORY_READ_FAILED', error?.name || 'D1_ERROR');
+    return json({ok:false,error:'DIRECTORY_READ_FAILED',version:VERSION},503);
   }
 
   const fetched = rows.results || [];
@@ -1185,6 +1292,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   return json({
     ok:true,
     version:VERSION,
+    organization_id:organizationId,
     items,
     pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
     has_more:hasMore,
@@ -1195,6 +1303,11 @@ export async function directoryList(request, env, kind, resolveSession = getSess
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
+
+  if (url.pathname === '/api/organizations/mine') {
+    if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
+    return listUserOrganizations(request,env);
+  }
 
   if (url.pathname === '/api/clients') {
     if (request.method !== 'GET') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405,{'allow':'GET'});
