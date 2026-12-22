@@ -244,7 +244,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f "$RUNNER_TEMP/deploy-sanitized.log" ]; then
-            body="Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.\n\n```text\n$(cat "$RUNNER_TEMP/deploy-sanitized.log")\n```"
+            body="Isolated Worker deployment failed; sanitized Wrangler output follows. No token values are included.
+$(cat "$RUNNER_TEMP/deploy-sanitized.log")"
             gh api "repos/rzem92-png/prochelia-api/issues/1013/comments" -f body="$body" >/dev/null
           fi
 
