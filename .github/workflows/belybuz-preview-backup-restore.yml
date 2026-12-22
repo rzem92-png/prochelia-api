@@ -194,6 +194,66 @@ jobs:
           test -z "$roundtrip_foreign_keys" || { echo "::error::Downloaded backup restore foreign_key_check found violations."; exit 1; }
           echo "PASS: private R2 upload/download, decryption, checksum, integrity_check and foreign_key_check verified."
 
+      - name: Reorder SQL for D1 foreign-key-safe restore and validate locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/prochelia-r2/roundtrip.sql" "$RUNNER_TEMP/prochelia-r2/roundtrip.reordered.sql" <<'PY'
+          import re, sqlite3, sys
+          source, destination = sys.argv[1:3]
+          sql = open(source, encoding="utf-8").read()
+          statements, buffer = [], ""
+          for line in sql.splitlines(keepends=True):
+              buffer += line
+              if sqlite3.complete_statement(buffer):
+                  if buffer.strip():
+                      statements.append(buffer.strip())
+                  buffer = ""
+          if buffer.strip():
+              raise SystemExit("SQL export ended with an incomplete statement.")
+          tables, schema, inserts, post, tail = [], [], [], [], []
+          def uncomment(stmt):
+              return re.sub(r"(?m)^\s*--[^\n]*", "", stmt).strip()
+          for stmt in statements:
+              clean = uncomment(stmt)
+              if not clean:
+                  continue
+              upper = clean.upper()
+              if re.match(r"^(PRAGMA|BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b", upper):
+                  continue
+              if re.match(r"^CREATE\s+TABLE\b", upper):
+                  tables.append(stmt)
+              elif re.match(r"^(ALTER\s+TABLE|CREATE\s+VIRTUAL\s+TABLE)\b", upper):
+                  schema.append(stmt)
+              elif re.match(r"^(INSERT|REPLACE)\b", upper):
+                  inserts.append(stmt)
+              elif re.match(r"^CREATE\s+(UNIQUE\s+)?(INDEX|TRIGGER|VIEW)\b", upper):
+                  post.append(stmt)
+              else:
+                  tail.append(stmt)
+          if not tables or not inserts:
+              raise SystemExit(f"Unexpected dump structure: {len(tables)} tables, {len(inserts)} insert statements.")
+          ordered = ["PRAGMA defer_foreign_keys = ON;"] + tables + schema + inserts + post + tail
+          with open(destination, "w", encoding="utf-8") as out:
+              out.write("\n".join(ordered) + "\n")
+          # Prove the reordered dump is executable with FK enforcement enabled and checks deferred to commit.
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys = ON")
+          db.execute("BEGIN")
+          db.execute("PRAGMA defer_foreign_keys = ON")
+          for stmt in ordered[1:]:
+              db.execute(stmt)
+          db.commit()
+          violations = db.execute("PRAGMA foreign_key_check").fetchall()
+          if violations:
+              raise SystemExit(f"Local FK validation found {len(violations)} violation(s).")
+          table_count = db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*'").fetchone()[0]
+          migration_count = db.execute("SELECT COUNT(*) FROM d1_migrations").fetchone()[0]
+          if table_count < 1 or migration_count < 1:
+              raise SystemExit("Local restored schema or migration inventory is empty.")
+          print(f"PASS: reordered {len(tables)} table definitions and {len(inserts)} data statements; local FK integrity clean; tables={table_count}, migrations={migration_count}.")
+          PY
+
       - name: Verify the new isolated restore target and generate pinned config
         shell: bash
         run: |
@@ -230,7 +290,7 @@ jobs:
           test "$RESTORE_DB_ID" = "2af7248a-56e0-45ab-99dc-cb60c37f798f"
           test "$RESTORE_DB_ID" != "$EXPECTED_DB_ID"
           test "$RESTORE_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-r2/roundtrip.sql" --yes
+          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-r2/roundtrip.reordered.sql" --yes
           echo "PASS: backup restored only into the isolated EU validation database."
 
       - name: Verify remote restore integrity, foreign keys and schema parity
