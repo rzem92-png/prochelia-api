@@ -80,7 +80,8 @@ function postRequest(path) {
     method: "POST",
     headers: {
       cookie: "prochelia_session=valid-session-token",
-      "content-type": "application/json"
+      "content-type": "application/json",
+      origin: "https://api.example.test"
     },
     body: "{}"
   });
