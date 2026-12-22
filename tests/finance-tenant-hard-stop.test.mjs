@@ -194,24 +194,22 @@ test("case and complaint mutations fail closed before request-time DDL or unscop
     const response = await worker.fetch(postRequest(path), fx.env);
     const body = await response.json();
     assert.equal(response.status, 503);
-    assert.ok([error,"TENANT_CONTEXT_UNAVAILABLE"].includes(body.error));
+    assert.equal(body.error, error);
+    assert.equal(body.read_enabled, false);
     assert.equal(body.write_enabled, false);
-    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+|DELETE FROM/i.test(call.sql)), false);
-    assert.equal(fx.calls.some(call =>
-      /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox)/i.test(call.sql)
-    ), false);
+    assert.equal(fx.calls.length, 0);
   }
 });
 
-test("case and complaint mutations reject global manager roles without active organization membership", async () => {
+test("case and complaint mutations remain disabled regardless of global role until resource ownership is tenant-scoped", async () => {
   for (const path of ["/api/cases", "/api/cases/approve", "/api/complaints"]) {
     const fx = fixture([]);
     const response = await worker.fetch(postRequest(path), fx.env);
     const body = await response.json();
-    assert.ok([403,503].includes(response.status));
-    if (response.status === 403) assert.equal(body.error, "ACTIVE_ORGANIZATION_REQUIRED");
-    else assert.equal(body.error, "TENANT_CONTEXT_UNAVAILABLE");
-    assert.equal(fx.calls.some(call => /INSERT INTO|UPDATE\s+|DELETE FROM/i.test(call.sql)), false);
+    assert.equal(response.status, 503);
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0);
   }
 });
 
@@ -247,12 +245,9 @@ test("remaining global operational, finance, copilot and strategic routes fail c
     const response = await worker.fetch(req, fx.env);
     const body = await response.json();
     assert.equal(response.status, 503, method + " " + path);
-    assert.ok([error,"TENANT_CONTEXT_UNAVAILABLE"].includes(body.error));
+    assert.equal(body.error, error);
     assert.equal(body.read_enabled, false);
     assert.equal(body.write_enabled, false);
-    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+|DELETE FROM/i.test(call.sql)), false);
-    assert.equal(fx.calls.some(call =>
-      /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox|accounting_ledger|copilot_log|finance_forecasts|clients|loyalty_balances|quality_events|promotion_campaigns|recruitment_candidates)/i.test(call.sql)
-    ), false);
+    assert.equal(fx.calls.length, 0);
   }
 });
