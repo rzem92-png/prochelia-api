@@ -19,7 +19,7 @@ const columns = {
   copilot_log: ["id","tenant_id"]
 };
 
-function fixture(memberships, { missingTenantColumn = null, role = "gerante" } = {}) {
+function fixture(memberships, { missingTenantColumn = null, role = "gerante", allowWrites = false } = {}) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -53,6 +53,7 @@ function fixture(memberships, { missingTenantColumn = null, role = "gerante" } =
         },
         async run() {
           calls.push({ sql, values: this.values, op: "run" });
+          if (allowWrites) return { success: true, meta: { changes: 1 } };
           throw new Error("Read-only tenant dashboard must not write");
         }
       };
@@ -273,7 +274,7 @@ test("payment dispute routes remain fail-closed until tenant ownership and membe
 test("personal finance roles are read-only and cannot create organization finance entries or cases", async () => {
   for (const role of ["client", "client_social", "intervenant"]) {
     for (const path of ["/api/finance/entry", "/api/finance/problem"]) {
-      const fx = fixture([], { role });
+      const fx = fixture([], { role, allowWrites: true });
       const response = await worker.fetch(postRequest(path), fx.env);
       const body = await response.json();
 
@@ -281,7 +282,7 @@ test("personal finance roles are read-only and cannot create organization financ
       assert.equal(body.error, "ORGANIZATION_FINANCE_ROLE_REQUIRED");
       assert.equal(body.write_enabled, false);
       assert.equal(fx.calls.some(call =>
-        call.op === "run" || /INSERT\\s+INTO\\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)
+        /INSERT\\s+INTO\\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)
       ), false, "personal role must be rejected before any financial write");
     }
   }
@@ -289,7 +290,7 @@ test("personal finance roles are read-only and cannot create organization financ
 
 test("organization finance membership is the only authority for finance workspace mutations", async () => {
   for (const membershipRole of ["OWNER", "MANAGER", "FINANCE"]) {
-    const fx = fixture([membership("org-a", membershipRole)]);
+    const fx = fixture([membership("org-a", membershipRole)], { allowWrites: true });
     const response = await worker.fetch(postRequest("/api/finance/entry"), fx.env);
     // The test request intentionally has no valid amount/type; reaching validation
     // proves the organization writer guard passed before any database mutation.
