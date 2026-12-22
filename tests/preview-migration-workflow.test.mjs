@@ -43,7 +43,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql"
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -80,9 +80,9 @@ test("Preview post-migration verification checks identity, mission-security and 
     "idx_supra_audit_events_created_at",
     "idx_supra_audit_events_actor",
     "0022_supra_persisted_approvals.sql",
-    "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
+    "supra_approval_requests", "supra_approval_votes", "supra_approval_events", "organization_resource_links",
     "idx_supra_approval_requests_status_expiry", "idx_supra_approval_requests_tenant_resource",
-    "idx_supra_approval_votes_request", "idx_supra_approval_events_request",
+    "idx_supra_approval_votes_request", "idx_supra_approval_events_request", "idx_org_resource_links_org", "idx_org_resource_links_resource",
     "trg_supra_approval_requests_immutable", "trg_supra_approval_votes_no_update",
     "trg_supra_approval_votes_no_delete", "trg_supra_approval_events_no_update",
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
@@ -90,11 +90,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the exact 26-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-reconciliation or exact 27-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 26/);
+  assert.match(workflow, /len\(local\) != 27/);
   assert.match(workflow, /remote == local/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
@@ -102,13 +102,16 @@ test("Preview migration workflow accepts only an empty EU D1 or the exact 26-ent
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
 
-test("Preview migration preflight blocks the known untracked organization_resource_links table before backup/export", () => {
-  const guard = workflow.indexOf("Untracked Preview schema object detected");
+test("Preview migration preflight reconciles the existing resource-link schema without overwriting it", () => {
+  const guard = workflow.indexOf("expected_table");
   const backup = workflow.indexOf("Export only Preview D1 before migration");
   const migration = workflow.indexOf("Apply migrations to Preview D1 only");
   assert.ok(guard >= 0 && backup > guard && migration > backup);
-  assert.match(workflow, /row\["name"\] == "organization_resource_links"/);
-  assert.match(workflow, /not created by migrations 0000-0025/);
+  assert.match(workflow, /remote == previous/);
+  assert.match(workflow, /organization_resource_links exists with an unreviewed schema/);
+  assert.match(workflow, /idx_org_resource_links_org/);
+  assert.match(workflow, /idx_org_resource_links_resource/);
+  assert.match(workflow, /CREATE TABLE IF NOT EXISTS organization_resource_links/);
 });
 
 test("Preview migration workflow verifies the final registry exactly after applying the pending migrations", () => {
@@ -183,7 +186,7 @@ test("Preview migration commands use only the dedicated migration-only D1 config
   assert.doesNotMatch(workflow, /Path\("wrangler\.jsonc"\)/);
 });
 
-test("all 26 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
+test("all 27 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
   const expected = [
     "0000_auth_foundation.sql", "0001_core_business_schema.sql", "0002_server_pricing.sql",
     "0003_route_address_provenance.sql", "0004_atomic_wallet_ledger.sql",
@@ -198,7 +201,7 @@ test("all 26 canonical migrations required by the remote apply gate physically e
     "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
-    "0025_payment_tenant_scope.sql"
+    "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
@@ -262,7 +265,8 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
-    "0025_payment_tenant_scope.sql"
+    "0025_payment_tenant_scope.sql",
+    "0026_organization_resource_links.sql"
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
