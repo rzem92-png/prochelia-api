@@ -10,8 +10,11 @@ const workflow = await readFile(new URL("../.github/workflows/deploy-preview-wor
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 const belybuzPagesPreviewOrigin = "https://belybuz-secure-business-port.prochelia.pages.dev";
 
-test("Preview deploy is manual, exact-confirmation gated, and restricted to the dedicated BELYBUZ branch", () => {
+test("Preview deploy is branch-restricted and supports manual confirmation or a guarded branch push", () => {
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /push:/);
+  assert.match(workflow, /belybuz\/org-isolation-hardening-20261222-2042/);
+  assert.match(workflow, /github\.event_name == 'push'/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
   assert.match(workflow, /refs\/heads\/belybuz\/org-isolation-hardening-20261222-2042/);
   assert.match(workflow, /inputs\.confirmation == 'DEPLOY_PREVIEW_ONLY'/);
@@ -23,6 +26,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(generator, /preview\.name === production\.name/);
   assert.match(generator, /APP_ENV:\s*"preview"/);
+  assert.match(generator, /workers_dev:\s*false/);
   assert.doesNotMatch(workflow, /keep_vars|--keep-vars/);
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
