@@ -24,6 +24,7 @@ function fixture(memberships, { failFinanceRead = false, globalRole = "gerante",
               finance_export_log:["id","user_id","role","format","period_start","period_end","row_count","created_at","tenant_id"],
               finance_resolution_cases:["id","user_id","role","issue_type","status","severity","description","proposed_solution","resolution","amount_cents","reference_id","metadata_json","created_at","resolved_at","tenant_id"],
               payment_transactions:["id","client_id","intervenant_id","tenant_id"],
+              payment_wallet_ledger:["id","user_id","entry_type","available_delta_cents","pending_delta_cents","reserved_delta_cents","paid_delta_cents","tenant_id"],
               payout_requests:["id","user_id","tenant_id"],
               activity_journal:missingJournalTenant?["id","actor_type","actor_id","action"]:["id","actor_type","actor_id","action","tenant_id"]
             };
@@ -37,6 +38,7 @@ function fixture(memberships, { failFinanceRead = false, globalRole = "gerante",
           }
           if(sql.includes("FROM payment_transactions")) { if(failFinanceRead) throw new Error("simulated D1 read failure"); return {results:[]}; }
           if(sql.includes("FROM finance_workspace_entries")) return {results:[]};
+          if(sql.includes("FROM payment_wallet_ledger")) return {results:[]};
           if(sql.includes("FROM payout_requests")) return {results:[]};
           return {results:[]};
         },
@@ -60,12 +62,15 @@ test("manager finance reads are scoped to the single active organization",async(
   assert.equal(response.status,200);
   const payment=fx.calls.find(x=>x.sql.includes("FROM payment_transactions"));
   const ledger=fx.calls.find(x=>x.sql.includes("FROM finance_workspace_entries"));
+  const wallet=fx.calls.find(x=>x.sql.includes("FROM payment_wallet_ledger"));
   const payout=fx.calls.find(x=>x.sql.includes("FROM payout_requests"));
   assert.match(payment.sql,/WHERE tenant_id=\?/);
   assert.match(ledger.sql,/WHERE tenant_id=\?/);
+  assert.match(wallet.sql,/WHERE tenant_id=\?/);
   assert.match(payout.sql,/WHERE tenant_id=\?/);
   assert.deepEqual(payment.values,["org-a"]);
   assert.deepEqual(ledger.values,["org-a"]);
+  assert.deepEqual(wallet.values,["org-a"]);
   assert.deepEqual(payout.values,["org-a"]);
 });
 
@@ -101,7 +106,7 @@ test("explicit selection among multiple active organizations scopes every financ
   const fx=fixture([membership("org-a"),membership("org-b")]);
   const response=await worker.fetch(req({"x-organization-id":"org-b"}),fx.env);
   assert.equal(response.status,200);
-  for(const table of ["payment_transactions","finance_workspace_entries","payout_requests"]){
+  for(const table of ["payment_transactions","finance_workspace_entries","payment_wallet_ledger","payout_requests"]){
     const read=fx.calls.find(x=>x.sql.includes(`FROM ${table}`));
     assert.ok(read,`expected ${table} read`);
     assert.match(read.sql,/WHERE tenant_id=\?/);
@@ -147,7 +152,7 @@ test("legacy finance summary route uses the authenticated tenant scope", async (
   assert.equal(response.status,200);
   assert.equal(body.scope.tenant_scoped,true);
   assert.equal(body.scope.organization_id,"org-a");
-  for(const table of ["payment_transactions","finance_workspace_entries","payout_requests"]){
+  for(const table of ["payment_transactions","finance_workspace_entries","payment_wallet_ledger","payout_requests"]){
     const read=fx.calls.find(x=>x.sql.includes("FROM "+table));
     assert.ok(read, "expected tenant-scoped "+table+" read");
     assert.match(read.sql,/WHERE tenant_id=\?/);
@@ -179,7 +184,7 @@ test("active organization membership role grants tenant scope regardless of stal
   assert.equal(response.status,200);
   assert.equal(body.workspace.owner.role,"MANAGER");
   assert.equal(body.workspace.summary.role,"MANAGER");
-  for(const table of ["payment_transactions","finance_workspace_entries","payout_requests"]){
+  for(const table of ["payment_transactions","finance_workspace_entries","payment_wallet_ledger","payout_requests"]){
     const read=fx.calls.find(x=>x.sql.includes("FROM "+table));
     assert.ok(read);
     assert.match(read.sql,/WHERE tenant_id=\?/);
@@ -201,8 +206,11 @@ test("personal client access remains limited to the authenticated user without m
   const response=await worker.fetch(req(),fx.env);
   assert.equal(response.status,200);
   const payment=fx.calls.find(x=>x.sql.includes("FROM payment_transactions"));
+  const wallet=fx.calls.find(x=>x.sql.includes("FROM payment_wallet_ledger"));
   assert.match(payment.sql,/WHERE client_id=\?/);
   assert.deepEqual(payment.values,["manager-1"]);
+  assert.match(wallet.sql,/WHERE user_id=\?/);
+  assert.deepEqual(wallet.values,["manager-1"]);
 });
 
 
