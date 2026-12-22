@@ -212,9 +212,9 @@ test("directory A cannot read resources from organization B, even through a forg
   assert.deepEqual(body.scope, { tenant_scoped: true, organization_id: "org-a" });
   const resourceRead = fx.calls.find(call => call.sql.includes("FROM organization_resource_links l"));
   assert.ok(resourceRead);
-  assert.match(resourceRead.sql, /l\\.organization_id = \\?/);
-  assert.match(resourceRead.sql, /c\\.tenant_id = l\\.organization_id/);
-  assert.match(resourceRead.sql, /l\\.status = 'active'/);
+  assert.match(resourceRead.sql, /l\.organization_id = \?/);
+  assert.match(resourceRead.sql, /c\.tenant_id = l\.organization_id/);
+  assert.match(resourceRead.sql, /l\.status = 'active'/);
   assert.deepEqual(resourceRead.values, ["org-a", "client", 101, 0]);
 });
 
