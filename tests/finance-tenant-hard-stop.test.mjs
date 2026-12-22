@@ -2,7 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-function fixture(memberships, { role = "gerante" } = {}) {
+const columns = {
+  finance_workspace_entries: ["id","user_id","role","entry_type","direction","amount_cents","currency","label","reference_type","reference_id","status","metadata_json","created_at","updated_at","tenant_id"],
+  finance_export_log: ["id","user_id","role","format","period_start","period_end","row_count","created_at","tenant_id"],
+  finance_resolution_cases: ["id","user_id","role","issue_type","status","severity","description","proposed_solution","resolution","amount_cents","reference_id","metadata_json","created_at","resolved_at","tenant_id"],
+  payment_transactions: ["id","client_id","intervenant_id","tenant_id"],
+  payout_requests: ["id","user_id","tenant_id"],
+  activity_journal: ["id","tenant_id"],
+  operational_cases: ["id","status","auto_mode","tenant_id"],
+  complaints: ["id","status","tenant_id"],
+  commercial_tasks: ["id","status","tenant_id"],
+  recruitment_tasks: ["id","status","tenant_id"],
+  notification_outbox: ["id","status","tenant_id"],
+  accounting_ledger: ["id","direction","amount_cents","tenant_id"],
+  copilot_log: ["id","tenant_id"]
+};
+
+function fixture(memberships, { missingTenantColumn = null, role = "gerante" } = {}) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -14,28 +30,29 @@ function fixture(memberships, { role = "gerante" } = {}) {
           calls.push({ sql, values: this.values, op: "first" });
           if (sql.includes("FROM sessions s")) {
             return {
-              id: "manager-1",
-              role,
-              email: "manager@example.test",
-              first_name: "Manager",
-              last_name: "Test",
-              phone: null,
-              status: "active",
-              created_at: "2026-01-01",
-              updated_at: "2026-01-01",
-              session_id: "session-1"
+              id: "manager-1", role, email: "manager@example.test",
+              first_name: "Manager", last_name: "Test", phone: null,
+              status: "active", created_at: "2026-01-01",
+              updated_at: "2026-01-01", session_id: "session-1"
             };
           }
+          if (/SELECT COUNT\(\*\) AS n|SELECT COALESCE\(/i.test(sql)) return { n: 4 };
           return null;
         },
         async all() {
           calls.push({ sql, values: this.values, op: "all" });
+          if (sql.startsWith("PRAGMA table_info(")) {
+            const table = sql.slice("PRAGMA table_info(".length, -1);
+            let found = columns[table] || [];
+            if (table === missingTenantColumn) found = found.filter(name => name !== "tenant_id");
+            return { results: found.map(name => ({ name })) };
+          }
           if (sql.includes("FROM organization_memberships m")) return { results: memberships };
           return { results: [] };
         },
         async run() {
           calls.push({ sql, values: this.values, op: "run" });
-          throw new Error("Unscoped operational read must not write");
+          throw new Error("Read-only tenant dashboard must not write");
         }
       };
       return statement;
@@ -57,26 +74,63 @@ function request(path) {
   });
 }
 
-for (const [path, error] of [
-  ["/api/ops/dashboard?organization_id=org-a", "TENANT_SCOPED_OPERATIONS_DASHBOARD_NOT_READY"],
-  ["/api/journal?organization_id=org-a", "TENANT_SCOPED_JOURNAL_NOT_READY"]
-]) {
-  test(path + " fails closed for an active organization without reading global tables", async () => {
-    const fx = fixture([membership("org-a")]);
-    const response = await worker.fetch(request(path), fx.env);
-    const body = await response.json();
+test("operations dashboard reads every metric with the active tenant predicate", async () => {
+  const fx = fixture([membership("org-a")]);
+  const response = await worker.fetch(request("/api/ops/dashboard?organization_id=org-a"), fx.env);
+  const body = await response.json();
 
-    assert.equal(response.status, 503);
-    assert.equal(body.error, error);
-    assert.equal(body.read_enabled, false);
-    assert.equal(fx.calls.some(call =>
-      /FROM (operational_cases|complaints|commercial_tasks|recruitment_tasks|notification_outbox|accounting_ledger|copilot_log|activity_journal)/i.test(call.sql)
-    ), false);
-    assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+/i.test(call.sql)), false);
-  });
-}
+  assert.equal(response.status, 200);
+  assert.equal(body.scope.tenant_scoped, true);
+  assert.equal(body.scope.organization_id, "org-a");
+  for (const table of ["operational_cases","complaints","commercial_tasks","recruitment_tasks","notification_outbox","accounting_ledger"]) {
+    const read = fx.calls.find(call => call.sql.includes("FROM " + table));
+    assert.ok(read, "expected tenant read for " + table);
+    assert.match(read.sql, /WHERE tenant_id=\?/);
+    assert.deepEqual(read.values, ["org-a"]);
+  }
+  assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+/i.test(call.sql)), false);
+});
 
-test("unscoped operations and journal reads reject a global manager role without active membership", async () => {
+test("journal reads every source with the active tenant predicate", async () => {
+  const fx = fixture([membership("org-a")]);
+  const response = await worker.fetch(request("/api/journal?organization_id=org-a"), fx.env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.scope.tenant_scoped, true);
+  assert.equal(body.scope.organization_id, "org-a");
+  for (const table of ["copilot_log","activity_journal","commercial_tasks","recruitment_tasks","operational_cases"]) {
+    const read = fx.calls.find(call => call.sql.includes("FROM " + table));
+    assert.ok(read, "expected tenant read for " + table);
+    assert.match(read.sql, /WHERE tenant_id=\?/);
+    assert.deepEqual(read.values, ["org-a"]);
+  }
+  assert.equal(fx.calls.some(call => /CREATE TABLE|ALTER TABLE|INSERT INTO|UPDATE\s+/i.test(call.sql)), false);
+});
+
+test("operations dashboard fails closed when any source table lacks tenant_id", async () => {
+  const fx = fixture([membership("org-a")], { missingTenantColumn: "operational_cases" });
+  const response = await worker.fetch(request("/api/ops/dashboard?organization_id=org-a"), fx.env);
+  const body = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_SCOPE_SCHEMA_NOT_READY");
+  assert.equal(body.read_enabled, false);
+  assert.equal(fx.calls.some(call => call.sql.includes("FROM operational_cases") && !call.sql.startsWith("PRAGMA")), false);
+});
+
+test("journal fails closed when a source table lacks tenant_id", async () => {
+  const fx = fixture([membership("org-a")], { missingTenantColumn: "copilot_log" });
+  const response = await worker.fetch(request("/api/journal?organization_id=org-a"), fx.env);
+  const body = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_SCOPE_SCHEMA_NOT_READY");
+  assert.equal(body.read_enabled, false);
+  assert.equal(fx.calls.some(call => call.sql.includes("FROM copilot_log") && !call.sql.startsWith("PRAGMA")), false);
+});
+
+test("global manager role without active organization membership is denied", async () => {
   for (const path of ["/api/ops/dashboard", "/api/journal"]) {
     const fx = fixture([]);
     const response = await worker.fetch(request(path), fx.env);
@@ -89,7 +143,7 @@ test("unscoped operations and journal reads reject a global manager role without
   }
 });
 
-test("unscoped operations and journal reads require explicit organization selection for multiple memberships", async () => {
+test("multiple active organizations require explicit selection before any operational read", async () => {
   for (const path of ["/api/ops/dashboard", "/api/journal"]) {
     const fx = fixture([membership("org-a"), membership("org-b")]);
     const response = await worker.fetch(request(path), fx.env);
@@ -102,7 +156,7 @@ test("unscoped operations and journal reads require explicit organization select
   }
 });
 
-test("finance-only membership cannot read owner/manager operational journal endpoints", async () => {
+test("finance-only membership cannot read owner/manager operational endpoints", async () => {
   for (const path of ["/api/ops/dashboard?organization_id=org-a", "/api/journal?organization_id=org-a"]) {
     const fx = fixture([membership("org-a", "FINANCE")]);
     const response = await worker.fetch(request(path), fx.env);
