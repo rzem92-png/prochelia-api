@@ -1860,6 +1860,14 @@ async function financeSummaryTenantScoped(request, env) {
   const pending=rows.payments.filter(x=>['pending','processing','held'].includes(String(x.status||'').toLowerCase()));
   const paid=rows.payments.filter(x=>String(x.status||'').toLowerCase()==='paid');
   const payoutsPending=rows.payouts.filter(x=>['requested','processing'].includes(String(x.status||'').toLowerCase()));
+  const walletLedger=rows.walletLedger||[];
+  const walletLedgerSummary={
+    entries:walletLedger.length,
+    available_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.available_delta_cents||0),0),
+    pending_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.pending_delta_cents||0),0),
+    reserved_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.reserved_delta_cents||0),0),
+    paid_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.paid_delta_cents||0),0)
+  };
   return json({ok:true,version:VERSION,finance:{
     ...summary,
     pending_cents:pending.reduce((n,x)=>n+Number(x.gross_cents||0),0),
@@ -1867,7 +1875,8 @@ async function financeSummaryTenantScoped(request, env) {
     paid_cents:paid.reduce((n,x)=>n+Number(x.gross_cents||0),0),
     paid_transactions:paid.length,
     payouts_pending_cents:payoutsPending.reduce((n,x)=>n+Number(x.amount_cents||0),0),
-    payouts_pending:payoutsPending.length
+    payouts_pending:payoutsPending.length,
+    wallet_ledger:walletLedgerSummary
   },scope:{organization_id:auth.tenantContext?.organization_id||null,tenant_scoped:true},
   models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'}});
 }
@@ -2956,6 +2965,7 @@ async function ensureFinanceWorkspaceSchema(env) {
     finance_export_log: ['id','user_id','role','format','period_start','period_end','row_count','created_at','tenant_id'],
     finance_resolution_cases: ['id','user_id','role','issue_type','status','severity','description','proposed_solution','resolution','amount_cents','reference_id','metadata_json','created_at','resolved_at','tenant_id'],
     payment_transactions: ['id','client_id','intervenant_id','tenant_id'],
+    payment_wallet_ledger: ['id','user_id','entry_type','available_delta_cents','pending_delta_cents','reserved_delta_cents','paid_delta_cents','tenant_id'],
     payout_requests: ['id','user_id','tenant_id'],
     activity_journal: ['id','tenant_id']
   };
@@ -3065,6 +3075,14 @@ async function financeRowsForUser(env, user, tenantContext = null) {
     }
   } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
+  let walletLedger=[];
+  try {
+    const q=manager
+      ? env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json,created_at FROM payment_wallet_ledger WHERE tenant_id=? ORDER BY created_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
+      : env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,metadata_json,created_at FROM payment_wallet_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`).bind(uid);
+    const r=await q.all(); walletLedger=r.results||[];
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
+
   let payouts=[];
   try {
     const q=manager
@@ -3072,7 +3090,7 @@ async function financeRowsForUser(env, user, tenantContext = null) {
       : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
     const r=await q.all(); payouts=r.results||[];
   } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
-  return {payments,ledger,payouts};
+  return {payments,ledger,walletLedger,payouts};
 }
 
 function financeSummaryFromRows(rows,user) {
@@ -3135,6 +3153,7 @@ async function financeDashboard(request,env) {
     payments:rows.payments,
     payouts:rows.payouts||[],
     ledger:rows.ledger,
+    wallet_ledger:rows.walletLedger||[],
     exports:['CSV','JSON','HTML/PDF'],
     support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
   }});
