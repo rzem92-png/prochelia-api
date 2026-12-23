@@ -3682,14 +3682,29 @@ function supportScenarioFor(category,severity){
 async function supportAuth(request,env){
   const auth=await getSessionUser(request,env).catch(()=>null);
   if(!auth?.user?.id) return {response:json({ok:false,error:'UNAUTHORIZED',version:VERSION},401)};
-  const role=supportRoleNormalize(auth.user.role);
-  if(!supportRoleAllowed(role)) return {response:json({ok:false,error:'FORBIDDEN',version:VERSION},403)};
-  return {auth,role};
+  const tenant=await resolveFinanceTenantContext(request,env,auth.user);
+  if(tenant.response) return {response:tenant.response};
+  if(!tenant.tenantContext) return {response:json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403)};
+  const role=String(tenant.tenantContext.membership_role||'').toUpperCase();
+  if(!['OWNER','MANAGER','FINANCE'].includes(role)) return {response:json({ok:false,error:'FORBIDDEN',version:VERSION},403)};
+  try {
+    const [cases,events]=await Promise.all([
+      env.DB.prepare('PRAGMA table_info(support_cases)').all(),
+      env.DB.prepare('PRAGMA table_info(support_case_events)').all()
+    ]);
+    if(!(cases.results||[]).some(x=>x.name==='tenant_id') || !(events.results||[]).some(x=>x.name==='tenant_id')) {
+      return {response:json({ok:false,error:'SUPPORT_TENANT_SCHEMA_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503)};
+    }
+  } catch {
+    return {response:json({ok:false,error:'SUPPORT_TENANT_SCHEMA_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503)};
+  }
+  auth.tenantContext=tenant.tenantContext;
+  return {auth,role,tenantId:tenant.tenantContext.organization_id};
 }
 
-async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
-  await env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json) VALUES(?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),caseId,actorRole||null,actorId||null,eventType,JSON.stringify(details||{})).run();
+async function supportEvent(env,caseId,tenantId,actorRole,actorId,eventType,details={}){
+  await env.DB.prepare(`INSERT INTO support_case_events(id,case_id,tenant_id,actor_role,actor_id,event_type,details_json) VALUES(?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),caseId,tenantId,actorRole||null,actorId||null,eventType,JSON.stringify(details||{})).run();
 }
 
 async function brandIdentityEndpoint(request,env){
@@ -3701,7 +3716,7 @@ async function brandIdentityEndpoint(request,env){
 
 async function brandClearanceRecord(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
+  if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'FORBIDDEN'},403);
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
   const id=crypto.randomUUID();
@@ -3729,19 +3744,30 @@ async function supportCreate(request,env){
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
   const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
   const id=crypto.randomUUID();
+  const tenantId=a.tenantId;
+  const missionId=clean(b.mission_id)||null;
+  const complaintId=clean(b.complaint_id)||null;
+  if(missionId){
+    const owned=await env.DB.prepare('SELECT id FROM missions WHERE id=? AND tenant_id=? LIMIT 1').bind(missionId,tenantId).first();
+    if(!owned) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  }
+  if(complaintId){
+    const owned=await env.DB.prepare('SELECT id FROM complaints WHERE id=? AND tenant_id=? LIMIT 1').bind(complaintId,tenantId).first();
+    if(!owned) return json({ok:false,error:'COMPLAINT_NOT_FOUND',version:VERSION},404);
+  }
   const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
-  await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
-  await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
+  await env.DB.prepare(`INSERT INTO support_cases(id,tenant_id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,tenantId,a.role,a.auth.user.id,tenantId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+  await supportEvent(env,id,tenantId,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
   let autoResult=null;
   if(auto){
-    autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+    autoResult=await supportAutoResolve(env,id,tenantId,a.auth.user.id,a.role,scenario,b);
   }
   return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
 }
 
-async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
+async function supportAutoResolve(env,caseId,tenantId,actorId,actorRole,scenario,context={}){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
   // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
@@ -3750,13 +3776,13 @@ async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context=
   const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
   const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
   if(!verified){
-    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
-    await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
+    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=? AND tenant_id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId,tenantId).run();
+    await supportEvent(env,caseId,tenantId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
     await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
     return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
   }
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await supportEvent(env,caseId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
+  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`).bind(JSON.stringify(resolution),caseId,tenantId).run();
+  await supportEvent(env,caseId,tenantId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
   await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario});
   return {ok:true,status:'RESOLVED',scenario,closed:true};
 }
@@ -3765,37 +3791,34 @@ async function supportList(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   await ensureProcheliaMasterComplementSchema(env);
   const u=new URL(request.url),status=clean(u.searchParams.get('status')||'');
-  const isManager=['GERANTE','ADMIN'].includes(a.role);
   let r;
-  if(isManager){
-    r=status?await env.DB.prepare(`SELECT * FROM support_cases WHERE status=? ORDER BY created_at DESC LIMIT 200`).bind(status).all():await env.DB.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC LIMIT 200`).all();
-  }else{
-    r=status?await env.DB.prepare(`SELECT * FROM support_cases WHERE requester_id=? AND status=? ORDER BY created_at DESC LIMIT 200`).bind(a.auth.user.id,status).all():await env.DB.prepare(`SELECT * FROM support_cases WHERE requester_id=? ORDER BY created_at DESC LIMIT 200`).bind(a.auth.user.id).all();
-  }
+  r=status
+    ? await env.DB.prepare(`SELECT * FROM support_cases WHERE tenant_id=? AND status=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId,status).all()
+    : await env.DB.prepare(`SELECT * FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId).all();
   return json({ok:true,version:VERSION,role:a.role,cases:r.results||[]});
 }
 
 async function supportResolve(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? LIMIT 1`).bind(id).first();
+  const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=?`).bind(resolution,id).run();
-  await supportEvent(env,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
+  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=?`).bind(resolution,id,a.tenantId).run();
+  await supportEvent(env,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution});
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
 }
 
 async function supportDashboard(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
+  if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'FORBIDDEN'},403);
   await ensureProcheliaMasterComplementSchema(env);
-  const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases GROUP BY status,severity ORDER BY status,severity`).all();
-  const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases ORDER BY created_at DESC LIMIT 30`).all();
+  const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases WHERE tenant_id=? GROUP BY status,severity ORDER BY status,severity`).bind(a.tenantId).all();
+  const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 30`).bind(a.tenantId).all();
   return json({ok:true,version:VERSION,dashboard:{breakdown:rows.results||[],recent:recent.results||[],policy:{simple_low_impact:'AUTOMATIQUE_APRES_CONTROLE',sensitive_or_high_impact:'VALIDATION_GERANTE',security_legal_rgpd:'ESCALADE_IMMEDIATE'}}});
 }
 
