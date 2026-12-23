@@ -26,6 +26,8 @@ test("NEXUS task persistence stores plans only and never enables execution", () 
 });
 
 test("NEXUS task API rejects unsupported methods and oversized or unexpected payloads", () => {
+  assert.match(api, /readNexusTaskJson\(request, 4096\)/);
+  assert.match(api, /reader\.read\(\)/);
   assert.match(api, /INPUT_TOO_LARGE/);
   assert.match(api, /INVALID_NEXUS_TASK/);
   assert.match(api, /\["domains", "risk"\]\.includes\(key\)/);
