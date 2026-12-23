@@ -52,6 +52,8 @@ jobs:
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
+      - name: Install pinned Worker runtime dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Wrangler bundle validation only (no deploy)
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
