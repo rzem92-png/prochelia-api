@@ -45,7 +45,8 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "support", name: "SUPPORT", domain: "SUPPORT", purpose: "Assistance utilisateurs, diagnostic de demandes et préparation de réponses", capabilities: ["read", "analyze", "draft", "coordinate", "recommend"], tools: [], may_execute: false },
   { id: "risk_fraud", name: "RISK & FRAUD", domain: "RISK_FRAUD", purpose: "Détection des anomalies, signaux de fraude, abus et risques transactionnels", capabilities: ["read", "analyze", "detect", "triage", "recommend"], tools: [], may_execute: false },
   { id: "marketplace", name: "MARKETPLACE", domain: "MARKETPLACE", purpose: "Catalogue multiservices, qualité des offres, matching et équilibre de place de marché", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
-  { id: "auditor", name: "AUDITOR", domain: "AUDIT", purpose: "Contre-analyse indépendante, contradictions et preuves", capabilities: ["read", "review", "challenge", "recommend"], tools: [], may_execute: false }
+  { id: "auditor", name: "AUDITOR", domain: "AUDIT", purpose: "Contre-analyse indépendante, contradictions et preuves", capabilities: ["read", "review", "challenge", "recommend"], tools: [], may_execute: false },
+  { id: "aurelia", name: "AURÉLIA", domain: "VISUAL_DESIGN", purpose: "Direction artistique, design systems, scènes LIVE immersives, environnements 2D/3D, motion design, fidélité visuelle, prototypage et contrôle qualité multi-appareils", capabilities: ["read", "research", "analyze", "draft", "prototype", "recommend"], tools: [], may_execute: false }
 ]);
 
 export const NEXUS_DOMAINS = freeze(NEXUS_AGENT_CATALOG.map((agent) => agent.domain).filter((domain) => domain !== "AUDIT"));
