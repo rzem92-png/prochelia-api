@@ -321,3 +321,20 @@ test("provider cannot accept an assignment belonging to another user", async () 
   assert.equal(response.status, 404);
   assert.equal(h.batches.length, 0);
 });
+
+
+test("tenant managers can list every request in their own organization", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    allRows: [{ id: "request-1", service_code: "CLEANING", status: "SUBMITTED" }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).requests.length, 1);
+  assert.match(h.calls[0].sql, /WHERE r\.organization_id=\?/);
+  assert.doesNotMatch(h.calls[0].sql, /client_user_id=\?/);
+});
