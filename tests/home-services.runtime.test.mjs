@@ -194,11 +194,14 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     });
     expect(created.status).toBe(201);
     const requestId = (await created.json()).request.id;
-    const review = () => callApi({
-      token: managerToken, organizationId: "hs-runtime-org-a",
-      path: `/api/home-services/requests/${requestId}/safety-review`, method: "POST",
-      body: { decision: "CLEARED" }
+    const resolveManagerSession = async () => ({ user: { id: "hs-runtime-manager", role: "gerante" } });
+    const resolveManagerTenant = async () => ({
+      ok: true, tenant: { id: "hs-runtime-org-a", role: "OWNER" }
     });
+    const review = () => handleHomeServicesRoute(new Request(
+      `https://belybuz.test/api/home-services/requests/${requestId}/safety-review`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "CLEARED" }) }
+    ), env, resolveManagerSession, resolveManagerTenant);
     const responses = await Promise.all([review(), review()]);
     expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
     const events = await env.DB.prepare(
