@@ -1533,6 +1533,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const checkMatch=url.pathname.match(/^\/api\/home-services\/providers\/([A-Za-z0-9_-]+)\/checks$/);
   const providerAssignmentsMatch=url.pathname.match(/^\/api\/home-services\/providers\/me\/assignments$/);
   const visitsListMatch=url.pathname==="/api/home-services/visits";
+  const disputesListMatch=url.pathname==="/api/home-services/disputes";
   const assignmentMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/assignments$/);
   const respondMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/respond$/);
   const visitCreateMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/visits$/);
@@ -1540,7 +1541,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const evidenceMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/evidence$/);
   const disputeCreateMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/disputes$/);
   const disputeResolveMatch=url.pathname.match(/^\/api\/home-services\/disputes\/([A-Za-z0-9_-]+)\/resolve$/);
-  if (!checkMatch && !providerAssignmentsMatch && !visitsListMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+  if (!checkMatch && !providerAssignmentsMatch && !visitsListMatch && !disputesListMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
   const organizationId=String(request.headers.get("x-organization-id")||url.searchParams.get("organization_id")||"").trim();
   let memberships;
   try {
@@ -1563,6 +1564,25 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       "SELECT a.id,a.request_id,a.quote_id,a.status,a.proposed_at,a.accepted_at,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,q.provider_amount_minor,q.currency FROM home_service_assignments a JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id LEFT JOIN home_service_quotes q ON q.organization_id=a.organization_id AND q.id=a.quote_id WHERE a.organization_id=? AND a.provider_user_id=? "+(status?"AND a.status=? ":"")+"ORDER BY a.proposed_at DESC,a.id DESC LIMIT 100"
     ).bind(...(status?[tenant.organization_id,auth.user.id,status]:[tenant.organization_id,auth.user.id])).all();
     return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:"OWN_PROVIDER_ASSIGNMENTS"},items:rows.results||[]});
+  }
+
+  if (disputesListMatch) {
+    if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
+    const status=String(url.searchParams.get("status")||"").toUpperCase();
+    const allowedStatuses=new Set(["OPEN","INVESTIGATING","RESOLVED","CLOSED"]);
+    if (status && !allowedStatuses.has(status)) return json({ok:false,error:"INVALID_DISPUTE_STATUS_FILTER",version:VERSION},400);
+    let visibilitySql="",values=[tenant.organization_id];
+    if (manager) visibilitySql="";
+    else if (tenant.membership_role==="CLIENT") { visibilitySql=" AND r.client_user_id=?"; values.push(auth.user.id); }
+    else if (tenant.membership_role==="PROVIDER") {
+      visibilitySql=" AND EXISTS (SELECT 1 FROM home_service_assignments a WHERE a.organization_id=d.organization_id AND a.request_id=d.request_id AND a.provider_user_id=?)";
+      values.push(auth.user.id);
+    } else return json({ok:false,error:"DISPUTE_LIST_FORBIDDEN",version:VERSION},403);
+    if (status) { visibilitySql+=" AND d.status=?"; values.push(status); }
+    const rows=await env.DB.prepare(
+      "SELECT d.id,d.request_id,d.category,d.status,d.created_at,d.updated_at,r.service_code FROM home_service_disputes d JOIN home_service_requests r ON r.organization_id=d.organization_id AND r.id=d.request_id WHERE d.organization_id=?"+visibilitySql+" ORDER BY d.created_at DESC,d.id DESC LIMIT 100"
+    ).bind(...values).all();
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_DISPUTES":"OWN_PROVIDER_DISPUTES"},items:rows.results||[]});
   }
 
   if (visitsListMatch) {
@@ -1898,7 +1918,7 @@ async function handleBase(request, env) {
     return homeServicesStatus(request, env);
   }
 
-  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname === "/api/home-services/visits" || url.pathname.startsWith("/api/home-services/visits/") || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
+  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname === "/api/home-services/visits" || url.pathname.startsWith("/api/home-services/visits/") || url.pathname === "/api/home-services/disputes" || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
     return homeServicesProviderOperations(request, env);
   }
 
