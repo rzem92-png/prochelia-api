@@ -131,15 +131,17 @@ async function ownerActivationVerify(request, env) {
   const orgId = crypto.randomUUID();
   const membershipId = crypto.randomUUID();
   const passwordHash = await hashPassword(password);
+  const consumeMarker = `OWNER:${crypto.randomUUID()}`;
   try {
     await env.DB.batch([
-      env.DB.prepare(`UPDATE auth_email_challenges SET consumed_at=CURRENT_TIMESTAMP
-        WHERE id=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts`).bind(challenge.id),
+      env.DB.prepare(`UPDATE auth_email_challenges SET consumed_at=?
+        WHERE id=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts`).bind(consumeMarker,challenge.id),
       env.DB.prepare(`INSERT INTO users
         (id,role,email,first_name,last_name,status,password_hash,email_verified_at,password_changed_at,must_reset_password)
         SELECT ?,'gerante',?,?,?,'active',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0
-        WHERE NOT EXISTS(SELECT 1 FROM users)`)
-        .bind(userId,email,firstName,lastName,passwordHash),
+        WHERE EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)
+          AND NOT EXISTS(SELECT 1 FROM users)`)
+        .bind(userId,email,firstName,lastName,passwordHash,challenge.id,consumeMarker),
       env.DB.prepare(`INSERT INTO organizations(id,legal_name,display_name,country_code,status,created_by_user_id)
         SELECT ?, 'BELYBUZ', 'BELYBUZ', 'FR', 'active', ?
         WHERE EXISTS(SELECT 1 FROM users WHERE id=?)`).bind(orgId,userId,userId),
@@ -191,12 +193,14 @@ async function passwordResetComplete(request, env) {
     return json({ ok:false,error:"INVALID_OR_EXPIRED_CODE" },400);
   }
   const passwordHash = await hashPassword(password);
+  const consumeMarker = `RESET:${crypto.randomUUID()}`;
   try {
     await env.DB.batch([
-      env.DB.prepare(`UPDATE auth_email_challenges SET consumed_at=CURRENT_TIMESTAMP
-        WHERE id=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts`).bind(challenge.id),
+      env.DB.prepare(`UPDATE auth_email_challenges SET consumed_at=?
+        WHERE id=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts`).bind(consumeMarker,challenge.id),
       env.DB.prepare(`UPDATE users SET password_hash=?,password_changed_at=CURRENT_TIMESTAMP,must_reset_password=0
-        WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL`).bind(passwordHash,challenge.user_id,email),
+        WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL
+          AND EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)`).bind(passwordHash,challenge.user_id,email,challenge.id,consumeMarker),
       env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(challenge.user_id),
       env.DB.prepare("UPDATE auth_session_families SET revoked_at=CURRENT_TIMESTAMP,revoke_reason='PASSWORD_RESET' WHERE user_id=? AND revoked_at IS NULL").bind(challenge.user_id)
     ]);
