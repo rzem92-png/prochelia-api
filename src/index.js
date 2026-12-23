@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { buildNexusDelegationPlan } from "./belybuz/nexus-agent-registry.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3399,12 +3400,43 @@ async function handleCommercialRecruitment(request,env){
   return null;
 }
 
+async function handleNexusDelegationPlan(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (!env.DB) return json({ ok: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+
+  const body = await readJson(request);
+  const result = buildNexusDelegationPlan({
+    domains: body?.domains,
+    risk: body?.risk ?? "LOW"
+  });
+  if (!result.ok) {
+    return json({ ok: false, error: result.code, version: VERSION }, 400);
+  }
+
+  return json({
+    ok: true,
+    version: VERSION,
+    tenant_context: "SERVER_RESOLVED_ACTIVE_ORGANIZATION",
+    mode: "ADVISORY_ONLY",
+    plan: result.plan,
+    execution_enabled: false
+  });
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
+    if (url.pathname === "/api/copilot/nexus-supra/delegation-plan") {
+      if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
+      return handleNexusDelegationPlan(request, env);
+    }
     if (url.pathname === '/api/missions/validate') {
       if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
       return json({ ok: false, error: 'AUTHENTICATED_VALIDATION_REQUIRED', version: VERSION, write_enabled: false }, 403);
