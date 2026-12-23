@@ -1533,6 +1533,8 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (!env.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE",version:VERSION},503);
   const url=new URL(request.url), method=request.method.toUpperCase();
   const checkMatch=url.pathname.match(/^\/api\/home-services\/providers\/([A-Za-z0-9_-]+)\/checks$/);
+  const providerAssignmentsMatch=url.pathname.match(/^\/api\/home-services\/providers\/me\/assignments$/);
+  const visitsListMatch=url.pathname==="/api/home-services/visits";
   const assignmentMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/assignments$/);
   const respondMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/respond$/);
   const visitCreateMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/visits$/);
@@ -1540,7 +1542,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const evidenceMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/evidence$/);
   const disputeCreateMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/disputes$/);
   const disputeResolveMatch=url.pathname.match(/^\/api\/home-services\/disputes\/([A-Za-z0-9_-]+)\/resolve$/);
-  if (!checkMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+  if (!checkMatch && !providerAssignmentsMatch && !visitsListMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
   const organizationId=String(request.headers.get("x-organization-id")||url.searchParams.get("organization_id")||"").trim();
   let memberships;
   try {
@@ -1552,6 +1554,35 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (!memberships.length) return json({ok:false,error:organizationId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length>1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
   const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+
+  if (providerAssignmentsMatch) {
+    if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
+    if (tenant.membership_role!=="PROVIDER") return json({ok:false,error:"PROVIDER_ASSIGNMENT_LIST_REQUIRED",version:VERSION},403);
+    const status=String(url.searchParams.get("status")||"").toUpperCase();
+    const allowedStatuses=new Set(["PROPOSED","ACCEPTED","DECLINED","CANCELLED","REPLACED"]);
+    if (status && !allowedStatuses.has(status)) return json({ok:false,error:"INVALID_ASSIGNMENT_STATUS_FILTER",version:VERSION},400);
+    const rows=await env.DB.prepare(
+      "SELECT a.id,a.request_id,a.quote_id,a.status,a.proposed_at,a.accepted_at,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,q.total_amount_minor,q.currency FROM home_service_assignments a JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id LEFT JOIN home_service_quotes q ON q.organization_id=a.organization_id AND q.id=a.quote_id WHERE a.organization_id=? AND a.provider_user_id=? "+(status?"AND a.status=? ":"")+"ORDER BY a.proposed_at DESC,a.id DESC LIMIT 100"
+    ).bind(...(status?[tenant.organization_id,auth.user.id,status]:[tenant.organization_id,auth.user.id])).all();
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:"OWN_PROVIDER_ASSIGNMENTS"},items:rows.results||[]});
+  }
+
+  if (visitsListMatch) {
+    if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
+    const status=String(url.searchParams.get("status")||"").toUpperCase();
+    const allowedStatuses=new Set(["SCHEDULED","PROVIDER_ON_SITE","IN_PROGRESS","COMPLETED","CANCELLED","NO_SHOW"]);
+    if (status && !allowedStatuses.has(status)) return json({ok:false,error:"INVALID_VISIT_STATUS_FILTER",version:VERSION},400);
+    let visibilitySql="",values=[tenant.organization_id];
+    if (manager) visibilitySql="";
+    else if (tenant.membership_role==="CLIENT") { visibilitySql=" AND r.client_user_id=?"; values.push(auth.user.id); }
+    else if (tenant.membership_role==="PROVIDER") { visibilitySql=" AND a.provider_user_id=?"; values.push(auth.user.id); }
+    else return json({ok:false,error:"VISIT_LIST_FORBIDDEN",version:VERSION},403);
+    if (status) { visibilitySql+=" AND v.status=?"; values.push(status); }
+    const rows=await env.DB.prepare(
+      "SELECT v.id,v.request_id,v.assignment_id,v.scheduled_start_at,v.scheduled_end_at,v.status,v.started_at,v.completed_at,r.client_user_id,r.service_code,a.provider_user_id FROM home_service_visits v JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=?"+visibilitySql+" ORDER BY v.scheduled_start_at DESC,v.id DESC LIMIT 100"
+    ).bind(...values).all();
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_VISITS":"OWN_PROVIDER_VISITS"},items:rows.results||[]});
+  }
 
   if (checkMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
@@ -1585,10 +1616,22 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   }
 
   if (assignmentMatch) {
-    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    const requestId=assignmentMatch[1];
+    if (method==="GET") {
+      if (!manager) {
+        if (tenant.membership_role!=="CLIENT") return json({ok:false,error:"ASSIGNMENT_LIST_FORBIDDEN",version:VERSION},403);
+        const owned=await env.DB.prepare("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?")
+          .bind(tenant.organization_id,requestId,auth.user.id).first();
+        if (!owned) return json({ok:false,error:"REQUEST_ACCESS_DENIED",version:VERSION},403);
+      }
+      const rows=await env.DB.prepare("SELECT a.id,a.request_id,a.quote_id,a.provider_user_id,a.status,a.proposed_at,a.accepted_at FROM home_service_assignments a WHERE a.organization_id=? AND a.request_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 100")
+        .bind(tenant.organization_id,requestId).all();
+      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id},items:rows.results||[]});
+    }
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
-    const requestId=assignmentMatch[1], providerId=String(body?.provider_user_id||"").trim(), quoteId=String(body?.quote_id||"").trim();
+    const providerId=String(body?.provider_user_id||"").trim(), quoteId=String(body?.quote_id||"").trim();
     if (!providerId || !quoteId) return json({ok:false,error:"PROVIDER_AND_ACCEPTED_QUOTE_REQUIRED",version:VERSION},400);
     const ready=await env.DB.prepare("SELECT r.id FROM home_service_requests r JOIN home_service_quotes q ON q.organization_id=r.organization_id AND q.request_id=r.id WHERE r.organization_id=? AND r.id=? AND r.status='ACCEPTED' AND r.safety_review_status='CLEARED' AND q.id=? AND q.status='ACCEPTED'")
       .bind(tenant.organization_id,requestId,quoteId).first();
