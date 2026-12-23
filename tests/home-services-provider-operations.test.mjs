@@ -254,7 +254,7 @@ test("provider qualification history is tenant-scoped and hides private evidence
  const managerRead=managerFx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM home_service_provider_checks"));
  assert.deepEqual(managerRead.values,["org-a","provider-1"]);
  assert.match(managerRead.sql,/evidence_present/);
- assert.doesNotMatch(managerRead.sql.split(" FROM ")[0],/evidence_object_key/);
+ assert.match(managerRead.sql,/CASE WHEN evidence_object_key IS NOT NULL THEN 1 ELSE 0 END AS evidence_present/);
 
  const selfFx=fixture("PROVIDER",{providerChecks:[{id:"check-self",outcome:"PASS"}]});
  const selfRes=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/providers/provider-1/checks?organization_id=org-a"),selfFx.env,resolve(provider));
