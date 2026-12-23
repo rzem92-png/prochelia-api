@@ -63,7 +63,7 @@ test("manager proposes assignment only against an accepted request and quote",as
  const batch=fx.calls.find(x=>x.op==="batch");
  assert.equal(batch.statements.length,2);
  assert.match(batch.statements[0].sql,/INSERT INTO home_service_assignments/);
- assert.match(batch.statements[1].sql,/PROVIDER_ASSIGNMENT_PROPOSED/);
+ assert.equal(batch.statements[1].values[4],"PROVIDER_ASSIGNMENT_PROPOSED");
 });
 
 test("only assigned provider can accept; database eligibility trigger remains final gate",async()=>{
@@ -75,7 +75,7 @@ test("only assigned provider can accept; database eligibility trigger remains fi
  assert.equal(batch.statements.length,3);
  assert.match(batch.statements[0].sql,/status='ACCEPTED'/);
  assert.match(batch.statements[1].sql,/status='SCHEDULED'/);
- assert.match(batch.statements[2].sql,/PROVIDER_ASSIGNMENT_ACCEPTED/);
+ assert.equal(batch.statements[2].values[4],"PROVIDER_ASSIGNMENT_ACCEPTED");
 });
 
 test("assigned provider may decline without scheduling the request",async()=>{
@@ -132,7 +132,7 @@ test("client evidence requires recorded consent and stays bound to their visit",
  assert.equal((await res.json()).evidence.consent_recorded,true);
  const batch=fx.calls.find(x=>x.op==="batch");
  assert.match(batch.statements[0].sql,/INSERT INTO home_service_evidence/);
- assert.match(batch.statements[1].sql,/VISIT_EVIDENCE_RECORDED/);
+ assert.equal(batch.statements[1].values[4],"VISIT_EVIDENCE_RECORDED");
 });
 
 test("client or assigned provider opens a tenant-scoped dispute and flags the request",async()=>{
