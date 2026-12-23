@@ -27,6 +27,12 @@ function fixture(organizations = ["org-a"]) {
             membership_role: "OWNER", membership_status: "active"
           })) };
         }
+        if (sql === "PRAGMA table_info(support_cases)") {
+          return { results: ["id","tenant_id","source_role","requester_id","company_id","mission_id","complaint_id","category","severity","status","description","proposed_resolution","resolution","requires_manager","created_at","resolved_at"].map(name => ({ name })) };
+        }
+        if (sql === "PRAGMA table_info(support_case_events)") {
+          return { results: ["id","case_id","tenant_id","actor_role","actor_id","event_type","details_json","created_at"].map(name => ({ name })) };
+        }
         if (sql.startsWith("PRAGMA table_info(")) {
           return { results: ["id", "tenant_id", "case_id", "status", "severity"].map(name => ({ name })) };
         }
@@ -55,6 +61,7 @@ test("support case listing is scoped to the selected active organization", async
   assert.ok(query);
   assert.match(query.sql, /WHERE tenant_id=\?/);
   assert.deepEqual(query.values, ["org-a"]);
+  assert.equal(fx.calls.some(x => x.op === "run"), false, "support list must not write or initialize schema");
 });
 
 test("support dashboard aggregates and recent cases are both tenant scoped", async () => {
@@ -67,6 +74,7 @@ test("support dashboard aggregates and recent cases are both tenant scoped", asy
     assert.match(query.sql, /WHERE tenant_id=\?/);
     assert.deepEqual(query.values, ["org-a"]);
   }
+  assert.equal(fx.calls.some(x => x.op === "run"), false, "support dashboard must remain read-only");
 });
 
 test("support access requires an unambiguous active organization membership", async () => {
@@ -133,4 +141,17 @@ test("organization selector never returns memberships for an unauthenticated req
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "UNAUTHENTICATED");
   assert.equal(fx.calls.some(x => x.sql.includes("FROM organization_memberships m")), false);
+});
+
+
+test("support read handlers never invoke the schema initializer", () => {
+  for (const name of ["supportList", "supportDashboard", "supportResolve", "supportCreate"]) {
+    const start = source.indexOf("async function " + name + "(");
+    assert.ok(start >= 0, "missing " + name);
+    const next = source.indexOf("\nasync function ", start + 1);
+    const body = source.slice(start, next < 0 ? undefined : next);
+    assert.doesNotMatch(body, /ensureProcheliaMasterComplementSchema/);
+  }
+  assert.match(source, /PRAGMA table_info\(copilot_resolution_rules\)/);
+  assert.match(source, /SUPPORT_RULES_SCHEMA_NOT_READY/);
 });
