@@ -1788,11 +1788,15 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
 }
 
+function isHomeServicesPreviewEnvironment(env) {
+  return String(env?.APP_ENV || "").toLowerCase() === "preview" || env?.BELYBUZ_ENVIRONMENT === "PREVIEW";
+}
+
 export async function homeServicesStatus(request, env, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env).catch(() => null);
   if (!auth?.user?.id) return json({ ok:false, error:"UNAUTHENTICATED", version:VERSION }, 401);
   if (!env?.DB) return json({ ok:false, error:"DATABASE_UNAVAILABLE", version:VERSION }, 503);
-  const environment = env.BELYBUZ_ENVIRONMENT === "PREVIEW" ? "PREVIEW" : "UNKNOWN";
+  const environment = isHomeServicesPreviewEnvironment(env) ? "PREVIEW" : "UNKNOWN";
   const enabled = environment === "PREVIEW" && env.BELYBUZ_HOME_SERVICES_ENABLED === "true";
   return json({
     ok:true,
@@ -1823,7 +1827,7 @@ async function handleBase(request, env) {
   const isHomeServicesRoute = url.pathname.startsWith("/api/home-services/");
   const isHomeServicesStatus = url.pathname === "/api/home-services/status";
   const homeServicesPreviewAuthorized =
-    env.BELYBUZ_ENVIRONMENT === "PREVIEW" &&
+    isHomeServicesPreviewEnvironment(env) &&
     env.BELYBUZ_HOME_SERVICES_ENABLED === "true";
   if (isHomeServicesRoute && !isHomeServicesStatus && !homeServicesPreviewAuthorized) {
     return json({ok:false,error:"HOME_SERVICES_PREVIEW_ONLY",version:VERSION,read_enabled:false,write_enabled:false},503);
