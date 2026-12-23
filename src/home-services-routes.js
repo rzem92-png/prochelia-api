@@ -508,7 +508,7 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
   const method = request.method;
 
   if (path === "/api/home-services/requests" && method === "GET") {
-    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, ...MANAGER_ROLES, "INTERVENANT"]));
     return context.ok ? listRequests(request, env, context.auth, context.tenant) : context.response;
   }
   if (path === "/api/home-services/requests" && method === "POST") {
