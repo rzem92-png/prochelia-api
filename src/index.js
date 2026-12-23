@@ -1772,7 +1772,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     const dispute=await env.DB.prepare("SELECT id,request_id,status FROM home_service_disputes WHERE organization_id=? AND id=?")
       .bind(tenant.organization_id,disputeId).first();
     if (!dispute) return json({ok:false,error:"DISPUTE_NOT_FOUND",version:VERSION},404);
-    const allowed={OPEN:["INVESTIGATING","RESOLVED"],INVESTIGATING:["RESOLVED"],RESOLVED:["CLOSED"]};
+    const allowed={OPEN:["INVESTIGATING"],INVESTIGATING:["RESOLVED"],RESOLVED:["CLOSED"]};
     if (!(allowed[dispute.status]||[]).includes(target)) return json({ok:false,error:"INVALID_DISPUTE_TRANSITION",version:VERSION},409);
     try {
       await env.DB.batch([
