@@ -51,10 +51,14 @@ function ipHash(request) {
   return digest(request.headers.get("cf-connecting-ip") || "unknown");
 }
 async function rateAllowed(env, email, ip) {
-  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_email_challenges
-    WHERE email=? AND request_ip_hash=? AND created_at > datetime('now','-15 minutes')`)
-    .bind(email, ip).first();
-  return Number(row?.n || 0) < MAX_STARTS_PER_15M;
+  const [emailCount, ipCount] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_email_challenges
+      WHERE email=? AND created_at > datetime('now','-15 minutes')`).bind(email).first(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM auth_email_challenges
+      WHERE request_ip_hash=? AND created_at > datetime('now','-15 minutes')`).bind(ip).first()
+  ]);
+  return Number(emailCount?.n || 0) < MAX_STARTS_PER_15M &&
+    Number(ipCount?.n || 0) < 10;
 }
 async function createChallenge(env, request, email, purpose, userId = null) {
   const ip = await ipHash(request);
