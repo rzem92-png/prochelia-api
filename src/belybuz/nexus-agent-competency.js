@@ -57,8 +57,8 @@ export const NEXUS_AGENT_COMPETENCY_PROFILES = freeze(Object.fromEntries(
 ));
 
 export function getNexusAgentCompetencyProfile(agentId) {
-  const profile = NEXUS_AGENT_COMPETENCY_PROFILES[agentId];
-  return profile || null;
+  if (typeof agentId !== "string" || !Object.hasOwn(NEXUS_AGENT_COMPETENCY_PROFILES, agentId)) return null;
+  return NEXUS_AGENT_COMPETENCY_PROFILES[agentId];
 }
 
 export function getNexusAgentCompetencyStatus() {
