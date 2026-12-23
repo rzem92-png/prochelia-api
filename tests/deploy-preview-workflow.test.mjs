@@ -40,6 +40,10 @@ test("HOME_SERVICES stays disabled in the deployable API Preview config and is e
   assert.equal(production.vars?.BELYBUZ_HOME_SERVICES_ENABLED, undefined);
   assert.equal(nexusConfig.vars?.APP_ENV, "preview");
   assert.equal(nexusConfig.vars?.BELYBUZ_HOME_SERVICES_ENABLED, undefined);
+  const testOnly = JSON.parse(await readFile(new URL("../wrangler.home-services-test-only.jsonc", import.meta.url), "utf8"));
+  assert.equal(testOnly.vars?.APP_ENV, "preview");
+  assert.equal(testOnly.vars?.BELYBUZ_HOME_SERVICES_ENABLED, "true");
+  assert.equal(testOnly.workers_dev, false);
 });
 
 test("Preview deploy runs the complete security suite and dry-run before the only deployment command", () => {
