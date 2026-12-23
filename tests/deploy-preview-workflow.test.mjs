@@ -114,9 +114,9 @@ test("BELYBUZ support Preview deployment is pinned to one feature branch and exa
 
 test("BELYBUZ Preview runtime smoke checks health, authentication gates and Pages Preview", () => {
   assert.match(runtimeSmoke, /prochelia-api-preview\.rzem92\.workers\.dev\/api\/v7\/status/);
-  assert.match(runtimeSmoke, /api\\/organizations\\/mine/);
-  assert.match(runtimeSmoke, /api\\/support\\/cases/);
-  assert.match(runtimeSmoke, /api\\/support\\/dashboard/);
+  assert.match(runtimeSmoke, /api\/organizations\/mine/);
+  assert.match(runtimeSmoke, /api\/support\/cases/);
+  assert.match(runtimeSmoke, /api\/support\/dashboard/);
   assert.match(runtimeSmoke, /belybuz-preview\.prochelia\.pages\.dev/);
   assert.match(runtimeSmoke, /test "\$status" = "401"/);
   assert.match(runtimeSmoke, /test "\$status" = "200"/);
