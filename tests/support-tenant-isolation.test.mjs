@@ -22,7 +22,8 @@ function fixture(organizations = ["org-a"]) {
       q.all = async () => {
         calls.push({ sql, values: q.values, op: "all" });
         if (sql.includes("FROM organization_memberships m")) {
-          return { results: organizations.map(organization_id => ({
+          const selected = q.values.length > 1 ? organizations.filter(id => id === q.values[1]) : organizations;
+          return { results: selected.map(organization_id => ({
             organization_id, organization_status: "active", display_name: "Organization " + organization_id,
             membership_role: "OWNER", membership_status: "active"
           })) };
@@ -178,4 +179,32 @@ test("support case creation stays tenant-scoped and does not initialize schema o
   assert.ok(insert);
   assert.equal(insert.values[1], "org-a");
   assert.equal(fx.calls.some(x => /CREATE TABLE|INSERT OR IGNORE/i.test(x.sql)), false);
+});
+
+
+test("support routes honor an explicitly selected organization membership", async () => {
+  const fx = fixture(["org-a", "org-b"]);
+  const response = await worker.fetch(new Request("https://api.example.test/api/support/cases", {
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "x-organization-id": "org-b"
+    }
+  }), fx.env);
+  assert.equal(response.status, 200);
+  const query = fx.calls.find(x => x.sql.includes("FROM support_cases"));
+  assert.ok(query);
+  assert.deepEqual(query.values, ["org-b"]);
+});
+
+test("support routes deny an organization not belonging to the authenticated user", async () => {
+  const fx = fixture(["org-a", "org-b"]);
+  const response = await worker.fetch(new Request("https://api.example.test/api/support/cases", {
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "x-organization-id": "org-c"
+    }
+  }), fx.env);
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "ORGANIZATION_ACCESS_DENIED");
+  assert.equal(fx.calls.some(x => x.sql.includes("FROM support_cases")), false);
 });
