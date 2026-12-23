@@ -1,4 +1,5 @@
 import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-registry.js";
+import { getNexusAgentCompetencyProfile } from "./nexus-agent-competency.js";
 import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -39,15 +40,17 @@ export function buildNexusCollaborationRound({ task_id, objective, domains, risk
 
   const agents = delegation.plan.agents.map((assignment, index) => {
     const specialist = NEXUS_AGENT_CATALOG.find((item) => item.id === assignment.id);
+    const competency = getNexusAgentCompetencyProfile(assignment.id);
     return Object.freeze({
       sequence: index + 1,
       agent_id: assignment.id,
       domain: assignment.domain,
       role: assignment.independent_review ? "INDEPENDENT_REVIEWER" : "SPECIALIST",
+      competency,
       objective,
       instruction: assignment.independent_review
         ? "Independently challenge unsupported claims, identify contradictions, missing evidence and unresolved risks. Do not rubber-stamp specialist conclusions."
-        : `Analyze the objective strictly within your specialist domain (${assignment.domain}). Provide evidence-backed findings, assumptions, risks and recommendations. Do not make decisions or claim authority.`,
+        : `Analyze the objective strictly within your specialist domain (${assignment.domain}). Qualification is currently ${competency?.qualification?.status || "UNKNOWN"} at ${competency?.qualification?.level || "UNASSESSED"}; do not claim expert certification. Provide evidence-backed findings, assumptions, risks and recommendations. Do not make decisions or claim authority.`,
       response_contract: Object.freeze({
         required_fields: ["agent_id", "summary", "claims", "assumptions", "risks", "recommendations", "confidence"],
         claim_fields: ["claim_id", "statement", "evidence_refs", "confidence"],
@@ -68,6 +71,7 @@ export function buildNexusCollaborationRound({ task_id, objective, domains, risk
       mode: "GOVERNED_MULTI_AGENT_ADVISORY",
       risk,
       objective,
+      qualification_policy: Object.freeze({ minimum_expert_level: "L3", expert_label_requires_knowledge_pack_benchmark_and_independent_audit: true, current_default: "L0_IN_QUALIFICATION" }),
       assignments: Object.freeze(agents),
       collaboration_rules: Object.freeze([
         "each_specialist_reports_independently",
