@@ -427,6 +427,21 @@ CREATE TABLE IF NOT EXISTS home_service_disputes (
 CREATE INDEX IF NOT EXISTS idx_home_service_disputes_status
   ON home_service_disputes(organization_id, status, created_at);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_dispute_open_request
+  ON home_service_disputes(organization_id, request_id)
+  WHERE status IN ('OPEN','INVESTIGATING');
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_dispute_status_transitions
+BEFORE UPDATE OF status ON home_service_disputes
+WHEN NOT (
+  (OLD.status='OPEN' AND NEW.status IN ('INVESTIGATING','RESOLVED')) OR
+  (OLD.status='INVESTIGATING' AND NEW.status='RESOLVED') OR
+  (OLD.status='RESOLVED' AND NEW.status='CLOSED')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_DISPUTE_STATUS_TRANSITION');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_dispute_active_actor
 BEFORE INSERT ON home_service_disputes
 WHEN NOT EXISTS (
