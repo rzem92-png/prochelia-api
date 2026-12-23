@@ -45,7 +45,7 @@ function config(env) {
 async function library() {
   return import("@simplewebauthn/server");
 }
-async function authenticatedUser(request, env) {
+async function authenticatedUser(request, env, requireRecent = false) {
   const token = cookieToken(request);
   if (!token || !env?.DB) return null;
   const tokenHash = await sha256(token);
@@ -54,7 +54,8 @@ async function authenticatedUser(request, env) {
     FROM sessions s JOIN users u ON u.id=s.user_id
     WHERE s.token_hash=? AND s.expires_at>CURRENT_TIMESTAMP
       AND u.status='active' AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL
-    LIMIT 1`).bind(tokenHash).first();
+      AND (?=0 OR s.created_at>datetime('now','-15 minutes'))
+    LIMIT 1`).bind(tokenHash,requireRecent ? 1 : 0).first();
 }
 async function storeChallenge(env, request, purpose, userId, challenge) {
   const ipHash = await sha256(request.headers.get("cf-connecting-ip") || "unknown");
