@@ -3569,6 +3569,12 @@ async function handle(request,env){
 export default {
   fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
+    if(event?.cron === "15 4 * * *") {
+      const purge = env.DB
+        ? env.DB.prepare("DELETE FROM nexus_advisory_tasks WHERE expires_at <= CURRENT_TIMESTAMP").run().catch(() => null)
+        : Promise.resolve(null);
+      ctx.waitUntil(purge);
+    }
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }
