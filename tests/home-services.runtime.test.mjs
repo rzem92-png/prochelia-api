@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
+import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
 const worker = exports.default;
 const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
@@ -119,6 +120,49 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       evidence_object_key TEXT, checked_at TEXT, expires_at TEXT, reviewed_by_user_id TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_assignments (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
+      quote_id TEXT, provider_user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PROPOSED',
+      proposed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, accepted_at TEXT, transition_token TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id,id),
+      FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
+      FOREIGN KEY (organization_id,quote_id) REFERENCES home_service_quotes(organization_id,id),
+      FOREIGN KEY (organization_id,provider_user_id) REFERENCES organization_memberships(organization_id,user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_active_assignment_provider
+      ON home_service_assignments(organization_id,request_id,provider_user_id)
+      WHERE status IN ('PROPOSED','ACCEPTED')`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_one_accepted_assignment_per_request
+      ON home_service_assignments(organization_id,request_id)
+      WHERE status='ACCEPTED'`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_runtime_home_service_assignment_eligibility
+      BEFORE UPDATE OF status ON home_service_assignments
+      WHEN NEW.status='ACCEPTED' AND NOT EXISTS (
+        SELECT 1 FROM home_service_requests r
+         WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+           AND r.status='ACCEPTED' AND r.safety_review_status='CLEARED'
+           AND EXISTS (SELECT 1 FROM home_service_quotes q
+             WHERE q.organization_id=NEW.organization_id AND q.id=NEW.quote_id
+               AND q.request_id=NEW.request_id AND q.status='ACCEPTED')
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='SKILL' AND c.scope_code=r.service_code AND c.outcome='PASS'
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='INSURANCE' AND c.scope_code='*' AND c.outcome='PASS'
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='IDENTITY' AND c.scope_code='*' AND c.outcome='PASS'
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='RIGHT_TO_WORK' AND c.scope_code='*' AND c.outcome IN ('PASS','NOT_APPLICABLE')
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+      )
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_PROVIDER_NOT_ELIGIBLE'); END`).run();
 
     managerToken = await seedUser({ id: "hs-runtime-manager", role: "gerante", organizationId: "hs-runtime-org-a", organizationRole: "OWNER" });
     clientToken = await seedUser({ id: "hs-runtime-client", role: "client", organizationId: "hs-runtime-org-a", organizationRole: "CLIENT" });
@@ -151,11 +195,14 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     });
     expect(created.status).toBe(201);
     const requestId = (await created.json()).request.id;
-    const review = () => callApi({
-      token: managerToken, organizationId: "hs-runtime-org-a",
-      path: `/api/home-services/requests/${requestId}/safety-review`, method: "POST",
-      body: { decision: "CLEARED" }
+    const resolveManagerSession = async () => ({ user: { id: "hs-runtime-manager", role: "gerante" } });
+    const resolveManagerTenant = async () => ({
+      ok: true, tenant: { id: "hs-runtime-org-a", role: "OWNER" }
     });
+    const review = () => handleHomeServicesRoute(new Request(
+      `https://belybuz.test/api/home-services/requests/${requestId}/safety-review`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "CLEARED" }) }
+    ), env, resolveManagerSession, resolveManagerTenant);
     const responses = await Promise.all([review(), review()]);
     expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
     const events = await env.DB.prepare(
@@ -248,6 +295,25 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     expect(candidateBody.total).toBe(1);
     expect(candidateBody.candidates[0].user_id).toBe("hs-runtime-provider");
     expect(candidateBody.matching_mode).toBe("TENANT_AND_VERIFIED_SCOPE_ONLY");
+
+    const proposedAssignment = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/assignments`, method: "POST",
+      body: { provider_user_id: "hs-runtime-provider" }
+    });
+    expect(proposedAssignment.status).toBe(201);
+    const assignmentId = (await proposedAssignment.json()).assignment.id;
+    const providerAccept = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/assignments/${assignmentId}/accept`, method: "POST", body: {}
+    });
+    expect(providerAccept.status).toBe(200);
+    const assignmentRow = await env.DB.prepare(
+      "SELECT status,provider_user_id,transition_token FROM home_service_assignments WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", assignmentId).first();
+    expect(assignmentRow.status).toBe("ACCEPTED");
+    expect(assignmentRow.provider_user_id).toBe("hs-runtime-provider");
+    expect(assignmentRow.transition_token).toBeTruthy();
 
     await env.DB.prepare(
       `INSERT INTO home_service_provider_checks

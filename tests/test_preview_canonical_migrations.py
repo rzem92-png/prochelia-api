@@ -62,6 +62,11 @@ request_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_
 assert "transition_token" in request_columns, "Home-services request transition token migration missing"
 quote_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_quotes)")}
 assert "transition_token" in quote_columns, "Home-services quote transition token migration missing"
+assignment_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_assignments)")}
+assert "transition_token" in assignment_columns, "Home-services assignment transition token migration missing"
+assignment_indexes = {row[1]: row[2] for row in db.execute("PRAGMA index_list(home_service_assignments)")}
+assert assignment_indexes.get("idx_home_service_active_assignment_provider") == 1, "Duplicate active provider assignment guard missing"
+assert assignment_indexes.get("idx_home_service_one_accepted_assignment_per_request") == 1, "Single accepted provider guard missing"
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
 
@@ -149,6 +154,17 @@ db.execute(
     "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-a'"
 )
 
+# Duplicate active proposals for the same provider/request and a second accepted provider are blocked.
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,quote_id,provider_user_id)
+           VALUES('hs-assignment-duplicate','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
+    )
+    raise AssertionError("Duplicate active provider assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
 # A provider belonging only to another organization cannot be assigned across tenants.
 try:
     db.execute(
@@ -157,36 +173,6 @@ try:
            VALUES('hs-cross-tenant','hs-org-a','hs-request-a','hs-provider-b')"""
     )
     raise AssertionError("Cross-tenant provider assignment unexpectedly succeeded")
-except sqlite3.IntegrityError:
-    pass
-
-# A newer failed check supersedes an older PASS and blocks a later assignment.
-db.execute(
-    """INSERT INTO home_service_provider_checks
-       (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
-       VALUES('hs-check-skill-fail','hs-org-a','hs-provider-a','SKILL','CLEANING','FAIL',
-              '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
-)
-db.execute(
-    """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,provider_user_id)
-       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a')"""
-)
-try:
-    db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
-    raise AssertionError("Assignment accepted despite newer failed skill check")
-except sqlite3.IntegrityError as exc:
-    assert "HOME_SERVICE_PROVIDER_NOT_ELIGIBLE" in str(exc)
-
-# Check history is append-only.
-try:
-    db.execute("UPDATE home_service_provider_checks SET outcome='PASS' WHERE id='hs-check-skill-fail'")
-    raise AssertionError("Provider check history unexpectedly mutable")
-except sqlite3.IntegrityError:
-    pass
-try:
-    db.execute("DELETE FROM home_service_provider_checks WHERE id='hs-check-skill-fail'")
-    raise AssertionError("Provider check history unexpectedly deletable")
 except sqlite3.IntegrityError:
     pass
 
@@ -216,6 +202,38 @@ except sqlite3.IntegrityError:
 try:
     db.execute("UPDATE home_service_events SET event_type='ALTERED' WHERE id='hs-event-a'")
     raise AssertionError("Home-services audit event unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+
+
+# A newer failed check supersedes an older PASS and blocks a later assignment.
+db.execute(
+    """INSERT INTO home_service_provider_checks
+       (id,organization_id,provider_user_id,check_type,scope_code,outcome,checked_at,expires_at,reviewed_by_user_id)
+       VALUES('hs-check-skill-fail','hs-org-a','hs-provider-a','SKILL','CLEANING','FAIL',
+              '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
+)
+db.execute("UPDATE home_service_assignments SET status='REPLACED' WHERE id='hs-assignment-a'")
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id,organization_id,request_id,quote_id,provider_user_id)
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
+)
+try:
+    db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
+    raise AssertionError("Assignment accepted despite newer failed skill check")
+except sqlite3.IntegrityError as exc:
+    assert "HOME_SERVICE_PROVIDER_NOT_ELIGIBLE" in str(exc)
+
+# Check history is append-only.
+try:
+    db.execute("UPDATE home_service_provider_checks SET outcome='PASS' WHERE id='hs-check-skill-fail'")
+    raise AssertionError("Provider check history unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM home_service_provider_checks WHERE id='hs-check-skill-fail'")
+    raise AssertionError("Provider check history unexpectedly deletable")
 except sqlite3.IntegrityError:
     pass
 

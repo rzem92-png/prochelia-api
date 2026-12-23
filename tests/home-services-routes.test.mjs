@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
-function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, batchChanges = [] } = {}) {
+function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [], batchChanges = [], batchError = null } = {}) {
   const calls = [];
   const batches = [];
   const DB = {
@@ -20,12 +20,12 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, batchCh
           }
           return null;
         },
-        async all() { return { results: [] }; }
+        async all() { return { results: allRows }; }
       };
     },
-    async batch(statements) { batches.push(statements); return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges[index] ?? 1 } })); }
+    async batch(statements) { batches.push(statements); if (batchError) throw batchError; return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges[index] ?? 1 } })); }
   };
-  const env = { DB };
+  const env = { DB, APP_ENV: "preview", BELYBUZ_HOME_SERVICES_ENABLED: "true" };
   const resolveSession = async () => ({ user: { id: userId, role: "client" } });
   const resolveTenant = async () => ({
     ok: true,
@@ -41,6 +41,28 @@ function request(path, { method = "GET", body, headers = {} } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
 }
+
+test("home-services API remains closed outside an explicitly enabled Preview environment", async () => {
+  const h = harness();
+  h.env.APP_ENV = "production";
+  h.env.BELYBUZ_HOME_SERVICES_ENABLED = "true";
+  const production = await handleHomeServicesRoute(
+    request("/api/home-services/requests"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(production.status, 503);
+  assert.equal((await production.json()).error, "HOME_SERVICES_PREVIEW_DISABLED");
+  assert.equal(h.calls.length, 0);
+
+  h.env.APP_ENV = "preview";
+  h.env.BELYBUZ_HOME_SERVICES_ENABLED = "false";
+  const disabled = await handleHomeServicesRoute(
+    request("/api/home-services/requests"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(disabled.status, 503);
+  assert.equal(h.calls.length, 0);
+});
 
 test("home-services routes reject anonymous requests before touching D1", async () => {
   const h = harness();
@@ -241,4 +263,115 @@ test("qualification and quote transitions use a unique token to guard their audi
   assert.equal(response.status, 200);
   assert.match(h.batches[0][0].sql, /transition_token=\?/);
   assert.match(h.batches[0][1].sql, /WHERE EXISTS/);
+});
+
+
+test("manager can propose only an eligible provider for an accepted tenant request", async () => {
+  const assignment = { id: "assignment-1", status: "PROPOSED", provider_user_id: "provider-a", proposed_at: "2026-12-23T12:00:00Z" };
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    allRows: [{ user_id: "provider-a" }],
+    firstRows: (call) => {
+      if (call.sql.includes("service_code") && call.sql.includes("FROM home_service_requests") && call.sql.includes("safety_review_status")) {
+        return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
+      }
+      if (call.sql.includes("SELECT id FROM home_service_quotes")) return { id: "quote-1" };
+      if (call.sql.includes("SELECT id,status,provider_user_id,proposed_at")) return assignment;
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments", {
+      method: "POST", body: { provider_user_id: "provider-a" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).assignment.id, "assignment-1");
+  assert.match(h.batches[0][0].sql, /INSERT INTO home_service_assignments/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events/);
+});
+
+test("manager cannot propose a provider outside the verified candidate set", async () => {
+  const h = harness({
+    role: "MANAGER",
+    allRows: [],
+    firstRows: (call) => {
+      if (call.sql.includes("service_code") && call.sql.includes("FROM home_service_requests") && call.sql.includes("safety_review_status")) {
+        return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
+      }
+      if (call.sql.includes("SELECT id FROM home_service_quotes")) return { id: "quote-1" };
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/assignments", {
+      method: "POST", body: { provider_user_id: "provider-not-eligible" }
+    }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "PROVIDER_NOT_ELIGIBLE");
+  assert.equal(h.batches.length, 0);
+});
+
+test("only the assigned provider can accept an assignment and the decision event is token-guarded", async () => {
+  const h = harness({
+    role: "INTERVENANT",
+    userId: "provider-a",
+    firstRows: (call) => call.sql.includes("SELECT id,request_id,status FROM home_service_assignments")
+      ? { id: "assignment-1", request_id: "request-1", status: "PROPOSED" }
+      : null
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/accept", { method: "POST", body: {} }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.match(h.batches[0][0].sql, /transition_token=\?/);
+  assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events[\s\S]*WHERE EXISTS/);
+  assert.equal(h.batches[0][0].values[2], h.batches[0][1].values[9]);
+});
+
+test("provider cannot accept an assignment belonging to another user", async () => {
+  const h = harness({ role: "INTERVENANT", userId: "provider-b", firstRows: {} });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/assignments/assignment-1/accept", { method: "POST", body: {} }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 404);
+  assert.equal(h.batches.length, 0);
+});
+
+
+test("tenant managers can list every request in their own organization", async () => {
+  const h = harness({
+    role: "MANAGER",
+    userId: "manager-a",
+    allRows: [{ id: "request-1", service_code: "CLEANING", status: "SUBMITTED" }]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).requests.length, 1);
+  assert.match(h.calls[0].sql, /WHERE r\.organization_id=\?/);
+  assert.doesNotMatch(h.calls[0].sql, /client_user_id=\?/);
+});
+
+
+test("transient D1 lock during a safety transition returns a conflict instead of HTTP 500", async () => {
+  const h = harness({
+    role: "MANAGER",
+    firstRows: { "SELECT id,safety_review_status": { id: "request-1", safety_review_status: "PENDING" } },
+    batchError: new Error("SQLITE_BUSY: database is locked")
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/safety-review", { method: "POST", body: { decision: "CLEARED" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "SAFETY_REVIEW_ALREADY_FINAL");
 });

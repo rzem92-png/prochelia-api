@@ -74,6 +74,33 @@ function transitionBatchSucceeded(results, expectedStatements) {
     );
 }
 
+async function runGuardedTransitionBatch(env, statements, expectedStatements) {
+  try {
+    const results = await env.DB.batch(statements);
+    return transitionBatchSucceeded(results, expectedStatements);
+  } catch (error) {
+    const message = String(error?.message || "");
+    if (/(busy|locked|unique constraint|constraint failed)/i.test(message)) return false;
+    throw error;
+  }
+}
+
+function assignmentTransitionEventStatement(env, { organizationId, requestId, assignmentId, actorUserId, eventType, transitionToken }) {
+  return env.DB.prepare(
+    `INSERT INTO home_service_events
+      (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+     SELECT ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM home_service_assignments
+         WHERE organization_id=? AND id=? AND request_id=? AND transition_token=?
+      )`
+  ).bind(
+    crypto.randomUUID(), organizationId, requestId, actorUserId, eventType,
+    JSON.stringify({ assignment_id: assignmentId }),
+    organizationId, assignmentId, requestId, transitionToken
+  );
+}
+
 async function tenantAuth(request, env, resolveSession, resolveTenant, roles) {
   const auth = await resolveSession(request, env);
   if (!auth?.user?.id) return { ok: false, response: reply({ ok: false, error: "UNAUTHENTICATED" }, 401) };
@@ -235,7 +262,7 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
     if (!existing) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     if (existing.safety_review_status !== "PENDING") return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, updated_at=CURRENT_TIMESTAMP, transition_token=? WHERE organization_id=? AND id=? AND safety_review_status='PENDING'"
       ).bind(body.decision, auth.user.id, transitionToken, tenant.id, requestId),
@@ -243,8 +270,8 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
         organizationId: tenant.id, requestId, actorUserId: auth.user.id,
         eventType: "SAFETY_REVIEW_" + body.decision, transitionToken
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
+    ], 2);
+    if (!committed) return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
     return reply({ ok: true, request_id: requestId, safety_review_status: body.decision });
   } catch {
     return reply({ ok: false, error: "SAFETY_REVIEW_FAILED" }, 409);
@@ -260,7 +287,7 @@ async function qualifyRequest(env, auth, tenant, requestId) {
     if (existing.status !== "SUBMITTED") return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     if (existing.safety_review_status !== "CLEARED") return reply({ ok: false, error: "SAFETY_REVIEW_REQUIRED" }, 409);
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         "UPDATE home_service_requests SET status='QUALIFYING',updated_at=CURRENT_TIMESTAMP,transition_token=? WHERE organization_id=? AND id=? AND status='SUBMITTED' AND safety_review_status='CLEARED'"
       ).bind(transitionToken, tenant.id, requestId),
@@ -268,8 +295,8 @@ async function qualifyRequest(env, auth, tenant, requestId) {
         organizationId: tenant.id, requestId, actorUserId: auth.user.id,
         eventType: "REQUEST_QUALIFYING", transitionToken
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
+    ], 2);
+    if (!committed) return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     return reply({ ok: true, request_id: requestId, status: "QUALIFYING" });
   } catch {
     return reply({ ok: false, error: "REQUEST_QUALIFICATION_FAILED" }, 409);
@@ -333,7 +360,7 @@ async function issueQuote(env, auth, tenant, quoteId) {
       return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_QUOTE" }, 409);
     }
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         `UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=?,transition_token=?
           WHERE organization_id=? AND id=? AND status='DRAFT'
@@ -350,8 +377,8 @@ async function issueQuote(env, auth, tenant, quoteId) {
         organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
         eventType: "QUOTE_ISSUED", transitionToken, metadata: { quote_id: quoteId }
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 3)) return reply({ ok: false, error: "QUOTE_NOT_DRAFT" }, 409);
+    ], 3);
+    if (!committed) return reply({ ok: false, error: "QUOTE_NOT_DRAFT" }, 409);
     return reply({ ok: true, quote_id: quoteId, status: "ISSUED", request_status: "QUOTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ISSUE_FAILED" }, 409);
@@ -372,7 +399,7 @@ async function acceptQuote(env, auth, tenant, quoteId) {
       return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     }
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         `UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=?,transition_token=?
           WHERE organization_id=? AND id=? AND status='ISSUED'
@@ -389,27 +416,136 @@ async function acceptQuote(env, auth, tenant, quoteId) {
         organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
         eventType: "QUOTE_ACCEPTED", transitionToken, metadata: { quote_id: quoteId }
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 3)) return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
+    ], 3);
+    if (!committed) return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     return reply({ ok: true, quote_id: quoteId, status: "ACCEPTED", request_status: "ACCEPTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ACCEPT_FAILED" }, 409);
   }
 }
 
+async function createProviderAssignment(request, env, auth, tenant, requestId) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+  if (!hasOnlyKeys(body, new Set(["provider_user_id"]))) return reply({ ok: false, error: "UNKNOWN_FIELDS" }, 400);
+  const providerUserId = clean(body.provider_user_id, 128);
+  if (!providerUserId) return reply({ ok: false, error: "PROVIDER_USER_REQUIRED" }, 400);
+
+  try {
+    const target = await env.DB.prepare(
+      "SELECT id,service_code,status,safety_review_status FROM home_service_requests WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id, requestId).first();
+    if (!target) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
+    if (target.status !== "ACCEPTED" || target.safety_review_status !== "CLEARED") {
+      return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_ASSIGNMENT" }, 409);
+    }
+    const acceptedQuote = await env.DB.prepare(
+      "SELECT id FROM home_service_quotes WHERE organization_id=? AND request_id=? AND status='ACCEPTED' ORDER BY version DESC LIMIT 1"
+    ).bind(tenant.id, requestId).first();
+    if (!acceptedQuote) return reply({ ok: false, error: "ACCEPTED_QUOTE_REQUIRED" }, 409);
+
+    const candidatesResponse = await listEligibleProviders(env, tenant, requestId);
+    if (!candidatesResponse.ok) return candidatesResponse;
+    const candidatePayload = await candidatesResponse.json();
+    if (!(candidatePayload.candidates || []).some(candidate => candidate.user_id === providerUserId)) {
+      return reply({ ok: false, error: "PROVIDER_NOT_ELIGIBLE" }, 409);
+    }
+
+    const assignmentId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO home_service_assignments
+          (id,organization_id,request_id,quote_id,provider_user_id,status)
+         VALUES (?,?,?,?,?,'PROPOSED')`
+      ).bind(assignmentId, tenant.id, requestId, acceptedQuote.id, providerUserId),
+      eventStatement(env, {
+        organizationId: tenant.id, requestId, actorUserId: auth.user.id,
+        eventType: "PROVIDER_ASSIGNMENT_PROPOSED",
+        metadata: { assignment_id: assignmentId, provider_user_id: providerUserId }
+      })
+    ]);
+    const row = await env.DB.prepare(
+      "SELECT id,status,provider_user_id,proposed_at FROM home_service_assignments WHERE organization_id=? AND id=? LIMIT 1"
+    ).bind(tenant.id, assignmentId).first();
+    if (!row) return reply({ ok: false, error: "ASSIGNMENT_CREATE_UNCONFIRMED" }, 503);
+    return reply({ ok: true, assignment: row }, 201);
+  } catch {
+    return reply({ ok: false, error: "ASSIGNMENT_ALREADY_EXISTS_OR_CREATE_FAILED" }, 409);
+  }
+}
+
+async function decideProviderAssignment(request, env, auth, tenant, assignmentId, decision) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  if (!hasOnlyKeys(parsed.body, new Set())) return reply({ ok: false, error: "UNKNOWN_FIELDS" }, 400);
+  try {
+    const assignment = await env.DB.prepare(
+      "SELECT id,request_id,status FROM home_service_assignments WHERE organization_id=? AND id=? AND provider_user_id=? LIMIT 1"
+    ).bind(tenant.id, assignmentId, auth.user.id).first();
+    if (!assignment) return reply({ ok: false, error: "ASSIGNMENT_NOT_FOUND" }, 404);
+    if (assignment.status !== "PROPOSED") return reply({ ok: false, error: "ASSIGNMENT_NOT_PROPOSED" }, 409);
+    const transitionToken = crypto.randomUUID();
+    const eventType = decision === "ACCEPTED" ? "PROVIDER_ASSIGNMENT_ACCEPTED" : "PROVIDER_ASSIGNMENT_DECLINED";
+    const committed = await runGuardedTransitionBatch(env, [
+      env.DB.prepare(
+        `UPDATE home_service_assignments
+            SET status=?,accepted_at=CASE WHEN ?='ACCEPTED' THEN CURRENT_TIMESTAMP ELSE NULL END,transition_token=?
+          WHERE organization_id=? AND id=? AND provider_user_id=? AND status='PROPOSED'`
+      ).bind(decision, decision, transitionToken, tenant.id, assignmentId, auth.user.id),
+      assignmentTransitionEventStatement(env, {
+        organizationId: tenant.id, requestId: assignment.request_id, assignmentId,
+        actorUserId: auth.user.id, eventType, transitionToken
+      })
+    ], 2);
+    if (!committed) return reply({ ok: false, error: "ASSIGNMENT_NOT_PROPOSED" }, 409);
+    return reply({ ok: true, assignment_id: assignmentId, status: decision });
+  } catch (error) {
+    const message = String(error?.message || "");
+    if (message.includes("HOME_SERVICE_PROVIDER_NOT_ELIGIBLE")) {
+      return reply({ ok: false, error: "PROVIDER_ELIGIBILITY_REVOKED" }, 409);
+    }
+    if (message.includes("UNIQUE constraint failed")) {
+      return reply({ ok: false, error: "REQUEST_ALREADY_HAS_ACCEPTED_PROVIDER" }, 409);
+    }
+    return reply({ ok: false, error: "ASSIGNMENT_DECISION_FAILED" }, 409);
+  }
+}
+
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
+  if (env.APP_ENV !== "preview" || env.BELYBUZ_HOME_SERVICES_ENABLED !== "true") {
+    return reply({ ok: false, error: "HOME_SERVICES_PREVIEW_DISABLED" }, 503);
+  }
   const path = url.pathname.replace(/\/+$/, "");
   const method = request.method;
 
   if (path === "/api/home-services/requests" && method === "GET") {
-    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, "INTERVENANT"]));
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set([...CLIENT_ROLES, ...MANAGER_ROLES, "INTERVENANT"]));
     return context.ok ? listRequests(request, env, context.auth, context.tenant) : context.response;
   }
   if (path === "/api/home-services/requests" && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, CLIENT_ROLES);
     return context.ok ? createRequest(request, env, context.auth, context.tenant) : context.response;
+  }
+
+  const assignmentCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
+  if (assignmentCreateMatch && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
+    return context.ok ? createProviderAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentCreateMatch[1])) : context.response;
+  }
+
+  const assignmentAcceptMatch = path.match(/^\/api\/home-services\/assignments\/([^/]+)\/accept$/);
+  if (assignmentAcceptMatch && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? decideProviderAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentAcceptMatch[1]), "ACCEPTED") : context.response;
+  }
+
+  const assignmentDeclineMatch = path.match(/^\/api\/home-services\/assignments\/([^/]+)\/decline$/);
+  if (assignmentDeclineMatch && method === "POST") {
+    const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
+    return context.ok ? decideProviderAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentDeclineMatch[1]), "DECLINED") : context.response;
   }
 
   const candidatesMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/candidates$/);
