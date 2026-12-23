@@ -44,7 +44,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0027_home_services_canonical_workflow.sql"
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0027_home_services_canonical_workflow.sql", "0027_home_services_canonical_workflow.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -282,4 +282,24 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0027_home_services_canonical_workflow.sql"
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
+});
+
+test("Preview post-migration verification inventories every HOME_SERVICES object from migration 0027", async () => {
+  const migration = await readFile(new URL("../migrations-preview-canonical/0027_home_services_canonical_workflow.sql", import.meta.url), "utf8");
+  const expected = {
+    table: ["home_service_requests", "home_service_quotes", "home_service_provider_checks", "home_service_provider_check_events", "home_service_assignments", "home_service_visits", "home_service_evidence", "home_service_disputes", "home_service_recurring_plans", "home_service_events"],
+    index: ["idx_home_service_requests_tenant_status", "idx_home_service_requests_client", "idx_home_service_quotes_request", "idx_home_service_provider_checks_latest", "idx_home_service_provider_check_events_provider", "idx_home_service_assignments_request", "uq_home_service_assignment_active_request", "idx_home_service_visits_schedule", "idx_home_service_evidence_visit", "idx_home_service_disputes_status", "uq_home_service_dispute_open_request", "idx_home_service_recurring_due", "idx_home_service_events_request"],
+    trigger: ["trg_home_service_request_status_transitions", "trg_home_service_quote_initial_state", "trg_home_service_quote_acceptance", "trg_home_service_quote_status_transitions", "trg_home_service_quote_issue_requires_ready_request", "trg_home_service_provider_check_roles", "trg_home_service_provider_checks_no_update", "trg_home_service_provider_checks_no_delete", "trg_home_service_provider_check_audit", "trg_home_service_provider_check_events_no_update", "trg_home_service_provider_check_events_no_delete", "trg_home_service_assignment_status_transitions", "trg_home_service_assignment_initial_state", "trg_home_service_assignment_eligibility", "trg_home_service_visit_assignment", "trg_home_service_visit_no_provider_overlap", "trg_home_service_visit_status_transitions", "trg_home_service_evidence_active_actor", "trg_home_service_evidence_type_actor", "trg_home_service_evidence_no_update", "trg_home_service_evidence_no_delete", "trg_home_service_dispute_status_transitions", "trg_home_service_dispute_active_actor", "trg_home_service_request_client_role", "trg_home_service_recurring_client_role", "trg_home_service_safety_review", "trg_home_service_request_initial_state", "trg_home_service_request_no_delete", "trg_home_service_event_active_actor", "trg_home_service_events_no_update", "trg_home_service_events_no_delete", "trg_home_service_safety_review_audit", "trg_home_service_quote_audit"]
+  };
+  const patterns = {
+    table: /CREATE TABLE IF NOT EXISTS\\s+([a-z0-9_]+)/gi,
+    index: /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\\s+([a-z0-9_]+)/gi,
+    trigger: /CREATE TRIGGER IF NOT EXISTS\\s+([a-z0-9_]+)/gi
+  };
+  for (const [kind, pattern] of Object.entries(patterns)) {
+    const actual = [...migration.matchAll(pattern)].map(match => match[1]).sort();
+    assert.deepEqual(actual, [...expected[kind]].sort(), `migration 0027 ${kind} inventory changed`);
+    for (const name of expected[kind]) assert.ok(workflow.includes(`"${name}"`), `missing post-migration ${kind} verification for ${name}`);
+  }
+  assert.match(workflow, /PASS: nine required migrations, twenty-one verified tables, twenty-seven indexes and thirty-nine triggers/);
 });
