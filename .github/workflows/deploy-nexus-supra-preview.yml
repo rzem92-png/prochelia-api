@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           for target in \
             "https://belybuz-nexus-supra-preview.rzem92.workers.dev/agents/nexus-supra/executive/status" \
-            "https://fe6d81d6.prochelia.pages.dev/api/nexus-supra/executive/status"; \\
+            "https://fe6d81d6.prochelia.pages.dev/api/nexus-supra/executive/status" \
             "https://fe6d81d6.prochelia.pages.dev/api/nexus-supra/executive/tasks"; do
             code="$(curl --silent --show-error --retry 5 --retry-connrefused --retry-delay 2 --output /tmp/nexus-smoke-body --write-out '%{http_code}' \
               -H 'Origin: https://fe6d81d6.prochelia.pages.dev' \
