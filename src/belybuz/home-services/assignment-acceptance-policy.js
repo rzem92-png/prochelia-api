@@ -5,7 +5,7 @@ const REQUIRED_CHECKS = Object.freeze([
   { type: "RIGHT_TO_WORK", scope: "*" }
 ]);
 
-const ALLOWED_ACTOR_ROLES = new Set(["INTERVENANT"]);
+const ALLOWED_ACTOR_ROLES = new Set(["PROVIDER"]);
 
 function plainObject(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -75,8 +75,8 @@ export function evaluateAssignmentAcceptance(input, now = new Date()) {
     return { allowed: false, reason: "TENANT_OR_RESOURCE_MISMATCH" };
   }
 
-  if (!ALLOWED_ACTOR_ROLES.has(actor.role) || membership.role !== "INTERVENANT"
-      || membership.status !== "ACTIVE") {
+  if (!ALLOWED_ACTOR_ROLES.has(actor.role) || membership.role !== "PROVIDER"
+      || membership.status !== "active") {
     return { allowed: false, reason: "ACTIVE_PROVIDER_MEMBERSHIP_REQUIRED" };
   }
   if (assignment.status !== "PROPOSED") {
