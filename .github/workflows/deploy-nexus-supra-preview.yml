@@ -53,6 +53,8 @@ jobs:
           if (!preview.ai?.binding || !preview.durable_objects?.bindings?.some(x => x.name === "NexusSupra" && x.class_name === "NexusSupraAgent") || !preview.durable_objects?.bindings?.some(x => x.name === "NexusSupraDispatcher" && x.class_name === "NexusSupraDispatcher")) throw Error("Missing AI or Durable Object dispatcher binding");
           if (!preview.migrations?.some(x => x.tag === "v2" && x.new_sqlite_classes?.includes("NexusSupraDispatcher"))) throw Error("Missing additive dispatcher migration");
           if (preview.vars?.NEXUS_DISPATCH_ENABLED !== "true") throw Error("Preview dispatcher must be explicitly enabled");
+          const expectedCrons = ["*/15 * * * *", "15 4 * * *", "0 3 * * *"];
+          if (JSON.stringify(preview.triggers?.crons) !== JSON.stringify(expectedCrons)) throw Error("Unexpected or invalid Preview cron schedules");
           if (production.name === preview.name || production.ai || production.durable_objects) throw Error("Production config must remain separate");
           console.log("NEXUS Preview target validated; Production config is unchanged.");
           NODE
