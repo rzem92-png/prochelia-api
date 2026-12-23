@@ -396,6 +396,19 @@ WHEN NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_ACTIVE_MEMBERSHIP_REQUIRED'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_type_actor
+BEFORE INSERT ON home_service_evidence
+WHEN (NEW.evidence_type='CLIENT_CONFIRMATION' AND NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.submitted_by_user_id
+     AND m.status='active' AND m.role='CLIENT'
+)) OR (NEW.evidence_type='PROVIDER_NOTE' AND NOT EXISTS (
+  SELECT 1 FROM organization_memberships m
+   WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.submitted_by_user_id
+     AND m.status='active' AND m.role='PROVIDER'
+))
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_TYPE_ACTOR_MISMATCH'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_no_update
 BEFORE UPDATE ON home_service_evidence
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVIDENCE_APPEND_ONLY'); END;
