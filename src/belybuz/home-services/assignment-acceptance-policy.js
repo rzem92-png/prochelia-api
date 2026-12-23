@@ -29,7 +29,7 @@ function latestCheck(checks, tenantId, providerId, type, scope) {
       && check.organization_id === tenantId
       && check.provider_user_id === providerId
       && check.check_type === type
-      && (check.scope_code === scope || (scope !== "*" && check.scope_code === "*"))
+      && check.scope_code === scope
       && validDate(check.checked_at) !== null)
     .sort((a, b) => {
       const byDate = validDate(b.checked_at) - validDate(a.checked_at);
