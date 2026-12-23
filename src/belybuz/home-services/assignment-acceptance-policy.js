@@ -29,10 +29,16 @@ function latestCheck(checks, tenantId, providerId, type, scope) {
     && check.provider_user_id === providerId
     && check.check_type === type
     && check.scope_code === scope);
-  if (candidates.some((check) => validDate(check.checked_at) === null)) return null;
+  const effectiveTimestamp = (check) => check.checked_at ?? check.created_at;
+  if (candidates.some((check) => !nonEmpty(effectiveTimestamp(check)))) return null;
+
+  // Mirror the canonical SQLite trigger ordering exactly:
+  // COALESCE(checked_at, created_at) DESC, created_at DESC, id DESC.
   candidates.sort((a, b) => {
-    const byDate = validDate(b.checked_at) - validDate(a.checked_at);
-    return byDate || String(b.id || "").localeCompare(String(a.id || ""));
+    const byEffective = String(effectiveTimestamp(b)).localeCompare(String(effectiveTimestamp(a)));
+    if (byEffective) return byEffective;
+    const byCreated = String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""));
+    return byCreated || String(b.id || "").localeCompare(String(a.id || ""));
   });
   return candidates[0] || null;
 }
@@ -95,12 +101,13 @@ export function evaluateAssignmentAcceptance(input, now = new Date()) {
     const scope = requirement.scope === "service" ? request.service_code : requirement.scope;
     if (!nonEmpty(scope)) return { allowed: false, reason: "SERVICE_SCOPE_REQUIRED" };
     const latest = latestCheck(providerChecks, tenantId, providerId, requirement.type, scope);
+    const checkedAt = latest ? validDate(latest.checked_at) : null;
     const expiry = latest ? validDate(latest.expires_at) : null;
     const expiryDay = expiry === null ? null : new Date(expiry).toISOString().slice(0, 10);
     const today = now.toISOString().slice(0, 10);
     const outcomeAllowed = latest && (latest.outcome === "PASS"
       || (requirement.type === "RIGHT_TO_WORK" && latest.outcome === "NOT_APPLICABLE"));
-    if (!latest || !outcomeAllowed || expiryDay === null || expiryDay < today) {
+    if (!latest || checkedAt === null || !outcomeAllowed || expiryDay === null || expiryDay < today) {
       return {
         allowed: false,
         reason: "PROVIDER_CHECK_INVALID_OR_EXPIRED",
