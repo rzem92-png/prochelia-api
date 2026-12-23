@@ -4169,7 +4169,7 @@ async function organizationMemberships(request,env){
     const result=await env.DB.prepare(`SELECT o.id AS organization_id,o.display_name,o.legal_name,m.role AS membership_role
       FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
       WHERE m.user_id=? AND m.status='active' AND o.status='active'
-        AND m.role IN ('OWNER','MANAGER','FINANCE')
+        AND m.role IN ('OWNER','ADMIN','MANAGER','FINANCE','CLIENT','MEMBER','ENTREPRISE','PROVIDER')
       ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
     return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true'&&request.headers.get('x-belybuz-support-enabled')==='true',organizations:(result.results||[]).map(row=>({
       id:row.organization_id,
