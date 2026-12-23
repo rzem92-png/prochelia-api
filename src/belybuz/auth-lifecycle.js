@@ -5,10 +5,14 @@ const MAX_ATTEMPTS = 5;
 const MAX_STARTS_PER_15M = 3;
 const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=UTF-8", "cache-control": "no-store" }
+    headers: {
+      "content-type": "application/json; charset=UTF-8",
+      "cache-control": "no-store",
+      ...extraHeaders
+    }
   });
 }
 function clean(v) { return typeof v === "string" ? v.trim() : ""; }
