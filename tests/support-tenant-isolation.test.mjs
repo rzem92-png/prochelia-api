@@ -23,8 +23,8 @@ function fixture(organizations = ["org-a"]) {
         calls.push({ sql, values: q.values, op: "all" });
         if (sql.includes("FROM organization_memberships m")) {
           return { results: organizations.map(organization_id => ({
-            organization_id, organization_status: "active",
-            membership_role: "MANAGER", membership_status: "active"
+            organization_id, organization_status: "active", display_name: "Organization " + organization_id,
+            membership_role: "OWNER", membership_status: "active"
           })) };
         }
         if (sql.startsWith("PRAGMA table_info(")) {
@@ -103,4 +103,34 @@ test("support create, event, resolve and auto-resolution writes carry tenant pre
   assert.match(source, /'SUPPORT_CASE_MANAGER_RESOLVE',[^;]+,a\.tenantId\)/);
   assert.match(source, /const verified=false/);
   assert.doesNotMatch(source, /context\?\.execution_verified/);
+});
+
+
+test("authenticated organization selector returns only active management memberships", async () => {
+  const fx = fixture(["org-a", "org-b"]);
+  const response = await worker.fetch(request("/api/organizations/mine"), fx.env);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload.organizations.map(x => x.id), ["org-a", "org-b"]);
+  assert.ok(payload.organizations.every(x => x.role === "OWNER"));
+  const query = fx.calls.find(x => x.sql.includes("FROM organization_memberships m"));
+  assert.ok(query);
+  assert.deepEqual(query.values, ["manager-1"]);
+  assert.match(query.sql, /m\.status='active'/);
+  assert.match(query.sql, /o\.status='active'/);
+  assert.match(query.sql, /m\.role IN \('OWNER','MANAGER','FINANCE'\)/);
+});
+
+test("organization selector never returns memberships for an unauthenticated request", async () => {
+  const fx = fixture(["org-a"]);
+  const original = fx.env.DB.prepare;
+  fx.env.DB.prepare = function(sql) {
+    const q = original.call(this, sql);
+    if (sql.includes("FROM sessions s")) q.first = async () => null;
+    return q;
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/organizations/mine"), fx.env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  assert.equal(fx.calls.some(x => x.sql.includes("FROM organization_memberships m")), false);
 });
