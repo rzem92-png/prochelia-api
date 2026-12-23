@@ -1538,7 +1538,9 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const visitCreateMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/visits$/);
   const visitStatusMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/status$/);
   const evidenceMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/evidence$/);
-  if (!checkMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+  const disputeCreateMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/disputes$/);
+  const disputeResolveMatch=url.pathname.match(/^\/api\/home-services\/disputes\/([A-Za-z0-9_-]+)\/resolve$/);
+  if (!checkMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
   const organizationId=String(request.headers.get("x-organization-id")||url.searchParams.get("organization_id")||"").trim();
   let memberships;
   try {
@@ -1726,13 +1728,70 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     } catch { return json({ok:false,error:"EVIDENCE_RECORDING_CONFLICT",version:VERSION},409); }
   }
 
+  if (disputeCreateMatch) {
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const category=String(body?.category||"").toUpperCase();
+    const descriptionKey=String(body?.description_object_key||"").trim();
+    if (!["QUALITY","SAFETY","NO_SHOW","DAMAGE","BILLING","OTHER"].includes(category) ||
+        (descriptionKey && (descriptionKey.length>512 || /^https?:/i.test(descriptionKey) || descriptionKey.includes("..")))) {
+      return json({ok:false,error:"INVALID_DISPUTE",version:VERSION},400);
+    }
+    const requestId=disputeCreateMatch[1];
+    const row=await env.DB.prepare("SELECT r.id,r.client_user_id,r.status,a.provider_user_id FROM home_service_requests r LEFT JOIN home_service_assignments a ON a.organization_id=r.organization_id AND a.request_id=r.id AND a.status='ACCEPTED' WHERE r.organization_id=? AND r.id=? ORDER BY a.created_at DESC LIMIT 1")
+      .bind(tenant.organization_id,requestId).first();
+    if (!row) return json({ok:false,error:"REQUEST_NOT_FOUND",version:VERSION},404);
+    const actorAllowed=manager || row.client_user_id===auth.user.id || row.provider_user_id===auth.user.id;
+    if (!actorAllowed) return json({ok:false,error:"DISPUTE_ACCESS_DENIED",version:VERSION},403);
+    if (!["ACCEPTED","SCHEDULED","IN_PROGRESS","COMPLETED"].includes(row.status)) return json({ok:false,error:"REQUEST_NOT_DISPUTABLE",version:VERSION},409);
+    const id=crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO home_service_disputes(id,organization_id,request_id,opened_by_user_id,category,description_object_key,status) VALUES(?,?,?,?,?,?,'OPEN')")
+          .bind(id,tenant.organization_id,requestId,auth.user.id,category,descriptionKey||null),
+        env.DB.prepare("UPDATE home_service_requests SET status='DISPUTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status=?")
+          .bind(tenant.organization_id,requestId,row.status),
+        env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),tenant.organization_id,requestId,auth.user.id,"DISPUTE_OPENED",JSON.stringify({dispute_id:id,category}))
+      ]);
+      return json({ok:true,version:VERSION,dispute:{id,organization_id:tenant.organization_id,request_id:requestId,category,status:"OPEN"}},201);
+    } catch { return json({ok:false,error:"DISPUTE_ALREADY_OPEN_OR_CONFLICT",version:VERSION},409); }
+  }
+
+  if (disputeResolveMatch) {
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const target=String(body?.status||"").toUpperCase();
+    const resolutionKey=String(body?.resolution_object_key||"").trim();
+    if (!["INVESTIGATING","RESOLVED","CLOSED"].includes(target) ||
+        (["RESOLVED","CLOSED"].includes(target) && (!resolutionKey || resolutionKey.length>512 || /^https?:/i.test(resolutionKey) || resolutionKey.includes("..")))) {
+      return json({ok:false,error:"INVALID_DISPUTE_RESOLUTION",version:VERSION},400);
+    }
+    const disputeId=disputeResolveMatch[1];
+    const dispute=await env.DB.prepare("SELECT id,request_id,status FROM home_service_disputes WHERE organization_id=? AND id=?")
+      .bind(tenant.organization_id,disputeId).first();
+    if (!dispute) return json({ok:false,error:"DISPUTE_NOT_FOUND",version:VERSION},404);
+    const allowed={OPEN:["INVESTIGATING","RESOLVED"],INVESTIGATING:["RESOLVED"],RESOLVED:["CLOSED"]};
+    if (!(allowed[dispute.status]||[]).includes(target)) return json({ok:false,error:"INVALID_DISPUTE_TRANSITION",version:VERSION},409);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE home_service_disputes SET status=?,resolution_object_key=COALESCE(?,resolution_object_key),updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status=?")
+          .bind(target,resolutionKey||null,tenant.organization_id,disputeId,dispute.status),
+        env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),tenant.organization_id,dispute.request_id,auth.user.id,"DISPUTE_"+target,JSON.stringify({dispute_id:disputeId}))
+      ]);
+      return json({ok:true,version:VERSION,dispute_id:disputeId,status:target});
+    } catch { return json({ok:false,error:"DISPUTE_RESOLUTION_CONFLICT",version:VERSION},409); }
+  }
+
   return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
 }
 
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
-  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname.startsWith("/api/home-services/visits/") || (url.pathname.startsWith("/api/home-services/requests/") && url.pathname.endsWith("/assignments"))) {
+  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname.startsWith("/api/home-services/visits/") || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
     return homeServicesProviderOperations(request, env);
   }
 
