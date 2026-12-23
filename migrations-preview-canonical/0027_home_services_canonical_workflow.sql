@@ -434,7 +434,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_dispute_open_request
 CREATE TRIGGER IF NOT EXISTS trg_home_service_dispute_status_transitions
 BEFORE UPDATE OF status ON home_service_disputes
 WHEN NOT (
-  (OLD.status='OPEN' AND NEW.status IN ('INVESTIGATING','RESOLVED')) OR
+  (OLD.status='OPEN' AND NEW.status='INVESTIGATING') OR
   (OLD.status='INVESTIGATING' AND NEW.status='RESOLVED') OR
   (OLD.status='RESOLVED' AND NEW.status='CLOSED')
 )
