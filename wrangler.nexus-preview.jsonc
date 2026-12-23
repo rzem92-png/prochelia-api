@@ -21,7 +21,7 @@
   "workers_dev": true,
   "vars": {
     "APP_ENV": "preview",
-    "CORS_ORIGIN": "https://belybuz-fail-closed-pages-se.prochelia.pages.dev,https://201fac7e.prochelia.pages.dev,https://belybuz-preview.prochelia.pages.dev"
+    "CORS_ORIGIN": "https://belybuz-fail-closed-pages-se.prochelia.pages.dev,https://201fac7e.prochelia.pages.dev,https://belybuz-preview.prochelia.pages.dev,https://*.prochelia.pages.dev"
   },
   "observability": {
     "logs": { "enabled": true, "invocation_logs": true }
