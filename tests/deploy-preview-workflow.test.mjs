@@ -39,7 +39,7 @@ test("HOME_SERVICES stays disabled in the deployable API Preview config and is e
   assert.match(generator, /BELYBUZ_HOME_SERVICES_ENABLED:\s*"false"/);
   assert.equal(production.vars?.BELYBUZ_HOME_SERVICES_ENABLED, undefined);
   assert.equal(nexusConfig.vars?.APP_ENV, "preview");
-  assert.equal(nexusConfig.vars?.BELYBUZ_HOME_SERVICES_ENABLED, "true");
+  assert.equal(nexusConfig.vars?.BELYBUZ_HOME_SERVICES_ENABLED, undefined);
 });
 
 test("Preview deploy runs the complete security suite and dry-run before the only deployment command", () => {
