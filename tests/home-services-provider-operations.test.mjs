@@ -11,6 +11,9 @@ function fixture(role, options={}) {
         async first(){calls.push({op:"first",sql,values:this.values});
           if(sql.includes("SELECT 1 AS allowed FROM organization_memberships"))return options.provider?{allowed:1}:null;
           if(sql.includes("SELECT r.id FROM home_service_requests"))return options.ready?{id:"req-a"}:null;
+          if(sql.includes("SELECT 1 AS conflict"))return options.conflict?{conflict:1}:null;
+          if(sql.includes("SELECT v.id,v.request_id,v.status,a.provider_user_id"))return options.visit||null;
+          if(sql.includes("SELECT v.id,v.request_id,r.client_user_id,a.provider_user_id"))return options.visit||null;
           if(sql.includes("FROM home_service_assignments WHERE"))return options.assignment||null;
           return null;
         },
