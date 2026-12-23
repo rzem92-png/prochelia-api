@@ -173,3 +173,18 @@ test("manager cannot resolve an OPEN dispute without first investigating",async(
  assert.equal((await res.json()).error,"INVALID_DISPUTE_TRANSITION");
  assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
+
+
+test("evidence type is restricted to the matching client or assigned provider",async()=>{
+ const providerFx=fixture("PROVIDER",{visit:{id:"visit-a",request_id:"req-a",client_user_id:"client-1",provider_user_id:"provider-1"}});
+ const providerCannotConfirm=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/evidence",{evidence_type:"CLIENT_CONFIRMATION",object_key:"private/evidence/opaque",consent_confirmed:true}),providerFx.env,resolve(provider));
+ assert.equal(providerCannotConfirm.status,403);
+ assert.equal((await providerCannotConfirm.json()).error,"EVIDENCE_TYPE_ACTOR_MISMATCH");
+ assert.equal(providerFx.calls.some(x=>x.op==="batch"),false);
+
+ const clientFx=fixture("CLIENT",{visit:{id:"visit-a",request_id:"req-a",client_user_id:"client-1",provider_user_id:"provider-1"}});
+ const clientCannotWriteProviderNote=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/evidence",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/opaque"}),clientFx.env,resolve({user:{id:"client-1"}}));
+ assert.equal(clientCannotWriteProviderNote.status,403);
+ assert.equal((await clientCannotWriteProviderNote.json()).error,"EVIDENCE_TYPE_ACTOR_MISMATCH");
+ assert.equal(clientFx.calls.some(x=>x.op==="batch"),false);
+});
