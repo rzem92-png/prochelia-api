@@ -64,6 +64,9 @@ quote_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_qu
 assert "transition_token" in quote_columns, "Home-services quote transition token migration missing"
 assignment_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_assignments)")}
 assert "transition_token" in assignment_columns, "Home-services assignment transition token migration missing"
+assignment_indexes = {row[1]: row[2] for row in db.execute("PRAGMA index_list(home_service_assignments)")}
+assert assignment_indexes.get("idx_home_service_active_assignment_provider") == 1, "Duplicate active provider assignment guard missing"
+assert assignment_indexes.get("idx_home_service_one_accepted_assignment_per_request") == 1, "Single accepted provider guard missing"
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
 
