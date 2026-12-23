@@ -60,3 +60,12 @@ test("Worker recognizes the canonical APP_ENV=preview binding for gated routes",
   assert.equal(response.status,401);
   assert.equal((await response.json()).error,"UNAUTHENTICATED");
 });
+
+
+test("Worker dispatches tenant-scoped visit and provider assignment read routes behind Preview gate", async () => {
+  for (const path of ["/api/home-services/visits", "/api/home-services/providers/me/assignments"]) {
+    const response=await worker.fetch(new Request("https://api.example.test"+path),{DB:{},APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"});
+    assert.equal(response.status,401,path);
+    assert.equal((await response.json()).error,"UNAUTHENTICATED",path);
+  }
+});
