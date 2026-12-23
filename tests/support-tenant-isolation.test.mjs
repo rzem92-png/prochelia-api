@@ -280,3 +280,15 @@ test("a proposed automatic action remains open and requires manager approval wit
   assert.ok(update);
   assert.equal(update.values[2], "org-a");
 });
+
+
+test("organization selector reports support as disabled when the deployment flag is absent", async () => {
+  const fx = fixture(["org-a"]);
+  delete fx.env.SUPPORT_WORKSPACE_ENABLED;
+  const response = await worker.fetch(new Request("https://api.example.test/api/organizations/mine", {
+    headers: { cookie: "prochelia_session=valid-session-token" }
+  }), fx.env);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.support_enabled, false);
+});
