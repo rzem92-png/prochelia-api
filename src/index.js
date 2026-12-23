@@ -1569,7 +1569,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
         (outcome==="NOT_APPLICABLE" && type!=="RIGHT_TO_WORK") ||
         !scope || scope.length>80 ||
         !checkedAt || !expiresAt || Number.isNaN(Date.parse(checkedAt)) ||
-        Number.isNaN(Date.parse(expiresAt)) || Date.parse(expiresAt)<Date.parse(checkedAt) ||
+        Number.isNaN(Date.parse(expiresAt)) || Date.parse(checkedAt)>Date.now() || Date.parse(expiresAt)<Date.parse(checkedAt) ||
         (outcome==="PASS" && !evidenceKey)) {
       return json({ok:false,error:"INVALID_PROVIDER_CHECK",version:VERSION},400);
     }
@@ -1580,7 +1580,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       const id=crypto.randomUUID();
       await env.DB.prepare("INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(id,tenant.organization_id,providerId,type,scope,outcome,evidenceKey||null,checkedAt,expiresAt,auth.user.id).run();
-      return json({ok:true,version:VERSION,check:{id,organization_id:tenant.organization_id,provider_user_id:providerId,check_type:type,scope_code:scope,outcome,checked_at:checkedAt,expires_at:expiresAt,evidence_recorded:Boolean(evidenceKey),reviewed_by_user_id:auth.user.id}},201);
+      return json({ok:true,version:VERSION,check:{id,organization_id:tenant.organization_id,provider_user_id:providerId,check_type:type,scope_code:scope,outcome,checked_at:checkedAt,expires_at:expiresAt,evidence_reference_recorded:Boolean(evidenceKey),reviewed_by_user_id:auth.user.id}},201);
     } catch { return json({ok:false,error:"PROVIDER_CHECK_REJECTED",version:VERSION},409); }
   }
 
