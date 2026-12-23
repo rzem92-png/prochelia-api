@@ -74,6 +74,17 @@ function transitionBatchSucceeded(results, expectedStatements) {
     );
 }
 
+async function runGuardedTransitionBatch(env, statements, expectedStatements) {
+  try {
+    const results = await env.DB.batch(statements);
+    return transitionBatchSucceeded(results, expectedStatements);
+  } catch (error) {
+    const message = String(error?.message || "");
+    if (/(busy|locked|unique constraint|constraint failed)/i.test(message)) return false;
+    throw error;
+  }
+}
+
 function assignmentTransitionEventStatement(env, { organizationId, requestId, assignmentId, actorUserId, eventType, transitionToken }) {
   return env.DB.prepare(
     `INSERT INTO home_service_events
@@ -251,7 +262,7 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
     if (!existing) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     if (existing.safety_review_status !== "PENDING") return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, updated_at=CURRENT_TIMESTAMP, transition_token=? WHERE organization_id=? AND id=? AND safety_review_status='PENDING'"
       ).bind(body.decision, auth.user.id, transitionToken, tenant.id, requestId),
@@ -259,8 +270,8 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
         organizationId: tenant.id, requestId, actorUserId: auth.user.id,
         eventType: "SAFETY_REVIEW_" + body.decision, transitionToken
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
+    ], 2);
+    if (!committed) return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
     return reply({ ok: true, request_id: requestId, safety_review_status: body.decision });
   } catch {
     return reply({ ok: false, error: "SAFETY_REVIEW_FAILED" }, 409);
@@ -276,7 +287,7 @@ async function qualifyRequest(env, auth, tenant, requestId) {
     if (existing.status !== "SUBMITTED") return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     if (existing.safety_review_status !== "CLEARED") return reply({ ok: false, error: "SAFETY_REVIEW_REQUIRED" }, 409);
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         "UPDATE home_service_requests SET status='QUALIFYING',updated_at=CURRENT_TIMESTAMP,transition_token=? WHERE organization_id=? AND id=? AND status='SUBMITTED' AND safety_review_status='CLEARED'"
       ).bind(transitionToken, tenant.id, requestId),
@@ -284,8 +295,8 @@ async function qualifyRequest(env, auth, tenant, requestId) {
         organizationId: tenant.id, requestId, actorUserId: auth.user.id,
         eventType: "REQUEST_QUALIFYING", transitionToken
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
+    ], 2);
+    if (!committed) return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     return reply({ ok: true, request_id: requestId, status: "QUALIFYING" });
   } catch {
     return reply({ ok: false, error: "REQUEST_QUALIFICATION_FAILED" }, 409);
@@ -349,7 +360,7 @@ async function issueQuote(env, auth, tenant, quoteId) {
       return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_QUOTE" }, 409);
     }
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         `UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=?,transition_token=?
           WHERE organization_id=? AND id=? AND status='DRAFT'
@@ -366,8 +377,8 @@ async function issueQuote(env, auth, tenant, quoteId) {
         organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
         eventType: "QUOTE_ISSUED", transitionToken, metadata: { quote_id: quoteId }
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 3)) return reply({ ok: false, error: "QUOTE_NOT_DRAFT" }, 409);
+    ], 3);
+    if (!committed) return reply({ ok: false, error: "QUOTE_NOT_DRAFT" }, 409);
     return reply({ ok: true, quote_id: quoteId, status: "ISSUED", request_status: "QUOTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ISSUE_FAILED" }, 409);
@@ -388,7 +399,7 @@ async function acceptQuote(env, auth, tenant, quoteId) {
       return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     }
     const transitionToken = crypto.randomUUID();
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         `UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=?,transition_token=?
           WHERE organization_id=? AND id=? AND status='ISSUED'
@@ -405,8 +416,8 @@ async function acceptQuote(env, auth, tenant, quoteId) {
         organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
         eventType: "QUOTE_ACCEPTED", transitionToken, metadata: { quote_id: quoteId }
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 3)) return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
+    ], 3);
+    if (!committed) return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     return reply({ ok: true, quote_id: quoteId, status: "ACCEPTED", request_status: "ACCEPTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ACCEPT_FAILED" }, 409);
@@ -476,7 +487,7 @@ async function decideProviderAssignment(request, env, auth, tenant, assignmentId
     if (assignment.status !== "PROPOSED") return reply({ ok: false, error: "ASSIGNMENT_NOT_PROPOSED" }, 409);
     const transitionToken = crypto.randomUUID();
     const eventType = decision === "ACCEPTED" ? "PROVIDER_ASSIGNMENT_ACCEPTED" : "PROVIDER_ASSIGNMENT_DECLINED";
-    const results = await env.DB.batch([
+    const committed = await runGuardedTransitionBatch(env, [
       env.DB.prepare(
         `UPDATE home_service_assignments
             SET status=?,accepted_at=CASE WHEN ?='ACCEPTED' THEN CURRENT_TIMESTAMP ELSE NULL END,transition_token=?
@@ -486,8 +497,8 @@ async function decideProviderAssignment(request, env, auth, tenant, assignmentId
         organizationId: tenant.id, requestId: assignment.request_id, assignmentId,
         actorUserId: auth.user.id, eventType, transitionToken
       })
-    ]);
-    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "ASSIGNMENT_NOT_PROPOSED" }, 409);
+    ], 2);
+    if (!committed) return reply({ ok: false, error: "ASSIGNMENT_NOT_PROPOSED" }, 409);
     return reply({ ok: true, assignment_id: assignmentId, status: decision });
   } catch (error) {
     const message = String(error?.message || "");
