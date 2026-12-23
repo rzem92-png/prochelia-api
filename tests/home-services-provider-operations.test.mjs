@@ -10,6 +10,8 @@ function fixture(role, options={}) {
         async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships"))return {results:[{organization_id:"org-a",membership_role:role}]};return {results:[]};},
         async first(){calls.push({op:"first",sql,values:this.values});
           if(sql.includes("SELECT 1 AS allowed FROM organization_memberships"))return options.provider?{allowed:1}:null;
+          if(sql.includes("SELECT r.id,r.client_user_id,r.status"))return options.request||null;
+          if(sql.includes("SELECT id,request_id,status FROM home_service_disputes"))return options.dispute||null;
           if(sql.includes("SELECT r.id FROM home_service_requests"))return options.ready?{id:"req-a"}:null;
           if(sql.includes("SELECT 1 AS conflict"))return options.conflict?{conflict:1}:null;
           if(sql.includes("SELECT v.id,v.request_id,v.status,a.provider_user_id"))return options.visit||null;
@@ -130,4 +132,34 @@ test("client evidence requires recorded consent and stays bound to their visit",
  const batch=fx.calls.find(x=>x.op==="batch");
  assert.match(batch.statements[0].sql,/INSERT INTO home_service_evidence/);
  assert.match(batch.statements[1].sql,/VISIT_EVIDENCE_RECORDED/);
+});
+
+test("client or assigned provider opens a tenant-scoped dispute and flags the request",async()=>{
+ const fx=fixture("CLIENT",{request:{id:"req-a",client_user_id:"client-1",status:"COMPLETED",provider_user_id:"provider-1"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/requests/req-a/disputes",{category:"QUALITY",description_object_key:"private/disputes/opaque"}),fx.env,resolve({user:{id:"client-1"}}));
+ const body=await res.json();
+ assert.equal(res.status,201);assert.equal(body.dispute.status,"OPEN");
+ const batch=fx.calls.find(x=>x.op==="batch");
+ assert.equal(batch.statements.length,3);
+ assert.match(batch.statements[0].sql,/INSERT INTO home_service_disputes/);
+ assert.match(batch.statements[1].sql,/SET status='DISPUTED'/);
+ assert.match(batch.statements[2].sql,/DISPUTE_OPENED/);
+});
+
+test("manager resolves a dispute through ordered human review states",async()=>{
+ const fx=fixture("MANAGER",{dispute:{id:"dispute-a",request_id:"req-a",status:"INVESTIGATING"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/disputes/dispute-a/resolve",{status:"RESOLVED",resolution_object_key:"private/resolutions/opaque"}),fx.env,resolve(manager));
+ assert.equal(res.status,200);assert.equal((await res.json()).status,"RESOLVED");
+ const batch=fx.calls.find(x=>x.op==="batch");
+ assert.match(batch.statements[0].sql,/UPDATE home_service_disputes SET status/);
+ assert.match(batch.statements[1].sql,/DISPUTE_RESOLVED/);
+});
+
+test("dispute resolution rejects non-manager and resolution without evidence reference",async()=>{
+ const fx=fixture("CLIENT",{dispute:{id:"dispute-a",request_id:"req-a",status:"OPEN"}});
+ const denied=await homeServicesProviderOperations(req("/api/home-services/disputes/dispute-a/resolve",{status:"RESOLVED",resolution_object_key:"private/resolution"}),fx.env,resolve({user:{id:"client-1"}}));
+ assert.equal(denied.status,403);
+ const managerFx=fixture("MANAGER",{dispute:{id:"dispute-a",request_id:"req-a",status:"OPEN"}});
+ const missing=await homeServicesProviderOperations(req("/api/home-services/disputes/dispute-a/resolve",{status:"RESOLVED"}),managerFx.env,resolve(manager));
+ assert.equal(missing.status,400);
 });
