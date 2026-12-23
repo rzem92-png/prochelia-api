@@ -36,7 +36,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
 
 test("HOME_SERVICES stays disabled in the deployable API Preview config and is enabled only in the isolated test fixture", async () => {
   const production = JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
-  assert.match(generator, /BELYBUZ_HOME_SERVICES_ENABLED:\\s*"false"/);
+  assert.match(generator, /BELYBUZ_HOME_SERVICES_ENABLED:\s*"false"/);
   assert.equal(production.vars?.BELYBUZ_HOME_SERVICES_ENABLED, undefined);
   assert.equal(nexusConfig.vars?.APP_ENV, "preview");
   assert.equal(nexusConfig.vars?.BELYBUZ_HOME_SERVICES_ENABLED, "true");
