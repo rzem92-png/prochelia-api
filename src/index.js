@@ -1418,6 +1418,7 @@ export async function homeServicesRequests(request, env, resolveSession = getSes
   }, 201);
 }
 
+// Home Services quotes and safety reviews stay tenant-scoped; payment execution is deliberately separate.
 export async function homeServicesQuotes(request, env, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
   if (!auth?.user) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
