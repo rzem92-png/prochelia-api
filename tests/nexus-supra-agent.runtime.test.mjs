@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
+// HOME_SERVICES authenticated request/quote acceptance runs in the same Workers test suite.
 
 const worker = exports.default;
 const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
