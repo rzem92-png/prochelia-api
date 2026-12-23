@@ -3427,12 +3427,82 @@ async function handleNexusDelegationPlan(request, env) {
   });
 }
 
+async function handleNexusAdvisoryTasks(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (!env.DB) return json({ ok: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+  if (!["OWNER", "MANAGER"].includes(tenant.membershipRole)) {
+    return json({ ok: false, error: "NEXUS_MANAGER_PERMISSION_REQUIRED", version: VERSION }, 403);
+  }
+
+  const url = new URL(request.url);
+  const taskMatch = url.pathname.match(/^\\/api\\/copilot\\/nexus-supra\\/tasks\\/([A-Za-z0-9-]{36})$/);
+  if (request.method === "GET" && taskMatch) {
+    const row = await env.DB.prepare(
+      "SELECT id, domains_json, risk, plan_json, status, created_at, expires_at FROM nexus_advisory_tasks WHERE id = ? AND tenant_id = ? AND status = 'ADVISORY_READY' AND expires_at > CURRENT_TIMESTAMP LIMIT 1"
+    ).bind(taskMatch[1], tenant.organizationId).first();
+    if (!row) return json({ ok: false, error: "NEXUS_TASK_NOT_FOUND", version: VERSION }, 404);
+    return json({
+      ok: true, version: VERSION, mode: "ADVISORY_ONLY",
+      task: { id: row.id, domains: JSON.parse(row.domains_json), risk: row.risk, plan: JSON.parse(row.plan_json), status: row.status, created_at: row.created_at, expires_at: row.expires_at },
+      execution_enabled: false
+    });
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/copilot/nexus-supra/tasks") {
+    const rows = await env.DB.prepare(
+      "SELECT id, domains_json, risk, status, created_at, expires_at FROM nexus_advisory_tasks WHERE tenant_id = ? AND status = 'ADVISORY_READY' AND expires_at > CURRENT_TIMESTAMP ORDER BY created_at DESC, id DESC LIMIT 50"
+    ).bind(tenant.organizationId).all();
+    return json({
+      ok: true, version: VERSION, mode: "ADVISORY_ONLY",
+      tasks: (rows.results || []).map((row) => ({ id: row.id, domains: JSON.parse(row.domains_json), risk: row.risk, status: row.status, created_at: row.created_at, expires_at: row.expires_at })),
+      execution_enabled: false
+    });
+  }
+
+  if (request.method !== "POST" || url.pathname !== "/api/copilot/nexus-supra/tasks") {
+    return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
+  }
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > 4096) return json({ ok: false, error: "INPUT_TOO_LARGE", version: VERSION }, 413);
+  const body = await readJson(request);
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some((key) => !["domains", "risk"].includes(key))) {
+    return json({ ok: false, error: "INVALID_NEXUS_TASK", version: VERSION }, 400);
+  }
+  const result = buildNexusDelegationPlan({ domains: body.domains, risk: body.risk ?? "LOW" });
+  if (!result.ok) return json({ ok: false, error: result.code, version: VERSION }, 400);
+
+  const id = crypto.randomUUID();
+  const domainsJson = JSON.stringify(body.domains);
+  const planJson = JSON.stringify(result.plan);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO nexus_advisory_tasks (id, tenant_id, requested_by_user_id, domains_json, risk, plan_json, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'ADVISORY_READY', datetime('now', '+30 days'))"
+    ).bind(id, tenant.organizationId, auth.user.id, domainsJson, result.plan.risk, planJson).run();
+  } catch {
+    return json({ ok: false, error: "NEXUS_TASK_PERSISTENCE_UNAVAILABLE", version: VERSION }, 503);
+  }
+  return json({
+    ok: true, version: VERSION, mode: "ADVISORY_ONLY",
+    task: { id, domains: body.domains, risk: result.plan.risk, plan: result.plan, status: "ADVISORY_READY", expires_in_days: 30 },
+    execution_enabled: false
+  }, 201);
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
+    if (url.pathname === "/api/copilot/nexus-supra/tasks" ||
+        /^\\/api\\/copilot\\/nexus-supra\\/tasks\\/[A-Za-z0-9-]{36}$/.test(url.pathname)) {
+      return handleNexusAdvisoryTasks(request, env);
+    }
     if (url.pathname === "/api/copilot/nexus-supra/delegation-plan") {
       if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
       return handleNexusDelegationPlan(request, env);
