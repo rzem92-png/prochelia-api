@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env, exports } from "cloudflare:workers";
+import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
 const worker = exports.default;
 const ORIGIN = "https://belybuz-fail-closed-pages-se.prochelia.pages.dev";
