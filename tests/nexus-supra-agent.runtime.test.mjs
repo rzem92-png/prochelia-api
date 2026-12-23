@@ -771,7 +771,7 @@ describe("NEXUS advisory plan persistence inside the tenant Durable Object", () 
     expect(createdBody.mode).toBe("ADVISORY_ONLY");
     expect(createdBody.execution_enabled).toBe(false);
     expect(createdBody.task.id).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(createdBody.task.plan.assignments.length).toBeGreaterThan(0);
+    expect(createdBody.task.plan.agents.length).toBeGreaterThan(0);
 
     const sameTenant = await requestAgentRoute({
       token: tokenA,
