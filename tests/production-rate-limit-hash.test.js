@@ -57,6 +57,7 @@ test("Home Services mutations use the sensitive rate-limit bucket before authent
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ service_code: "HOME_CLEAN" })
   }), { DB });
-  assert.equal(response.status, 401);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "HOME_SERVICES_PREVIEW_ONLY");
   assert.ok(bindings.some(values => values[0] === "SENSITIVE:/api/home-services/requests"));
 });
