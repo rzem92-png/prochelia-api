@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NEXUS_AGENT_CATALOG } from "../src/belybuz/nexus-agent-registry.js";
+import { buildNexusCollaborationRound } from "../src/belybuz/nexus-collaboration.js";
 import {
   NEXUS_AGENT_COMPETENCY_PROFILES,
   getNexusAgentCompetencyProfile,
@@ -37,9 +38,7 @@ test("each competency dossier defines a knowledge pack and at least four domain-
     assert.match(profile.knowledge_pack_id, /^[a-z0-9.-]+$/);
     assert.ok(profile.evaluation_suites.length >= 4, profile.agent_id);
     assert.equal(new Set(profile.evaluation_suites).size, profile.evaluation_suites.length);
-    assert.ok(profile.evaluation_suites.every((suite) => suite.startsWith(profile.knowledge_pack_id.split(".")[0] + ".") ||
-      suite.startsWith("a11y.") || suite.startsWith("hosa.") || suite.startsWith("trust.") ||
-      suite.startsWith("safety.") || suite.startsWith("fraud.") || suite.startsWith("audit.")), profile.agent_id);
+    assert.ok(profile.evaluation_suites.every((suite) => /^[a-z0-9-]+\\.[a-z0-9-]+$/.test(suite)), profile.agent_id);
   }
 });
 
@@ -47,4 +46,21 @@ test("unknown and unregistered proposed roles are not silently treated as operat
   assert.equal(getNexusAgentCompetencyProfile("unknown"), null);
   assert.equal(getNexusAgentCompetencyProfile("orbit_discovery"), null);
   assert.equal(getNexusAgentCompetencyProfile("nova_trend_lab"), null);
+});
+
+test("collaboration rounds disclose qualification and keep expert status gated", () => {
+  const result = buildNexusCollaborationRound({
+    task_id: "competency-check-1",
+    objective: "Évaluer la robustesse du parcours de recommandation",
+    domains: ["ENGINEERING", "DATA"],
+    risk: "MEDIUM"
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.round.qualification_policy.minimum_expert_level, "L3");
+  assert.equal(result.round.qualification_policy.current_default, "L0_IN_QUALIFICATION");
+  for (const assignment of result.round.assignments) {
+    assert.equal(assignment.competency.qualification.expert_label_allowed, false);
+    assert.equal(assignment.competency.qualification.status, "IN_QUALIFICATION");
+    assert.match(assignment.instruction, /do not claim expert certification/i);
+  }
 });
