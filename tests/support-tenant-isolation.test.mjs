@@ -113,6 +113,9 @@ test("support create, event, resolve and auto-resolution writes carry tenant pre
   assert.match(source, /WHERE tenant_id=\? AND status=\?/);
   assert.match(source, /'SUPPORT_CASE_CREATE',[^;]+,tenantId\)/);
   assert.match(source, /'SUPPORT_CASE_MANAGER_RESOLVE',[^;]+,a\.tenantId\)/);
+  assert.match(source, /const fields='id,category,severity,status,description,created_at,resolved_at,requires_manager'/);
+  assert.match(source, /SELECT id,status,requires_manager FROM support_cases WHERE id=\\? AND tenant_id=\\?/);
+  assert.doesNotMatch(source, /SELECT \\* FROM support_cases/);
   assert.match(source, /const verified=false/);
   assert.doesNotMatch(source, /context\?\.execution_verified/);
 });
