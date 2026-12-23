@@ -46,7 +46,8 @@ test("manager records append-only verified provider check with tenant and review
 test("provider check rejects invalid expiry and PASS without evidence before writes",async()=>{
  for(const body of [
   {check_type:"SKILL",scope_code:"CLEAN",outcome:"PASS",checked_at:"2026-12-01T00:00:00Z",expires_at:"2026-11-01T00:00:00Z"},
-  {check_type:"INSURANCE",outcome:"PASS",checked_at:"2026-12-01T00:00:00Z",expires_at:"2027-12-01T00:00:00Z"}
+  {check_type:"INSURANCE",outcome:"PASS",checked_at:"2026-12-01T00:00:00Z",expires_at:"2027-12-01T00:00:00Z"},
+  {check_type:"INSURANCE",outcome:"PASS",checked_at:"2099-01-01T00:00:00Z",expires_at:"2099-12-01T00:00:00Z",evidence_object_key:"private/future-proof"}
  ]) {
   const fx=fixture("MANAGER",{provider:true});
   const res=await homeServicesProviderOperations(req("/api/home-services/providers/provider-1/checks",body),fx.env,resolve(manager));
