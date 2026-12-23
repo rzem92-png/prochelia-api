@@ -3765,8 +3765,16 @@ async function supportCreate(request,env){
     return json({ok:false,error:'SUPPORT_RULES_SCHEMA_NOT_READY',version:VERSION,write_enabled:false},503);
   }
   const b=await readJson(request)||{};
-  const category=clean(b.category)||'GENERAL';
+  const categoryValue=clean(b.category)??'GENERAL';
+  const category=typeof categoryValue==='string'?categoryValue.toUpperCase():'';
   const severity=String(b.severity||'LOW').toUpperCase();
+  const description=typeof b.description==='string'?b.description.trim():'';
+  if(!/^[A-Z][A-Z0-9_]{1,39}$/.test(category) ||
+     !['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity) ||
+     (b.description!=null && typeof b.description!=='string') ||
+     description.length>4000) {
+    return json({ok:false,error:'SUPPORT_PAYLOAD_INVALID',version:VERSION},400);
+  }
   const scenario=supportScenarioFor(category,severity);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
@@ -3788,7 +3796,7 @@ async function supportCreate(request,env){
   catch { return json({ok:false,error:'SUPPORT_RULES_INVALID',version:VERSION,write_enabled:false},503); }
   const proposed=rule?ruleSteps:{steps:['collect_evidence','copilot_analysis','notify','audit']};
   await env.DB.prepare(`INSERT INTO support_cases(id,tenant_id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,tenantId,a.role,a.auth.user.id,tenantId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+    .bind(id,tenantId,a.role,a.auth.user.id,tenantId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',description||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,tenantId,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto},tenantId);
   let autoResult=null;
@@ -3835,10 +3843,12 @@ async function supportResolve(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
-  if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
+  if(typeof id!=='string'||!id||id.length>128)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
+  const resolutionValue=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
+  if(typeof resolutionValue!=='string'||resolutionValue.length>4000)return json({ok:false,error:'RESOLUTION_INVALID',version:VERSION},400);
   const row=await env.DB.prepare(`SELECT id,status,requires_manager FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
+  const resolution=resolutionValue;
   await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=?`).bind(resolution,id,a.tenantId).run();
   await supportEvent(env,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution},a.tenantId);
