@@ -7,6 +7,7 @@ on:
       - "src/v7-routes.js"
       - "src/index.js"
       - "tests/**"
+      - "src/belybuz/home-services/**"
       - ".github/workflows/v7-security-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
       - ".github/workflows/deploy-preview-worker-manual.yml"
