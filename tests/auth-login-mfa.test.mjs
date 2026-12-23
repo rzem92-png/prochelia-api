@@ -60,3 +60,10 @@ test("authentication and WebAuthn base64url encoders replace plus and slash char
   assert.equal(b64url(bytes), "-_8");
   assert.equal(webauthnBase64url(bytes), "-_8");
 });
+
+
+test("MFA completion rechecks the forced-password-reset gate in the atomic session write", async () => {
+  const source = await readFile(new URL("../src/belybuz/auth-lifecycle.js", import.meta.url), "utf8");
+  assert.match(source, /UPDATE users SET email_verified_at[\s\S]*must_reset_password=0/);
+  assert.match(source, /EXISTS\(SELECT 1 FROM users WHERE id=\? AND status='active' AND disabled_at IS NULL AND must_reset_password=0\)/);
+});
