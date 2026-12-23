@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import worker from "../src/index.js";
+
+const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+
+function fixture(organizations = ["org-a"]) {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      const q = { sql, values: [], bind(...values) { this.values = values; return this; } };
+      q.first = async () => {
+        calls.push({ sql, values: q.values, op: "first" });
+        if (sql.includes("FROM sessions s")) return {
+          id: "manager-1", role: "gerante", email: "manager@example.test",
+          first_name: "Manager", last_name: "Test", status: "active",
+          created_at: "2026-01-01", updated_at: "2026-01-01", session_id: "session-1"
+        };
+        return null;
+      };
+      q.all = async () => {
+        calls.push({ sql, values: q.values, op: "all" });
+        if (sql.includes("FROM organization_memberships m")) {
+          return { results: organizations.map(organization_id => ({
+            organization_id, organization_status: "active",
+            membership_role: "MANAGER", membership_status: "active"
+          })) };
+        }
+        if (sql.startsWith("PRAGMA table_info(")) {
+          return { results: ["id", "tenant_id", "case_id", "status", "severity"].map(name => ({ name })) };
+        }
+        if (sql.includes("FROM support_cases")) return { results: [{ id: "case-a", tenant_id: "org-a", status: "OPEN" }] };
+        return { results: [] };
+      };
+      q.run = async () => {
+        calls.push({ sql, values: q.values, op: "run" });
+        return { success: true, meta: { changes: 1 } };
+      };
+      return q;
+    }
+  };
+  return { env: { DB }, calls };
+}
+
+const request = path => new Request("https://api.example.test" + path, {
+  headers: { cookie: "prochelia_session=valid-session-token" }
+});
+
+test("support case listing is scoped to the selected active organization", async () => {
+  const fx = fixture(["org-a"]);
+  const response = await worker.fetch(request("/api/support/cases"), fx.env);
+  assert.equal(response.status, 200);
+  const query = fx.calls.find(x => x.sql.includes("FROM support_cases"));
+  assert.ok(query);
+  assert.match(query.sql, /WHERE tenant_id=\?/);
+  assert.deepEqual(query.values, ["org-a"]);
+});
+
+test("support dashboard aggregates and recent cases are both tenant scoped", async () => {
+  const fx = fixture(["org-a"]);
+  const response = await worker.fetch(request("/api/support/dashboard"), fx.env);
+  assert.equal(response.status, 200);
+  const queries = fx.calls.filter(x => x.sql.includes("FROM support_cases"));
+  assert.equal(queries.length, 2);
+  for (const query of queries) {
+    assert.match(query.sql, /WHERE tenant_id=\?/);
+    assert.deepEqual(query.values, ["org-a"]);
+  }
+});
+
+test("support access requires an unambiguous active organization membership", async () => {
+  const fx = fixture(["org-a", "org-b"]);
+  const response = await worker.fetch(request("/api/support/cases"), fx.env);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "ORGANIZATION_SELECTION_REQUIRED");
+  assert.equal(fx.calls.some(x => x.sql.includes("FROM support_cases")), false);
+});
+
+test("support schema without tenant columns is fail-closed", async () => {
+  const fx = fixture(["org-a"]);
+  const original = fx.env.DB.prepare;
+  fx.env.DB.prepare = function(sql) {
+    const q = original.call(this, sql);
+    if (sql === "PRAGMA table_info(support_cases)" || sql === "PRAGMA table_info(support_case_events)") {
+      q.all = async () => ({ results: [{ name: "id" }, { name: "case_id" }] });
+    }
+    return q;
+  };
+  const response = await worker.fetch(request("/api/support/cases"), fx.env);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "SUPPORT_TENANT_SCHEMA_NOT_READY");
+  assert.equal(fx.calls.some(x => x.sql.includes("FROM support_cases")), false);
+});
+
+test("support create, event, resolve and auto-resolution writes carry tenant predicates", () => {
+  assert.match(source, /INSERT INTO support_cases\(id,tenant_id,/);
+  assert.match(source, /INSERT INTO support_case_events\(id,case_id,tenant_id,/);
+  assert.match(source, /SELECT \* FROM support_cases WHERE id=\? AND tenant_id=\?/);
+  assert.match(source, /WHERE id=\? AND tenant_id=\?/);
+  assert.match(source, /WHERE tenant_id=\? AND status=\?/);
+});
