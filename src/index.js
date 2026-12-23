@@ -1319,8 +1319,112 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   });
 }
 
+export async function homeServicesRequests(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth?.user) return json({ ok:false, error:"UNAUTHENTICATED", version:VERSION }, 401);
+  if (!env.DB) return json({ ok:false, error:"DATABASE_UNAVAILABLE", version:VERSION }, 503);
+
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "POST") {
+    return json({ ok:false, error:"METHOD_NOT_ALLOWED", version:VERSION }, 405, { allow:"GET, POST" });
+  }
+
+  const url = new URL(request.url);
+  const requestedId = String(request.headers.get("x-organization-id") || url.searchParams.get("organization_id") || "").trim();
+  let memberships;
+  try {
+    const query = "SELECT o.id AS organization_id, o.status AS organization_status, m.role AS membership_role, m.status AS membership_status FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER','CLIENT','MEMBER','ENTREPRISE') " + (requestedId ? "AND o.id=?" : "") + " ORDER BY o.id LIMIT 2";
+    const stmt = env.DB.prepare(query);
+    const result = requestedId ? await stmt.bind(auth.user.id, requestedId).all() : await stmt.bind(auth.user.id).all();
+    memberships = result.results || [];
+  } catch {
+    return json({ ok:false, error:"TENANT_SCHEMA_NOT_READY", version:VERSION }, 503);
+  }
+  if (!memberships.length) {
+    return json({ ok:false, error:requestedId ? "ORGANIZATION_ACCESS_DENIED" : "ACTIVE_ORGANIZATION_REQUIRED", version:VERSION }, 403);
+  }
+  if (memberships.length > 1) {
+    return json({ ok:false, error:"ORGANIZATION_SELECTION_REQUIRED", version:VERSION }, 409);
+  }
+  const tenant = memberships[0];
+  const manager = ["OWNER","ADMIN","MANAGER"].includes(tenant.membership_role);
+
+  if (method === "GET") {
+    const limitRaw = url.searchParams.get("limit");
+    const offsetRaw = url.searchParams.get("offset") || "0";
+    const limit = limitRaw === null ? 50 : Number(limitRaw);
+    const offset = Number(offsetRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+      return json({ ok:false, error:"INVALID_PAGINATION", version:VERSION }, 400);
+    }
+    const rows = await env.DB.prepare(
+      "SELECT id, organization_id, client_user_id, service_code, requested_start_at, requested_end_at, urgency, safety_review_status, status, created_at, updated_at FROM home_service_requests WHERE organization_id=? " +
+      (manager ? "" : "AND client_user_id=? ") +
+      "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
+    ).bind(...(manager ? [tenant.organization_id, limit + 1, offset] : [tenant.organization_id, auth.user.id, limit + 1, offset])).all();
+    const fetched = rows.results || [];
+    const hasMore = fetched.length > limit;
+    const items = fetched.slice(0, limit);
+    return json({
+      ok:true, version:VERSION,
+      scope:{ tenant_scoped:true, organization_id:tenant.organization_id, visibility:manager ? "ORGANIZATION" : "OWN_REQUESTS" },
+      items, pagination:{ limit, offset, returned:items.length, has_more:hasMore, next_offset:hasMore ? offset + limit : null }
+    });
+  }
+
+  if (!["OWNER","ADMIN","MANAGER","CLIENT","MEMBER","ENTREPRISE"].includes(tenant.membership_role)) {
+    return json({ ok:false, error:"REQUEST_CREATION_FORBIDDEN", version:VERSION }, 403);
+  }
+  let body;
+  try { body = await request.json(); } catch { return json({ ok:false, error:"INVALID_JSON", version:VERSION }, 400); }
+  const serviceCode = String(body?.service_code || "").trim();
+  const urgency = String(body?.urgency || "NORMAL").toUpperCase();
+  const startAt = body?.requested_start_at == null ? null : String(body.requested_start_at);
+  const endAt = body?.requested_end_at == null ? null : String(body.requested_end_at);
+  const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
+  const allowedUrgencies = new Set(["LOW","NORMAL","HIGH","EMERGENCY"]);
+  if (serviceCode.length < 2 || serviceCode.length > 80 || !/^[A-Za-z0-9_-]+$/.test(serviceCode)) {
+    return json({ ok:false, error:"INVALID_SERVICE_CODE", version:VERSION }, 400);
+  }
+  if (!allowedUrgencies.has(urgency)) return json({ ok:false, error:"INVALID_URGENCY", version:VERSION }, 400);
+  if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(idempotencyKey)) {
+    return json({ ok:false, error:"IDEMPOTENCY_KEY_REQUIRED", version:VERSION }, 400);
+  }
+  const validDate = value => value === null || (!Number.isNaN(Date.parse(value)) && value.length <= 64);
+  if (!validDate(startAt) || !validDate(endAt) || (startAt && endAt && Date.parse(endAt) <= Date.parse(startAt))) {
+    return json({ ok:false, error:"INVALID_REQUEST_WINDOW", version:VERSION }, 400);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT id, organization_id, client_user_id, service_code, requested_start_at, requested_end_at, urgency, safety_review_status, status, created_at, updated_at FROM home_service_requests WHERE organization_id=? AND client_user_id=? AND idempotency_key=? LIMIT 1"
+  ).bind(tenant.organization_id, auth.user.id, idempotencyKey).first();
+  if (existing) return json({ ok:true, version:VERSION, request:existing, idempotent_replay:true }, 200);
+
+  const id = crypto.randomUUID();
+  const eventId = crypto.randomUUID();
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO home_service_requests(id, organization_id, client_user_id, service_code, requested_start_at, requested_end_at, urgency, idempotency_key) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(id, tenant.organization_id, auth.user.id, serviceCode, startAt, endAt, urgency, idempotencyKey),
+      env.DB.prepare("INSERT INTO home_service_events(id, organization_id, request_id, actor_user_id, event_type, metadata_json) VALUES(?,?,?,?,?,?)")
+        .bind(eventId, tenant.organization_id, id, auth.user.id, "REQUEST_SUBMITTED", JSON.stringify({ service_code:serviceCode, urgency }))
+    ]);
+  } catch {
+    return json({ ok:false, error:"REQUEST_CREATE_CONFLICT_OR_SCHEMA_NOT_READY", version:VERSION }, 409);
+  }
+  return json({
+    ok:true, version:VERSION, idempotent_replay:false,
+    request:{ id, organization_id:tenant.organization_id, client_user_id:auth.user.id, service_code:serviceCode, requested_start_at:startAt, requested_end_at:endAt, urgency, safety_review_status:"PENDING", status:"SUBMITTED" }
+  }, 201);
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
+
+  if (url.pathname === "/api/home-services/requests") {
+    return homeServicesRequests(request, env);
+  }
+
 
 
   if (url.pathname === '/api/clients') {
