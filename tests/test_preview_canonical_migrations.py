@@ -32,6 +32,7 @@ EXPECTED = [
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
     "0027_nexus_advisory_tasks.sql",
+    "0028_auth_account_lifecycle.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -193,9 +194,36 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "nexus_advisory_tasks",
+    "auth_session_families", "auth_email_challenges", "auth_invitations", "auth_audit_events",
     "organizations", "organization_memberships",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Account lifecycle schema: secrets are represented only by hashes, and the audit
+# ledger is append-only. Runtime delivery/verification is tested separately.
+user_columns = {row[1] for row in db.execute('PRAGMA table_info("users")')}
+assert {"email_verified_at", "password_changed_at", "must_reset_password", "disabled_at"} <= user_columns
+session_columns = {row[1] for row in db.execute('PRAGMA table_info("sessions")')}
+assert {"family_id", "last_seen_at", "idle_expires_at", "revoked_at", "revoke_reason", "rotated_from_session_id"} <= session_columns
+challenge_columns = {row[1] for row in db.execute('PRAGMA table_info("auth_email_challenges")')}
+assert {"code_hash", "token_hash", "expires_at", "consumed_at", "failed_attempts", "max_attempts", "delivery_status"} <= challenge_columns
+assert {"idx_auth_session_families_user_active", "idx_sessions_family_active",
+        "idx_auth_email_challenges_lookup", "idx_auth_email_challenges_expiry",
+        "idx_auth_invitations_pending_email", "idx_auth_invitations_expiry",
+        "idx_auth_audit_subject_created", "idx_auth_audit_org_created"} <= {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")
+}
+try:
+    db.execute("INSERT INTO auth_audit_events (id, event_type, outcome) VALUES ('audit-1', 'TEST', 'SUCCESS')")
+    db.execute("UPDATE auth_audit_events SET outcome='FAILED' WHERE id='audit-1'")
+    raise AssertionError("Auth audit rows must reject updates")
+except sqlite3.IntegrityError as exc:
+    assert "AUTH_AUDIT_APPEND_ONLY" in str(exc)
+try:
+    db.execute("DELETE FROM auth_audit_events WHERE id='audit-1'")
+    raise AssertionError("Auth audit rows must reject deletes")
+except sqlite3.IntegrityError as exc:
+    assert "AUTH_AUDIT_APPEND_ONLY" in str(exc)
 
 
 
