@@ -31,6 +31,7 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
+    "0027_home_services_canonical_workflow.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
