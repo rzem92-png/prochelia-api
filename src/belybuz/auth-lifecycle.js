@@ -77,7 +77,9 @@ async function createChallenge(env, request, email, purpose, userId = null) {
 async function deliverChallenge(env, challenge, email, purpose) {
   const labels = {
     OWNER_ACTIVATION: "Activation de votre compte fondateur BELYBUZ",
-    PASSWORD_RESET: "Réinitialisation de votre mot de passe BELYBUZ"
+    PASSWORD_RESET: "Réinitialisation de votre mot de passe BELYBUZ",
+    LOGIN_MFA: "Votre code de connexion BELYBUZ",
+    EMAIL_VERIFICATION: "Vérification de votre adresse e-mail BELYBUZ"
   };
   const subject = labels[purpose];
   const html = `<!doctype html><html lang="fr"><body><h1>BELYBUZ</h1><p>Votre code de sécurité :</p><p style="font-size:28px;font-weight:bold;letter-spacing:5px">${escapeHtml(challenge.code)}</p><p>Ce code expire dans 10 minutes et ne peut être utilisé qu'une fois.</p><p>Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.</p></body></html>`;
@@ -161,6 +163,65 @@ async function ownerActivationVerify(request, env) {
   await audit(env,"OWNER_ACCOUNT_ACTIVATED","SUCCESS",email,userId,orgId);
   return json({ ok:true,activated:true,login_required:true },201);
 }
+export async function startLoginEmailChallenge(env, request, user) {
+  const purpose = user.email_verified_at ? "LOGIN_MFA" : "EMAIL_VERIFICATION";
+  const challenge = await createChallenge(env, request, user.email, purpose, user.id);
+  if (!challenge.ok) return { ok:false, limited:true };
+  const sent = await deliverChallenge(env, challenge, user.email, purpose);
+  return sent.ok ? { ok:true, purpose } : { ok:false, deliveryFailed:true };
+}
+
+async function completeLoginEmailChallenge(request, env) {
+  if (!env.DB) return json({ok:false,error:"SERVICE_UNAVAILABLE"},503);
+  const body = await request.json().catch(()=>null);
+  const email = normalizeEmail(body?.email);
+  const code = clean(body?.code);
+  if (!validEmail(email) || !/^\\d{8}$/.test(code)) return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
+  const challenge = await env.DB.prepare(`SELECT id,user_id,purpose,code_hash FROM auth_email_challenges
+    WHERE email=? AND purpose IN ('LOGIN_MFA','EMAIL_VERIFICATION') AND delivery_status='SENT'
+      AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts
+    ORDER BY created_at DESC LIMIT 1`).bind(email).first();
+  if (!challenge?.user_id) return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
+  const user = await env.DB.prepare(`SELECT id,email,first_name,last_name,role,status,email_verified_at,disabled_at,must_reset_password
+    FROM users WHERE id=? AND email=? LIMIT 1`).bind(challenge.user_id,email).first();
+  if (!user || user.status!=="active" || user.disabled_at || user.must_reset_password) {
+    return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
+  }
+  const candidate = await digest(`${challenge.id}:${code}`);
+  if (!constantTimeEqual(candidate,challenge.code_hash)) {
+    await env.DB.prepare("UPDATE auth_email_challenges SET failed_attempts=failed_attempts+1 WHERE id=? AND consumed_at IS NULL")
+      .bind(challenge.id).run();
+    return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
+  }
+  const marker = `LOGIN:${crypto.randomUUID()}`;
+  const token = b64url(randomBytes(32));
+  const tokenHash = await digest(token);
+  const sessionId = crypto.randomUUID();
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE auth_email_challenges SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts")
+        .bind(marker,challenge.id),
+      env.DB.prepare(`UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP)
+        WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL
+          AND EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)`)
+        .bind(user.id,email,challenge.id,marker),
+      env.DB.prepare(`INSERT INTO sessions(id,user_id,token_hash,expires_at)
+        SELECT ?,?,?,datetime('now',?)
+        WHERE EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)
+          AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active' AND disabled_at IS NULL)`)
+        .bind(sessionId,user.id,tokenHash,`+${7*24*60*60} seconds`,challenge.id,marker,user.id)
+    ]);
+  } catch {
+    return json({ok:false,error:"LOGIN_VERIFICATION_UNAVAILABLE"},503);
+  }
+  const session = await env.DB.prepare("SELECT id FROM sessions WHERE id=? AND token_hash=?").bind(sessionId,tokenHash).first();
+  if (!session) return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
+  await audit(env,"EMAIL_MFA_LOGIN","SUCCESS",email,user.id);
+  return json({ok:true,authenticated:true,user:{id:user.id,email:user.email,first_name:user.first_name,last_name:user.last_name,role:user.role},session:{authenticated:true,expires_in:7*24*60*60}},200,{
+    "set-cookie":`prochelia_session=${encodeURIComponent(token)}; Max-Age=${7*24*60*60}; Path=/; HttpOnly; Secure; SameSite=Lax`
+  });
+}
+
 async function passwordResetStart(request, env) {
   if (!env.DB) return json({ ok:false,error:"SERVICE_UNAVAILABLE" },503);
   const body = await request.json().catch(() => null);
