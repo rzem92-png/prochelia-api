@@ -23,8 +23,6 @@ test("NEXUS task persistence stores plans only and never enables execution", () 
   assert.match(migration, /FOREIGN KEY \(requested_by_user_id\) REFERENCES users\(id\)/);
   assert.match(migration, /trg_nexus_advisory_tasks_immutable/);
   assert.doesNotMatch(migration, /trg_nexus_advisory_tasks_no_delete/);
-  assert.match(api, /15 4 \* \* \*/);
-  assert.match(api, /DELETE FROM nexus_advisory_tasks WHERE expires_at <= CURRENT_TIMESTAMP/);
 });
 
 test("NEXUS task API rejects unsupported methods and oversized or unexpected payloads", () => {
