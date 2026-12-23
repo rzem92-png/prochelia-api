@@ -3688,7 +3688,7 @@ async function organizationMemberships(request,env){
       WHERE m.user_id=? AND m.status='active' AND o.status='active'
         AND m.role IN ('OWNER','MANAGER','FINANCE')
       ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
-    return json({ok:true,version:VERSION,organizations:(result.results||[]).map(row=>({
+    return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true',organizations:(result.results||[]).map(row=>({
       id:row.organization_id,
       display_name:row.display_name,
       legal_name:row.legal_name||null,
@@ -3700,6 +3700,7 @@ async function organizationMemberships(request,env){
 }
 
 async function supportAuth(request,env){
+  if(env.SUPPORT_WORKSPACE_ENABLED!=='true') return {response:json({ok:false,error:'SUPPORT_WORKSPACE_NOT_ENABLED',version:VERSION,read_enabled:false,write_enabled:false},503)};
   const auth=await getSessionUser(request,env).catch(()=>null);
   if(!auth?.user?.id) return {response:json({ok:false,error:'UNAUTHORIZED',version:VERSION},401)};
   const tenant=await resolveFinanceTenantContext(request,env,auth.user);
