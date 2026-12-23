@@ -50,7 +50,7 @@ function fixture(organizations = ["org-a"]) {
       return q;
     }
   };
-  return { env: { DB }, calls };
+  return { env: { DB, SUPPORT_WORKSPACE_ENABLED: "true" }, calls };
 }
 
 const request = path => new Request("https://api.example.test" + path, {
@@ -234,4 +234,14 @@ test("support creation rejects invalid severity, category, oversized description
     assert.equal((await response.json()).error, "SUPPORT_PAYLOAD_INVALID");
     assert.equal(fx.calls.some(x => x.sql.includes("INSERT INTO support_cases")), false);
   }
+});
+
+
+test("support workspace stays disabled unless the deployment flag is explicitly enabled", async () => {
+  const fx = fixture(["org-a"]);
+  fx.env.SUPPORT_WORKSPACE_ENABLED = "false";
+  const response = await worker.fetch(request("/api/support/cases"), fx.env);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "SUPPORT_WORKSPACE_NOT_ENABLED");
+  assert.equal(fx.calls.some(x => x.sql.includes("FROM support_cases")), false);
 });
