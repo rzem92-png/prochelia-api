@@ -6,6 +6,8 @@ on:
       - feat/nexus-durable-runtime-canonical-20261223
     paths:
       - "src/**"
+      - "tests/nexus-supra-agent.runtime.test.mjs"
+      - "vitest.nexus.config.mjs"
       - "wrangler.nexus-preview.jsonc"
       - "package.json"
       - "package-lock.json"
