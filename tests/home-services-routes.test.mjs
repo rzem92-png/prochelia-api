@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
-function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [], batchChanges = [] } = {}) {
+function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows = [], batchChanges = [], batchError = null } = {}) {
   const calls = [];
   const batches = [];
   const DB = {
@@ -23,7 +23,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
         async all() { return { results: allRows }; }
       };
     },
-    async batch(statements) { batches.push(statements); return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges[index] ?? 1 } })); }
+    async batch(statements) { batches.push(statements); if (batchError) throw batchError; return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges[index] ?? 1 } })); }
   };
   const env = { DB, APP_ENV: "preview", BELYBUZ_HOME_SERVICES_ENABLED: "true" };
   const resolveSession = async () => ({ user: { id: userId, role: "client" } });
@@ -359,4 +359,19 @@ test("tenant managers can list every request in their own organization", async (
   assert.equal((await response.json()).requests.length, 1);
   assert.match(h.calls[0].sql, /WHERE r\.organization_id=\?/);
   assert.doesNotMatch(h.calls[0].sql, /client_user_id=\?/);
+});
+
+
+test("transient D1 lock during a safety transition returns a conflict instead of HTTP 500", async () => {
+  const h = harness({
+    role: "MANAGER",
+    firstRows: { "SELECT id,safety_review_status": { id: "request-1", safety_review_status: "PENDING" } },
+    batchError: new Error("SQLITE_BUSY: database is locked")
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/safety-review", { method: "POST", body: { decision: "CLEARED" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "SAFETY_REVIEW_ALREADY_FINAL");
 });
