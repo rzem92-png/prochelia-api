@@ -59,7 +59,9 @@ required = {
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 request_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_requests)")}
-assert "transition_token" in request_columns, "Home-services transition token migration missing"
+assert "transition_token" in request_columns, "Home-services request transition token migration missing"
+quote_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_quotes)")}
+assert "transition_token" in quote_columns, "Home-services quote transition token migration missing"
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
 
