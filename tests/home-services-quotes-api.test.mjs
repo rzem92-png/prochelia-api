@@ -31,7 +31,7 @@ test("manager safety review clears request and moves it into qualification",asyn
   assert.equal(res.status,200);assert.equal(body.status,"QUALIFYING");
   const update=fx.calls.find(x=>x.op==="run"&&x.sql.startsWith("UPDATE home_service_requests"));
   assert.ok(update);assert.deepEqual(update.values.slice(0,4),["CLEARED","manager-1","CLEARED","org-a"]);
-  assert.ok(fx.calls.some(x=>x.sql?.includes("SAFETY_REVIEW_CLEARED")));
+  assert.ok(fx.calls.some(x=>x.op==="run" && x.values?.[4]==="SAFETY_REVIEW_CLEARED"));
 });
 
 test("manager can issue an integer-EUR quote only for a cleared qualifying request",async()=>{
