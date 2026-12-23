@@ -113,6 +113,16 @@ WHEN NOT (
 )
 BEGIN SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_QUOTE_STATUS_TRANSITION'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_quote_issue_requires_ready_request
+BEFORE UPDATE OF status ON home_service_quotes
+WHEN NEW.status='ISSUED' AND OLD.status='DRAFT'
+ AND NOT EXISTS (
+   SELECT 1 FROM home_service_requests r
+    WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+      AND r.status='QUALIFYING' AND r.safety_review_status='CLEARED'
+ )
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_QUOTE_REQUIRES_QUALIFIED_SAFETY_CLEARED_REQUEST'); END;
+
 CREATE TABLE IF NOT EXISTS home_service_provider_checks (
   id TEXT PRIMARY KEY NOT NULL,
   organization_id TEXT NOT NULL,
