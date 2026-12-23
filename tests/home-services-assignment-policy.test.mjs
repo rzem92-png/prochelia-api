@@ -18,9 +18,9 @@ function fixture(overrides = {}) {
       id: "quote-1", organization_id: "tenant-a", request_id: "request-1", status: "ACCEPTED"
     },
     membership: {
-      organization_id: "tenant-a", user_id: "provider-1", role: "INTERVENANT", status: "ACTIVE"
+      organization_id: "tenant-a", user_id: "provider-1", role: "PROVIDER", status: "active"
     },
-    actor: { user_id: "provider-1", role: "INTERVENANT" },
+    actor: { user_id: "provider-1", role: "PROVIDER" },
     providerChecks: [
       check("skill-pass", "SKILL", "CLEANING", "PASS"),
       check("insurance-pass", "INSURANCE", "*", "PASS"),
@@ -48,12 +48,12 @@ test("eligible provider may accept a proposed assignment with all current scoped
 });
 
 test("suspension before acceptance blocks the provider", () => {
-  const input = fixture({ membership: { ...fixture().membership, status: "SUSPENDED" } });
+  const input = fixture({ membership: { ...fixture().membership, status: "suspended" } });
   assert.equal(evaluateAssignmentAcceptance(input, NOW).reason, "ACTIVE_PROVIDER_MEMBERSHIP_REQUIRED");
 });
 
 test("a different actor cannot accept on behalf of the proposed provider", () => {
-  const input = fixture({ actor: { user_id: "other-provider", role: "INTERVENANT" } });
+  const input = fixture({ actor: { user_id: "other-provider", role: "PROVIDER" } });
   assert.equal(evaluateAssignmentAcceptance(input, NOW).reason, "TENANT_OR_RESOURCE_MISMATCH");
 });
 
@@ -146,4 +146,13 @@ test("equal checked_at timestamps use created_at then id as the canonical SQL ti
     created_at: "2026-12-21T10:00:00.000Z"
   });
   assert.equal(evaluateAssignmentAcceptance(input, NOW).failed_check, "SKILL");
+});
+
+
+test("canonical organization membership uses PROVIDER and lowercase active status", () => {
+  const legacyRole = fixture({ membership: { ...fixture().membership, role: "INTERVENANT" } });
+  assert.equal(evaluateAssignmentAcceptance(legacyRole, NOW).reason, "ACTIVE_PROVIDER_MEMBERSHIP_REQUIRED");
+
+  const legacyStatus = fixture({ membership: { ...fixture().membership, status: "ACTIVE" } });
+  assert.equal(evaluateAssignmentAcceptance(legacyStatus, NOW).reason, "ACTIVE_PROVIDER_MEMBERSHIP_REQUIRED");
 });
