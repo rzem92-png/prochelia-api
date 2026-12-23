@@ -176,6 +176,36 @@ try:
 except sqlite3.IntegrityError:
     pass
 
+# Visits require an accepted assignment and evidence/event records are immutable.
+db.execute(
+    """INSERT INTO home_service_visits
+       (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
+       VALUES('hs-visit-a','hs-org-a','hs-request-a','hs-assignment-a',
+              '2099-02-01T09:00:00Z','2099-02-01T10:00:00Z')"""
+)
+db.execute(
+    """INSERT INTO home_service_evidence
+       (id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at)
+       VALUES('hs-evidence-a','hs-org-a','hs-request-a','hs-visit-a','hs-provider-a',
+              'AFTER','private/home-services/evidence-a','2099-02-01T10:00:00Z')"""
+)
+db.execute(
+    """INSERT INTO home_service_events
+       (id,organization_id,request_id,actor_user_id,event_type,evidence_hash)
+       VALUES('hs-event-a','hs-org-a','hs-request-a','hs-owner-a','TEST_EVENT',lower(hex(zeroblob(32))))"""
+)
+try:
+    db.execute("DELETE FROM home_service_evidence WHERE id='hs-evidence-a'")
+    raise AssertionError("Completion evidence unexpectedly deletable")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE home_service_events SET event_type='ALTERED' WHERE id='hs-event-a'")
+    raise AssertionError("Home-services audit event unexpectedly mutable")
+except sqlite3.IntegrityError:
+    pass
+
+
 # A newer failed check supersedes an older PASS and blocks a later assignment.
 db.execute(
     """INSERT INTO home_service_provider_checks
@@ -204,35 +234,6 @@ except sqlite3.IntegrityError:
 try:
     db.execute("DELETE FROM home_service_provider_checks WHERE id='hs-check-skill-fail'")
     raise AssertionError("Provider check history unexpectedly deletable")
-except sqlite3.IntegrityError:
-    pass
-
-# Visits require an accepted assignment and evidence/event records are immutable.
-db.execute(
-    """INSERT INTO home_service_visits
-       (id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at)
-       VALUES('hs-visit-a','hs-org-a','hs-request-a','hs-assignment-a',
-              '2099-02-01T09:00:00Z','2099-02-01T10:00:00Z')"""
-)
-db.execute(
-    """INSERT INTO home_service_evidence
-       (id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at)
-       VALUES('hs-evidence-a','hs-org-a','hs-request-a','hs-visit-a','hs-provider-a',
-              'AFTER','private/home-services/evidence-a','2099-02-01T10:00:00Z')"""
-)
-db.execute(
-    """INSERT INTO home_service_events
-       (id,organization_id,request_id,actor_user_id,event_type,evidence_hash)
-       VALUES('hs-event-a','hs-org-a','hs-request-a','hs-owner-a','TEST_EVENT',lower(hex(zeroblob(32))))"""
-)
-try:
-    db.execute("DELETE FROM home_service_evidence WHERE id='hs-evidence-a'")
-    raise AssertionError("Completion evidence unexpectedly deletable")
-except sqlite3.IntegrityError:
-    pass
-try:
-    db.execute("UPDATE home_service_events SET event_type='ALTERED' WHERE id='hs-event-a'")
-    raise AssertionError("Home-services audit event unexpectedly mutable")
 except sqlite3.IntegrityError:
     pass
 
