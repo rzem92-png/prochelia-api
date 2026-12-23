@@ -513,19 +513,19 @@ export async function handleHomeServicesRoute(request, env, resolveSession, reso
     return context.ok ? createRequest(request, env, context.auth, context.tenant) : context.response;
   }
 
-  const assignmentCreateMatch = path.match(/^\\/api\\/home-services\\/requests\\/([^/]+)\\/assignments$/);
+  const assignmentCreateMatch = path.match(/^\/api\/home-services\/requests\/([^/]+)\/assignments$/);
   if (assignmentCreateMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, MANAGER_ROLES);
     return context.ok ? createProviderAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentCreateMatch[1])) : context.response;
   }
 
-  const assignmentAcceptMatch = path.match(/^\\/api\\/home-services\\/assignments\\/([^/]+)\\/accept$/);
+  const assignmentAcceptMatch = path.match(/^\/api\/home-services\/assignments\/([^/]+)\/accept$/);
   if (assignmentAcceptMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
     return context.ok ? decideProviderAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentAcceptMatch[1]), "ACCEPTED") : context.response;
   }
 
-  const assignmentDeclineMatch = path.match(/^\\/api\\/home-services\\/assignments\\/([^/]+)\\/decline$/);
+  const assignmentDeclineMatch = path.match(/^\/api\/home-services\/assignments\/([^/]+)\/decline$/);
   if (assignmentDeclineMatch && method === "POST") {
     const context = await tenantAuth(request, env, resolveSession, resolveTenant, new Set(["INTERVENANT"]));
     return context.ok ? decideProviderAssignment(request, env, context.auth, context.tenant, decodeURIComponent(assignmentDeclineMatch[1]), "DECLINED") : context.response;
