@@ -394,9 +394,11 @@ db.execute(
 )
 db.execute(
     """INSERT INTO home_service_requests
-       (id, organization_id, client_user_id, service_code, safety_review_status, status, idempotency_key)
-       VALUES ('hs-req-001', 'org-a', 'user-a', 'HOME_CLEAN', 'CLEARED', 'QUALIFYING', 'hs-idem-001')"""
+       (id, organization_id, client_user_id, service_code, idempotency_key)
+       VALUES ('hs-req-001', 'org-a', 'user-a', 'HOME_CLEAN', 'hs-idem-001')"""
 )
+db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='user-a' WHERE id='hs-req-001'")
+db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-req-001'")
 db.execute(
     """INSERT INTO home_service_quotes
        (id, organization_id, request_id, version, total_amount_minor, provider_amount_minor, platform_fee_minor, reviewed_by_user_id, valid_until)
