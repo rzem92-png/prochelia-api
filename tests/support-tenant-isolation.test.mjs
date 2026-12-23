@@ -5,7 +5,7 @@ import worker from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
-function fixture(organizations = ["org-a"], supportCases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW", description: "A private case" }, { id: "case-b", tenant_id: "org-b", status: "OPEN", category: "GENERAL", severity: "LOW", description: "B private case" }]) { id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW", description: "A private case" },\n  { id: "case-b", tenant_id: "org-b", status: "OPEN", category: "GENERAL", severity: "LOW", description: "B private case" }\n]) {
+function fixture(organizations = ["org-a"], supportCases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW", description: "A private case" }, { id: "case-b", tenant_id: "org-b", status: "OPEN", category: "GENERAL", severity: "LOW", description: "B private case" }]) {
   const calls = [];
   const DB = {
     prepare(sql) {
