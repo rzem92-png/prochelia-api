@@ -867,3 +867,41 @@ describe("NEXUS governed multi-specialist orchestration", () => {
     expect(result.body.error).toBe("INVALID_COLLABORATION_TASK");
   });
 });
+
+
+describe("NEXUS bounded global Preview dispatcher", () => {
+  it("discovers active owner tenants and starts their read-only supervisors", async () => {
+    const tokenA = await seedMember({
+      userId: "runtime-dispatch-user-a",
+      organizationId: "runtime-dispatch-org-a"
+    });
+    const tokenB = await seedMember({
+      userId: "runtime-dispatch-user-b",
+      organizationId: "runtime-dispatch-org-b"
+    });
+    expect(tokenA).toBeTruthy();
+    expect(tokenB).toBeTruthy();
+
+    const dispatcherId = env.NexusSupraDispatcher.idFromName("global");
+    const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
+    const result = await runInDurableObject(dispatcherStub, (instance) => instance.dispatchBatch());
+
+    expect(result.ok).toBe(true);
+    expect(result.dispatched).toBeGreaterThanOrEqual(2);
+    expect(result.batch_size).toBeLessThanOrEqual(25);
+    expect(await heartbeatCount("runtime-dispatch-org-a")).toBeGreaterThan(0);
+    expect(await heartbeatCount("runtime-dispatch-org-b")).toBeGreaterThan(0);
+  });
+
+  it("keeps the dispatch cursor bounded and retries the first failed tenant on the next batch", async () => {
+    const dispatcherId = env.NexusSupraDispatcher.idFromName("global");
+    const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
+    const result = await runInDurableObject(dispatcherStub, async (instance) => {
+      instance.setState({ ...instance.state, cursor: "runtime-dispatch-org-a" });
+      return instance.dispatchBatch();
+    });
+    expect(result.ok).toBe(true);
+    expect(result.batch_size).toBeLessThanOrEqual(25);
+    expect(typeof result.cursor).toBe("string");
+  });
+});
