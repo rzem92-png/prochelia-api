@@ -76,6 +76,15 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-locked");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
+    const enableScript = fileURLToPath(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url));
+    const enableResult = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
+    assert.equal(enableResult.status, 0, enableResult.stderr || enableResult.stdout);
+    const enabled = JSON.parse(await readFile(join(directory, "wrangler.preview.generated.json"), "utf8"));
+    assert.equal(enabled.vars.SUPPORT_WORKSPACE_ENABLED, "true");
+    enabled.d1_databases[0].database_id = "04f52830-ef5a-4f17-a640-42bbc2381bba";
+    await writeFile(join(directory, "wrangler.preview.generated.json"), JSON.stringify(enabled));
+    const rejected = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
+    assert.notEqual(rejected.status, 0, "support flag must refuse the Production D1 identity");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
