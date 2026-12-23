@@ -138,8 +138,8 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_status_transitions
       BEFORE UPDATE OF status ON supra_approval_requests
       WHEN NOT (
-        (OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED','revoked','EXPIRED')) OR
-        (OLD.status = 'APPROVED' AND NEW.status IN ('CONSUMED','revoked'))
+        (OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED','REVOKED','EXPIRED')) OR
+        (OLD.status = 'APPROVED' AND NEW.status IN ('CONSUMED','REVOKED'))
       )
       BEGIN SELECT RAISE(ABORT, 'INVALID_APPROVAL_STATUS_TRANSITION'); END`).run();
     await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_supra_approval_status_evidence
