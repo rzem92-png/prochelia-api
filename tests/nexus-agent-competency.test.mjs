@@ -38,7 +38,7 @@ test("each competency dossier defines a knowledge pack and at least four domain-
     assert.match(profile.knowledge_pack_id, /^[a-z0-9.-]+$/);
     assert.ok(profile.evaluation_suites.length >= 4, profile.agent_id);
     assert.equal(new Set(profile.evaluation_suites).size, profile.evaluation_suites.length);
-    assert.ok(profile.evaluation_suites.every((suite) => /^[a-z0-9-]+\\.[a-z0-9-]+$/.test(suite)), profile.agent_id);
+    assert.ok(profile.evaluation_suites.every((suite) => /^[a-z0-9-]+\.[a-z0-9-]+$/.test(suite)), profile.agent_id);
   }
 });
 
