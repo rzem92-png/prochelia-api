@@ -24,17 +24,16 @@ function validDate(value) {
 }
 
 function latestCheck(checks, tenantId, providerId, type, scope) {
-  const candidates = checks
-    .filter((check) => plainObject(check)
-      && check.organization_id === tenantId
-      && check.provider_user_id === providerId
-      && check.check_type === type
-      && check.scope_code === scope
-      && validDate(check.checked_at) !== null)
-    .sort((a, b) => {
-      const byDate = validDate(b.checked_at) - validDate(a.checked_at);
-      return byDate || String(b.id || "").localeCompare(String(a.id || ""));
-    });
+  const candidates = checks.filter((check) => plainObject(check)
+    && check.organization_id === tenantId
+    && check.provider_user_id === providerId
+    && check.check_type === type
+    && check.scope_code === scope);
+  if (candidates.some((check) => validDate(check.checked_at) === null)) return null;
+  candidates.sort((a, b) => {
+    const byDate = validDate(b.checked_at) - validDate(a.checked_at);
+    return byDate || String(b.id || "").localeCompare(String(a.id || ""));
+  });
   return candidates[0] || null;
 }
 
@@ -91,16 +90,17 @@ export function evaluateAssignmentAcceptance(input, now = new Date()) {
     && other.status === "ACCEPTED");
   if (alreadyAccepted) return { allowed: false, reason: "REQUEST_ALREADY_ASSIGNED" };
 
-  const nowMs = now.getTime();
   const evidence = [];
   for (const requirement of REQUIRED_CHECKS) {
     const scope = requirement.scope === "service" ? request.service_code : requirement.scope;
     if (!nonEmpty(scope)) return { allowed: false, reason: "SERVICE_SCOPE_REQUIRED" };
     const latest = latestCheck(providerChecks, tenantId, providerId, requirement.type, scope);
     const expiry = latest ? validDate(latest.expires_at) : null;
+    const expiryDay = expiry === null ? null : new Date(expiry).toISOString().slice(0, 10);
+    const today = now.toISOString().slice(0, 10);
     const outcomeAllowed = latest && (latest.outcome === "PASS"
       || (requirement.type === "RIGHT_TO_WORK" && latest.outcome === "NOT_APPLICABLE"));
-    if (!latest || !outcomeAllowed || expiry === null || expiry < nowMs) {
+    if (!latest || !outcomeAllowed || expiryDay === null || expiryDay < today) {
       return {
         allowed: false,
         reason: "PROVIDER_CHECK_INVALID_OR_EXPIRED",
