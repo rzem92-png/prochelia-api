@@ -1820,6 +1820,15 @@ export async function homeServicesStatus(request, env, resolveSession = getSessi
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
+  const isHomeServicesRoute = url.pathname.startsWith("/api/home-services/");
+  const isHomeServicesStatus = url.pathname === "/api/home-services/status";
+  const homeServicesPreviewAuthorized =
+    env.BELYBUZ_ENVIRONMENT === "PREVIEW" &&
+    env.BELYBUZ_HOME_SERVICES_ENABLED === "true";
+  if (isHomeServicesRoute && !isHomeServicesStatus && !homeServicesPreviewAuthorized) {
+    return json({ok:false,error:"HOME_SERVICES_PREVIEW_ONLY",version:VERSION,read_enabled:false,write_enabled:false},503);
+  }
+
   if (url.pathname === "/api/home-services/status") {
     if (request.method !== "GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{"allow":"GET"});
     return homeServicesStatus(request, env);
