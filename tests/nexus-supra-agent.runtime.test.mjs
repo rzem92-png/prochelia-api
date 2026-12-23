@@ -932,7 +932,7 @@ describe("NEXUS dispatcher retry budget and dead-letter handling", () => {
   it("retries a failed tenant twice, then records a bounded dead-letter and advances", async () => {
     await seedMember({
       userId: "zzz-dispatch-failure-user",
-      organizationId: "zzz-dispatch-failure-org"
+      organizationId: "zzz-dispatch-failure-org-a"
     });
     const dispatcherId = env.NexusSupraDispatcher.idFromName("global-dead-letter-test");
     const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
@@ -960,9 +960,9 @@ describe("NEXUS dispatcher retry budget and dead-letter handling", () => {
 
     const state = await runInDurableObject(dispatcherStub, (instance) => instance.state);
     expect(attempts).toHaveLength(3);
-    expect(state.failureAttempts["zzz-dispatch-failure-org"]).toBeUndefined();
+    expect(state.failureAttempts["zzz-dispatch-failure-org-a"]).toBeUndefined();
     expect(state.deadLetters).toHaveLength(1);
-    expect(state.deadLetters[0].organization_id).toBe("zzz-dispatch-failure-org");
+    expect(state.deadLetters[0].organization_id).toBe("zzz-dispatch-failure-org-a");
     expect(state.deadLetters[0].attempts).toBe(3);
   });
 });
