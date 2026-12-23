@@ -269,6 +269,9 @@ export class NexusSupraAgent extends Agent {
     if (request.method === "POST" && url.pathname.endsWith("/team/collaborate/invoke")) {
       return this.invokeSpecialist(request);
     }
+    if (request.method === "POST" && url.pathname.endsWith("/team/collaborate/run")) {
+      return this.runSpecialistRound(request);
+    }
     if (request.method === "POST" && url.pathname.endsWith("/team/collaborate")) {
       const parsed = await this.readBoundedJson(request, 2048);
       if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
@@ -865,6 +868,82 @@ export class NexusSupraAgent extends Agent {
       this.setState({ ...this.state, reasoningModelStatus: "ERROR", lastReasoningError: "SPECIALIST_MODEL_REQUEST_FAILED" });
       return response({ ok: false, error: "SPECIALIST_MODEL_REQUEST_FAILED" }, 502);
     }
+  }
+
+  async runSpecialistRound(request) {
+    if (!this.env?.AI || typeof this.env.AI.run !== "function") {
+      return response({ ok: false, error: "AI_BINDING_NOT_CONFIGURED" }, 503);
+    }
+    const parsed = await this.readBoundedJson(request, 4096);
+    if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
+    const payload = parsed.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+        Object.keys(payload).some((key) => !["objective", "domains", "risk"].includes(key))) {
+      return response({ ok: false, error: "INVALID_COLLABORATION_REQUEST" }, 400);
+    }
+    const taskId = crypto.randomUUID();
+    const roundResult = buildNexusCollaborationRound({
+      task_id: taskId,
+      objective: payload.objective,
+      domains: payload.domains,
+      risk: payload.risk || "LOW"
+    });
+    if (!roundResult.ok) return response({ ok: false, error: roundResult.code }, 400);
+    const round = roundResult.round;
+    const reports = [];
+
+    // Invoke specialists serially to keep per-tenant model spend bounded and auditable.
+    for (const assignment of round.assignments) {
+      const invocation = new Request("https://nexus.internal/team/collaborate/invoke", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          task_id: taskId,
+          objective: payload.objective,
+          domains: payload.domains,
+          risk: payload.risk || "LOW",
+          agent_id: assignment.agent_id
+        })
+      });
+      const result = await this.invokeSpecialist(invocation);
+      let body;
+      try { body = await result.json(); } catch { body = null; }
+      if (!result.ok || !body?.ok || !body.report) {
+        return response({
+          ok: false,
+          error: body?.error || "SPECIALIST_INVOCATION_FAILED",
+          task_id: taskId,
+          completed_agents: reports.map((item) => item.agent_id),
+          failed_agent: assignment.agent_id,
+          retry_policy: "Create a new governed round after reviewing the partial reports; no automatic replay."
+        }, result.status >= 400 ? result.status : 502);
+      }
+      reports.push(body.report);
+    }
+
+    const reconciled = reconcileNexusCollaboration(round, reports);
+    if (!reconciled.ok) {
+      return response({
+        ok: false,
+        error: reconciled.code,
+        task_id: taskId,
+        reports,
+        execution_enabled: false
+      }, 409);
+    }
+    return response({
+      ok: true,
+      agent: "NEXUS SUPRA",
+      mode: "GOVERNED_MULTI_AGENT_ADVISORY",
+      task_id: taskId,
+      result: reconciled.result,
+      reports,
+      execution_enabled: false,
+      authority: {
+        tools: false, writes: false, financial_execution: false,
+        legal_commitments: false, production_actions: false
+      }
+    });
   }
 
   async reason(request) {
