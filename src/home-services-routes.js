@@ -335,17 +335,17 @@ async function issueQuote(env, auth, tenant, quoteId) {
     const transitionToken = crypto.randomUUID();
     const results = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=?
+        `UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=?,transition_token=?
           WHERE organization_id=? AND id=? AND status='DRAFT'
             AND EXISTS (SELECT 1 FROM home_service_requests
               WHERE organization_id=? AND id=? AND status='QUALIFYING' AND safety_review_status='CLEARED')`
-      ).bind(auth.user.id, tenant.id, quoteId, tenant.id, quote.request_id),
+      ).bind(auth.user.id, transitionToken, tenant.id, quoteId, tenant.id, quote.request_id),
       env.DB.prepare(
         `UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP,transition_token=?
           WHERE organization_id=? AND id=? AND status='QUALIFYING' AND safety_review_status='CLEARED'
             AND EXISTS (SELECT 1 FROM home_service_quotes
-              WHERE organization_id=? AND id=? AND status='ISSUED' AND reviewed_by_user_id=?)`
-      ).bind(transitionToken, tenant.id, quote.request_id, tenant.id, quoteId, auth.user.id),
+              WHERE organization_id=? AND id=? AND status='ISSUED' AND reviewed_by_user_id=? AND transition_token=?)`
+      ).bind(transitionToken, tenant.id, quote.request_id, tenant.id, quoteId, auth.user.id, transitionToken),
       transitionEventStatement(env, {
         organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
         eventType: "QUOTE_ISSUED", transitionToken, metadata: { quote_id: quoteId }
@@ -374,17 +374,17 @@ async function acceptQuote(env, auth, tenant, quoteId) {
     const transitionToken = crypto.randomUUID();
     const results = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=?
+        `UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=?,transition_token=?
           WHERE organization_id=? AND id=? AND status='ISSUED'
             AND EXISTS (SELECT 1 FROM home_service_requests
               WHERE organization_id=? AND id=? AND status='QUOTED' AND safety_review_status='CLEARED' AND client_user_id=?)`
-      ).bind(auth.user.id, tenant.id, quoteId, tenant.id, quote.request_id, auth.user.id),
+      ).bind(auth.user.id, transitionToken, tenant.id, quoteId, tenant.id, quote.request_id, auth.user.id),
       env.DB.prepare(
         `UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP,transition_token=?
           WHERE organization_id=? AND id=? AND status='QUOTED' AND safety_review_status='CLEARED'
             AND EXISTS (SELECT 1 FROM home_service_quotes
-              WHERE organization_id=? AND id=? AND status='ACCEPTED' AND accepted_by_user_id=?)`
-      ).bind(transitionToken, tenant.id, quote.request_id, tenant.id, quoteId, auth.user.id),
+              WHERE organization_id=? AND id=? AND status='ACCEPTED' AND accepted_by_user_id=? AND transition_token=?)`
+      ).bind(transitionToken, tenant.id, quote.request_id, tenant.id, quoteId, auth.user.id, transitionToken),
       transitionEventStatement(env, {
         organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
         eventType: "QUOTE_ACCEPTED", transitionToken, metadata: { quote_id: quoteId }
