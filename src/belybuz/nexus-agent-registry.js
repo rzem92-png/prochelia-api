@@ -14,7 +14,7 @@ export const NEXUS_AGENT_CATALOG = freeze([
   { id: "negotiator", name: "NEGOTIATOR", domain: "NEGOTIATION", purpose: "Préparation des négociations, alternatives et limites", capabilities: ["read", "analyze", "draft", "recommend"], tools: [], may_execute: false },
   { id: "crisis", name: "CRISIS", domain: "CRISIS", purpose: "Continuité, scénarios de rupture et plans de reprise", capabilities: ["read", "analyze", "simulate", "recommend"], tools: [], may_execute: false },
   { id: "operations", name: "OPERATIONS", domain: "OPERATIONS", purpose: "Parcours clients, entreprises, intervenants, missions et qualité transversale", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
-  { id: "home_services", name: "HOME SERVICES", domain: "HOME_SERVICES", purpose: "Qualification des demandes à domicile, préparation de devis, contrôle documentaire et d’éligibilité, adéquation compétences/prestations, planification, remplacement, coordination, preuve de réalisation, récurrence, qualité et préparation du SAV", capabilities: ["read", "analyze", "qualify", "quote_plan", "match_plan", "schedule_plan", "coordinate", "review_evidence", "recommend", "escalate"], tools: [], may_execute: false },
+  { id: "home_services", name: "HOSA", domain: "HOME_SERVICES", purpose: "Qualification des demandes à domicile, préparation de devis, contrôle documentaire et d’éligibilité, adéquation compétences/prestations, planification, remplacement, coordination, preuve de réalisation, récurrence, qualité et préparation du SAV", capabilities: ["read", "analyze", "qualify", "quote_plan", "match_plan", "schedule_plan", "coordinate", "review_evidence", "recommend", "escalate"], tools: [], may_execute: false },
   {
     id: "elena",
     name: "ELENA",
@@ -33,6 +33,18 @@ export const NEXUS_AGENT_CATALOG = freeze([
     may_execute: false
   },
   { id: "innovation", name: "INNOVATION", domain: "INNOVATION", purpose: "Recherche produit, différenciation et amélioration continue", capabilities: ["read", "research", "analyze", "recommend"], tools: [], may_execute: false },
+  { id: "partnerships", name: "PARTNERSHIPS", domain: "PARTNERSHIPS", purpose: "Qualification des partenaires, due diligence, alliances et suivi des engagements proposés", capabilities: ["read", "research", "analyze", "draft", "recommend"], tools: [], may_execute: false },
+  { id: "product", name: "PRODUCT", domain: "PRODUCT", purpose: "Recherche utilisateur, parcours, priorisation produit et critères d’acceptation", capabilities: ["read", "analyze", "research", "recommend"], tools: [], may_execute: false },
+  { id: "engineering", name: "ENGINEERING", domain: "ENGINEERING", purpose: "Architecture logicielle, qualité du code, fiabilité et revue technique", capabilities: ["read", "analyze", "review", "recommend"], tools: [], may_execute: false },
+  { id: "data", name: "DATA", domain: "DATA", purpose: "Qualité des données, métriques, analyses statistiques et provenance", capabilities: ["read", "analyze", "forecast", "recommend"], tools: [], may_execute: false },
+  { id: "media", name: "MEDIA", domain: "MEDIA", purpose: "Production média, expérience LIVE, qualité audiovisuelle et diffusion", capabilities: ["read", "analyze", "research", "recommend"], tools: [], may_execute: false },
+  { id: "rights", name: "RIGHTS", domain: "RIGHTS", purpose: "Droits d’auteur, licences, consentements et traçabilité des contenus", capabilities: ["read", "research", "analyze", "draft", "recommend"], tools: [], may_execute: false },
+  { id: "localization", name: "LOCALIZATION", domain: "LOCALIZATION", purpose: "Traduction, localisation culturelle et adaptation par pays et juridiction", capabilities: ["read", "research", "analyze", "draft", "recommend"], tools: [], may_execute: false },
+  { id: "accessibility", name: "ACCESSIBILITY", domain: "ACCESSIBILITY", purpose: "Accessibilité numérique, inclusion et conformité des parcours", capabilities: ["read", "analyze", "review", "recommend"], tools: [], may_execute: false },
+  { id: "growth", name: "GROWTH", domain: "GROWTH", purpose: "Acquisition responsable, activation, fidélisation et croissance des créateurs", capabilities: ["read", "analyze", "forecast", "recommend"], tools: [], may_execute: false },
+  { id: "support", name: "SUPPORT", domain: "SUPPORT", purpose: "Assistance utilisateurs, diagnostic de demandes et préparation de réponses", capabilities: ["read", "analyze", "draft", "coordinate", "recommend"], tools: [], may_execute: false },
+  { id: "risk_fraud", name: "RISK & FRAUD", domain: "RISK_FRAUD", purpose: "Détection des anomalies, signaux de fraude, abus et risques transactionnels", capabilities: ["read", "analyze", "detect", "triage", "recommend"], tools: [], may_execute: false },
+  { id: "marketplace", name: "MARKETPLACE", domain: "MARKETPLACE", purpose: "Catalogue multiservices, qualité des offres, matching et équilibre de place de marché", capabilities: ["read", "analyze", "coordinate", "recommend"], tools: [], may_execute: false },
   { id: "auditor", name: "AUDITOR", domain: "AUDIT", purpose: "Contre-analyse indépendante, contradictions et preuves", capabilities: ["read", "review", "challenge", "recommend"], tools: [], may_execute: false }
 ]);
 

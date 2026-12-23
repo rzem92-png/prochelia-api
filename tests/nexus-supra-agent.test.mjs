@@ -468,6 +468,8 @@ test("NEXUS queues specialist work durably with stable ids, retries and inspecta
 test("NEXUS home services specialist is registered, safety-bounded and independently audited", async () => {
   const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === "home_services");
   assert.ok(specialist);
+  assert.equal(specialist.id, "home_services", "persisted queue and report identifiers remain backward compatible");
+  assert.equal(specialist.name, "HOSA", "HOSA is the display name, not a persisted identifier");
   assert.equal(specialist.domain, "HOME_SERVICES");
   assert.equal(specialist.may_execute, false);
   assert.deepEqual(specialist.tools, []);
@@ -502,4 +504,40 @@ test("NEXUS home services specialist is registered, safety-bounded and independe
   assert.match(agentSource, /HOME_SERVICES: "Handle household service requests only as an advisory planner/);
   assert.match(agentSource, /Do not contact clients or providers/);
   assert.match(agentSource, /Require explicit human confirmation before any booking/);
+});
+
+
+test("NEXUS catalog contains 23 unique advisory specialists and all added domains have explicit guardrails", async () => {
+  assert.equal(NEXUS_AGENT_CATALOG.length, 23);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.id)).size, 23);
+  assert.equal(new Set(NEXUS_AGENT_CATALOG.map((agent) => agent.domain)).size, 23);
+  assert.ok(NEXUS_AGENT_CATALOG.every((agent) =>
+    Array.isArray(agent.tools) && agent.tools.length === 0 && agent.may_execute === false
+  ));
+  const added = [
+    ["TRUST", "elena"],
+    ["SAFETY", "protect"],
+    ["PARTNERSHIPS", "partnerships"],
+    ["PRODUCT", "product"],
+    ["ENGINEERING", "engineering"],
+    ["DATA", "data"],
+    ["MEDIA", "media"],
+    ["RIGHTS", "rights"],
+    ["LOCALIZATION", "localization"],
+    ["ACCESSIBILITY", "accessibility"],
+    ["GROWTH", "growth"],
+    ["SUPPORT", "support"],
+    ["RISK_FRAUD", "risk_fraud"],
+    ["MARKETPLACE", "marketplace"]
+  ];
+  for (const [domain, id] of added) {
+    const specialist = NEXUS_AGENT_CATALOG.find((agent) => agent.id === id);
+    assert.equal(specialist?.domain, domain);
+    const plan = buildNexusDelegationPlan({ domains: [domain], risk: "LOW" });
+    assert.equal(plan.ok, true, domain);
+    assert.equal(plan.plan.execution.tools_enabled, false);
+    assert.equal(plan.plan.execution.writes_enabled, false);
+  }
+  const source = await read("../src/belybuz/nexus-supra-agent.js");
+  for (const [domain] of added) assert.match(source, new RegExp(domain + ': "'));
 });

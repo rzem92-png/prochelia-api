@@ -40,7 +40,8 @@ async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path 
     ...extraHeaders,
     cookie: `prochelia_session=${token}`,
     origin,
-    "x-belybuz-organization-id": organizationId
+    "x-belybuz-organization-id": organizationId,
+    ...extraHeaders
   };
   if (body !== undefined) headers["content-type"] = "application/json";
   return worker.fetch(new Request(
@@ -184,6 +185,24 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     expect(await heartbeatCount("runtime-org-b")).toBe(1);
   });
 
+  it("overwrites forged internal NEXUS tenant, actor, role and permission headers", async () => {
+    const response = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-org-a",
+      extraHeaders: {
+        "x-nexus-tenant-id": "runtime-org-b",
+        "x-nexus-actor-id": "runtime-user-b",
+        "x-nexus-membership-role": "OWNER",
+        "x-nexus-permissions": "nexus:execute,nexus:approve,admin:*"
+      }
+    });
+
+    expect(response.status, `forged internal headers response: ${await response.clone().text()}`).toBe(200);
+    expect((await response.json()).agent.heartbeatCount).toBe(3);
+    expect(await heartbeatCount("runtime-org-a")).toBe(3);
+    expect(await heartbeatCount("runtime-org-b")).toBe(1);
+  });
+
   it("accepts both configured Preview origins and rejects an unlisted origin", async () => {
     const tokenC = await seedMember({ userId: "runtime-user-c", organizationId: "runtime-org-c" });
 
@@ -235,7 +254,7 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     const payload = await response.json();
     expect(payload.mode).toBe("ADVISORY_ONLY");
     expect(payload.director).toBe("NEXUS SUPRA");
-    expect(payload.agents).toHaveLength(11);
+    expect(payload.agents).toHaveLength(23);
     const elena = payload.agents.find((agent) => agent.id === "elena");
     expect(elena.domain).toBe("TRUST");
     expect(elena.persona.identity).toContain("copilote stratégique");
@@ -257,6 +276,16 @@ describe("NEXUS specialist planning API in the real tenant-isolated Workers runt
     expect(homeServices.capabilities).toContain("quote_plan");
     expect(homeServices.capabilities).toContain("match_plan");
     expect(homeServices.capabilities).toContain("schedule_plan");
+    const expectedSpecialists = [
+      "partnerships", "product", "engineering", "data", "media", "rights",
+      "localization", "accessibility", "growth", "support", "risk_fraud", "marketplace"
+    ];
+    for (const id of expectedSpecialists) {
+      const specialist = payload.agents.find((agent) => agent.id === id);
+      expect(specialist, id).toBeTruthy();
+      expect(specialist.tools, id).toEqual([]);
+      expect(specialist.may_execute, id).toBe(false);
+    }
     expect(payload.execution).toEqual({
       tools_enabled: false,
       writes_enabled: false,
