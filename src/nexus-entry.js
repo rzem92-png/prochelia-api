@@ -1,6 +1,7 @@
-import { routeAgentRequest } from "agents";
+import { getAgentByName, routeAgentRequest } from "agents";
 import api, { authorizeNexusSupra, resolveNexusSupraTenant } from "./index.js";
 export { NexusSupraAgent } from "./belybuz/nexus-supra-agent.js";
+export { NexusSupraDispatcher } from "./belybuz/nexus-supra-dispatcher.js";
 
 function json(body, status = 404) {
   return new Response(JSON.stringify(body), {
@@ -58,6 +59,10 @@ export default {
     return api.fetch(request, env, ctx);
   },
   async scheduled(event, env, ctx) {
+    if (event?.cron === "*/15 * * * *" && env.NexusSupraDispatcher) {
+      const dispatcher = getAgentByName(env.NexusSupraDispatcher, "global");
+      ctx.waitUntil(dispatcher.fetch(new Request("https://nexus.internal/dispatch", { method: "POST" })));
+    }
     if (typeof api.scheduled === "function") await api.scheduled(event, env, ctx);
   }
 };
