@@ -1410,6 +1410,13 @@ export async function homeServicesRequests(request, env, resolveSession = getSes
         .bind(eventId, tenant.organization_id, id, auth.user.id, "REQUEST_SUBMITTED", JSON.stringify({ service_code:serviceCode, urgency }))
     ]);
   } catch {
+    // A concurrent retry may win the unique tenant/client/idempotency constraint
+    // after the initial lookup. Re-read and replay the canonical request instead
+    // of returning a false conflict to a client that safely retried.
+    const replay=await env.DB.prepare(
+      "SELECT id, organization_id, client_user_id, service_code, requested_start_at, requested_end_at, urgency, safety_review_status, status, created_at, updated_at FROM home_service_requests WHERE organization_id=? AND client_user_id=? AND idempotency_key=? LIMIT 1"
+    ).bind(tenant.organization_id,auth.user.id,idempotencyKey).first().catch(()=>null);
+    if (replay) return json({ok:true,version:VERSION,request:replay,idempotent_replay:true},200);
     return json({ ok:false, error:"REQUEST_CREATE_CONFLICT_OR_SCHEMA_NOT_READY", version:VERSION }, 409);
   }
   return json({
