@@ -85,18 +85,16 @@ async function deliverChallenge(env, challenge, email, purpose) {
   return result;
 }
 async function ownerActivationStart(request, env) {
-  if (!env.DB || !env.OWNER_ACTIVATION_TOKEN || !env.OWNER_ACTIVATION_EMAIL) {
+  if (!env.DB || !env.OWNER_ACTIVATION_EMAIL) {
     return json({ ok:false, error:"OWNER_ACTIVATION_NOT_CONFIGURED" }, 503);
   }
-  const supplied = request.headers.get("authorization") || "";
-  if (supplied !== `Bearer ${env.OWNER_ACTIVATION_TOKEN}`) return json({ ok:false, error:"UNAUTHORIZED" }, 401);
   const body = await request.json().catch(() => null);
   const email = normalizeEmail(body?.email);
   if (!validEmail(email) || email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL)) {
-    return json({ ok:false, error:"ACTIVATION_NOT_AVAILABLE" }, 403);
+    return json({ ok:true, accepted:true, expires_in_seconds:CODE_TTL_MINUTES*60 });
   }
   const existing = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-  if (Number(existing?.n || 0) !== 0) return json({ ok:false, error:"BOOTSTRAP_ALREADY_USED" }, 409);
+  if (Number(existing?.n || 0) !== 0) return json({ ok:true, accepted:true, expires_in_seconds:CODE_TTL_MINUTES*60 });
   const challenge = await createChallenge(env, request, email, "OWNER_ACTIVATION");
   if (!challenge.ok) return json({ ok:false, error:"RATE_LIMITED" }, 429);
   const sent = await deliverChallenge(env, challenge, email, "OWNER_ACTIVATION");
