@@ -132,6 +132,9 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_active_assignment_provider
       ON home_service_assignments(organization_id,request_id,provider_user_id)
       WHERE status IN ('PROPOSED','ACCEPTED')`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_one_accepted_assignment_per_request
+      ON home_service_assignments(organization_id,request_id)
+      WHERE status='ACCEPTED'`).run();
     await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_runtime_home_service_assignment_eligibility
       BEFORE UPDATE OF status ON home_service_assignments
       WHEN NEW.status='ACCEPTED' AND NOT EXISTS (
