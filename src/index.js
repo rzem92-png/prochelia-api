@@ -3712,7 +3712,11 @@ async function supportAuth(request,env){
       env.DB.prepare('PRAGMA table_info(support_cases)').all(),
       env.DB.prepare('PRAGMA table_info(support_case_events)').all()
     ]);
-    if(!(cases.results||[]).some(x=>x.name==='tenant_id') || !(events.results||[]).some(x=>x.name==='tenant_id')) {
+    const caseColumns=new Set((cases.results||[]).map(x=>x.name));
+    const eventColumns=new Set((events.results||[]).map(x=>x.name));
+    const requiredCaseColumns=['id','tenant_id','source_role','requester_id','company_id','mission_id','complaint_id','category','severity','status','description','proposed_resolution','resolution','requires_manager','created_at','resolved_at'];
+    const requiredEventColumns=['id','case_id','tenant_id','actor_role','actor_id','event_type','details_json','created_at'];
+    if(!requiredCaseColumns.every(x=>caseColumns.has(x)) || !requiredEventColumns.every(x=>eventColumns.has(x))) {
       return {response:json({ok:false,error:'SUPPORT_TENANT_SCHEMA_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503)};
     }
   } catch {
@@ -3755,7 +3759,11 @@ async function interfaceConfigEndpoint(request,env){
 
 async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  await ensureProcheliaMasterComplementSchema(env);
+  const rules=await env.DB.prepare('PRAGMA table_info(copilot_resolution_rules)').all().catch(()=>({results:[]}));
+  const ruleColumns=new Set((rules.results||[]).map(x=>x.name));
+  if(!['scenario_key','auto_allowed','manager_approval_required','steps_json'].every(x=>ruleColumns.has(x))) {
+    return json({ok:false,error:'SUPPORT_RULES_SCHEMA_NOT_READY',version:VERSION,write_enabled:false},503);
+  }
   const b=await readJson(request)||{};
   const category=clean(b.category)||'GENERAL';
   const severity=String(b.severity||'LOW').toUpperCase();
@@ -3775,7 +3783,10 @@ async function supportCreate(request,env){
     const owned=await env.DB.prepare('SELECT id FROM complaints WHERE id=? AND tenant_id=? LIMIT 1').bind(complaintId,tenantId).first();
     if(!owned) return json({ok:false,error:'COMPLAINT_NOT_FOUND',version:VERSION},404);
   }
-  const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
+  let ruleSteps=[];
+  try { ruleSteps=rule?JSON.parse(rule.steps_json||'[]'):[]; }
+  catch { return json({ok:false,error:'SUPPORT_RULES_INVALID',version:VERSION,write_enabled:false},503); }
+  const proposed=rule?ruleSteps:{steps:['collect_evidence','copilot_analysis','notify','audit']};
   await env.DB.prepare(`INSERT INTO support_cases(id,tenant_id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id,tenantId,a.role,a.auth.user.id,tenantId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,tenantId,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
@@ -3811,7 +3822,6 @@ async function supportAutoResolve(env,caseId,tenantId,actorId,actorRole,scenario
 
 async function supportList(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  await ensureProcheliaMasterComplementSchema(env);
   const u=new URL(request.url),status=clean(u.searchParams.get('status')||'');
   let r;
   r=status
@@ -3823,7 +3833,6 @@ async function supportList(request,env){
 async function supportResolve(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
-  await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
   const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
@@ -3838,7 +3847,6 @@ async function supportResolve(request,env){
 async function supportDashboard(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'FORBIDDEN'},403);
-  await ensureProcheliaMasterComplementSchema(env);
   const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases WHERE tenant_id=? GROUP BY status,severity ORDER BY status,severity`).bind(a.tenantId).all();
   const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 30`).bind(a.tenantId).all();
   return json({ok:true,version:VERSION,dashboard:{breakdown:rows.results||[],recent:recent.results||[],policy:{simple_low_impact:'AUTOMATIQUE_APRES_CONTROLE',sensitive_or_high_impact:'VALIDATION_GERANTE',security_legal_rgpd:'ESCALADE_IMMEDIATE'}}});
