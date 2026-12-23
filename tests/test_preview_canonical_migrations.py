@@ -195,7 +195,8 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "nexus_advisory_tasks",
-    "auth_session_families", "auth_email_challenges", "auth_invitations", "auth_audit_events",\n    "auth_webauthn_challenges", "auth_passkeys",
+    "auth_session_families", "auth_email_challenges", "auth_invitations", "auth_audit_events",
+    "auth_webauthn_challenges", "auth_passkeys",
     "organizations", "organization_memberships",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
