@@ -3427,6 +3427,36 @@ async function handleNexusDelegationPlan(request, env) {
   });
 }
 
+async function readNexusTaskJson(request, maxBytes = 4096) {
+  if (!request.body) return { ok: false, error: "JSON_BODY_REQUIRED", status: 400 };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, error: "INPUT_TOO_LARGE", status: 413 };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { ok: false, error: "INVALID_JSON", status: 400 };
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function handleNexusAdvisoryTasks(request, env) {
   const auth = await getSessionUser(request, env).catch(() => null);
   if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
@@ -3466,9 +3496,9 @@ async function handleNexusAdvisoryTasks(request, env) {
   if (request.method !== "POST" || url.pathname !== "/api/copilot/nexus-supra/tasks") {
     return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
   }
-  const declaredLength = Number(request.headers.get("content-length") || 0);
-  if (declaredLength > 4096) return json({ ok: false, error: "INPUT_TOO_LARGE", version: VERSION }, 413);
-  const body = await readJson(request);
+  const parsed = await readNexusTaskJson(request, 4096);
+  if (!parsed.ok) return json({ ok: false, error: parsed.error, version: VERSION }, parsed.status);
+  const body = parsed.body;
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).some((key) => !["domains", "risk"].includes(key))) {
     return json({ ok: false, error: "INVALID_NEXUS_TASK", version: VERSION }, 400);
