@@ -107,7 +107,7 @@ WHEN NOT (
     (NEW.status <> 'ISSUED' OR (NEW.reviewed_by_user_id IS NOT NULL AND EXISTS (
       SELECT 1 FROM organization_memberships m
        WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.reviewed_by_user_id
-         AND m.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER')
+         AND m.status='active' AND m.role IN ('OWNER','MANAGER')
     )))) OR
   (OLD.status='ISSUED' AND NEW.status IN ('ACCEPTED','DECLINED','EXPIRED','CANCELLED'))
 )
@@ -155,7 +155,7 @@ WHEN NOT EXISTS (
 ) OR NOT EXISTS (
   SELECT 1 FROM organization_memberships r
    WHERE r.organization_id=NEW.organization_id AND r.user_id=NEW.reviewed_by_user_id
-     AND r.status='active' AND r.role IN ('OWNER','ADMIN','MANAGER')
+     AND r.status='active' AND r.role IN ('OWNER','MANAGER')
 )
 BEGIN
   SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECK_ROLE_DENIED');
@@ -476,7 +476,7 @@ BEFORE INSERT ON home_service_requests
 WHEN NOT EXISTS (
   SELECT 1 FROM organization_memberships m
    WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.client_user_id
-     AND m.status='active' AND m.role IN ('CLIENT','MEMBER','OWNER','ADMIN','MANAGER','ENTREPRISE')
+     AND m.status='active' AND m.role='CLIENT'
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_CLIENT_MEMBERSHIP_REQUIRED'); END;
 
@@ -485,7 +485,7 @@ BEFORE INSERT ON home_service_recurring_plans
 WHEN NOT EXISTS (
   SELECT 1 FROM organization_memberships m
    WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.client_user_id
-     AND m.status='active' AND m.role IN ('CLIENT','MEMBER','OWNER','ADMIN','MANAGER','ENTREPRISE')
+     AND m.status='active' AND m.role='CLIENT'
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_CLIENT_MEMBERSHIP_REQUIRED'); END;
 
@@ -498,7 +498,7 @@ WHEN NEW.safety_review_status <> OLD.safety_review_status AND (
   OR NOT EXISTS (
     SELECT 1 FROM organization_memberships m
      WHERE m.organization_id=NEW.organization_id AND m.user_id=NEW.safety_reviewed_by_user_id
-       AND m.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER')
+       AND m.status='active' AND m.role IN ('OWNER','MANAGER')
   )
 )
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_SAFETY_REVIEW_REQUIRES_ACTIVE_MANAGER'); END;
