@@ -504,6 +504,9 @@ async function decideProviderAssignment(request, env, auth, tenant, assignmentId
 export async function handleHomeServicesRoute(request, env, resolveSession, resolveTenant) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/home-services/")) return null;
+  if (env.APP_ENV !== "preview" || env.BELYBUZ_HOME_SERVICES_ENABLED !== "true") {
+    return reply({ ok: false, error: "HOME_SERVICES_PREVIEW_DISABLED" }, 503);
+  }
   const path = url.pathname.replace(/\/+$/, "");
   const method = request.method;
 
