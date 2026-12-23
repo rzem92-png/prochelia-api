@@ -884,7 +884,10 @@ describe("NEXUS bounded global Preview dispatcher", () => {
 
     const dispatcherId = env.NexusSupraDispatcher.idFromName("global");
     const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
-    const result = await runInDurableObject(dispatcherStub, (instance) => instance.dispatchBatch());
+    const result = await runInDurableObject(dispatcherStub, (instance) => {
+      instance.setState({ ...instance.state, cursor: "runtime-dispatch-org-0" });
+      return instance.dispatchBatch();
+    });
 
     expect(result.ok).toBe(true);
     expect(result.dispatched).toBeGreaterThanOrEqual(2);
