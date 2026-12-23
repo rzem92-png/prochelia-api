@@ -132,6 +132,33 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_active_assignment_provider
       ON home_service_assignments(organization_id,request_id,provider_user_id)
       WHERE status IN ('PROPOSED','ACCEPTED')`).run();
+    await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_runtime_home_service_assignment_eligibility
+      BEFORE UPDATE OF status ON home_service_assignments
+      WHEN NEW.status='ACCEPTED' AND NOT EXISTS (
+        SELECT 1 FROM home_service_requests r
+         WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+           AND r.status='ACCEPTED' AND r.safety_review_status='CLEARED'
+           AND EXISTS (SELECT 1 FROM home_service_quotes q
+             WHERE q.organization_id=NEW.organization_id AND q.id=NEW.quote_id
+               AND q.request_id=NEW.request_id AND q.status='ACCEPTED')
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='SKILL' AND c.scope_code=r.service_code AND c.outcome='PASS'
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='INSURANCE' AND c.scope_code='*' AND c.outcome='PASS'
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='IDENTITY' AND c.scope_code='*' AND c.outcome='PASS'
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+           AND EXISTS (SELECT 1 FROM home_service_provider_checks c
+             WHERE c.organization_id=NEW.organization_id AND c.provider_user_id=NEW.provider_user_id
+               AND c.check_type='RIGHT_TO_WORK' AND c.scope_code='*' AND c.outcome IN ('PASS','NOT_APPLICABLE')
+               AND c.expires_at IS NOT NULL AND date(c.expires_at)>=date('now'))
+      )
+      BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_PROVIDER_NOT_ELIGIBLE'); END`).run();
 
     managerToken = await seedUser({ id: "hs-runtime-manager", role: "gerante", organizationId: "hs-runtime-org-a", organizationRole: "OWNER" });
     clientToken = await seedUser({ id: "hs-runtime-client", role: "client", organizationId: "hs-runtime-org-a", organizationRole: "CLIENT" });
