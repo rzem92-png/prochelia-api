@@ -155,8 +155,93 @@ export class NexusSupraAgent extends Agent {
     }
   }
 
+  async listAdvisoryTasks(request) {
+    const tenant = this.nexusTenantContext(request);
+    if (!tenant.organization_id || !tenant.user_id || tenant.role !== "OWNER") {
+      return response({ ok: false, error: "NEXUS_OWNER_PERMISSION_REQUIRED" }, 403);
+    }
+    const now = Date.now();
+    const tasks = Object.values(this.state?.advisoryTasks || {})
+      .filter((task) => task?.tenant_id === tenant.organization_id && Number(task.expires_at_ms) > now)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+      .slice(0, 50)
+      .map(({ id, domains, risk, status, created_at, expires_at }) =>
+        ({ id, domains, risk, status, created_at, expires_at }));
+    return response({
+      ok: true,
+      mode: "ADVISORY_ONLY",
+      tasks,
+      execution_enabled: false
+    });
+  }
+
+  async createAdvisoryTask(request) {
+    const tenant = this.nexusTenantContext(request);
+    if (!tenant.organization_id || !tenant.user_id || tenant.role !== "OWNER") {
+      return response({ ok: false, error: "NEXUS_OWNER_PERMISSION_REQUIRED" }, 403);
+    }
+    const parsed = await this.readBoundedJson(request, 4096);
+    if (!parsed.ok) return response({ ok: false, error: parsed.error }, parsed.status);
+    const body = parsed.payload;
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some((key) => !["domains", "risk"].includes(key))) {
+      return response({ ok: false, error: "INVALID_NEXUS_TASK" }, 400);
+    }
+    const result = buildNexusDelegationPlan({
+      domains: body.domains,
+      risk: body.risk ?? "LOW"
+    });
+    if (!result.ok) return response({ ok: false, error: result.code }, 400);
+
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const createdAt = new Date(now).toISOString();
+    const expiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const task = {
+      id,
+      tenant_id: tenant.organization_id,
+      requested_by_user_id: tenant.user_id,
+      domains: body.domains,
+      risk: result.plan.risk,
+      plan: result.plan,
+      status: "ADVISORY_READY",
+      created_at: createdAt,
+      expires_at: expiresAt,
+      expires_at_ms: now + 30 * 24 * 60 * 60 * 1000
+    };
+    const previous = this.state?.advisoryTasks || {};
+    const active = Object.values(previous)
+      .filter((item) => item?.tenant_id === tenant.organization_id && Number(item.expires_at_ms) > now)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    const retained = active.slice(-49);
+    retained.push(task);
+    const advisoryTasks = Object.fromEntries(retained.map((item) => [item.id, item]));
+    this.setState({ ...this.state, advisoryTasks });
+    return response({
+      ok: true,
+      mode: "ADVISORY_ONLY",
+      task: {
+        id,
+        domains: body.domains,
+        risk: result.plan.risk,
+        plan: result.plan,
+        status: "ADVISORY_READY",
+        created_at: createdAt,
+        expires_at: expiresAt,
+        expires_in_days: 30
+      },
+      execution_enabled: false
+    }, 201);
+  }
+
   async onRequest(request) {
     const url = new URL(request.url);
+    if (url.pathname.endsWith("/tasks") && request.method === "GET") {
+      return this.listAdvisoryTasks(request);
+    }
+    if (url.pathname.endsWith("/tasks") && request.method === "POST") {
+      return this.createAdvisoryTask(request);
+    }
     const approvalPath = url.pathname.match(/\/approvals\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})(?:\/(vote))?$/);
     if (request.method === "POST" && url.pathname.endsWith("/approvals")) {
       const parsed = await this.readBoundedJson(request, 4096);
