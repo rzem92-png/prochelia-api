@@ -1333,7 +1333,7 @@ export async function homeServicesRequests(request, env, resolveSession = getSes
   const requestedId = String(request.headers.get("x-organization-id") || url.searchParams.get("organization_id") || "").trim();
   let memberships;
   try {
-    const query = "SELECT o.id AS organization_id, o.status AS organization_status, m.role AS membership_role, m.status AS membership_status FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER','CLIENT','MEMBER','ENTREPRISE') " + (requestedId ? "AND o.id=?" : "") + " ORDER BY o.id LIMIT 2";
+    const query = "SELECT o.id AS organization_id, o.status AS organization_status, m.role AS membership_role, m.status AS membership_status FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','MANAGER','CLIENT') " + (requestedId ? "AND o.id=?" : "") + " ORDER BY o.id LIMIT 2";
     const stmt = env.DB.prepare(query);
     const result = requestedId ? await stmt.bind(auth.user.id, requestedId).all() : await stmt.bind(auth.user.id).all();
     memberships = result.results || [];
@@ -1347,7 +1347,7 @@ export async function homeServicesRequests(request, env, resolveSession = getSes
     return json({ ok:false, error:"ORGANIZATION_SELECTION_REQUIRED", version:VERSION }, 409);
   }
   const tenant = memberships[0];
-  const manager = ["OWNER","ADMIN","MANAGER"].includes(tenant.membership_role);
+  const manager = ["OWNER","MANAGER"].includes(tenant.membership_role);
 
   if (method === "GET") {
     const limitRaw = url.searchParams.get("limit");
@@ -1372,7 +1372,7 @@ export async function homeServicesRequests(request, env, resolveSession = getSes
     });
   }
 
-  if (!["OWNER","ADMIN","MANAGER","CLIENT","MEMBER","ENTREPRISE"].includes(tenant.membership_role)) {
+  if (!["CLIENT"].includes(tenant.membership_role)) {
     return json({ ok:false, error:"REQUEST_CREATION_FORBIDDEN", version:VERSION }, 403);
   }
   let body;
@@ -1431,7 +1431,7 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
   const requestedId = String(request.headers.get("x-organization-id") || url.searchParams.get("organization_id") || "").trim();
   let memberships;
   try {
-    const q = "SELECT o.id AS organization_id,m.role AS membership_role FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER','CLIENT','MEMBER','ENTREPRISE')" + (requestedId ? " AND o.id=?" : "") + " ORDER BY o.id LIMIT 2";
+    const q = "SELECT o.id AS organization_id,m.role AS membership_role FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','MANAGER','CLIENT')" + (requestedId ? " AND o.id=?" : "") + " ORDER BY o.id LIMIT 2";
     const st = env.DB.prepare(q);
     const result = requestedId ? await st.bind(auth.user.id,requestedId).all() : await st.bind(auth.user.id).all();
     memberships = result.results || [];
@@ -1440,7 +1440,7 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
   }
   if (!memberships.length) return json({ok:false,error:requestedId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length > 1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
-  const tenant=memberships[0], manager=["OWNER","ADMIN","MANAGER"].includes(tenant.membership_role);
+  const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
 
   if (match && match[2] === "safety-review") {
     if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
@@ -1507,7 +1507,7 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
 
   if (acceptMatch) {
     if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
-    if (manager || !["CLIENT","MEMBER","ENTREPRISE"].includes(tenant.membership_role)) return json({ok:false,error:"CLIENT_ACCEPTANCE_REQUIRED",version:VERSION},403);
+    if (tenant.membership_role !== "CLIENT") return json({ok:false,error:"CLIENT_ACCEPTANCE_REQUIRED",version:VERSION},403);
     const quoteId=acceptMatch[1];
     const quote=await env.DB.prepare("SELECT q.id,q.request_id,q.status,r.client_user_id,r.status AS request_status,r.safety_review_status FROM home_service_quotes q JOIN home_service_requests r ON r.organization_id=q.organization_id AND r.id=q.request_id WHERE q.organization_id=? AND q.id=?").bind(tenant.organization_id,quoteId).first();
     if (!quote || quote.client_user_id!==auth.user.id) return json({ok:false,error:"QUOTE_ACCESS_DENIED",version:VERSION},403);
@@ -1544,14 +1544,14 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const organizationId=String(request.headers.get("x-organization-id")||url.searchParams.get("organization_id")||"").trim();
   let memberships;
   try {
-    const q="SELECT o.id AS organization_id,m.role AS membership_role FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER','CLIENT','MEMBER','ENTREPRISE','PROVIDER')"+(organizationId?" AND o.id=?":"")+" ORDER BY o.id LIMIT 2";
+    const q="SELECT o.id AS organization_id,m.role AS membership_role FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','MANAGER','CLIENT','PROVIDER')"+(organizationId?" AND o.id=?":"")+" ORDER BY o.id LIMIT 2";
     const st=env.DB.prepare(q);
     const result=organizationId?await st.bind(auth.user.id,organizationId).all():await st.bind(auth.user.id).all();
     memberships=result.results||[];
   } catch { return json({ok:false,error:"TENANT_SCHEMA_NOT_READY",version:VERSION},503); }
   if (!memberships.length) return json({ok:false,error:organizationId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length>1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
-  const tenant=memberships[0], manager=["OWNER","ADMIN","MANAGER"].includes(tenant.membership_role);
+  const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
 
   if (checkMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
