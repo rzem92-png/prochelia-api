@@ -1691,6 +1691,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       const statements=[env.DB.prepare(updateSql).bind(target,tenant.organization_id,visitId,visit.status)];
       if (target==="IN_PROGRESS") statements.push(env.DB.prepare("UPDATE home_service_requests SET status='IN_PROGRESS',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SCHEDULED'").bind(tenant.organization_id,visit.request_id));
       if (target==="COMPLETED") statements.push(env.DB.prepare("UPDATE home_service_requests SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='IN_PROGRESS'").bind(tenant.organization_id,visit.request_id));
+      if (target==="CANCELLED" || target==="NO_SHOW") {
+        statements.push(env.DB.prepare("UPDATE home_service_assignments SET status='CANCELLED' WHERE organization_id=? AND id=(SELECT assignment_id FROM home_service_visits WHERE organization_id=? AND id=?) AND status='ACCEPTED'").bind(tenant.organization_id,tenant.organization_id,visitId));
+        statements.push(env.DB.prepare("UPDATE home_service_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SCHEDULED'").bind(target==="NO_SHOW"?"DISPUTED":"CANCELLED",tenant.organization_id,visit.request_id));
+      }
       statements.push(env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),tenant.organization_id,visit.request_id,auth.user.id,"VISIT_"+target,JSON.stringify({visit_id:visitId})));
       await env.DB.batch(statements);
       return json({ok:true,version:VERSION,visit_id:visitId,status:target});
