@@ -3469,7 +3469,7 @@ async function handleNexusAdvisoryTasks(request, env) {
   }
 
   const url = new URL(request.url);
-  const taskMatch = url.pathname.match(/^\\/api\\/copilot\\/nexus-supra\\/tasks\\/([A-Za-z0-9-]{36})$/);
+  const taskMatch = url.pathname.match(/^\/api\/copilot\/nexus-supra\/tasks\/([A-Za-z0-9-]{36})$/);
   if (request.method === "GET" && taskMatch) {
     const row = await env.DB.prepare(
       "SELECT id, domains_json, risk, plan_json, status, created_at, expires_at FROM nexus_advisory_tasks WHERE id = ? AND tenant_id = ? AND status = 'ADVISORY_READY' AND expires_at > CURRENT_TIMESTAMP LIMIT 1"
@@ -3530,7 +3530,7 @@ async function handle(request,env){
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === "/api/copilot/nexus-supra/tasks" ||
-        /^\\/api\\/copilot\\/nexus-supra\\/tasks\\/[A-Za-z0-9-]{36}$/.test(url.pathname)) {
+        /^\/api\/copilot\/nexus-supra\/tasks\/[A-Za-z0-9-]{36}$/.test(url.pathname)) {
       return handleNexusAdvisoryTasks(request, env);
     }
     if (url.pathname === "/api/copilot/nexus-supra/delegation-plan") {
