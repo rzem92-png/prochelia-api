@@ -3810,7 +3810,8 @@ async function supportCreate(request,env){
   if(auto){
     autoResult=await supportAutoResolve(env,id,tenantId,a.auth.user.id,a.role,scenario,b);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
+  const automaticallyResolved=autoResult?.closed===true;
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:automaticallyResolved,auto_result:autoResult,manager_approval_required:!automaticallyResolved});
 }
 
 async function supportAutoResolve(env,caseId,tenantId,actorId,actorRole,scenario,context={}){
