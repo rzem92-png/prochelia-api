@@ -30,6 +30,9 @@ function fixture(organizations = ["org-a"]) {
         if (sql === "PRAGMA table_info(support_cases)") {
           return { results: ["id","tenant_id","source_role","requester_id","company_id","mission_id","complaint_id","category","severity","status","description","proposed_resolution","resolution","requires_manager","created_at","resolved_at"].map(name => ({ name })) };
         }
+        if (sql === "PRAGMA table_info(copilot_resolution_rules)") {
+          return { results: ["id","scenario_key","category","severity","auto_allowed","manager_approval_required","steps_json"].map(name => ({ name })) };
+        }
         if (sql === "PRAGMA table_info(support_case_events)") {
           return { results: ["id","case_id","tenant_id","actor_role","actor_id","event_type","details_json","created_at"].map(name => ({ name })) };
         }
@@ -154,4 +157,25 @@ test("support read handlers never invoke the schema initializer", () => {
   }
   assert.match(source, /PRAGMA table_info\(copilot_resolution_rules\)/);
   assert.match(source, /SUPPORT_RULES_SCHEMA_NOT_READY/);
+});
+
+
+test("support case creation stays tenant-scoped and does not initialize schema or seed rules", async () => {
+  const fx = fixture(["org-a"]);
+  const response = await worker.fetch(new Request("https://api.example.test/api/support/cases", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ category: "GENERAL", severity: "LOW", description: "Test request" })
+  }), fx.env);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.automatic_resolution, false);
+  assert.equal(payload.manager_approval_required, true);
+  const insert = fx.calls.find(x => x.sql.includes("INSERT INTO support_cases"));
+  assert.ok(insert);
+  assert.equal(insert.values[1], "org-a");
+  assert.equal(fx.calls.some(x => /CREATE TABLE|INSERT OR IGNORE/i.test(x.sql)), false);
 });
