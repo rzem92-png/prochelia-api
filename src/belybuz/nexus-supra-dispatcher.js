@@ -92,7 +92,7 @@ export class NexusSupraDispatcher extends Agent {
       const organizationId = String(row.organization_id || "");
       if (!organizationId) continue;
       try {
-        const agent = getAgentByName(this.env.NexusSupra, `org-${organizationId}`);
+        const agent = await getAgentByName(this.env.NexusSupra, `org-${organizationId}`);
         const heartbeat = await agent.scheduledSupervisorTick();
         if (!heartbeat || !Array.isArray(heartbeat.checks)) {
           failedOrganizationId = organizationId;
