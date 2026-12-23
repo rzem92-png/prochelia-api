@@ -1715,7 +1715,12 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     }
     const visit=await env.DB.prepare("SELECT v.id,v.request_id,r.client_user_id,a.provider_user_id FROM home_service_visits v JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id WHERE v.organization_id=? AND v.id=?")
       .bind(tenant.organization_id,evidenceMatch[1]).first();
-    if (!visit || ![visit.client_user_id,visit.provider_user_id].includes(auth.user.id)) return json({ok:false,error:"EVIDENCE_ACCESS_DENIED",version:VERSION},403);
+    const clientActor=tenant.membership_role==="CLIENT" && visit?.client_user_id===auth.user.id;
+    const providerActor=tenant.membership_role==="PROVIDER" && visit?.provider_user_id===auth.user.id;
+    if (!visit || (!clientActor && !providerActor)) return json({ok:false,error:"EVIDENCE_ACCESS_DENIED",version:VERSION},403);
+    if ((type==="CLIENT_CONFIRMATION" && !clientActor) || (type==="PROVIDER_NOTE" && !providerActor)) {
+      return json({ok:false,error:"EVIDENCE_TYPE_ACTOR_MISMATCH",version:VERSION},403);
+    }
     const id=crypto.randomUUID();
     try {
       await env.DB.batch([
