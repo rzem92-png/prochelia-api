@@ -135,3 +135,30 @@ test("unauthenticated request does not access D1", async () => {
   assert.equal(response.status,401);
   assert.equal(fx.calls.length,0);
 });
+
+test("request creation rejects invalid or reversed date windows without writing", async () => {
+  for (const body of [
+    {service_code:"HOME_CLEAN",requested_start_at:"not-a-date"},
+    {service_code:"HOME_CLEAN",requested_start_at:"2027-01-02T10:00:00Z",requested_end_at:"2027-01-02T09:00:00Z"}
+  ]) {
+    const fx = fixture([membership("org-a","CLIENT")]);
+    const response = await homeServicesRequests(
+      req("POST","org-a",body,{"idempotency-key":"request-0002"}),
+      fx.env,session(client)
+    );
+    assert.equal(response.status,400);
+    assert.equal((await response.json()).error,"INVALID_REQUEST_WINDOW");
+    assert.equal(fx.calls.some(x=>x.op==="batch"),false);
+  }
+});
+
+test("request listing enforces bounded pagination", async () => {
+  const fx = fixture([membership("org-a")]);
+  const response = await homeServicesRequests(
+    new Request("https://api.example.test/api/home-services/requests?organization_id=org-a&limit=101"),
+    fx.env,session(manager)
+  );
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"INVALID_PAGINATION");
+  assert.equal(fx.calls.some(x=>x.sql?.includes("FROM home_service_requests")),false);
+});
