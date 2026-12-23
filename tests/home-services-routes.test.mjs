@@ -25,7 +25,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, allRows
     },
     async batch(statements) { batches.push(statements); return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges[index] ?? 1 } })); }
   };
-  const env = { DB };
+  const env = { DB, APP_ENV: "preview", BELYBUZ_HOME_SERVICES_ENABLED: "true" };
   const resolveSession = async () => ({ user: { id: userId, role: "client" } });
   const resolveTenant = async () => ({
     ok: true,
@@ -41,6 +41,28 @@ function request(path, { method = "GET", body, headers = {} } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
 }
+
+test("home-services API remains closed outside an explicitly enabled Preview environment", async () => {
+  const h = harness();
+  h.env.APP_ENV = "production";
+  h.env.BELYBUZ_HOME_SERVICES_ENABLED = "true";
+  const production = await handleHomeServicesRoute(
+    request("/api/home-services/requests"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(production.status, 503);
+  assert.equal((await production.json()).error, "HOME_SERVICES_PREVIEW_DISABLED");
+  assert.equal(h.calls.length, 0);
+
+  h.env.APP_ENV = "preview";
+  h.env.BELYBUZ_HOME_SERVICES_ENABLED = "false";
+  const disabled = await handleHomeServicesRoute(
+    request("/api/home-services/requests"),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(disabled.status, 503);
+  assert.equal(h.calls.length, 0);
+});
 
 test("home-services routes reject anonymous requests before touching D1", async () => {
   const h = harness();
