@@ -154,6 +154,17 @@ db.execute(
     "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-a'"
 )
 
+# Duplicate active proposals for the same provider/request and a second accepted provider are blocked.
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id,organization_id,request_id,quote_id,provider_user_id)
+           VALUES('hs-assignment-duplicate','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
+    )
+    raise AssertionError("Duplicate active provider assignment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
 # A provider belonging only to another organization cannot be assigned across tenants.
 try:
     db.execute(
@@ -172,10 +183,11 @@ db.execute(
        VALUES('hs-check-skill-fail','hs-org-a','hs-provider-a','SKILL','CLEANING','FAIL',
               '2099-01-01T00:00:00Z','2099-12-31','hs-owner-a')"""
 )
+db.execute("UPDATE home_service_assignments SET status='REPLACED' WHERE id='hs-assignment-a'")
 db.execute(
     """INSERT INTO home_service_assignments
-       (id,organization_id,request_id,provider_user_id)
-       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-provider-a')"""
+       (id,organization_id,request_id,quote_id,provider_user_id)
+       VALUES('hs-assignment-blocked','hs-org-a','hs-request-a','hs-quote-a','hs-provider-a')"""
 )
 try:
     db.execute("UPDATE home_service_assignments SET status='ACCEPTED' WHERE id='hs-assignment-blocked'")
