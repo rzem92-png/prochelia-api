@@ -292,3 +292,16 @@ test("organization selector reports support as disabled when the deployment flag
   const payload = await response.json();
   assert.equal(payload.support_enabled, false);
 });
+
+
+test("organization selector advertises support only when both deployment flags are present", async () => {
+  const fx = fixture(["org-a"]);
+  const response = await worker.fetch(new Request("https://api.example.test/api/organizations/mine", {
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "x-belybuz-support-enabled": "true"
+    }
+  }), fx.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).support_enabled, true);
+});
