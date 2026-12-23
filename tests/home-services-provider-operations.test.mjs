@@ -203,6 +203,8 @@ test("provider assignment inbox is scoped to the authenticated provider and acti
  assert.deepEqual(read.values,["org-a","provider-1","PROPOSED"]);
  assert.match(read.sql,/a\.organization_id=\?/);
  assert.match(read.sql,/a\.provider_user_id=\?/);
+ assert.match(read.sql,/q\.provider_amount_minor/);
+ assert.doesNotMatch(read.sql,/q\.total_amount_minor/);
 });
 
 test("client assignment history is available only for their own tenant-bound request",async()=>{
@@ -225,6 +227,7 @@ test("visit list is tenant-scoped to client ownership or assigned provider",asyn
  const providerRead=providerFx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM home_service_visits v"));
  assert.deepEqual(providerRead.values,["org-a","provider-1"]);
  assert.match(providerRead.sql,/a\.provider_user_id=\?/);
+ assert.doesNotMatch(providerRead.sql.split(" FROM ")[0],/user_id/);
 
  const managerFx=fixture("MANAGER",{visits:[{id:"visit-org"}]});
  const managerRes=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/visits?organization_id=org-a&status=COMPLETED"),managerFx.env,resolve(manager));
@@ -239,4 +242,5 @@ test("visit list is tenant-scoped to client ownership or assigned provider",asyn
  assert.equal((await clientRes.json()).scope.visibility,"OWN_CLIENT_VISITS");
  const clientRead=clientFx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM home_service_visits v"));
  assert.deepEqual(clientRead.values,["org-a","client-1","COMPLETED"]);
+ assert.doesNotMatch(clientRead.sql.split(" FROM ")[0],/user_id/);
 });
