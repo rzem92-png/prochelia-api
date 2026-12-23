@@ -119,6 +119,19 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       evidence_object_key TEXT, checked_at TEXT, expires_at TEXT, reviewed_by_user_id TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS home_service_assignments (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, request_id TEXT NOT NULL,
+      quote_id TEXT, provider_user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PROPOSED',
+      proposed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, accepted_at TEXT, transition_token TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id,id),
+      FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
+      FOREIGN KEY (organization_id,quote_id) REFERENCES home_service_quotes(organization_id,id),
+      FOREIGN KEY (organization_id,provider_user_id) REFERENCES organization_memberships(organization_id,user_id)
+    )`).run();
+    await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_active_assignment_provider
+      ON home_service_assignments(organization_id,request_id,provider_user_id)
+      WHERE status IN ('PROPOSED','ACCEPTED')`).run();
 
     managerToken = await seedUser({ id: "hs-runtime-manager", role: "gerante", organizationId: "hs-runtime-org-a", organizationRole: "OWNER" });
     clientToken = await seedUser({ id: "hs-runtime-client", role: "client", organizationId: "hs-runtime-org-a", organizationRole: "CLIENT" });
@@ -248,6 +261,25 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
     expect(candidateBody.total).toBe(1);
     expect(candidateBody.candidates[0].user_id).toBe("hs-runtime-provider");
     expect(candidateBody.matching_mode).toBe("TENANT_AND_VERIFIED_SCOPE_ONLY");
+
+    const proposedAssignment = await callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestRow.id}/assignments`, method: "POST",
+      body: { provider_user_id: "hs-runtime-provider" }
+    });
+    expect(proposedAssignment.status).toBe(201);
+    const assignmentId = (await proposedAssignment.json()).assignment.id;
+    const providerAccept = await callApi({
+      token: providerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/assignments/${assignmentId}/accept`, method: "POST", body: {}
+    });
+    expect(providerAccept.status).toBe(200);
+    const assignmentRow = await env.DB.prepare(
+      "SELECT status,provider_user_id,transition_token FROM home_service_assignments WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", assignmentId).first();
+    expect(assignmentRow.status).toBe("ACCEPTED");
+    expect(assignmentRow.provider_user_id).toBe("hs-runtime-provider");
+    expect(assignmentRow.transition_token).toBeTruthy();
 
     await env.DB.prepare(
       `INSERT INTO home_service_provider_checks
