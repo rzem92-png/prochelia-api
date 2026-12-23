@@ -559,3 +559,38 @@ BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVENTS_APPEND_ONLY'); END;
 CREATE TRIGGER IF NOT EXISTS trg_home_service_events_no_delete
 BEFORE DELETE ON home_service_events
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_EVENTS_APPEND_ONLY'); END;
+
+-- Audit events for sensitive transitions are emitted by SQLite in the same
+-- transaction as the state change, so failed audit writes abort the operation.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_safety_review_audit
+AFTER UPDATE OF safety_review_status ON home_service_requests
+WHEN NEW.safety_review_status <> OLD.safety_review_status
+BEGIN
+  INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+  VALUES(lower(hex(randomblob(16))),NEW.organization_id,NEW.id,NEW.safety_reviewed_by_user_id,
+         'SAFETY_REVIEW_'||NEW.safety_review_status,json_object('outcome',NEW.safety_review_status));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_quote_audit
+AFTER UPDATE OF status ON home_service_quotes
+WHEN NEW.status IN ('ISSUED','ACCEPTED')
+BEGIN
+  INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+  VALUES(lower(hex(randomblob(16))),NEW.organization_id,NEW.request_id,
+         CASE WHEN NEW.status='ACCEPTED' THEN NEW.accepted_by_user_id ELSE NEW.reviewed_by_user_id END,
+         'QUOTE_'||NEW.status,
+         json_object('quote_id',NEW.id,'version',NEW.version,'total_amount_minor',NEW.total_amount_minor,'currency',NEW.currency));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_audit
+AFTER INSERT ON home_service_provider_checks
+BEGIN
+  INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json)
+  SELECT lower(hex(randomblob(16))),NEW.organization_id,r.id,NEW.reviewed_by_user_id,
+         'PROVIDER_CHECK_RECORDED',
+         json_object('provider_user_id',NEW.provider_user_id,'check_type',NEW.check_type,'scope_code',NEW.scope_code,'outcome',NEW.outcome)
+    FROM home_service_requests r
+   WHERE r.organization_id=NEW.organization_id
+   ORDER BY r.created_at DESC,r.id DESC
+   LIMIT 1;
+END;
