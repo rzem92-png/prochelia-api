@@ -1575,7 +1575,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     if (manager) visibilitySql="";
     else if (tenant.membership_role==="CLIENT") { visibilitySql=" AND r.client_user_id=?"; values.push(auth.user.id); }
     else if (tenant.membership_role==="PROVIDER") {
-      visibilitySql=" AND EXISTS (SELECT 1 FROM home_service_assignments a WHERE a.organization_id=d.organization_id AND a.request_id=d.request_id AND a.provider_user_id=?)";
+      visibilitySql=" AND EXISTS (SELECT 1 FROM home_service_assignments a WHERE a.organization_id=d.organization_id AND a.request_id=d.request_id AND a.provider_user_id=? AND a.accepted_at IS NOT NULL)";
       values.push(auth.user.id);
     } else return json({ok:false,error:"DISPUTE_LIST_FORBIDDEN",version:VERSION},403);
     if (status) { visibilitySql+=" AND d.status=?"; values.push(status); }
@@ -1769,7 +1769,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       if (target==="COMPLETED") statements.push(env.DB.prepare("UPDATE home_service_requests SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='IN_PROGRESS'").bind(tenant.organization_id,visit.request_id));
       if (target==="CANCELLED" || target==="NO_SHOW") {
         statements.push(env.DB.prepare("UPDATE home_service_assignments SET status='CANCELLED' WHERE organization_id=? AND id=(SELECT assignment_id FROM home_service_visits WHERE organization_id=? AND id=?) AND status='ACCEPTED'").bind(tenant.organization_id,tenant.organization_id,visitId));
-        statements.push(env.DB.prepare("UPDATE home_service_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SCHEDULED'").bind(target==="NO_SHOW"?"DISPUTED":"CANCELLED",tenant.organization_id,visit.request_id));
+        statements.push(env.DB.prepare("UPDATE home_service_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SCHEDULED'").bind("CANCELLED",tenant.organization_id,visit.request_id));
       }
       statements.push(env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),tenant.organization_id,visit.request_id,auth.user.id,"VISIT_"+target,JSON.stringify({visit_id:visitId})));
       await env.DB.batch(statements);
@@ -1817,12 +1817,12 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       return json({ok:false,error:"INVALID_DISPUTE",version:VERSION},400);
     }
     const requestId=disputeCreateMatch[1];
-    const row=await env.DB.prepare("SELECT r.id,r.client_user_id,r.status,a.provider_user_id FROM home_service_requests r LEFT JOIN home_service_assignments a ON a.organization_id=r.organization_id AND a.request_id=r.id AND a.status='ACCEPTED' WHERE r.organization_id=? AND r.id=? ORDER BY a.created_at DESC LIMIT 1")
+    const row=await env.DB.prepare("SELECT r.id,r.client_user_id,r.status,a.provider_user_id FROM home_service_requests r LEFT JOIN home_service_assignments a ON a.organization_id=r.organization_id AND a.request_id=r.id AND a.accepted_at IS NOT NULL WHERE r.organization_id=? AND r.id=? ORDER BY a.created_at DESC LIMIT 1")
       .bind(tenant.organization_id,requestId).first();
     if (!row) return json({ok:false,error:"REQUEST_NOT_FOUND",version:VERSION},404);
     const actorAllowed=manager || row.client_user_id===auth.user.id || row.provider_user_id===auth.user.id;
     if (!actorAllowed) return json({ok:false,error:"DISPUTE_ACCESS_DENIED",version:VERSION},403);
-    if (!["ACCEPTED","SCHEDULED","IN_PROGRESS","COMPLETED"].includes(row.status)) return json({ok:false,error:"REQUEST_NOT_DISPUTABLE",version:VERSION},409);
+    if (!["ACCEPTED","SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED"].includes(row.status)) return json({ok:false,error:"REQUEST_NOT_DISPUTABLE",version:VERSION},409);
     const id=crypto.randomUUID();
     try {
       await env.DB.batch([
