@@ -1,6 +1,8 @@
 import { Agent, getAgentByName } from "agents";
 
 const MAX_TENANTS_PER_BATCH = 25;
+const MAX_DISPATCH_ATTEMPTS = 3;
+const MAX_FAILURE_RECORDS = 100;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -27,7 +29,9 @@ export class NexusSupraDispatcher extends Agent {
     lastBatchCount: 0,
     lastDispatchedCount: 0,
     lastError: null,
-    cycleCount: 0
+    cycleCount: 0,
+    failureAttempts: {},
+    deadLetters: []
   };
 
   async onRequest(request) {
@@ -37,6 +41,11 @@ export class NexusSupraDispatcher extends Agent {
     }
     const result = await this.dispatchBatch();
     return json(result, result.ok ? 200 : (result.status || 503));
+  }
+
+  async dispatchTenant(organizationId) {
+    const agent = await getAgentByName(this.env.NexusSupra, `org-${organizationId}`);
+    return agent.scheduledSupervisorTick();
   }
 
   async dispatchBatch() {
@@ -87,20 +96,42 @@ export class NexusSupraDispatcher extends Agent {
     let lastSuccessfulId = cursor;
     let dispatched = 0;
     let failedOrganizationId = null;
+    let deadLettered = 0;
+    const failureAttempts = { ...(this.state?.failureAttempts || {}) };
+    const deadLetters = [...(this.state?.deadLetters || [])];
 
     for (const row of rows) {
       const organizationId = String(row.organization_id || "");
       if (!organizationId) continue;
       try {
-        const agent = await getAgentByName(this.env.NexusSupra, `org-${organizationId}`);
-        const heartbeat = await agent.scheduledSupervisorTick();
+        const heartbeat = await this.dispatchTenant(organizationId);
         if (!heartbeat || !Array.isArray(heartbeat.checks)) {
           failedOrganizationId = organizationId;
           break;
         }
         lastSuccessfulId = organizationId;
         dispatched += 1;
+        delete failureAttempts[organizationId];
       } catch {
+        const attempts = Number(failureAttempts[organizationId]?.attempts || 0) + 1;
+        if (attempts >= MAX_DISPATCH_ATTEMPTS) {
+          deadLetters.push({
+            organization_id: organizationId,
+            attempts,
+            reason: "TENANT_SUPERVISOR_TICK_FAILED",
+            dead_lettered_at: new Date().toISOString()
+          });
+          while (deadLetters.length > MAX_FAILURE_RECORDS) deadLetters.shift();
+          delete failureAttempts[organizationId];
+          lastSuccessfulId = organizationId;
+          deadLettered += 1;
+          continue;
+        }
+        failureAttempts[organizationId] = {
+          attempts,
+          last_failed_at: new Date().toISOString(),
+          reason: "TENANT_SUPERVISOR_TICK_FAILED"
+        };
         failedOrganizationId = organizationId;
         break;
       }
@@ -112,6 +143,8 @@ export class NexusSupraDispatcher extends Agent {
       lastRunAt: new Date().toISOString(),
       lastBatchCount: rows.length,
       lastDispatchedCount: dispatched,
+      failureAttempts: Object.fromEntries(Object.entries(failureAttempts).slice(-MAX_FAILURE_RECORDS)),
+      deadLetters,
       lastError: failedOrganizationId ? "TENANT_SUPERVISOR_TICK_FAILED" : null
     });
 
@@ -121,7 +154,8 @@ export class NexusSupraDispatcher extends Agent {
       dispatched,
       batch_size: rows.length,
       cursor: lastSuccessfulId,
-      retry_pending: failedOrganizationId !== null
+      retry_pending: failedOrganizationId !== null,
+      dead_lettered: deadLettered
     };
   }
 }
