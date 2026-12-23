@@ -84,10 +84,10 @@ test("Preview deployment config generator emits only isolated EU Preview binding
 
 test("BELYBUZ support Preview deployment is pinned to one feature branch and exact confirmation", () => {
   assert.match(supportWorkflow, /workflow_dispatch:/);
-  assert.match(supportWorkflow, /refs\\/heads\\/fix\\/support-tenant-isolation-20261223/);
+  assert.match(supportWorkflow, /refs\/heads\/fix\/support-tenant-isolation-20261223/);
   assert.match(supportWorkflow, /DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY/);
   assert.match(supportWorkflow, /prochelia-api-preview/);
-  assert.match(supportWorkflow, /wrangler@4 deploy --config wrangler\\.preview\\.generated\\.json/);
+  assert.match(supportWorkflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
   assert.match(supportWorkflow, /--dry-run/);
   assert.doesNotMatch(supportWorkflow, /d1 migrations apply|wrangler deploy --env production/i);
   assert.match(supportConfig, /SUPPORT_WORKSPACE_ENABLED = "true"/);
