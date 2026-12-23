@@ -1707,7 +1707,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     const type=String(body?.evidence_type||"").toUpperCase(), objectKey=String(body?.object_key||"").trim();
     const needsConsent=["BEFORE","AFTER","CLIENT_CONFIRMATION"].includes(type);
     if (!["BEFORE","AFTER","CLIENT_CONFIRMATION","PROVIDER_NOTE","OTHER"].includes(type) ||
-        !objectKey || objectKey.length>512 || /^https?:\\/\\//i.test(objectKey) || objectKey.includes("..") ||
+        !objectKey || objectKey.length>512 || (/^https?:/i.test(objectKey)) || objectKey.includes("..") ||
         (needsConsent && body?.consent_confirmed!==true)) {
       return json({ok:false,error:"INVALID_EVIDENCE_OR_CONSENT",version:VERSION},400);
     }
