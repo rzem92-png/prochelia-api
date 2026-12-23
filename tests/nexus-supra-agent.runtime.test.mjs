@@ -35,8 +35,9 @@ async function seedMember({ userId, organizationId }) {
   return token;
 }
 
-async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path = "status", method = "GET", body }) {
+async function requestAgentRoute({ token, organizationId, origin = ORIGIN, path = "status", method = "GET", body, extraHeaders = {} }) {
   const headers = {
+    ...extraHeaders,
     cookie: `prochelia_session=${token}`,
     origin,
     "x-belybuz-organization-id": organizationId
@@ -200,6 +201,23 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     });
     expect(unlistedOrigin.status).toBe(403);
     expect(await heartbeatCount("runtime-org-c")).toBe(1);
+  });
+
+  it("overwrites caller-forged NEXUS identity and permission headers with the authenticated OWNER context", async () => {
+    const response = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-org-a",
+      path: "team",
+      extraHeaders: {
+        "x-nexus-tenant-id": "runtime-org-b",
+        "x-nexus-actor-id": "attacker-user",
+        "x-nexus-membership-role": "OWNER",
+        "x-nexus-permissions": "nexus:execute,nexus:approve"
+      }
+    });
+    expect(response.status).toBe(200);
+    expect(await heartbeatCount("runtime-org-a")).toBe(0);
+    expect(await heartbeatCount("runtime-org-b")).toBe(0);
   });
 
   it("denies cross-tenant selectors and immediately blocks a revoked membership", async () => {
