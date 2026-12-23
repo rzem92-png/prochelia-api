@@ -308,6 +308,7 @@ test("Preview post-migration verification inventories every HOME_SERVICES object
 
 test("Preview migration fails closed on partial or drifted HOME_SERVICES SQL definitions", () => {
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master WHERE/);
+  for (const prefix of ["home_service_%", "idx_home_service_%", "uq_home_service_%", "trg_home_service_%"]) assert.ok(workflow.includes(prefix), `remote schema query must fetch ${prefix}`);
   assert.match(workflow, /expected_db\.executescript\(pathlib\.Path\("migrations-preview-canonical\/0027_home_services_canonical_workflow\.sql"\)/);
   assert.match(workflow, /Partial or unexpected HOME_SERVICES schema exists before migration/);
   assert.match(workflow, /HOME_SERVICES SQL definition drift detected before migration/);
