@@ -1,0 +1,57 @@
+name: BELYBUZ isolated Preview runtime smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/smoke-belybuz-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-preview-runtime-smoke
+  cancel-in-progress: false
+
+jobs:
+  runtime-smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'BELYBUZ_SUPPORT_PREVIEW_SMOKE:'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the deployed Preview Worker health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/v7-status.json" --write-out '%{http_code}' https://prochelia-api-preview.rzem92.workers.dev/api/v7/status)"
+          test "$status" = "200"
+          jq -e '.ok == true and .status == "ready" and .version == "7.0.0"' "$RUNNER_TEMP/v7-status.json" >/dev/null
+      - name: Verify organization and support endpoints deny unauthenticated access
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/organizations.json" --write-out '%{http_code}' https://prochelia-api-preview.rzem92.workers.dev/api/organizations/mine)"
+          test "$status" = "401"
+          jq -e '.ok == false and .error == "UNAUTHENTICATED"' "$RUNNER_TEMP/organizations.json" >/dev/null
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/support-cases.json" --write-out '%{http_code}' https://prochelia-api-preview.rzem92.workers.dev/api/support/cases)"
+          test "$status" = "401"
+          jq -e '.ok == false and .error == "UNAUTHORIZED"' "$RUNNER_TEMP/support-cases.json" >/dev/null
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/support-dashboard.json" --write-out '%{http_code}' https://prochelia-api-preview.rzem92.workers.dev/api/support/dashboard)"
+          test "$status" = "401"
+          jq -e '.ok == false and .error == "UNAUTHORIZED"' "$RUNNER_TEMP/support-dashboard.json" >/dev/null
+      - name: Verify BELYBUZ Pages Preview serves the authenticated portal
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/pages.html" --write-out '%{http_code}' https://belybuz-preview.prochelia.pages.dev/)"
+          test "$status" = "200"
+          grep -Eiq 'BELYBUZ|Proch[eé]lia' "$RUNNER_TEMP/pages.html"
+      - name: Record Preview runtime smoke result
+        run: |
+          {
+            echo 'BELYBUZ Preview Worker health: HTTP 200.'
+            echo 'Organization and support endpoints: unauthenticated requests denied with HTTP 401.'
+            echo 'BELYBUZ Pages Preview: HTTP 200.'
+            echo 'No authenticated test identities or real business records were accessed or modified.'
+          } >> "$GITHUB_STEP_SUMMARY"

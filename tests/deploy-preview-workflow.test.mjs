@@ -10,6 +10,7 @@ const workflow = await readFile(new URL("../.github/workflows/deploy-preview-wor
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
 const supportWorkflow = await readFile(new URL("../.github/workflows/deploy-belybuz-support-preview.yml", import.meta.url), "utf8");
 const supportConfig = await readFile(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url), "utf8");
+const runtimeSmoke = await readFile(new URL("../.github/workflows/smoke-belybuz-preview.yml", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -108,4 +109,17 @@ test("BELYBUZ support Preview deployment is pinned to one feature branch and exa
   assert.match(supportConfig, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(supportConfig, /prochelia-preview-backups-eu-locked/);
   assert.match(supportConfig, /jurisdiction !== "eu"/);
+});
+
+
+test("BELYBUZ Preview runtime smoke checks health, authentication gates and Pages Preview", () => {
+  assert.match(runtimeSmoke, /prochelia-api-preview\.rzem92\.workers\.dev\/api\/v7\/status/);
+  assert.match(runtimeSmoke, /api\/organizations\/mine/);
+  assert.match(runtimeSmoke, /api\/support\/cases/);
+  assert.match(runtimeSmoke, /api\/support\/dashboard/);
+  assert.match(runtimeSmoke, /belybuz-preview\.prochelia\.pages\.dev/);
+  assert.match(runtimeSmoke, /test "\$status" = "401"/);
+  assert.match(runtimeSmoke, /test "\$status" = "200"/);
+  assert.match(runtimeSmoke, /BELYBUZ_SUPPORT_PREVIEW_SMOKE:/);
+  assert.doesNotMatch(runtimeSmoke, /(?:^|\s)-X\s*(?:POST|PUT|DELETE)\b|d1 migrations apply/i);
 });
