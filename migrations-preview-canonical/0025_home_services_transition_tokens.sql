@@ -9,3 +9,8 @@ ALTER TABLE home_service_assignments ADD COLUMN transition_token TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_active_assignment_provider
   ON home_service_assignments(organization_id, request_id, provider_user_id)
   WHERE status IN ('PROPOSED','ACCEPTED');
+
+-- Only one provider may hold an accepted assignment for a request at a time.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_home_service_one_accepted_assignment_per_request
+  ON home_service_assignments(organization_id, request_id)
+  WHERE status='ACCEPTED';
