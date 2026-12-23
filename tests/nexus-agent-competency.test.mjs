@@ -66,3 +66,19 @@ test("collaboration rounds disclose qualification and keep expert status gated",
     assert.match(assignment.instruction, /do not claim expert certification/i);
   }
 });
+
+
+test("AURELIA is registered as a governed visual-design specialist, not an expert", () => {
+  const agent = NEXUS_AGENT_CATALOG.find((item) => item.id === "aurelia");
+  assert.ok(agent);
+  assert.equal(agent.name, "AURÉLIA");
+  assert.equal(agent.domain, "VISUAL_DESIGN");
+  assert.equal(agent.may_execute, false);
+  assert.deepEqual(agent.tools, []);
+  const profile = getNexusAgentCompetencyProfile("aurelia");
+  assert.equal(profile.qualification.level, "L0");
+  assert.equal(profile.qualification.status, "IN_QUALIFICATION");
+  assert.equal(profile.qualification.expert_label_allowed, false);
+  assert.ok(profile.evaluation_suites.includes("visual.photorealistic-scene-composition"));
+  assert.ok(profile.evaluation_suites.includes("visual.mobile-performance"));
+});
