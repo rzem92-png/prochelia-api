@@ -53,6 +53,9 @@ test("manager request listing is scoped to one active organization", async () =>
   const body = await response.json();
   assert.equal(response.status,200);
   assert.equal(body.scope.organization_id,"org-a");
+  const membershipRead = fx.calls.find(x=>x.sql?.includes("FROM organization_memberships"));
+  assert.match(membershipRead.sql,/m\.role IN \\(\x27OWNER\x27,\x27MANAGER\x27,\x27CLIENT\x27\\)/);
+  assert.doesNotMatch(membershipRead.sql,/ADMIN|MEMBER|ENTREPRISE/);
   const read = fx.calls.find(x=>x.sql?.includes("FROM home_service_requests"));
   assert.deepEqual(read.values,["org-a",51,0]);
   assert.match(read.sql,/WHERE organization_id=\?/);
@@ -161,4 +164,13 @@ test("request listing enforces bounded pagination", async () => {
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"INVALID_PAGINATION");
   assert.equal(fx.calls.some(x=>x.sql?.includes("FROM home_service_requests")),false);
+});
+
+
+test("only canonical CLIENT membership may create a service request", async () => {
+  const fx = fixture([membership("org-a","MANAGER")]);
+  const response = await homeServicesRequests(req("POST","org-a",{service_code:"HOME_CLEAN"},{ "idempotency-key":"request-0003" }),fx.env,session(manager));
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"REQUEST_CREATION_FORBIDDEN");
+  assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
