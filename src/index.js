@@ -1583,7 +1583,21 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   }
 
   if (checkMatch) {
-    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    const providerId=checkMatch[1];
+    if (method==="GET") {
+      const self=tenant.membership_role==="PROVIDER" && providerId===auth.user.id;
+      if (!manager && !self) return json({ok:false,error:"PROVIDER_CHECK_ACCESS_DENIED",version:VERSION},403);
+      if (manager) {
+        const provider=await env.DB.prepare("SELECT 1 AS allowed FROM organization_memberships WHERE organization_id=? AND user_id=? AND role='PROVIDER'")
+          .bind(tenant.organization_id,providerId).first();
+        if (!provider) return json({ok:false,error:"PROVIDER_NOT_FOUND",version:VERSION},404);
+      }
+      const rows=await env.DB.prepare(
+        "SELECT id,check_type,scope_code,outcome,checked_at,expires_at,created_at,CASE WHEN evidence_object_key IS NOT NULL THEN 1 ELSE 0 END AS evidence_present FROM home_service_provider_checks WHERE organization_id=? AND provider_user_id=? ORDER BY check_type,scope_code,COALESCE(checked_at,created_at) DESC,created_at DESC,id DESC LIMIT 100"
+      ).bind(tenant.organization_id,providerId).all();
+      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:self?"OWN_PROVIDER_CHECKS":"ORGANIZATION_PROVIDER_CHECKS"},items:rows.results||[]});
+    }
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const type=String(body?.check_type||"").toUpperCase();
