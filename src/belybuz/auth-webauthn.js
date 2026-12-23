@@ -10,9 +10,9 @@ function json(data, status = 200, headers = {}) {
   });
 }
 function randomBytes(n = 32) { const bytes = new Uint8Array(n); crypto.getRandomValues(bytes); return bytes; }
-function base64url(bytes) {
+export function base64url(bytes) {
   let binary = ""; for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 function fromBase64url(value) {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
