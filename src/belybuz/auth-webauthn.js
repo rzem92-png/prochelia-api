@@ -235,7 +235,7 @@ async function revokePasskey(request,env,credentialId) {
 export async function handleWebAuthnRoute(request,env) {
   const path=new URL(request.url).pathname;
   const cfg=config(env);
-  if(path.startsWith("/api/auth/passkeys/") || path.startsWith("/api/auth/passkey/")) {
+  if(path === "/api/auth/passkeys" || path.startsWith("/api/auth/passkeys/") || path.startsWith("/api/auth/passkey/")) {
     if(!env.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE"},503);
     if(!cfg) return json({ok:false,error:"WEBAUTHN_NOT_CONFIGURED"},503);
     try {
