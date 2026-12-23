@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS home_service_provider_checks (
   expires_at TEXT,
   reviewed_by_user_id TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (organization_id, id),
   FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id, provider_user_id)
     REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
@@ -168,6 +169,43 @@ BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECKS_APPEND_ONLY'); END;
 CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_checks_no_delete
 BEFORE DELETE ON home_service_provider_checks
 BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECKS_APPEND_ONLY'); END;
+
+CREATE TABLE IF NOT EXISTS home_service_provider_check_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  provider_check_id TEXT NOT NULL,
+  provider_user_id TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  event_type TEXT NOT NULL CHECK (event_type='PROVIDER_CHECK_RECORDED'),
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (organization_id, provider_check_id)
+    REFERENCES home_service_provider_checks(organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, provider_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id, actor_user_id)
+    REFERENCES organization_memberships(organization_id, user_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_home_service_provider_check_events_provider
+  ON home_service_provider_check_events(organization_id, provider_user_id, created_at);
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_audit
+AFTER INSERT ON home_service_provider_checks
+BEGIN
+  INSERT INTO home_service_provider_check_events(id,organization_id,provider_check_id,provider_user_id,actor_user_id,event_type,metadata_json)
+  VALUES(lower(hex(randomblob(16))),NEW.organization_id,NEW.id,NEW.provider_user_id,NEW.reviewed_by_user_id,
+         'PROVIDER_CHECK_RECORDED',
+         json_object('check_type',NEW.check_type,'scope_code',NEW.scope_code,'outcome',NEW.outcome));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_events_no_update
+BEFORE UPDATE ON home_service_provider_check_events
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECK_EVENTS_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_events_no_delete
+BEFORE DELETE ON home_service_provider_check_events
+BEGIN SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_CHECK_EVENTS_APPEND_ONLY'); END;
 
 CREATE TABLE IF NOT EXISTS home_service_assignments (
   id TEXT PRIMARY KEY NOT NULL,
@@ -582,15 +620,3 @@ BEGIN
          json_object('quote_id',NEW.id,'version',NEW.version,'total_amount_minor',NEW.total_amount_minor,'currency',NEW.currency));
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_audit
-AFTER INSERT ON home_service_provider_checks
-BEGIN
-  INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json)
-  SELECT lower(hex(randomblob(16))),NEW.organization_id,r.id,NEW.reviewed_by_user_id,
-         'PROVIDER_CHECK_RECORDED',
-         json_object('provider_user_id',NEW.provider_user_id,'check_type',NEW.check_type,'scope_code',NEW.scope_code,'outcome',NEW.outcome)
-    FROM home_service_requests r
-   WHERE r.organization_id=NEW.organization_id
-   ORDER BY r.created_at DESC,r.id DESC
-   LIMIT 1;
-END;
