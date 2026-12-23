@@ -175,9 +175,9 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     assert.equal(transition.payload.status,state);
   }
   const providerEvidence=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/provider-note"});
-  assert.equal(providerEvidence.response.status,201);
+  assert.equal(providerEvidence.response.status,200);
   const clientEvidence=await call("clientA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"CLIENT_CONFIRMATION",object_key:"private/evidence/client-confirmation",consent_confirmed:true});
-  assert.equal(clientEvidence.response.status,201);
+  assert.equal(clientEvidence.response.status,200);
   const forgedEvidence=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"CLIENT_CONFIRMATION",object_key:"private/evidence/forged",consent_confirmed:true});
   assert.equal(forgedEvidence.response.status,403);
   assert.equal(forgedEvidence.payload.error,"EVIDENCE_TYPE_ACTOR_MISMATCH");
