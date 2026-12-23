@@ -1418,8 +1418,121 @@ export async function homeServicesRequests(request, env, resolveSession = getSes
   }, 201);
 }
 
+export async function homeServicesQuotes(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env);
+  if (!auth?.user) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
+  if (!env.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE",version:VERSION},503);
+  const url = new URL(request.url);
+  const match = url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/(quotes|safety-review)$/);
+  const acceptMatch = url.pathname.match(/^\/api\/home-services\/quotes\/([A-Za-z0-9_-]+)\/accept$/);
+  if (!match && !acceptMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+  const method = request.method.toUpperCase();
+  const requestedId = String(request.headers.get("x-organization-id") || url.searchParams.get("organization_id") || "").trim();
+  let memberships;
+  try {
+    const q = "SELECT o.id AS organization_id,m.role AS membership_role FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','ADMIN','MANAGER','CLIENT','MEMBER','ENTREPRISE')" + (requestedId ? " AND o.id=?" : "") + " ORDER BY o.id LIMIT 2";
+    const st = env.DB.prepare(q);
+    const result = requestedId ? await st.bind(auth.user.id,requestedId).all() : await st.bind(auth.user.id).all();
+    memberships = result.results || [];
+  } catch {
+    return json({ok:false,error:"TENANT_SCHEMA_NOT_READY",version:VERSION},503);
+  }
+  if (!memberships.length) return json({ok:false,error:requestedId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
+  if (memberships.length > 1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
+  const tenant=memberships[0], manager=["OWNER","ADMIN","MANAGER"].includes(tenant.membership_role);
+
+  if (match && match[2] === "safety-review") {
+    if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const outcome=String(body?.outcome||"").toUpperCase();
+    if (!["CLEARED","ESCALATED"].includes(outcome)) return json({ok:false,error:"INVALID_SAFETY_REVIEW_OUTCOME",version:VERSION},400);
+    const requestId=match[1];
+    try {
+      const result=await env.DB.prepare(
+        "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, status=CASE WHEN ?='CLEARED' AND status='SUBMITTED' THEN 'QUALIFYING' ELSE status END, updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND safety_review_status='PENDING' AND status='SUBMITTED'"
+      ).bind(outcome,auth.user.id,outcome,tenant.organization_id,requestId).run();
+      if (!result.meta?.changes) return json({ok:false,error:"REQUEST_NOT_REVIEWABLE",version:VERSION},409);
+      await env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),tenant.organization_id,requestId,auth.user.id,"SAFETY_REVIEW_"+outcome,JSON.stringify({outcome})).run();
+      return json({ok:true,version:VERSION,request_id:requestId,safety_review_status:outcome,status:outcome==="CLEARED"?"QUALIFYING":"SUBMITTED"});
+    } catch {
+      return json({ok:false,error:"SAFETY_REVIEW_CONFLICT_OR_SCHEMA_NOT_READY",version:VERSION},409);
+    }
+  }
+
+  if (match && match[2] === "quotes") {
+    const requestId=match[1];
+    if (method === "GET") {
+      if (!manager) {
+        const owned=await env.DB.prepare("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?").bind(tenant.organization_id,requestId,auth.user.id).first();
+        if (!owned) return json({ok:false,error:"REQUEST_ACCESS_DENIED",version:VERSION},403);
+      }
+      const rows=await env.DB.prepare("SELECT q.id,q.organization_id,q.request_id,q.version,q.currency,q.total_amount_minor,q.provider_amount_minor,q.platform_fee_minor,q.status,q.valid_until,q.created_at FROM home_service_quotes q JOIN home_service_requests r ON r.organization_id=q.organization_id AND r.id=q.request_id WHERE q.organization_id=? AND q.request_id=? " + (manager?"":"AND r.client_user_id=? ") + "ORDER BY q.version DESC").bind(...(manager?[tenant.organization_id,requestId]:[tenant.organization_id,requestId,auth.user.id])).all();
+      return json({ok:true,version:VERSION,items:rows.results||[],scope:{tenant_scoped:true,organization_id:tenant.organization_id}});
+    }
+    if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
+    if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const total=Number(body?.total_amount_minor), provider=Number(body?.provider_amount_minor);
+    const fee=Number(body?.platform_fee_minor);
+    if (![total,provider,fee].every(Number.isSafeInteger) || total<0 || provider<0 || fee<0 || total!==provider+fee) {
+      return json({ok:false,error:"INVALID_QUOTE_AMOUNTS",version:VERSION},400);
+    }
+    const validUntil=String(body?.valid_until||"");
+    if (!validUntil || Number.isNaN(Date.parse(validUntil)) || Date.parse(validUntil)<=Date.now()) {
+      return json({ok:false,error:"INVALID_QUOTE_EXPIRY",version:VERSION},400);
+    }
+    const reqRow=await env.DB.prepare("SELECT id,status,safety_review_status FROM home_service_requests WHERE organization_id=? AND id=?").bind(tenant.organization_id,requestId).first();
+    if (!reqRow || reqRow.status!=="QUALIFYING" || reqRow.safety_review_status!=="CLEARED") {
+      return json({ok:false,error:"REQUEST_NOT_READY_FOR_QUOTE",version:VERSION},409);
+    }
+    const v=await env.DB.prepare("SELECT COALESCE(MAX(version),0)+1 AS next_version FROM home_service_quotes WHERE organization_id=? AND request_id=?").bind(tenant.organization_id,requestId).first();
+    const id=crypto.randomUUID(), version=Number(v?.next_version||1);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO home_service_quotes(id,organization_id,request_id,version,currency,total_amount_minor,provider_amount_minor,platform_fee_minor,status,valid_until,reviewed_by_user_id) VALUES(?,?,?,?, 'EUR',?,?,?,'DRAFT',?,?)")
+          .bind(id,tenant.organization_id,requestId,version,total,provider,fee,validUntil,auth.user.id),
+        env.DB.prepare("UPDATE home_service_quotes SET status='ISSUED' WHERE organization_id=? AND id=? AND status='DRAFT'")
+          .bind(tenant.organization_id,id),
+        env.DB.prepare("UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUALIFYING' AND safety_review_status='CLEARED'")
+          .bind(tenant.organization_id,requestId)
+      ]);
+      return json({ok:true,version:VERSION,quote:{id,organization_id:tenant.organization_id,request_id:requestId,version,currency:"EUR",total_amount_minor:total,provider_amount_minor:provider,platform_fee_minor:fee,status:"ISSUED",valid_until:validUntil}},201);
+    } catch {
+      return json({ok:false,error:"QUOTE_ISSUE_CONFLICT_OR_SCHEMA_NOT_READY",version:VERSION},409);
+    }
+  }
+
+  if (acceptMatch) {
+    if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    if (manager || !["CLIENT","MEMBER","ENTREPRISE"].includes(tenant.membership_role)) return json({ok:false,error:"CLIENT_ACCEPTANCE_REQUIRED",version:VERSION},403);
+    const quoteId=acceptMatch[1];
+    const quote=await env.DB.prepare("SELECT q.id,q.request_id,q.status,r.client_user_id,r.status AS request_status,r.safety_review_status FROM home_service_quotes q JOIN home_service_requests r ON r.organization_id=q.organization_id AND r.id=q.request_id WHERE q.organization_id=? AND q.id=?").bind(tenant.organization_id,quoteId).first();
+    if (!quote || quote.client_user_id!==auth.user.id) return json({ok:false,error:"QUOTE_ACCESS_DENIED",version:VERSION},403);
+    if (quote.status!=="ISSUED" || quote.request_status!=="QUOTED" || quote.safety_review_status!=="CLEARED") return json({ok:false,error:"QUOTE_NOT_ACCEPTABLE",version:VERSION},409);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=? WHERE organization_id=? AND id=? AND status='ISSUED'")
+          .bind(auth.user.id,tenant.organization_id,quoteId),
+        env.DB.prepare("UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUOTED'")
+          .bind(tenant.organization_id,quote.request_id)
+      ]);
+      return json({ok:true,version:VERSION,quote_id:quoteId,request_id:quote.request_id,status:"ACCEPTED"});
+    } catch {
+      return json({ok:false,error:"QUOTE_ACCEPTANCE_CONFLICT",version:VERSION},409);
+    }
+  }
+  return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
+
+  if (url.pathname.startsWith("/api/home-services/requests/") || url.pathname.startsWith("/api/home-services/quotes/")) {
+    return homeServicesQuotes(request, env);
+  }
+
 
   if (url.pathname === "/api/home-services/requests") {
     return homeServicesRequests(request, env);
