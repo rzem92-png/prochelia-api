@@ -17,7 +17,7 @@ function validEmail(v) { return EMAIL_RE.test(v) && v.length <= 254; }
 function randomBytes(n = 32) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
 function b64url(bytes) {
   let s = ""; for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 async function digest(v) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
@@ -113,7 +113,7 @@ async function ownerActivationVerify(request, env) {
   const firstName = clean(body?.first_name);
   const lastName = clean(body?.last_name);
   const password = body?.password;
-  if (email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL) || !/^\\d{8}$/.test(code) ||
+  if (email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL) || !/^\d{8}$/.test(code) ||
       firstName.length < 1 || firstName.length > 80 || lastName.length < 1 || lastName.length > 80 ||
       typeof password !== "string" || password.length < 12 || password.length > 200) {
     return json({ ok:false,error:"INVALID_ACTIVATION" },400);
@@ -180,7 +180,7 @@ async function passwordResetComplete(request, env) {
   const email = normalizeEmail(body?.email);
   const code = clean(body?.code);
   const password = body?.password;
-  if (!validEmail(email) || !/^\\d{8}$/.test(code) || typeof password !== "string" || password.length < 12 || password.length > 200) {
+  if (!validEmail(email) || !/^\d{8}$/.test(code) || typeof password !== "string" || password.length < 12 || password.length > 200) {
     return json({ ok:false,error:"INVALID_OR_EXPIRED_CODE" },400);
   }
   const challenge = await env.DB.prepare(`SELECT id,user_id,code_hash FROM auth_email_challenges
