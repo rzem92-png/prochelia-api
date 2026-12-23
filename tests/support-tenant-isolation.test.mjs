@@ -5,7 +5,7 @@ import worker from "../src/index.js";
 
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
-function fixture(organizations = ["org-a"]) {
+function fixture(organizations = ["org-a"], supportCases = [\n  { id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW", description: "A private case" },\n  { id: "case-b", tenant_id: "org-b", status: "OPEN", category: "GENERAL", severity: "LOW", description: "B private case" }\n]) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -40,7 +40,7 @@ function fixture(organizations = ["org-a"]) {
         if (sql.startsWith("PRAGMA table_info(")) {
           return { results: ["id", "tenant_id", "case_id", "status", "severity"].map(name => ({ name })) };
         }
-        if (sql.includes("FROM support_cases")) return { results: [{ id: "case-a", tenant_id: "org-a", status: "OPEN" }] };
+        if (sql.includes("FROM support_cases")) return { results: supportCases.filter(row => q.values.includes(row.tenant_id)) };
         return { results: [] };
       };
       q.run = async () => {
@@ -304,4 +304,21 @@ test("organization selector advertises support only when both deployment flags a
   }), fx.env);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).support_enabled, true);
+});
+
+
+test("selected organization B receives only B support cases when A and B records coexist", async () => {
+  const fx = fixture(["org-a", "org-b"]);
+  const response = await worker.fetch(new Request("https://api.example.test/api/support/cases", {
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "x-organization-id": "org-b"
+    }
+  }), fx.env);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload.cases.map(item => item.id), ["case-b"]);
+  assert.equal(payload.cases.some(item => item.id === "case-a"), false);
+  const query = fx.calls.find(x => x.sql.includes("FROM support_cases"));
+  assert.deepEqual(query.values, ["org-b"]);
 });
