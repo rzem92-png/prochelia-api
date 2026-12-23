@@ -494,6 +494,9 @@ async function decideProviderAssignment(request, env, auth, tenant, assignmentId
     if (message.includes("HOME_SERVICE_PROVIDER_NOT_ELIGIBLE")) {
       return reply({ ok: false, error: "PROVIDER_ELIGIBILITY_REVOKED" }, 409);
     }
+    if (message.includes("UNIQUE constraint failed")) {
+      return reply({ ok: false, error: "REQUEST_ALREADY_HAS_ACCEPTED_PROVIDER" }, 409);
+    }
     return reply({ ok: false, error: "ASSIGNMENT_DECISION_FAILED" }, 409);
   }
 }
