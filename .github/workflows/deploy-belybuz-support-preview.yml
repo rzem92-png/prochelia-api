@@ -1,6 +1,17 @@
 name: Deploy BELYBUZ support candidate to isolated Preview only
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/index.js"
+      - "src/v7.js"
+      - "src/v7-routes.js"
+      - "scripts/generate-preview-wrangler-config.mjs"
+      - "scripts/enable-support-preview-config.mjs"
+      - "tests/support-tenant-isolation.test.mjs"
+      - "tests/deploy-preview-workflow.test.mjs"
+      - ".github/workflows/deploy-belybuz-support-preview.yml"
   workflow_dispatch:
     inputs:
       confirmation:
@@ -17,7 +28,7 @@ concurrency:
 
 jobs:
   preview-only:
-    if: github.ref == 'refs/heads/fix/support-tenant-isolation-20261223' && inputs.confirmation == 'DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/support-tenant-isolation-20261223' && inputs.confirmation == 'DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'BELYBUZ_SUPPORT_PREVIEW_ONLY:'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -81,7 +92,7 @@ jobs:
       - name: Record strict Preview-only guardrails
         run: |
           {
-            echo 'Deployed only prochelia-api-preview from the exact support-isolation branch.'
+            echo 'Deployed only prochelia-api-preview from the guarded Preview candidate commit on main.'
             echo 'Worker D1 binding is the isolated EU Preview DB; R2 binding is the locked EU Preview bucket.'
             echo 'SUPPORT_WORKSPACE_ENABLED=true is scoped only to this generated Preview Worker config.'
             echo 'No D1 migrations or writes; no Production Worker, D1, Pages environment, secrets, or payments changed.'
