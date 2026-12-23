@@ -100,6 +100,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       provider_amount_minor INTEGER NOT NULL, platform_fee_minor INTEGER NOT NULL,
       pricing_basis_object_key TEXT, status TEXT NOT NULL DEFAULT 'DRAFT', valid_until TEXT,
       reviewed_by_user_id TEXT, accepted_by_user_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      transition_token TEXT,
       UNIQUE (organization_id,id), UNIQUE (organization_id,request_id,version),
       FOREIGN KEY (organization_id,request_id) REFERENCES home_service_requests(organization_id,id),
       FOREIGN KEY (organization_id,reviewed_by_user_id) REFERENCES organization_memberships(organization_id,user_id),
