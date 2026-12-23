@@ -3785,7 +3785,7 @@ async function supportCreate(request,env){
   const complaintValue=clean(b.complaint_id);
   if((missionValue!=null && (typeof missionValue!=='string'||missionValue.length>128)) ||
      (complaintValue!=null && (typeof complaintValue!=='string'||complaintValue.length>128))) {
-    return json({ok:false,error:'SUPPORT_REFERENCE_INVALID',version:VERSION},400);
+    return json({ok:false,error:'SUPPORT_PAYLOAD_INVALID',version:VERSION},400);
   }
   const missionId=missionValue||null;
   const complaintId=complaintValue||null;
