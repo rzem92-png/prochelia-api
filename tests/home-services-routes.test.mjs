@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHomeServicesRoute } from "../src/home-services-routes.js";
 
-function harness({ role = "CLIENT", userId = "client-a", firstRows = {} } = {}) {
+function harness({ role = "CLIENT", userId = "client-a", firstRows = {}, batchChanges = [] } = {}) {
   const calls = [];
   const batches = [];
   const DB = {
@@ -23,7 +23,7 @@ function harness({ role = "CLIENT", userId = "client-a", firstRows = {} } = {}) 
         async all() { return { results: [] }; }
       };
     },
-    async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); }
+    async batch(statements) { batches.push(statements); return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges[index] ?? 1 } })); }
   };
   const env = { DB };
   const resolveSession = async () => ({ user: { id: userId, role: "client" } });
@@ -171,6 +171,9 @@ test("only tenant managers can record the human safety review", async () => {
   assert.equal(allowed.status, 200);
   assert.equal(manager.batches.length, 1);
   assert.match(manager.batches[0][0].sql, /safety_reviewed_by_user_id/);
+  assert.match(manager.batches[0][0].sql, /transition_token=\?/);
+  assert.match(manager.batches[0][1].sql, /INSERT INTO home_service_events[\s\S]*SELECT[\s\S]*transition_token=\?/);
+  assert.equal(manager.batches[0][0].values[2], manager.batches[0][1].values[8]);
 
   const client = harness({ role: "CLIENT" });
   const denied = await handleHomeServicesRoute(
@@ -203,4 +206,39 @@ test("unknown home-services API routes fail closed", async () => {
     h.env, h.resolveSession, h.resolveTenant
   );
   assert.equal(response.status, 404);
+});
+
+
+test("concurrent safety transition with a lost conditional update cannot append a false audit event", async () => {
+  const h = harness({
+    role: "MANAGER",
+    firstRows: { "SELECT id,safety_review_status": { id: "request-1", safety_review_status: "PENDING" } },
+    batchChanges: [0, 0]
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/safety-review", { method: "POST", body: { decision: "CLEARED" } }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 409);
+  assert.match(h.batches[0][1].sql, /WHERE EXISTS/);
+  assert.match(h.batches[0][1].sql, /transition_token=\?/);
+});
+
+test("qualification and quote transitions use a unique token to guard their audit event", async () => {
+  const h = harness({
+    role: "MANAGER",
+    firstRows: (call) => {
+      if (call.sql.includes("SELECT id,status,safety_review_status")) return {
+        id: "request-1", status: "SUBMITTED", safety_review_status: "CLEARED"
+      };
+      return null;
+    }
+  });
+  const response = await handleHomeServicesRoute(
+    request("/api/home-services/requests/request-1/qualify", { method: "POST" }),
+    h.env, h.resolveSession, h.resolveTenant
+  );
+  assert.equal(response.status, 200);
+  assert.match(h.batches[0][0].sql, /transition_token=\?/);
+  assert.match(h.batches[0][1].sql, /WHERE EXISTS/);
 });

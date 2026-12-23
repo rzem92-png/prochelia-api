@@ -52,6 +52,28 @@ function eventStatement(env, { organizationId, requestId, actorUserId, eventType
   ).bind(crypto.randomUUID(), organizationId, requestId, actorUserId, eventType, JSON.stringify(metadata));
 }
 
+function transitionEventStatement(env, { organizationId, requestId, actorUserId, eventType, transitionToken, metadata = {} }) {
+  return env.DB.prepare(
+    `INSERT INTO home_service_events
+      (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+     SELECT ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM home_service_requests
+         WHERE organization_id=? AND id=? AND transition_token=?
+      )`
+  ).bind(
+    crypto.randomUUID(), organizationId, requestId, actorUserId, eventType, JSON.stringify(metadata),
+    organizationId, requestId, transitionToken
+  );
+}
+
+function transitionBatchSucceeded(results, expectedStatements) {
+  return Array.isArray(results) && results.length >= expectedStatements &&
+    results.slice(0, expectedStatements).every(result =>
+      result?.success !== false && Number(result?.meta?.changes) === 1
+    );
+}
+
 async function tenantAuth(request, env, resolveSession, resolveTenant, roles) {
   const auth = await resolveSession(request, env);
   if (!auth?.user?.id) return { ok: false, response: reply({ ok: false, error: "UNAUTHENTICATED" }, 401) };
@@ -212,15 +234,17 @@ async function reviewSafety(request, env, auth, tenant, requestId) {
     ).bind(tenant.id, requestId).first();
     if (!existing) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     if (existing.safety_review_status !== "PENDING") return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
-    await env.DB.batch([
+    const transitionToken = crypto.randomUUID();
+    const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND safety_review_status='PENDING'"
-      ).bind(body.decision, auth.user.id, tenant.id, requestId),
-      eventStatement(env, {
+        "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, updated_at=CURRENT_TIMESTAMP, transition_token=? WHERE organization_id=? AND id=? AND safety_review_status='PENDING'"
+      ).bind(body.decision, auth.user.id, transitionToken, tenant.id, requestId),
+      transitionEventStatement(env, {
         organizationId: tenant.id, requestId, actorUserId: auth.user.id,
-        eventType: "SAFETY_REVIEW_" + body.decision
+        eventType: "SAFETY_REVIEW_" + body.decision, transitionToken
       })
     ]);
+    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "SAFETY_REVIEW_ALREADY_FINAL" }, 409);
     return reply({ ok: true, request_id: requestId, safety_review_status: body.decision });
   } catch {
     return reply({ ok: false, error: "SAFETY_REVIEW_FAILED" }, 409);
@@ -235,12 +259,17 @@ async function qualifyRequest(env, auth, tenant, requestId) {
     if (!existing) return reply({ ok: false, error: "HOME_SERVICE_REQUEST_NOT_FOUND" }, 404);
     if (existing.status !== "SUBMITTED") return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     if (existing.safety_review_status !== "CLEARED") return reply({ ok: false, error: "SAFETY_REVIEW_REQUIRED" }, 409);
-    await env.DB.batch([
+    const transitionToken = crypto.randomUUID();
+    const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_requests SET status='QUALIFYING',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SUBMITTED'"
-      ).bind(tenant.id, requestId),
-      eventStatement(env, { organizationId: tenant.id, requestId, actorUserId: auth.user.id, eventType: "REQUEST_QUALIFYING" })
+        "UPDATE home_service_requests SET status='QUALIFYING',updated_at=CURRENT_TIMESTAMP,transition_token=? WHERE organization_id=? AND id=? AND status='SUBMITTED' AND safety_review_status='CLEARED'"
+      ).bind(transitionToken, tenant.id, requestId),
+      transitionEventStatement(env, {
+        organizationId: tenant.id, requestId, actorUserId: auth.user.id,
+        eventType: "REQUEST_QUALIFYING", transitionToken
+      })
     ]);
+    if (!transitionBatchSucceeded(results, 2)) return reply({ ok: false, error: "REQUEST_NOT_SUBMITTED" }, 409);
     return reply({ ok: true, request_id: requestId, status: "QUALIFYING" });
   } catch {
     return reply({ ok: false, error: "REQUEST_QUALIFICATION_FAILED" }, 409);
@@ -303,15 +332,26 @@ async function issueQuote(env, auth, tenant, quoteId) {
     if (!requestRow || requestRow.status !== "QUALIFYING" || requestRow.safety_review_status !== "CLEARED") {
       return reply({ ok: false, error: "REQUEST_NOT_READY_FOR_QUOTE" }, 409);
     }
-    await env.DB.batch([
+    const transitionToken = crypto.randomUUID();
+    const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=? WHERE organization_id=? AND id=? AND status='DRAFT'"
-      ).bind(auth.user.id, tenant.id, quoteId),
+        `UPDATE home_service_quotes SET status='ISSUED',reviewed_by_user_id=?,transition_token=?
+          WHERE organization_id=? AND id=? AND status='DRAFT'
+            AND EXISTS (SELECT 1 FROM home_service_requests
+              WHERE organization_id=? AND id=? AND status='QUALIFYING' AND safety_review_status='CLEARED')`
+      ).bind(auth.user.id, transitionToken, tenant.id, quoteId, tenant.id, quote.request_id),
       env.DB.prepare(
-        "UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUALIFYING'"
-      ).bind(tenant.id, quote.request_id),
-      eventStatement(env, { organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id, eventType: "QUOTE_ISSUED", metadata: { quote_id: quoteId } })
+        `UPDATE home_service_requests SET status='QUOTED',updated_at=CURRENT_TIMESTAMP,transition_token=?
+          WHERE organization_id=? AND id=? AND status='QUALIFYING' AND safety_review_status='CLEARED'
+            AND EXISTS (SELECT 1 FROM home_service_quotes
+              WHERE organization_id=? AND id=? AND status='ISSUED' AND reviewed_by_user_id=? AND transition_token=?)`
+      ).bind(transitionToken, tenant.id, quote.request_id, tenant.id, quoteId, auth.user.id, transitionToken),
+      transitionEventStatement(env, {
+        organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
+        eventType: "QUOTE_ISSUED", transitionToken, metadata: { quote_id: quoteId }
+      })
     ]);
+    if (!transitionBatchSucceeded(results, 3)) return reply({ ok: false, error: "QUOTE_NOT_DRAFT" }, 409);
     return reply({ ok: true, quote_id: quoteId, status: "ISSUED", request_status: "QUOTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ISSUE_FAILED" }, 409);
@@ -331,15 +371,26 @@ async function acceptQuote(env, auth, tenant, quoteId) {
     if (quote.status !== "ISSUED" || quote.request_status !== "QUOTED" || quote.safety_review_status !== "CLEARED") {
       return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     }
-    await env.DB.batch([
+    const transitionToken = crypto.randomUUID();
+    const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=? WHERE organization_id=? AND id=? AND status='ISSUED'"
-      ).bind(auth.user.id, tenant.id, quoteId),
+        `UPDATE home_service_quotes SET status='ACCEPTED',accepted_by_user_id=?,transition_token=?
+          WHERE organization_id=? AND id=? AND status='ISSUED'
+            AND EXISTS (SELECT 1 FROM home_service_requests
+              WHERE organization_id=? AND id=? AND status='QUOTED' AND safety_review_status='CLEARED' AND client_user_id=?)`
+      ).bind(auth.user.id, transitionToken, tenant.id, quoteId, tenant.id, quote.request_id, auth.user.id),
       env.DB.prepare(
-        "UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='QUOTED'"
-      ).bind(tenant.id, quote.request_id),
-      eventStatement(env, { organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id, eventType: "QUOTE_ACCEPTED", metadata: { quote_id: quoteId } })
+        `UPDATE home_service_requests SET status='ACCEPTED',updated_at=CURRENT_TIMESTAMP,transition_token=?
+          WHERE organization_id=? AND id=? AND status='QUOTED' AND safety_review_status='CLEARED'
+            AND EXISTS (SELECT 1 FROM home_service_quotes
+              WHERE organization_id=? AND id=? AND status='ACCEPTED' AND accepted_by_user_id=? AND transition_token=?)`
+      ).bind(transitionToken, tenant.id, quote.request_id, tenant.id, quoteId, auth.user.id, transitionToken),
+      transitionEventStatement(env, {
+        organizationId: tenant.id, requestId: quote.request_id, actorUserId: auth.user.id,
+        eventType: "QUOTE_ACCEPTED", transitionToken, metadata: { quote_id: quoteId }
+      })
     ]);
+    if (!transitionBatchSucceeded(results, 3)) return reply({ ok: false, error: "QUOTE_NOT_ACCEPTABLE" }, 409);
     return reply({ ok: true, quote_id: quoteId, status: "ACCEPTED", request_status: "ACCEPTED" });
   } catch {
     return reply({ ok: false, error: "HOME_SERVICE_QUOTE_ACCEPT_FAILED" }, 409);
