@@ -138,7 +138,15 @@ function getCookie(request, name) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
-    if (key === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (key === name) {
+      const encodedValue = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(encodedValue);
+      } catch {
+        // Malformed percent-encoding must not crash authentication or logout.
+        return null;
+      }
+    }
   }
   return null;
 }
