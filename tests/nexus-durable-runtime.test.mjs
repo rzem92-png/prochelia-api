@@ -43,7 +43,7 @@ test("NEXUS Preview config is isolated from Production and enables only Workers 
     binding.name === "NexusSupra" && binding.class_name === "NexusSupraAgent"));
   assert.ok(preview.migrations.some((migration) =>
     migration.tag === "v1" && migration.new_sqlite_classes.includes("NexusSupraAgent")));
-  assert.ok(preview.triggers.crons.includes("0 * * * *"));
+  assert.ok(preview.triggers.crons.includes("*/15 * * * *"), "global tenant dispatcher must run on the configured 15-minute cadence");
   assert.equal(production.ai, undefined);
   assert.equal(production.durable_objects, undefined);
   assert.notEqual(preview.d1_databases[0].database_id, production.d1_databases[0].database_id);
