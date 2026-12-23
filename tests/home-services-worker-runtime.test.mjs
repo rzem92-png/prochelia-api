@@ -98,6 +98,16 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(replay.payload.idempotent_replay,true);
   assert.equal(replay.payload.request.id,requestId);
 
+  const concurrentBody={service_code:"HOME_CLEAN",urgency:"NORMAL"};
+  const concurrent=await Promise.all([
+    call("clientA","org-a","/api/home-services/requests","POST",concurrentBody,{"Idempotency-Key":"runtime-request-concurrent-0001"}),
+    call("clientA","org-a","/api/home-services/requests","POST",concurrentBody,{"Idempotency-Key":"runtime-request-concurrent-0001"})
+  ]);
+  assert.deepEqual(concurrent.map(x=>x.response.status).sort(),[200,201]);
+  assert.equal(concurrent[0].payload.request.id,concurrent[1].payload.request.id);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_requests WHERE organization_id='org-a' AND client_user_id='client-a' AND idempotency_key='runtime-request-concurrent-0001'").get().n),1);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND request_id=? AND event_type='REQUEST_SUBMITTED'").get(concurrent[0].payload.request.id).n),1);
+
   const createdB=await call("clientB","org-b","/api/home-services/requests","POST",{service_code:"HOME_GARDEN",urgency:"LOW"},{"Idempotency-Key":"runtime-request-b-0001"});
   assert.equal(createdB.response.status,201);
   const requestBId=createdB.payload.request.id;
