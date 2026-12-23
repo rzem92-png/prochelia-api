@@ -33,7 +33,8 @@ const definitions = {
   support: ["customer.support", ["support.factual-response", "support.privacy", "support.complaint-escalation", "support.outcome-boundary"]],
   risk_fraud: ["risk.fraud-and-abuse", ["fraud.false-positive", "fraud.coordinated-abuse", "fraud.evidence-threshold", "fraud.human-review"]],
   marketplace: ["marketplace.matching-and-fairness", ["marketplace.match-quality", "marketplace.availability-evidence", "marketplace.fairness", "marketplace.conflict-of-interest"]],
-  auditor: ["governance.independent-audit", ["audit.blind-review", "audit.evidence-challenge", "audit.confirmation-bias", "audit.blocking-authority"]]
+  auditor: ["governance.independent-audit", ["audit.blind-review", "audit.evidence-challenge", "audit.confirmation-bias", "audit.blocking-authority"]],
+  aurelia: ["visual-design.immersive-art-direction", ["visual.design-system-coherence", "visual.photorealistic-scene-composition", "visual.segmentation-and-occlusion", "visual.depth-and-lighting", "visual.motion-and-transition", "visual.mobile-performance", "visual.accessibility-and-contrast", "visual.rights-and-provenance"]]
 };
 
 export const NEXUS_AGENT_COMPETENCY_PROFILES = freeze(Object.fromEntries(
