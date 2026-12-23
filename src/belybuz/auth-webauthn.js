@@ -12,7 +12,7 @@ function json(data, status = 200, headers = {}) {
 function randomBytes(n = 32) { const bytes = new Uint8Array(n); crypto.getRandomValues(bytes); return bytes; }
 function base64url(bytes) {
   let binary = ""; for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(binary).replace(/\\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 function fromBase64url(value) {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
@@ -245,7 +245,7 @@ export async function handleWebAuthnRoute(request,env) {
       if(path==="/api/auth/passkey/authentication/options" && request.method==="POST") return await authenticationOptions(request,env,cfg);
       if(path==="/api/auth/passkey/authentication/verify" && request.method==="POST") return await authenticationVerify(request,env,cfg);
       if(path==="/api/auth/passkeys" && request.method==="GET") return await listPasskeys(request,env);
-      const match=path.match(/^\\/api\\/auth\\/passkeys\\/([A-Za-z0-9_-]{16,512})$/);
+      const match=path.match(/^\/api\/auth\/passkeys\/([A-Za-z0-9_-]{16,512})$/);
       if(match && request.method==="DELETE") return await revokePasskey(request,env,match[1]);
       return null;
     } catch {
