@@ -1535,7 +1535,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const checkMatch=url.pathname.match(/^\/api\/home-services\/providers\/([A-Za-z0-9_-]+)\/checks$/);
   const assignmentMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/assignments$/);
   const respondMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/respond$/);
-  if (!checkMatch && !assignmentMatch && !respondMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+  const visitCreateMatch=url.pathname.match(/^\/api\/home-services\/assignments\/([A-Za-z0-9_-]+)\/visits$/);
+  const visitStatusMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/status$/);
+  const evidenceMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/evidence$/);
+  if (!checkMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
   const organizationId=String(request.headers.get("x-organization-id")||url.searchParams.get("organization_id")||"").trim();
   let memberships;
   try {
@@ -1634,13 +1637,98 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       return json({ok:true,version:VERSION,assignment_id:assignmentId,status:decision==="ACCEPT"?"ACCEPTED":"DECLINED"});
     } catch { return json({ok:false,error:decision==="ACCEPT"?"PROVIDER_ELIGIBILITY_OR_ASSIGNMENT_CONFLICT":"ASSIGNMENT_RESPONSE_CONFLICT",version:VERSION},409); }
   }
+  if (visitCreateMatch) {
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const startMs=Date.parse(body?.scheduled_start_at), endMs=Date.parse(body?.scheduled_end_at);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs<=startMs || startMs<Date.now()) {
+      return json({ok:false,error:"INVALID_VISIT_WINDOW",version:VERSION},400);
+    }
+    const assignmentId=visitCreateMatch[1];
+    const assignment=await env.DB.prepare("SELECT id,request_id,provider_user_id,status FROM home_service_assignments WHERE organization_id=? AND id=?")
+      .bind(tenant.organization_id,assignmentId).first();
+    if (!assignment || assignment.status!=="ACCEPTED") return json({ok:false,error:"ACCEPTED_ASSIGNMENT_REQUIRED",version:VERSION},409);
+    const start=new Date(startMs).toISOString(), end=new Date(endMs).toISOString();
+    const conflict=await env.DB.prepare("SELECT 1 AS conflict FROM home_service_visits v JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=? AND a.provider_user_id=? AND v.status NOT IN ('CANCELLED','NO_SHOW','COMPLETED') AND v.scheduled_start_at<? AND v.scheduled_end_at>? LIMIT 1")
+      .bind(tenant.organization_id,assignment.provider_user_id,end,start).first();
+    if (conflict) return json({ok:false,error:"PROVIDER_SCHEDULE_CONFLICT",version:VERSION},409);
+    const id=crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO home_service_visits(id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status) VALUES(?,?,?,?,?,?,'SCHEDULED')")
+          .bind(id,tenant.organization_id,assignment.request_id,assignmentId,start,end),
+        env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),tenant.organization_id,assignment.request_id,auth.user.id,"VISIT_SCHEDULED",JSON.stringify({visit_id:id,assignment_id:assignmentId,scheduled_start_at:start,scheduled_end_at:end}))
+      ]);
+      return json({ok:true,version:VERSION,visit:{id,organization_id:tenant.organization_id,request_id:assignment.request_id,assignment_id:assignmentId,scheduled_start_at:start,scheduled_end_at:end,status:"SCHEDULED"}},201);
+    } catch { return json({ok:false,error:"VISIT_SCHEDULE_CONFLICT",version:VERSION},409); }
+  }
+
+  if (visitStatusMatch) {
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const target=String(body?.status||"").toUpperCase();
+    if (!["PROVIDER_ON_SITE","IN_PROGRESS","COMPLETED","CANCELLED","NO_SHOW"].includes(target)) return json({ok:false,error:"INVALID_VISIT_STATUS",version:VERSION},400);
+    const visitId=visitStatusMatch[1];
+    const visit=await env.DB.prepare("SELECT v.id,v.request_id,v.status,a.provider_user_id FROM home_service_visits v JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=? AND v.id=?")
+      .bind(tenant.organization_id,visitId).first();
+    if (!visit) return json({ok:false,error:"VISIT_NOT_FOUND",version:VERSION},404);
+    const providerActor=tenant.membership_role==="PROVIDER" && visit.provider_user_id===auth.user.id;
+    if (!providerActor && !manager) return json({ok:false,error:"VISIT_ACCESS_DENIED",version:VERSION},403);
+    if (target==="CANCELLED" || target==="NO_SHOW") {
+      if (!manager) return json({ok:false,error:"MANAGER_ACTION_REQUIRED",version:VERSION},403);
+    } else if (!providerActor) return json({ok:false,error:"ASSIGNED_PROVIDER_REQUIRED",version:VERSION},403);
+    const allowed={
+      SCHEDULED:["PROVIDER_ON_SITE","CANCELLED","NO_SHOW"],
+      PROVIDER_ON_SITE:["IN_PROGRESS","CANCELLED","NO_SHOW"],
+      IN_PROGRESS:["COMPLETED"]
+    };
+    if (!(allowed[visit.status]||[]).includes(target)) return json({ok:false,error:"INVALID_VISIT_TRANSITION",version:VERSION},409);
+    try {
+      const timestamp=target==="IN_PROGRESS"?"started_at=CURRENT_TIMESTAMP":target==="COMPLETED"?"completed_at=CURRENT_TIMESTAMP":"";
+      const updateSql="UPDATE home_service_visits SET status=?"+(timestamp?", "+timestamp:"")+" WHERE organization_id=? AND id=? AND status=?";
+      const statements=[env.DB.prepare(updateSql).bind(target,tenant.organization_id,visitId,visit.status)];
+      if (target==="IN_PROGRESS") statements.push(env.DB.prepare("UPDATE home_service_requests SET status='IN_PROGRESS',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='SCHEDULED'").bind(tenant.organization_id,visit.request_id));
+      if (target==="COMPLETED") statements.push(env.DB.prepare("UPDATE home_service_requests SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='IN_PROGRESS'").bind(tenant.organization_id,visit.request_id));
+      statements.push(env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),tenant.organization_id,visit.request_id,auth.user.id,"VISIT_"+target,JSON.stringify({visit_id:visitId})));
+      await env.DB.batch(statements);
+      return json({ok:true,version:VERSION,visit_id:visitId,status:target});
+    } catch { return json({ok:false,error:"VISIT_TRANSITION_CONFLICT",version:VERSION},409); }
+  }
+
+  if (evidenceMatch) {
+    if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
+    const type=String(body?.evidence_type||"").toUpperCase(), objectKey=String(body?.object_key||"").trim();
+    const needsConsent=["BEFORE","AFTER","CLIENT_CONFIRMATION"].includes(type);
+    if (!["BEFORE","AFTER","CLIENT_CONFIRMATION","PROVIDER_NOTE","OTHER"].includes(type) ||
+        !objectKey || objectKey.length>512 || /^https?:\\/\\//i.test(objectKey) || objectKey.includes("..") ||
+        (needsConsent && body?.consent_confirmed!==true)) {
+      return json({ok:false,error:"INVALID_EVIDENCE_OR_CONSENT",version:VERSION},400);
+    }
+    const visit=await env.DB.prepare("SELECT v.id,v.request_id,r.client_user_id,a.provider_user_id FROM home_service_visits v JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id WHERE v.organization_id=? AND v.id=?")
+      .bind(tenant.organization_id,evidenceMatch[1]).first();
+    if (!visit || ![visit.client_user_id,visit.provider_user_id].includes(auth.user.id)) return json({ok:false,error:"EVIDENCE_ACCESS_DENIED",version:VERSION},403);
+    const id=crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO home_service_evidence(id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at) VALUES(?,?,?,?,?,?,?,?)")
+          .bind(id,tenant.organization_id,visit.request_id,visit.id,auth.user.id,type,objectKey,needsConsent?new Date().toISOString():null),
+        env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),tenant.organization_id,visit.request_id,auth.user.id,"VISIT_EVIDENCE_RECORDED",JSON.stringify({visit_id:visit.id,evidence_id:id,evidence_type:type}))
+      ]);
+      return json({ok:true,version:VERSION,evidence:{id,visit_id:visit.id,evidence_type:type,consent_recorded:Boolean(needsConsent),object_key_recorded:true}});
+    } catch { return json({ok:false,error:"EVIDENCE_RECORDING_CONFLICT",version:VERSION},409); }
+  }
+
   return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
 }
 
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
-  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || (url.pathname.startsWith("/api/home-services/requests/") && url.pathname.endsWith("/assignments"))) {\n    return homeServicesProviderOperations(request, env);\n  }\n\n  if (url.pathname.startsWith("/api/home-services/requests/") || url.pathname.startsWith("/api/home-services/quotes/")) {
+  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname.startsWith("/api/home-services/visits/") || (url.pathname.startsWith("/api/home-services/requests/") && url.pathname.endsWith("/assignments"))) {\n    return homeServicesProviderOperations(request, env);\n  }\n\n  if (url.pathname.startsWith("/api/home-services/requests/") || url.pathname.startsWith("/api/home-services/quotes/")) {
     return homeServicesQuotes(request, env);
   }
 
