@@ -487,6 +487,11 @@ try:
     raise AssertionError("A request must not have two open disputes.")
 except sqlite3.IntegrityError:
     pass
+try:
+    db.execute("UPDATE home_service_disputes SET status='RESOLVED', resolution_object_key='private/resolution/opaque' WHERE id='hs-dispute-001'")
+    raise AssertionError("Disputes must enter INVESTIGATING before RESOLVED.")
+except sqlite3.IntegrityError:
+    pass
 db.execute("UPDATE home_service_disputes SET status='INVESTIGATING' WHERE id='hs-dispute-001'")
 db.execute("UPDATE home_service_disputes SET status='RESOLVED', resolution_object_key='private/resolution/opaque' WHERE id='hs-dispute-001'")
 db.execute("UPDATE home_service_disputes SET status='CLOSED' WHERE id='hs-dispute-001'")
