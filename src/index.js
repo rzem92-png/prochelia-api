@@ -3824,9 +3824,10 @@ async function supportList(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
   const u=new URL(request.url),status=clean(u.searchParams.get('status')||'');
   let r;
+  const fields='id,category,severity,status,description,created_at,resolved_at,requires_manager';
   r=status
-    ? await env.DB.prepare(`SELECT * FROM support_cases WHERE tenant_id=? AND status=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId,status).all()
-    : await env.DB.prepare(`SELECT * FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId).all();
+    ? await env.DB.prepare(`SELECT ${fields} FROM support_cases WHERE tenant_id=? AND status=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId,status).all()
+    : await env.DB.prepare(`SELECT ${fields} FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId).all();
   return json({ok:true,version:VERSION,role:a.role,cases:r.results||[]});
 }
 
@@ -3835,7 +3836,7 @@ async function supportResolve(request,env){
   if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
+  const row=await env.DB.prepare(`SELECT id,status,requires_manager FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
   const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
   await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=?`).bind(resolution,id,a.tenantId).run();
