@@ -304,3 +304,14 @@ test("Preview post-migration verification inventories every HOME_SERVICES object
   }
   assert.match(workflow, /PASS: nine required migrations, twenty-one verified tables, twenty-seven indexes and forty triggers/);
 });
+
+
+test("Preview migration fails closed on partial or drifted HOME_SERVICES SQL definitions", () => {
+  assert.match(workflow, /SELECT type, name, sql FROM sqlite_master WHERE/);
+  assert.match(workflow, /expected_db\.executescript\(pathlib\.Path\("migrations-preview-canonical\/0027_home_services_canonical_workflow\.sql"\)/);
+  assert.match(workflow, /Partial or unexpected HOME_SERVICES schema exists before migration/);
+  assert.match(workflow, /HOME_SERVICES SQL definition drift detected before migration/);
+  assert.match(workflow, /HOME_SERVICES sqlite_master object inventory differs from migration 0027/);
+  assert.match(workflow, /HOME_SERVICES SQL definition mismatch/);
+  assert.match(workflow, /normalized_sql\(remote_home\[key\]\) != normalized_sql\(expected_sql\)/);
+});
