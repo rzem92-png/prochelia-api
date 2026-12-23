@@ -36,7 +36,7 @@ function check(id, type, scope, outcome, checkedAt = "2026-12-20T10:00:00.000Z",
   return {
     id, organization_id: "tenant-a", provider_user_id: "provider-1",
     check_type: type, scope_code: scope, outcome,
-    checked_at: checkedAt, expires_at: expiresAt
+    checked_at: checkedAt, created_at: checkedAt, expires_at: expiresAt
   };
 }
 
@@ -125,5 +125,25 @@ test("expiry date remains valid throughout its UTC calendar day", () => {
 test("malformed newer check history fails closed instead of falling back to an older PASS", () => {
   const input = fixture();
   input.providerChecks.push(check("skill-malformed-latest", "SKILL", "CLEANING", "PASS", "not-a-date"));
+  assert.equal(evaluateAssignmentAcceptance(input, NOW).failed_check, "SKILL");
+});
+
+
+test("a later-created row with NULL checked_at supersedes an older PASS and blocks acceptance", () => {
+  const input = fixture();
+  input.providerChecks.push({
+    ...check("skill-pending-later", "SKILL", "CLEANING", "PASS", "2026-12-19T10:00:00.000Z"),
+    checked_at: null,
+    created_at: "2026-12-22T10:00:00.000Z"
+  });
+  assert.equal(evaluateAssignmentAcceptance(input, NOW).failed_check, "SKILL");
+});
+
+test("equal checked_at timestamps use created_at then id as the canonical SQL tie-break", () => {
+  const input = fixture();
+  input.providerChecks.push({
+    ...check("skill-fail-tie", "SKILL", "CLEANING", "FAIL", "2026-12-20T10:00:00.000Z"),
+    created_at: "2026-12-21T10:00:00.000Z"
+  });
   assert.equal(evaluateAssignmentAcceptance(input, NOW).failed_check, "SKILL");
 });
