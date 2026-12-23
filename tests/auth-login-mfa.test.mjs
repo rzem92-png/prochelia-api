@@ -27,3 +27,12 @@ test("password login requires a one-time email challenge before session creation
   assert.match(login, /mfa_required:true/);
   assert.doesNotMatch(login, /createSession\(env, user\.id\)/);
 });
+
+test("successful email MFA response preserves the secure session cookie header", async () => {
+  const source = await readFile(new URL("../src/belybuz/auth-lifecycle.js", import.meta.url), "utf8");
+  const helper = source.slice(source.indexOf("function json("), source.indexOf("function clean("));
+  assert.match(helper, /extraHeaders\s*=\s*\{\}/);
+  assert.match(helper, /\.\.\.extraHeaders/);
+  assert.match(source, /"set-cookie":\s*`prochelia_session=/);
+  assert.match(source, /HttpOnly; Secure; SameSite=Lax/);
+});
