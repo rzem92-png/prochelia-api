@@ -292,9 +292,9 @@ test("Preview post-migration verification inventories every HOME_SERVICES object
     trigger: ["trg_home_service_request_status_transitions", "trg_home_service_quote_initial_state", "trg_home_service_quote_acceptance", "trg_home_service_quote_status_transitions", "trg_home_service_quote_issue_requires_ready_request", "trg_home_service_provider_check_roles", "trg_home_service_provider_checks_no_update", "trg_home_service_provider_checks_no_delete", "trg_home_service_provider_check_audit", "trg_home_service_provider_check_events_no_update", "trg_home_service_provider_check_events_no_delete", "trg_home_service_assignment_status_transitions", "trg_home_service_assignment_initial_state", "trg_home_service_assignment_eligibility", "trg_home_service_visit_assignment", "trg_home_service_visit_no_provider_overlap", "trg_home_service_visit_status_transitions", "trg_home_service_evidence_active_actor", "trg_home_service_evidence_type_actor", "trg_home_service_evidence_no_update", "trg_home_service_evidence_no_delete", "trg_home_service_dispute_status_transitions", "trg_home_service_dispute_active_actor", "trg_home_service_request_client_role", "trg_home_service_recurring_client_role", "trg_home_service_safety_review", "trg_home_service_request_initial_state", "trg_home_service_request_no_delete", "trg_home_service_event_active_actor", "trg_home_service_events_no_update", "trg_home_service_events_no_delete", "trg_home_service_safety_review_audit", "trg_home_service_quote_audit"]
   };
   const patterns = {
-    table: /CREATE TABLE IF NOT EXISTS\\s+([a-z0-9_]+)/gi,
-    index: /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\\s+([a-z0-9_]+)/gi,
-    trigger: /CREATE TRIGGER IF NOT EXISTS\\s+([a-z0-9_]+)/gi
+    table: /CREATE TABLE IF NOT EXISTS\s+([a-z0-9_]+)/gi,
+    index: /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\s+([a-z0-9_]+)/gi,
+    trigger: /CREATE TRIGGER IF NOT EXISTS\s+([a-z0-9_]+)/gi
   };
   for (const [kind, pattern] of Object.entries(patterns)) {
     const actual = [...migration.matchAll(pattern)].map(match => match[1]).sort();
