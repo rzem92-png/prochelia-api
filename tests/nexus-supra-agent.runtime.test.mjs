@@ -908,3 +908,21 @@ describe("NEXUS bounded global Preview dispatcher", () => {
     expect(typeof result.cursor).toBe("string");
   });
 });
+
+
+describe("NEXUS scheduled global dispatcher entrypoint", () => {
+  it("awaits the global dispatcher and invokes it only on the 15-minute schedule", async () => {
+    const pending = [];
+    await worker.scheduled(
+      { cron: "*/15 * * * *" },
+      env,
+      { waitUntil: (promise) => pending.push(promise) }
+    );
+    await Promise.all(pending);
+    const dispatcherId = env.NexusSupraDispatcher.idFromName("global");
+    const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
+    const state = await runInDurableObject(dispatcherStub, (instance) => instance.state);
+    expect(state.lastRunAt).toBeTruthy();
+    expect(state.lastBatchCount).toBeLessThanOrEqual(25);
+  });
+});
