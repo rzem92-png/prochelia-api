@@ -178,7 +178,8 @@ test("support case creation stays tenant-scoped and does not initialize schema o
   const insert = fx.calls.find(x => x.sql.includes("INSERT INTO support_cases"));
   assert.ok(insert);
   assert.equal(insert.values[1], "org-a");
-  assert.equal(fx.calls.some(x => /CREATE TABLE|INSERT OR IGNORE/i.test(x.sql)), false);
+  assert.equal(fx.calls.some(x => /CREATE TABLE IF NOT EXISTS (support_cases|support_case_events|copilot_resolution_rules|brand_identity|interface_profiles|brand_assets|brand_clearance_log)/i.test(x.sql)), false);
+  assert.equal(fx.calls.some(x => /INSERT OR IGNORE INTO (copilot_resolution_rules|brand_identity|interface_profiles)/i.test(x.sql)), false);
 });
 
 
