@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const api = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 const migration = await readFile(new URL("../migrations-preview-canonical/0027_nexus_advisory_tasks.sql", import.meta.url), "utf8");
+const wrangler = JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
 
 test("NEXUS advisory task endpoints require a server session and active manager tenant", () => {
   const handler = api.slice(api.indexOf("async function handleNexusAdvisoryTasks"), api.indexOf("async function handle(request,env)"));
@@ -23,6 +24,8 @@ test("NEXUS task persistence stores plans only and never enables execution", () 
   assert.match(migration, /FOREIGN KEY \(requested_by_user_id\) REFERENCES users\(id\)/);
   assert.match(migration, /trg_nexus_advisory_tasks_immutable/);
   assert.doesNotMatch(migration, /trg_nexus_advisory_tasks_no_delete/);
+  assert.ok(wrangler.triggers.crons.includes("15 4 * * *"));
+  assert.match(api, /DELETE FROM nexus_advisory_tasks WHERE expires_at <= CURRENT_TIMESTAMP/);
 });
 
 test("NEXUS task API rejects unsupported methods and oversized or unexpected payloads", () => {
