@@ -245,3 +245,38 @@ test("support workspace stays disabled unless the deployment flag is explicitly 
   assert.equal((await response.json()).error, "SUPPORT_WORKSPACE_NOT_ENABLED");
   assert.equal(fx.calls.some(x => x.sql.includes("FROM support_cases")), false);
 });
+
+
+test("a proposed automatic action remains open and requires manager approval without independent proof", async () => {
+  const fx = fixture(["org-a"]);
+  const original = fx.env.DB.prepare;
+  fx.env.DB.prepare = function(sql) {
+    const q = original.call(this, sql);
+    if (sql.includes("FROM copilot_resolution_rules")) {
+      q.first = async () => ({
+        scenario_key: "DELAY_LIGHT",
+        auto_allowed: 1,
+        manager_approval_required: 0,
+        steps_json: JSON.stringify(["verify_context", "notify"])
+      });
+    }
+    return q;
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/support/cases", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ category: "DELAY", severity: "LOW", description: "Test delay" })
+  }), fx.env);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.automatic_resolution, false);
+  assert.equal(payload.manager_approval_required, true);
+  assert.equal(payload.auto_result.status, "WAITING_ACTION");
+  assert.equal(payload.auto_result.closed, false);
+  const update = fx.calls.find(x => x.sql.includes("UPDATE support_cases SET status='WAITING_ACTION'"));
+  assert.ok(update);
+  assert.equal(update.values[2], "org-a");
+});
