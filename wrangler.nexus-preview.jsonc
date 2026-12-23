@@ -21,7 +21,7 @@
     { "tag": "v1", "new_sqlite_classes": ["NexusSupraAgent"] },
     { "tag": "v2", "new_sqlite_classes": ["NexusSupraDispatcher"] }
   ],
-  "triggers": { "crons": ["*/15 * * * *", "15 4 * * *", "0 3 * * *", "0 3 * * 0"] },
+  "triggers": { "crons": ["*/15 * * * *", "15 4 * * *", "0 3 * * *"] },
   "workers_dev": true,
   "vars": {
     "APP_ENV": "preview",
