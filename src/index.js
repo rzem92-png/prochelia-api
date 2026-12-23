@@ -3679,6 +3679,26 @@ function supportScenarioFor(category,severity){
   return 'CLIENT_COMPLAINT';
 }
 
+async function organizationMemberships(request,env){
+  const auth=await getSessionUser(request,env).catch(()=>null);
+  if(!auth?.user?.id) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  try {
+    const result=await env.DB.prepare(`SELECT o.id AS organization_id,o.display_name,o.legal_name,m.role AS membership_role
+      FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
+      WHERE m.user_id=? AND m.status='active' AND o.status='active'
+        AND m.role IN ('OWNER','MANAGER','FINANCE')
+      ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
+    return json({ok:true,version:VERSION,organizations:(result.results||[]).map(row=>({
+      id:row.organization_id,
+      display_name:row.display_name,
+      legal_name:row.legal_name||null,
+      role:row.membership_role
+    }))});
+  } catch {
+    return json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503);
+  }
+}
+
 async function supportAuth(request,env){
   const auth=await getSessionUser(request,env).catch(()=>null);
   if(!auth?.user?.id) return {response:json({ok:false,error:'UNAUTHORIZED',version:VERSION},401)};
@@ -3831,6 +3851,7 @@ handle = async function(request,env){
     if((u.pathname==='/api/brand/identity')&&request.method==='GET') return brandIdentityEndpoint(request,env);
     if((u.pathname==='/api/brand/clearance')&&request.method==='POST') return brandClearanceRecord(request,env);
     if((u.pathname==='/api/ui/config')&&request.method==='GET') return interfaceConfigEndpoint(request,env);
+    if((u.pathname==='/api/organizations/mine')&&request.method==='GET') return organizationMemberships(request,env);
     if((u.pathname==='/api/support/cases')&&request.method==='POST') return supportCreate(request,env);
     if((u.pathname==='/api/support/cases')&&request.method==='GET') return supportList(request,env);
     if((u.pathname==='/api/support/cases/resolve')&&request.method==='POST') return supportResolve(request,env);
