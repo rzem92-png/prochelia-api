@@ -93,11 +93,8 @@ export class NexusSupraDispatcher extends Agent {
       if (!organizationId) continue;
       try {
         const agent = getAgentByName(this.env.NexusSupra, `org-${organizationId}`);
-        const response = await agent.fetch(new Request("https://nexus.internal/supervisor/tick", {
-          method: "POST",
-          headers: { "content-type": "application/json" }
-        }));
-        if (!response.ok) {
+        const heartbeat = await agent.scheduledSupervisorTick();
+        if (!heartbeat || !Array.isArray(heartbeat.checks)) {
           failedOrganizationId = organizationId;
           break;
         }
