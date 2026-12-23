@@ -926,3 +926,43 @@ describe("NEXUS scheduled global dispatcher entrypoint", () => {
     expect(state.lastBatchCount).toBeLessThanOrEqual(25);
   });
 });
+
+
+describe("NEXUS dispatcher retry budget and dead-letter handling", () => {
+  it("retries a failed tenant twice, then records a bounded dead-letter and advances", async () => {
+    await seedMember({
+      userId: "zzz-dispatch-failure-user",
+      organizationId: "zzz-dispatch-failure-org"
+    });
+    const dispatcherId = env.NexusSupraDispatcher.idFromName("global-dead-letter-test");
+    const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
+
+    const attempts = [];
+    for (let index = 0; index < 3; index += 1) {
+      const result = await runInDurableObject(dispatcherStub, async (instance) => {
+        instance.setState({ ...instance.state, cursor: "zzz-dispatch-failure-org-0" });
+        instance.dispatchTenant = async (organizationId) => {
+          attempts.push(organizationId);
+          throw new Error("synthetic_preview_failure");
+        };
+        return instance.dispatchBatch();
+      });
+      if (index < 2) {
+        expect(result.ok).toBe(false);
+        expect(result.retry_pending).toBe(true);
+        expect(result.cursor).toBe("zzz-dispatch-failure-org-0");
+      } else {
+        expect(result.ok).toBe(true);
+        expect(result.retry_pending).toBe(false);
+        expect(result.dead_lettered).toBe(1);
+      }
+    }
+
+    const state = await runInDurableObject(dispatcherStub, (instance) => instance.state);
+    expect(attempts).toHaveLength(3);
+    expect(state.failureAttempts["zzz-dispatch-failure-org"]).toBeUndefined();
+    expect(state.deadLetters).toHaveLength(1);
+    expect(state.deadLetters[0].organization_id).toBe("zzz-dispatch-failure-org");
+    expect(state.deadLetters[0].attempts).toBe(3);
+  });
+});
