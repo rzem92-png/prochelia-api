@@ -2922,7 +2922,21 @@ function securityOriginAllowed(request,env){
   ];
   const allowed=(configured ? configured.split(',') : defaults)
     .map(x=>String(x).trim()).filter(Boolean);
-  return allowed.includes(origin);
+  return allowed.some((rule) => {
+    if (rule.startsWith('https://*.')) {
+      try {
+        const parsed = new URL(origin);
+        const suffix = rule.slice('https://*'.length);
+        return parsed.protocol === 'https:' &&
+          parsed.origin === origin &&
+          parsed.hostname.endsWith(suffix) &&
+          parsed.hostname.length > suffix.length;
+      } catch {
+        return false;
+      }
+    }
+    return rule === origin;
+  });
 }
 
 
