@@ -3427,12 +3427,112 @@ async function handleNexusDelegationPlan(request, env) {
   });
 }
 
+async function readNexusTaskJson(request, maxBytes = 4096) {
+  if (!request.body) return { ok: false, error: "JSON_BODY_REQUIRED", status: 400 };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, error: "INPUT_TOO_LARGE", status: 413 };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { ok: false, error: "INVALID_JSON", status: 400 };
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function handleNexusAdvisoryTasks(request, env) {
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (!env.DB) return json({ ok: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+  if (!["OWNER", "MANAGER"].includes(tenant.membershipRole)) {
+    return json({ ok: false, error: "NEXUS_MANAGER_PERMISSION_REQUIRED", version: VERSION }, 403);
+  }
+
+  const url = new URL(request.url);
+  const taskMatch = url.pathname.match(/^\/api\/copilot\/nexus-supra\/tasks\/([A-Za-z0-9-]{36})$/);
+  if (request.method === "GET" && taskMatch) {
+    const row = await env.DB.prepare(
+      "SELECT id, domains_json, risk, plan_json, status, created_at, expires_at FROM nexus_advisory_tasks WHERE id = ? AND tenant_id = ? AND status = 'ADVISORY_READY' AND expires_at > CURRENT_TIMESTAMP LIMIT 1"
+    ).bind(taskMatch[1], tenant.organizationId).first();
+    if (!row) return json({ ok: false, error: "NEXUS_TASK_NOT_FOUND", version: VERSION }, 404);
+    return json({
+      ok: true, version: VERSION, mode: "ADVISORY_ONLY",
+      task: { id: row.id, domains: JSON.parse(row.domains_json), risk: row.risk, plan: JSON.parse(row.plan_json), status: row.status, created_at: row.created_at, expires_at: row.expires_at },
+      execution_enabled: false
+    });
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/copilot/nexus-supra/tasks") {
+    const rows = await env.DB.prepare(
+      "SELECT id, domains_json, risk, status, created_at, expires_at FROM nexus_advisory_tasks WHERE tenant_id = ? AND status = 'ADVISORY_READY' AND expires_at > CURRENT_TIMESTAMP ORDER BY created_at DESC, id DESC LIMIT 50"
+    ).bind(tenant.organizationId).all();
+    return json({
+      ok: true, version: VERSION, mode: "ADVISORY_ONLY",
+      tasks: (rows.results || []).map((row) => ({ id: row.id, domains: JSON.parse(row.domains_json), risk: row.risk, status: row.status, created_at: row.created_at, expires_at: row.expires_at })),
+      execution_enabled: false
+    });
+  }
+
+  if (request.method !== "POST" || url.pathname !== "/api/copilot/nexus-supra/tasks") {
+    return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
+  }
+  const parsed = await readNexusTaskJson(request, 4096);
+  if (!parsed.ok) return json({ ok: false, error: parsed.error, version: VERSION }, parsed.status);
+  const body = parsed.body;
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some((key) => !["domains", "risk"].includes(key))) {
+    return json({ ok: false, error: "INVALID_NEXUS_TASK", version: VERSION }, 400);
+  }
+  const result = buildNexusDelegationPlan({ domains: body.domains, risk: body.risk ?? "LOW" });
+  if (!result.ok) return json({ ok: false, error: result.code, version: VERSION }, 400);
+
+  const id = crypto.randomUUID();
+  const domainsJson = JSON.stringify(body.domains);
+  const planJson = JSON.stringify(result.plan);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO nexus_advisory_tasks (id, tenant_id, requested_by_user_id, domains_json, risk, plan_json, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'ADVISORY_READY', datetime('now', '+30 days'))"
+    ).bind(id, tenant.organizationId, auth.user.id, domainsJson, result.plan.risk, planJson).run();
+  } catch {
+    return json({ ok: false, error: "NEXUS_TASK_PERSISTENCE_UNAVAILABLE", version: VERSION }, 503);
+  }
+  return json({
+    ok: true, version: VERSION, mode: "ADVISORY_ONLY",
+    task: { id, domains: body.domains, risk: result.plan.risk, plan: result.plan, status: "ADVISORY_READY", expires_in_days: 30 },
+    execution_enabled: false
+  }, 201);
+}
+
 async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
+    if (url.pathname === "/api/copilot/nexus-supra/tasks" ||
+        /^\/api\/copilot\/nexus-supra\/tasks\/[A-Za-z0-9-]{36}$/.test(url.pathname)) {
+      return handleNexusAdvisoryTasks(request, env);
+    }
     if (url.pathname === "/api/copilot/nexus-supra/delegation-plan") {
       if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
       return handleNexusDelegationPlan(request, env);
@@ -3469,6 +3569,12 @@ async function handle(request,env){
 export default {
   fetch(request,env){ return handle(request,env); },
   async scheduled(event,env,ctx){
+    if(event?.cron === "15 4 * * *") {
+      const purge = env.DB
+        ? env.DB.prepare("DELETE FROM nexus_advisory_tasks WHERE expires_at <= CURRENT_TIMESTAMP").run().catch(() => null)
+        : Promise.resolve(null);
+      ctx.waitUntil(purge);
+    }
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
     }
