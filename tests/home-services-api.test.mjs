@@ -174,3 +174,26 @@ test("only canonical CLIENT membership may create a service request", async () =
   assert.equal((await response.json()).error,"REQUEST_CREATION_FORBIDDEN");
   assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
+
+
+test("a concurrent unique-key conflict replays the winning request instead of returning 409",async()=>{
+ const existing={id:"req-race-winner",organization_id:"org-a",client_user_id:"client-1",service_code:"HOME_CLEAN",status:"SUBMITTED"};
+ let idempotencyLookups=0;
+ const calls=[];
+ const DB={
+  prepare(sql){
+   const statement={sql,values:[],bind(...values){this.values=values;return this;},
+    async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships"))return {results:[membership("org-a","CLIENT")]};return {results:[]};},
+    async first(){calls.push({op:"first",sql,values:this.values});if(sql.includes("FROM home_service_requests")&&sql.includes("idempotency_key")){idempotencyLookups+=1;return idempotencyLookups===1?null:existing;}return null;}
+   };
+   return statement;
+  },
+  async batch(){calls.push({op:"batch"});throw new Error("UNIQUE constraint failed: home_service_requests.idempotency_key");}
+ };
+ const response=await homeServicesRequests(req("POST","org-a",{service_code:"HOME_CLEAN"},{ "idempotency-key":"request-race-0001" }),{DB},session(client));
+ const body=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(body.idempotent_replay,true);
+ assert.equal(body.request.id,"req-race-winner");
+ assert.equal(idempotencyLookups,2);
+});
