@@ -234,12 +234,13 @@ export class NexusSupraAgent extends Agent {
     }, 201);
   }
 
+  async scheduledSupervisorTick() {
+    // Durable Object RPC: callable only by trusted Worker code holding this namespace binding.
+    return this.supervisorHeartbeat();
+  }
+
   async onRequest(request) {
     const url = new URL(request.url);
-    if (request.method === "POST" && url.pathname.endsWith("/supervisor/tick")) {
-      const heartbeat = await this.supervisorHeartbeat();
-      return response({ ok: true, mode: "READ_ONLY_SUPERVISOR_TICK", heartbeat });
-    }
     if (url.pathname.endsWith("/tasks") && request.method === "GET") {
       return this.listAdvisoryTasks(request);
     }
