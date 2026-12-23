@@ -12,15 +12,20 @@
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "NexusSupra", "class_name": "NexusSupraAgent" }]
+    "bindings": [
+      { "name": "NexusSupra", "class_name": "NexusSupraAgent" },
+      { "name": "NexusSupraDispatcher", "class_name": "NexusSupraDispatcher" }
+    ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["NexusSupraAgent"] }
+    { "tag": "v1", "new_sqlite_classes": ["NexusSupraAgent"] },
+    { "tag": "v2", "new_sqlite_classes": ["NexusSupraDispatcher"] }
   ],
-  "triggers": { "crons": ["0 * * * *"] },
+  "triggers": { "crons": ["*/15 * * * *"] },
   "workers_dev": true,
   "vars": {
     "APP_ENV": "preview",
+    "NEXUS_DISPATCH_ENABLED": "true",
     "CORS_ORIGIN": "https://belybuz-fail-closed-pages-se.prochelia.pages.dev,https://201fac7e.prochelia.pages.dev,https://belybuz-preview.prochelia.pages.dev,https://*.prochelia.pages.dev"
   },
   "observability": {
