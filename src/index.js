@@ -1886,7 +1886,7 @@ async function handleBase(request, env) {
     return homeServicesStatus(request, env);
   }
 
-  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname.startsWith("/api/home-services/visits/") || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
+  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname === "/api/home-services/visits" || url.pathname.startsWith("/api/home-services/visits/") || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
     return homeServicesProviderOperations(request, env);
   }
 
