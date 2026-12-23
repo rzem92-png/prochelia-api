@@ -1562,7 +1562,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     const allowedStatuses=new Set(["PROPOSED","ACCEPTED","DECLINED","CANCELLED","REPLACED"]);
     if (status && !allowedStatuses.has(status)) return json({ok:false,error:"INVALID_ASSIGNMENT_STATUS_FILTER",version:VERSION},400);
     const rows=await env.DB.prepare(
-      "SELECT a.id,a.request_id,a.quote_id,a.status,a.proposed_at,a.accepted_at,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,q.total_amount_minor,q.currency FROM home_service_assignments a JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id LEFT JOIN home_service_quotes q ON q.organization_id=a.organization_id AND q.id=a.quote_id WHERE a.organization_id=? AND a.provider_user_id=? "+(status?"AND a.status=? ":"")+"ORDER BY a.proposed_at DESC,a.id DESC LIMIT 100"
+      "SELECT a.id,a.request_id,a.quote_id,a.status,a.proposed_at,a.accepted_at,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,q.provider_amount_minor,q.currency FROM home_service_assignments a JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id LEFT JOIN home_service_quotes q ON q.organization_id=a.organization_id AND q.id=a.quote_id WHERE a.organization_id=? AND a.provider_user_id=? "+(status?"AND a.status=? ":"")+"ORDER BY a.proposed_at DESC,a.id DESC LIMIT 100"
     ).bind(...(status?[tenant.organization_id,auth.user.id,status]:[tenant.organization_id,auth.user.id])).all();
     return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:"OWN_PROVIDER_ASSIGNMENTS"},items:rows.results||[]});
   }
@@ -1579,7 +1579,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     else return json({ok:false,error:"VISIT_LIST_FORBIDDEN",version:VERSION},403);
     if (status) { visibilitySql+=" AND v.status=?"; values.push(status); }
     const rows=await env.DB.prepare(
-      "SELECT v.id,v.request_id,v.assignment_id,v.scheduled_start_at,v.scheduled_end_at,v.status,v.started_at,v.completed_at,r.client_user_id,r.service_code,a.provider_user_id FROM home_service_visits v JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=?"+visibilitySql+" ORDER BY v.scheduled_start_at DESC,v.id DESC LIMIT 100"
+      "SELECT v.id,v.request_id,v.assignment_id,v.scheduled_start_at,v.scheduled_end_at,v.status,v.started_at,v.completed_at,r.service_code FROM home_service_visits v JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=?"+visibilitySql+" ORDER BY v.scheduled_start_at DESC,v.id DESC LIMIT 100"
     ).bind(...values).all();
     return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_VISITS":"OWN_PROVIDER_VISITS"},items:rows.results||[]});
   }
