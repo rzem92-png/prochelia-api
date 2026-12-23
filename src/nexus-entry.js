@@ -60,7 +60,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (event?.cron === "*/15 * * * *" && env.NexusSupraDispatcher) {
-      const dispatcher = getAgentByName(env.NexusSupraDispatcher, "global");
+      const dispatcher = await getAgentByName(env.NexusSupraDispatcher, "global");
       ctx.waitUntil(dispatcher.fetch(new Request("https://nexus.internal/dispatch", { method: "POST" })));
     }
     if (typeof api.scheduled === "function") await api.scheduled(event, env, ctx);
