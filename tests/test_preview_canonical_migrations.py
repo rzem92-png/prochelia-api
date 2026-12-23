@@ -33,6 +33,7 @@ EXPECTED = [
     "0026_organization_resource_links.sql",
     "0027_nexus_advisory_tasks.sql",
     "0028_auth_account_lifecycle.sql",
+    "0029_auth_webauthn_passkeys.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -194,7 +195,7 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "nexus_advisory_tasks",
-    "auth_session_families", "auth_email_challenges", "auth_invitations", "auth_audit_events",
+    "auth_session_families", "auth_email_challenges", "auth_invitations", "auth_audit_events",\n    "auth_webauthn_challenges", "auth_passkeys",
     "organizations", "organization_memberships",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
@@ -226,6 +227,15 @@ except sqlite3.IntegrityError as exc:
     assert "AUTH_AUDIT_APPEND_ONLY" in str(exc)
 
 
+
+# Passkey schema stores public credential material and one-time challenges only.
+passkey_columns = {row[1] for row in db.execute('PRAGMA table_info("auth_passkeys")')}
+assert {"credential_id", "user_id", "public_key", "counter", "transports_json", "device_type", "backed_up", "display_name", "revoked_at"} <= passkey_columns
+webauthn_challenge_columns = {row[1] for row in db.execute('PRAGMA table_info("auth_webauthn_challenges")')}
+assert {"purpose", "challenge", "expires_at", "consumed_at", "request_ip_hash"} <= webauthn_challenge_columns
+assert {"idx_auth_passkeys_user_active", "idx_auth_webauthn_challenges_pending"} <= {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")
+}
 
 # Synthetic two-tenant isolation exercise on this disposable in-memory SQLite DB.
 # This is a local SQL/ownership regression test, NOT a live Cloudflare D1 E2E proof.
