@@ -203,23 +203,6 @@ describe("NEXUS tenant isolation in the real Workers runtime", () => {
     expect(await heartbeatCount("runtime-org-c")).toBe(1);
   });
 
-  it("overwrites caller-forged NEXUS identity and permission headers with the authenticated OWNER context", async () => {
-    const response = await requestAgentRoute({
-      token: tokenA,
-      organizationId: "runtime-org-a",
-      path: "team",
-      extraHeaders: {
-        "x-nexus-tenant-id": "runtime-org-b",
-        "x-nexus-actor-id": "attacker-user",
-        "x-nexus-membership-role": "OWNER",
-        "x-nexus-permissions": "nexus:execute,nexus:approve"
-      }
-    });
-    expect(response.status).toBe(200);
-    expect(await heartbeatCount("runtime-org-a")).toBe(0);
-    expect(await heartbeatCount("runtime-org-b")).toBe(0);
-  });
-
   it("denies cross-tenant selectors and immediately blocks a revoked membership", async () => {
     const crossTenant = await requestAgent({ token: tokenA, organizationId: "runtime-org-b" });
     expect(crossTenant.status).toBe(403);
@@ -488,6 +471,22 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
     expect(details.request.status).toBe("APPROVED");
     expect(details.votes).toHaveLength(2);
     expect(details.request).not.toHaveProperty("payload_json");
+
+    const forgedHeadersRead = await requestAgentRoute({
+      token: requesterToken,
+      organizationId: "runtime-approval-org",
+      path: `approvals/${created.request.id}`,
+      extraHeaders: {
+        "x-nexus-tenant-id": "runtime-other-approval-org",
+        "x-nexus-actor-id": "attacker-user",
+        "x-nexus-membership-role": "OWNER",
+        "x-nexus-permissions": "nexus:execute,nexus:approve"
+      }
+    });
+    expect(forgedHeadersRead.status).toBe(200);
+    const forgedRead = await forgedHeadersRead.json();
+    expect(forgedRead.request.id).toBe(created.request.id);
+    expect(forgedRead.request.tenant_id).toBe("runtime-approval-org");
   });
 
   it("denies cross-tenant approval reads and duplicate votes", async () => {
