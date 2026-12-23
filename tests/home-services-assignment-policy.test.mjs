@@ -114,3 +114,16 @@ test("malformed input is rejected without throwing", () => {
   assert.equal(evaluateAssignmentAcceptance({ assignment: [] }, NOW).reason, "REQUIRED_RECORDS_MISSING");
   assert.equal(evaluateAssignmentAcceptance(fixture(), new Date("invalid")).reason, "INVALID_INPUT");
 });
+
+
+test("expiry date remains valid throughout its UTC calendar day", () => {
+  const input = fixture();
+  input.providerChecks[1] = check("insurance-expires-today", "INSURANCE", "*", "PASS", "2026-12-20T10:00:00.000Z", "2026-12-23");
+  assert.equal(evaluateAssignmentAcceptance(input, NOW).allowed, true);
+});
+
+test("malformed newer check history fails closed instead of falling back to an older PASS", () => {
+  const input = fixture();
+  input.providerChecks.push(check("skill-malformed-latest", "SKILL", "CLEANING", "PASS", "not-a-date"));
+  assert.equal(evaluateAssignmentAcceptance(input, NOW).failed_check, "SKILL");
+});
