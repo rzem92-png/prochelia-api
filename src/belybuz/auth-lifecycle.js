@@ -207,13 +207,13 @@ async function completeLoginEmailChallenge(request, env) {
       env.DB.prepare("UPDATE auth_email_challenges SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts")
         .bind(marker,challenge.id),
       env.DB.prepare(`UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP)
-        WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL
+        WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL AND must_reset_password=0
           AND EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)`)
         .bind(user.id,email,challenge.id,marker),
       env.DB.prepare(`INSERT INTO sessions(id,user_id,token_hash,expires_at)
         SELECT ?,?,?,datetime('now',?)
         WHERE EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)
-          AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active' AND disabled_at IS NULL)`)
+          AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active' AND disabled_at IS NULL AND must_reset_password=0)`)
         .bind(sessionId,user.id,tokenHash,`+${7*24*60*60} seconds`,challenge.id,marker,user.id)
     ]);
   } catch {
