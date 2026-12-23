@@ -232,6 +232,28 @@ jobs:
             "idx_organizations_status":"CREATE INDEX idx_organizations_status ON organizations(status, created_at)",
           }
           by_name={row["name"]:row for row in objects}
+
+          # Existing HOME_SERVICES objects must be complete and definition-identical.
+          import sqlite3
+          expected_db=sqlite3.connect(":memory:")
+          expected_db.executescript(pathlib.Path("migrations-preview-canonical/0027_home_services_canonical_workflow.sql").read_text())
+          expected_home={(kind,name): sql for kind,name,sql in expected_db.execute(
+              "SELECT type,name,sql FROM sqlite_master WHERE name LIKE 'home_service_%' OR name LIKE 'idx_home_service_%' OR name LIKE 'uq_home_service_%' OR name LIKE 'trg_home_service_%'"
+          )}
+          remote_home={(row["type"],row["name"]): row.get("sql") for row in objects
+              if row["name"].startswith(("home_service_","idx_home_service_","uq_home_service_","trg_home_service_"))}
+          def normalized_sql(sql):
+              return " ".join((sql or "").lower().split())
+          if remote_home:
+              if set(remote_home) != set(expected_home):
+                  print("::error::Partial or unexpected HOME_SERVICES schema exists before migration; refusing backup and migration.")
+                  raise SystemExit(1)
+              for key, expected_sql in expected_home.items():
+                  if normalized_sql(remote_home[key]) != normalized_sql(expected_sql):
+                      print(f"::error::HOME_SERVICES SQL definition drift detected before migration: {key[1]}")
+                      raise SystemExit(1)
+          expected_db.close()
+
           table=by_name.get("organization_resource_links")
           if table and normalized(table.get("sql")) != normalized(expected_table):
               print("::error::organization_resource_links exists with an unreviewed schema; refusing backup and migration.")
@@ -374,7 +396,7 @@ jobs:
 
           # Keep each SELECT below Cloudflare D1's compound-SELECT term limit.
           jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY name",params:[]}' > "$migrations_payload"
-          jq -n '{sql:"SELECT type, name FROM sqlite_master WHERE (type = '"'"'table'"'"' AND name IN ('"'"'identity_verifications'"'"','"'"'trusted_devices'"'"','"'"'mission_security'"'"','"'"'mission_security_attempts'"'"','"'"'security_audit'"'"','"'"'auth_login_rate_limits'"'"','"'"'supra_audit_events'"'"','"'"'supra_approval_requests'"'"','"'"'supra_approval_votes'"'"','"'"'supra_approval_events'"'"','"'"'organization_resource_links'"'"','"'"'idx_organizations_status'"'"')) OR (type = '"'"'index'"'"' AND name IN ('"'"'idx_identity_verifications_user'"'"','"'"'idx_mission_security_intervenant'"'"','"'"'idx_security_attempts_security'"'"','"'"'idx_security_audit_mission'"'"','"'"'idx_auth_login_rate_limits_window'"'"','"'"'idx_supra_audit_events_created_at'"'"','"'"'idx_supra_audit_events_actor'"'"','"'"'idx_supra_approval_requests_status_expiry'"'"','"'"'idx_supra_approval_requests_tenant_resource'"'"','"'"'idx_supra_approval_votes_request'"'"','"'"'idx_supra_approval_events_request'"'"','"'"'idx_org_resource_links_org'"'"','"'"'idx_org_resource_links_resource'"'"')) OR (type = '"'"'trigger'"'"' AND name IN ('"'"'trg_supra_approval_requests_immutable'"'"','"'"'trg_supra_approval_votes_no_update'"'"','"'"'trg_supra_approval_votes_no_delete'"'"','"'"'trg_supra_approval_events_no_update'"'"','"'"'trg_supra_approval_events_no_delete'"'"','"'"'trg_supra_approval_status_transitions'"'"','"'"'trg_supra_approval_status_evidence'"'"')) ORDER BY type, name",params:[]}' > "$objects_payload"
+          jq -n '{sql:"SELECT type, name, sql FROM sqlite_master WHERE (type = '"'"'table'"'"' AND name IN ('"'"'identity_verifications'"'"','"'"'trusted_devices'"'"','"'"'mission_security'"'"','"'"'mission_security_attempts'"'"','"'"'security_audit'"'"','"'"'auth_login_rate_limits'"'"','"'"'supra_audit_events'"'"','"'"'supra_approval_requests'"'"','"'"'supra_approval_votes'"'"','"'"'supra_approval_events'"'"','"'"'organization_resource_links'"'"','"'"'idx_organizations_status'"'"')) OR (type = '"'"'index'"'"' AND name IN ('"'"'idx_identity_verifications_user'"'"','"'"'idx_mission_security_intervenant'"'"','"'"'idx_security_attempts_security'"'"','"'"'idx_security_audit_mission'"'"','"'"'idx_auth_login_rate_limits_window'"'"','"'"'idx_supra_audit_events_created_at'"'"','"'"'idx_supra_audit_events_actor'"'"','"'"'idx_supra_approval_requests_status_expiry'"'"','"'"'idx_supra_approval_requests_tenant_resource'"'"','"'"'idx_supra_approval_votes_request'"'"','"'"'idx_supra_approval_events_request'"'"','"'"'idx_org_resource_links_org'"'"','"'"'idx_org_resource_links_resource'"'"')) OR (type = '"'"'trigger'"'"' AND name IN ('"'"'trg_supra_approval_requests_immutable'"'"','"'"'trg_supra_approval_votes_no_update'"'"','"'"'trg_supra_approval_votes_no_delete'"'"','"'"'trg_supra_approval_events_no_update'"'"','"'"'trg_supra_approval_events_no_delete'"'"','"'"'trg_supra_approval_status_transitions'"'"','"'"'trg_supra_approval_status_evidence'"'"')) ORDER BY type, name",params:[]}' > "$objects_payload"
 
           for spec in "migrations:$migrations_payload:$migrations_response" "objects:$objects_payload:$objects_response"; do
             IFS=: read -r label request response <<< "$spec"
@@ -472,6 +494,27 @@ jobs:
               "trg_home_service_quote_audit",
           ])
           actual_triggers=sorted(row["name"] for row in objects if row["type"] == "trigger")
+
+          # Compare canonical SQLite definitions from migration 0027 to remote sqlite_master.
+          import sqlite3
+          expected_db=sqlite3.connect(":memory:")
+          expected_db.executescript(pathlib.Path("migrations-preview-canonical/0027_home_services_canonical_workflow.sql").read_text())
+          expected_home={(kind,name): sql for kind,name,sql in expected_db.execute(
+              "SELECT type,name,sql FROM sqlite_master WHERE name LIKE 'home_service_%' OR name LIKE 'idx_home_service_%' OR name LIKE 'uq_home_service_%' OR name LIKE 'trg_home_service_%'"
+          )}
+          remote_home={(row["type"],row["name"]): row.get("sql") for row in objects
+              if row["name"].startswith(("home_service_","idx_home_service_","uq_home_service_","trg_home_service_"))}
+          def normalized_sql(sql):
+              return " ".join((sql or "").lower().split())
+          if set(remote_home) != set(expected_home):
+              print("::error::HOME_SERVICES sqlite_master object inventory differs from migration 0027.")
+              raise SystemExit(1)
+          for key, expected_sql in expected_home.items():
+              if normalized_sql(remote_home[key]) != normalized_sql(expected_sql):
+                  print(f"::error::HOME_SERVICES SQL definition mismatch: {key[1]}")
+                  raise SystemExit(1)
+          expected_db.close()
+
           expected_indexes=sorted([
               "idx_identity_verifications_user",
               "idx_mission_security_intervenant",
