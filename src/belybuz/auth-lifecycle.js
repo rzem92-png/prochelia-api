@@ -3,7 +3,7 @@ import { sendAuthEmail } from "./auth-email-provider.js";
 const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const MAX_STARTS_PER_15M = 3;
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -17,7 +17,7 @@ function validEmail(v) { return EMAIL_RE.test(v) && v.length <= 254; }
 function randomBytes(n = 32) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
 function b64url(bytes) {
   let s = ""; for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 async function digest(v) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
@@ -113,7 +113,7 @@ async function ownerActivationVerify(request, env) {
   const firstName = clean(body?.first_name);
   const lastName = clean(body?.last_name);
   const password = body?.password;
-  if (email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL) || !/^\\d{8}$/.test(code) ||
+  if (email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL) || !/^\d{8}$/.test(code) ||
       firstName.length < 1 || firstName.length > 80 || lastName.length < 1 || lastName.length > 80 ||
       typeof password !== "string" || password.length < 12 || password.length > 200) {
     return json({ ok:false,error:"INVALID_ACTIVATION" },400);
@@ -180,7 +180,7 @@ async function passwordResetComplete(request, env) {
   const email = normalizeEmail(body?.email);
   const code = clean(body?.code);
   const password = body?.password;
-  if (!validEmail(email) || !/^\\d{8}$/.test(code) || typeof password !== "string" || password.length < 12 || password.length > 200) {
+  if (!validEmail(email) || !/^\d{8}$/.test(code) || typeof password !== "string" || password.length < 12 || password.length > 200) {
     return json({ ok:false,error:"INVALID_OR_EXPIRED_CODE" },400);
   }
   const challenge = await env.DB.prepare(`SELECT id,user_id,code_hash FROM auth_email_challenges
@@ -203,8 +203,14 @@ async function passwordResetComplete(request, env) {
       env.DB.prepare(`UPDATE users SET password_hash=?,password_changed_at=CURRENT_TIMESTAMP,must_reset_password=0
         WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL
           AND EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)`).bind(passwordHash,challenge.user_id,email,challenge.id,consumeMarker),
-      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(challenge.user_id),
-      env.DB.prepare("UPDATE auth_session_families SET revoked_at=CURRENT_TIMESTAMP,revoke_reason='PASSWORD_RESET' WHERE user_id=? AND revoked_at IS NULL").bind(challenge.user_id)
+      // Revoke sessions only after the guarded password update actually succeeded.
+      // D1 batch statements are sequential: without this EXISTS gate, a disabled/missing
+      // account could lose every session even though its password was not changed.
+      env.DB.prepare(`DELETE FROM sessions WHERE user_id=?
+        AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)`).bind(challenge.user_id,challenge.user_id,passwordHash),
+      env.DB.prepare(`UPDATE auth_session_families SET revoked_at=CURRENT_TIMESTAMP,revoke_reason='PASSWORD_RESET'
+        WHERE user_id=? AND revoked_at IS NULL
+          AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)`).bind(challenge.user_id,challenge.user_id,passwordHash)
     ]);
   } catch { return json({ ok:false,error:"RESET_NOT_COMMITTED" },503); }
   const user = await env.DB.prepare("SELECT id FROM users WHERE id=? AND password_hash=?").bind(challenge.user_id,passwordHash).first();
