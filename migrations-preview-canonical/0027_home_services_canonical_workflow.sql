@@ -192,6 +192,11 @@ CREATE TABLE IF NOT EXISTS home_service_assignments (
 CREATE INDEX IF NOT EXISTS idx_home_service_assignments_request
   ON home_service_assignments(organization_id, request_id, status);
 
+-- Prevent concurrent active proposals/assignments for the same request.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_assignment_active_request
+  ON home_service_assignments(organization_id, request_id)
+  WHERE status IN ('PROPOSED','ACCEPTED');
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_assignment_status_transitions
 BEFORE UPDATE OF status ON home_service_assignments
 WHEN NOT (
