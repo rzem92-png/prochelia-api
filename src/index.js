@@ -3722,7 +3722,7 @@ async function brandClearanceRecord(request,env){
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO brand_clearance_log(id,search_type,term,source,result,evidence_ref,notes) VALUES(?,?,?,?,?,?,?)`)
     .bind(id,clean(b.search_type)||'SIMILARITY',clean(b.term)||'PROCHÉLIA',clean(b.source)||'INPI',clean(b.result)||'PENDING',clean(b.evidence_ref)||null,clean(b.notes)||null).run();
-  await journal(env,a.role,a.auth.user.id,'BRAND_CLEARANCE_RECORDED','brand_clearance_log',id,'OK',{term:b.term||'PROCHÉLIA',source:b.source||'INPI'});
+  await journal(env,a.role,a.auth.user.id,'BRAND_CLEARANCE_RECORDED','brand_clearance_log',id,'OK',{term:b.term||'PROCHÉLIA',source:b.source||'INPI'},a.tenantId);
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3759,7 +3759,7 @@ async function supportCreate(request,env){
   await env.DB.prepare(`INSERT INTO support_cases(id,tenant_id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id,tenantId,a.role,a.auth.user.id,tenantId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
   await supportEvent(env,id,tenantId,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
+  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto},tenantId);
   let autoResult=null;
   if(auto){
     autoResult=await supportAutoResolve(env,id,tenantId,a.auth.user.id,a.role,scenario,b);
@@ -3773,17 +3773,19 @@ async function supportAutoResolve(env,caseId,tenantId,actorId,actorRole,scenario
   // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
   // simplement parce qu'il a généré une proposition. Une résolution automatique
   // n'est clôturée que lorsqu'une action downstream vérifiable a confirmé son succès.
-  const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
+  // Client request fields are never proof of a downstream action. Keep cases open
+  // until a server-side integration supplies independently verified evidence.
+  const verified=false;
   const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
   if(!verified){
     await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=? AND tenant_id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId,tenantId).run();
     await supportEvent(env,caseId,tenantId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
-    await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
+    await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario},tenantId);
     return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
   }
   await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`).bind(JSON.stringify(resolution),caseId,tenantId).run();
   await supportEvent(env,caseId,tenantId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
-  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario});
+  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario},tenantId);
   return {ok:true,status:'RESOLVED',scenario,closed:true};
 }
 
@@ -3809,7 +3811,7 @@ async function supportResolve(request,env){
   const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
   await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=?`).bind(resolution,id,a.tenantId).run();
   await supportEvent(env,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution});
+  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution},a.tenantId);
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
 }
 
