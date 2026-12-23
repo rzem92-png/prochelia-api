@@ -441,3 +441,31 @@ db.execute("UPDATE home_service_requests SET status='SCHEDULED' WHERE id='hs-req
 assert db.execute("SELECT status FROM home_service_assignments WHERE id='hs-assignment-001'").fetchone()[0] == "ACCEPTED"
 assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-req-001'").fetchone()[0] == "SCHEDULED"
 print("PASS: BELYBUZ request/quote/provider-check/assignment SQL gates; duplicate active assignment rejected; fully verified provider accepted.")
+
+# Visit SQL guards: overlap prevention and legal status progression.
+db.execute(
+    """INSERT INTO home_service_visits
+       (id, organization_id, request_id, assignment_id, scheduled_start_at, scheduled_end_at, status)
+       VALUES ('hs-visit-001', 'org-a', 'hs-req-001', 'hs-assignment-001',
+               '2099-01-01T10:00:00.000Z', '2099-01-01T11:00:00.000Z', 'SCHEDULED')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_visits
+           (id, organization_id, request_id, assignment_id, scheduled_start_at, scheduled_end_at, status)
+           VALUES ('hs-visit-overlap', 'org-a', 'hs-req-001', 'hs-assignment-001',
+                   '2099-01-01T10:30:00.000Z', '2099-01-01T11:30:00.000Z', 'SCHEDULED')"""
+    )
+    raise AssertionError("Overlapping visits for the same provider must be rejected.")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_visits SET status='PROVIDER_ON_SITE' WHERE id='hs-visit-001'")
+db.execute("UPDATE home_service_visits SET status='IN_PROGRESS', started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-001'")
+db.execute("UPDATE home_service_visits SET status='COMPLETED', completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-001'")
+try:
+    db.execute("UPDATE home_service_visits SET status='SCHEDULED' WHERE id='hs-visit-001'")
+    raise AssertionError("Completed visits must not return to scheduled.")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-001'").fetchone()[0] == "COMPLETED"
+print("PASS: provider visit overlap and status-transition SQL guards.")
