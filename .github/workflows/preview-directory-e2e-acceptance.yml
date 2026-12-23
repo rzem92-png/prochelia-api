@@ -7,10 +7,18 @@ on:
         description: "Type RUN_PREVIEW_DIRECTORY_E2E to seed synthetic Preview data and test the live Pages-to-Worker path"
         required: true
         type: string
-  workflow_run:
-    workflows:
-      - Deploy PROCHÉLIA API preview only (manual)
-    types: [completed]
+      pages_deployment_id:
+        description: "Exact Cloudflare Pages Preview deployment UUID to validate"
+        required: true
+        type: string
+      pages_commit_sha:
+        description: "Exact frontend commit SHA deployed to that Pages Preview deployment"
+        required: true
+        type: string
+      api_worker_service:
+        description: "Exact Cloudflare Worker service name bound as PROCHÉLIA_API in that Pages deployment"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,21 +31,19 @@ jobs:
   preview-directory-e2e:
     if: >-
       github.ref == 'refs/heads/main' &&
-      (
-        (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'RUN_PREVIEW_DIRECTORY_E2E') ||
-        (github.event_name == 'workflow_run' &&
-         github.event.workflow_run.event == 'workflow_dispatch' &&
-         github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.head_branch == 'main')
-      )
+      github.event_name == 'workflow_dispatch' &&
+      inputs.confirmation == 'RUN_PREVIEW_DIRECTORY_E2E' &&
+      inputs.pages_deployment_id != '' &&
+      inputs.pages_commit_sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      PAGES_PREVIEW_URL: https://83a36d32.prochelia.pages.dev
-      PAGES_DEPLOYMENT_ID: 83a36d32-4880-4417-a684-f9247e42debf
+      PAGES_DEPLOYMENT_ID: ${{ inputs.pages_deployment_id }}
+      PAGES_EXPECTED_COMMIT: ${{ inputs.pages_commit_sha }}
+      PAGES_EXPECTED_API_SERVICE: ${{ inputs.api_worker_service }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -49,6 +55,23 @@ jobs:
 
       - name: Validate E2E workflow and synthetic fixture contract
         run: node --experimental-default-type=module --test tests/preview-e2e-workflow.test.mjs
+
+      - name: Validate explicit Pages deployment selectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PAGES_DEPLOYMENT_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+            echo "::error::pages_deployment_id must be a UUID."
+            exit 1
+          }
+          [[ "$PAGES_EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::pages_commit_sha must be a 40-character lowercase Git SHA."
+            exit 1
+          }
+          [[ "$PAGES_EXPECTED_API_SERVICE" =~ ^[a-z0-9][a-z0-9-]{1,62}$ ]] || {
+            echo "::error::api_worker_service must be a valid Cloudflare Worker service name."
+            exit 1
+          }
 
       - name: Verify Preview D1 identity and generate pinned Wrangler config
         shell: bash
@@ -86,22 +109,21 @@ jobs:
           }
           cf_request "Pages Preview deployment access" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$PAGES_DEPLOYMENT_ID" "$RUNNER_TEMP/pages-preview.json"
-          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "3846562300e97a1816b2aa7e317448449270c2bc" '
+          if ! jq -e --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
-            .result.d1_databases.DB.id == $db and
             .result.services.PROCHELIA_API.service == $worker and
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
             echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "e69fde70fb28405aa8117eaf041aed618d3da664" '
+            jq -c --arg worker "$PAGES_EXPECTED_API_SERVICE" --arg commit "$PAGES_EXPECTED_COMMIT" '
               {
-                expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
+                expected: {environment: "preview", uses_functions: true, worker_service: $worker, commit_hash: $commit},
                 observed: {
                   environment: .result.environment,
                   uses_functions: .result.uses_functions,
-                  d1_database_id: .result.d1_databases.DB.id,
+                  api_service: .result.services.PROCHELIA_API.service,
                   worker_service: .result.services.PROCHELIA_API.service,
                   commit_hash: .result.deployment_trigger.metadata.commit_hash
                 }
@@ -109,6 +131,26 @@ jobs:
             ' "$RUNNER_TEMP/pages-preview.json"
             exit 1
           fi
+          cf_request "Candidate API Worker settings access" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$PAGES_EXPECTED_API_SERVICE/settings" "$RUNNER_TEMP/api-worker-settings.json"
+          if ! jq -e --arg db "$PREVIEW_DB_ID" '
+            any(.result.bindings[]?; .name == "DB" and .type == "d1" and (.database_id // .id) == $db)
+          ' "$RUNNER_TEMP/api-worker-settings.json" >/dev/null; then
+            echo "::error::Pages API service is not bound to the exact isolated Preview D1. No synthetic fixtures will be seeded."
+            jq -c '{
+              expected_d1_database_id: "'"$PREVIEW_DB_ID"'",
+              observed_d1_bindings: [.result.bindings[]? | select(.type == "d1") | {name, type, database_id, id}]
+            }' "$RUNNER_TEMP/api-worker-settings.json"
+            exit 1
+          fi
+          echo "Exact Pages API Worker D1 binding verified."
+
+          pages_url="$(jq -r '.result.url // empty' "$RUNNER_TEMP/pages-preview.json")"
+          [[ "$pages_url" =~ ^https://[a-z0-9-]+\.prochelia\.pages\.dev$ ]] || {
+            echo "::error::Cloudflare did not return a valid deployment-specific Pages Preview URL."
+            exit 1
+          }
+          printf 'PAGES_PREVIEW_URL=%s\n' "$pages_url" >> "$GITHUB_ENV"
           [[ "$PREVIEW_DB_ID" != "04f52830-ef5a-4f17-a640-42bbc2381bba" ]]
           cat > "$RUNNER_TEMP/wrangler.preview.json" <<'JSON'
           {
@@ -124,23 +166,31 @@ jobs:
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Exact isolated Preview D1 identity verified."
 
-      - name: Read current directory offsets without reading personal rows
+      - name: Use deterministic offsets for a unique synthetic tenant
         shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          payload='{"sql":"SELECT (SELECT COUNT(*) FROM clients) AS clients, (SELECT COUNT(*) FROM intervenants) AS intervenants"}'
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-counts.json" --write-out '%{http_code}' \
+          # Each workflow run creates a never-reused organization ID, so its
+          # first synthetic page always starts at offset zero. Never count
+          # unrelated tenant rows to calculate offsets.
+          printf 'E2E_CLIENT_OFFSET=0\nE2E_INTERVENANT_OFFSET=0\n' >> "$GITHUB_ENV"
+          echo "Unique synthetic tenant offsets pinned to zero; no existing rows read."
+
+      - name: Verify Preview tenant schema before seeding
+        shell: bash
+        run: |
+          set -euo pipefail
+          sql="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('organizations','organization_memberships')) AS tenant_tables, (SELECT COUNT(*) FROM pragma_table_info('clients') WHERE name='tenant_id') AS clients_tenant_column, (SELECT COUNT(*) FROM pragma_table_info('intervenants') WHERE name='tenant_id') AS intervenants_tenant_column"
+          payload="$(jq -nc --arg sql "$sql" '{sql:$sql}')"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/tenant-schema.json" --write-out '%{http_code}' \
             -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
             --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
           [[ "$status" == "200" ]]
-          jq -e '.success == true' "$RUNNER_TEMP/preview-counts.json" >/dev/null
-          clients="$(jq -r '.result[0].results[0].clients' "$RUNNER_TEMP/preview-counts.json")"
-          intervenants="$(jq -r '.result[0].results[0].intervenants' "$RUNNER_TEMP/preview-counts.json")"
-          [[ "$clients" =~ ^[0-9]+$ && "$intervenants" =~ ^[0-9]+$ ]]
-          printf 'E2E_CLIENT_OFFSET=%s\nE2E_INTERVENANT_OFFSET=%s\n' "$clients" "$intervenants" >> "$GITHUB_ENV"
-          echo "Existing row counts captured; no personal row data read."
+          jq -e '.success == true and .result[0].results[0].tenant_tables == 2 and .result[0].results[0].clients_tenant_column == 1 and .result[0].results[0].intervenants_tenant_column == 1' "$RUNNER_TEMP/tenant-schema.json" >/dev/null || {
+            echo "::error::Preview D1 tenant schema is not ready; synthetic fixture insertion is refused."
+            exit 1
+          }
+          echo "Preview organization tables and tenant_id columns verified."
 
       - name: Generate synthetic test fixtures and guaranteed cleanup SQL
         shell: bash
@@ -163,9 +213,13 @@ jobs:
             last: '\u{10FFFF}E2E' + run
           }));
           const providerId = prefix + 'provider-user';
+          const organizationId = prefix + 'organization';
+          const otherOrganizationId = prefix + 'other-organization';
+          const otherTenantClientUserId = prefix + 'other-tenant-client-user';
           const users = [
             [managerId,'gerante',`e2e+${run}-manager@example.test`,'E2E','Manager'],
             ...clientUsers.map(u=>[u.id,'client',u.email,u.first,u.last]),
+            [otherTenantClientUserId,'client',`e2e+${run}-other-tenant@example.test`,'OtherTenant','Decoy'],
             [providerId,'intervenant',`e2e+${run}-provider@example.test`,'E2EProvider','\u{10FFFF}E2E'+run]
           ];
           // The production users schema requires password_hash even for synthetic E2E accounts.
@@ -174,26 +228,45 @@ jobs:
           const userValues = users.map(u=>'('+[...u.map(q),q('active'),q(hash(randomBytes(48).toString('base64url')))].join(',')+')').join(',\n');
           const clientValues = clientUsers.map((u,i)=>'('+[
             q(prefix+'client-'+String(i).padStart(3,'0')),q(u.id),
-            q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')
+            q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)
           ].join(',')+')').join(',\n');
           const sessionValues = [
             [prefix+'manager-session',managerId,hash(managerToken)],
             [prefix+'client-session',clientUsers[0].id,hash(clientToken)]
           ].map(x=>'('+[...x.map(q),"datetime('now','+2 hours')"].join(',')+')').join(',\n');
+          const organizationValues = [
+            [organizationId,'Synthetic E2E Org '+run,'Synthetic E2E Org '+run,'FR','active',managerId],
+            [otherOrganizationId,'Synthetic Other Tenant '+run,'Synthetic Other Tenant '+run,'FR','active',managerId]
+          ].map(x=>'('+[...x.map(q),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+')').join(',\n');
+          const decoyClientValue = '('+[
+            q(prefix+'other-tenant-client'),q(otherTenantClientUserId),q('Synthetic decoy address'),q('Other Test City'),q('00000'),
+            q('Synthetic cross-tenant decoy'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(otherOrganizationId)
+          ].join(',')+')';
+          const membershipValues = [
+            [prefix+'owner-membership',organizationId,managerId,'OWNER','active',managerId],
+            [prefix+'client-membership',organizationId,clientUsers[0].id,'CLIENT','active',managerId],
+            [prefix+'provider-membership',organizationId,providerId,'PROVIDER','active',managerId]
+          ].map(x=>'('+[...x.map(q),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+')').join(',\n');
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
-            'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at) VALUES',
-            clientValues + ';',
-            'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at) VALUES',
-            '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59')].join(',')+');',
+            'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id,created_at,updated_at) VALUES',
+            organizationValues + ';',
+            'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,created_at,activated_at) VALUES',
+            membershipValues + ';',
+            'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
+            clientValues + ',\n' + decoyClientValue + ';',
+            'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
+            '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
           ].join('\n');
           const cleanup = [
             `DELETE FROM sessions WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_memberships WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM clients WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organizations WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM users WHERE id LIKE ${q(prefix+'%')};`
           ].join('\n');
           const seedPath = process.env.RUNNER_TEMP + '/preview-e2e-seed.sql';
@@ -201,7 +274,7 @@ jobs:
           writeFileSync(seedPath,seed,{mode:0o600});
           writeFileSync(cleanupPath,cleanup,{mode:0o600});
           appendFileSync(process.env.GITHUB_ENV,
-            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\n`);
+            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\nE2E_ORG_ID=${organizationId}\n`);
           console.log('::add-mask::' + managerToken);
           console.log('::add-mask::' + clientToken);
           console.log('Synthetic fixture SQL and cleanup SQL prepared; no credentials or personal data printed.');
@@ -223,8 +296,12 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const base = 'https://prochelia-api-preview.rzem92.workers.dev';
+          const base = process.env.PAGES_PREVIEW_URL;
+          if (!base || !base.startsWith('https://') || !base.endsWith('.prochelia.pages.dev')) {
+            throw new Error('A verified deployment-specific Pages Preview URL is required');
+          }
           const prefix = process.env.E2E_PREFIX;
+          const organizationId = process.env.E2E_ORG_ID;
           const manager = process.env.E2E_MANAGER_TOKEN;
           const client = process.env.E2E_CLIENT_TOKEN;
           const clientOffset = Number(process.env.E2E_CLIENT_OFFSET);
@@ -243,8 +320,16 @@ jobs:
           await expectStatus('/api/intervenants', null, 401);
           await expectStatus('/api/clients', client, 403);
           await expectStatus('/api/intervenants', client, 403);
-          await expectStatus('/api/clients?offset=not-a-number', manager, 400);
-          const first = await expectStatus('/api/clients?offset=' + clientOffset, manager, 200);
+          const organizations = await expectStatus('/api/organizations', manager, 200);
+          const organizationBody = await organizations.json();
+          if (!Array.isArray(organizationBody.items) || organizationBody.items.length !== 1 ||
+              organizationBody.items[0].organization_id !== organizationId ||
+              organizationBody.items[0].membership_role !== 'OWNER') {
+            throw new Error('Authenticated organization picker did not return the synthetic active membership');
+          }
+          const scope = '?organization_id=' + encodeURIComponent(organizationId);
+          await expectStatus('/api/clients' + scope + '&offset=not-a-number', manager, 400);
+          const first = await expectStatus('/api/clients' + scope + '&offset=' + clientOffset, manager, 200);
           const firstBody = await first.json();
           if (!Array.isArray(firstBody.items) || firstBody.items.length !== 100 || firstBody.has_more !== true || firstBody.next_offset !== clientOffset + 100) {
             throw new Error('Client directory first-page pagination contract mismatch');
@@ -252,12 +337,12 @@ jobs:
           if (!firstBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
             throw new Error('Client directory page contains an unexpected row or sort offset');
           }
-          const second = await expectStatus('/api/clients?offset=' + (clientOffset + 100), manager, 200);
+          const second = await expectStatus('/api/clients' + scope + '&offset=' + (clientOffset + 100), manager, 200);
           const secondBody = await second.json();
           if (secondBody.items.length !== 1 || secondBody.has_more !== false || secondBody.next_offset !== null || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
             throw new Error('Client directory final-page contract mismatch');
           }
-          const providers = await expectStatus('/api/intervenants?offset=' + providerOffset, manager, 200);
+          const providers = await expectStatus('/api/intervenants' + scope + '&offset=' + providerOffset, manager, 200);
           const providerBody = await providers.json();
           if (!providerBody.items.some(row => row.id === prefix + 'intervenant')) {
             throw new Error('Intervenant directory did not return the synthetic Preview fixture');
@@ -265,7 +350,7 @@ jobs:
           if (providerBody.has_more !== false || providerBody.next_offset !== null) {
             throw new Error('Intervenant directory pagination end marker mismatch');
           }
-          console.log('PASS: Preview Worker endpoints; unauthenticated 401; client role 403; invalid offset 400; manager directory pagination and provider listing verified.');
+          console.log('PASS: Pages BFF to Preview Worker; authenticated organization picker; client role 403; tenant isolation; deterministic pagination and provider listing verified.');
           NODE
 
       - name: Always remove synthetic Preview fixtures and verify cleanup
@@ -281,10 +366,11 @@ jobs:
           fi
           [[ "$PREVIEW_DB_ID" == "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f" ]]
           npx --yes wrangler@4 d1 execute "$PREVIEW_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.preview.json" --file="$RUNNER_TEMP/preview-e2e-cleanup.sql" --yes
-          payload="{\"sql\":\"SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants\"}"
+          sql="SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS users, (SELECT COUNT(*) FROM sessions WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS sessions, (SELECT COUNT(*) FROM organization_memberships WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS memberships, (SELECT COUNT(*) FROM organizations WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS organizations, (SELECT COUNT(*) FROM clients WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS clients, (SELECT COUNT(*) FROM intervenants WHERE id LIKE 'e2e-$GITHUB_RUN_ID-%') AS intervenants"
+          payload="$(jq -nc --arg sql "$sql" '{sql:$sql}')"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/cleanup-check.json" --write-out '%{http_code}' \
             -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
             --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID/query")"
           [[ "$status" == "200" ]]
-          jq -e '.success == true and .result[0].results[0].users == 0 and .result[0].results[0].sessions == 0 and .result[0].results[0].clients == 0 and .result[0].results[0].intervenants == 0' "$RUNNER_TEMP/cleanup-check.json" >/dev/null
+          jq -e '.success == true and .result[0].results[0].users == 0 and .result[0].results[0].sessions == 0 and .result[0].results[0].memberships == 0 and .result[0].results[0].organizations == 0 and .result[0].results[0].clients == 0 and .result[0].results[0].intervenants == 0' "$RUNNER_TEMP/cleanup-check.json" >/dev/null
           echo "PASS: all synthetic Preview test rows and sessions removed."
