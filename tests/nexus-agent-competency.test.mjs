@@ -44,6 +44,8 @@ test("each competency dossier defines a knowledge pack and at least four domain-
 
 test("unknown and unregistered proposed roles are not silently treated as operational agents", () => {
   assert.equal(getNexusAgentCompetencyProfile("unknown"), null);
+  assert.equal(getNexusAgentCompetencyProfile("constructor"), null);
+  assert.equal(getNexusAgentCompetencyProfile("__proto__"), null);
   assert.equal(getNexusAgentCompetencyProfile("orbit_discovery"), null);
   assert.equal(getNexusAgentCompetencyProfile("nova_trend_lab"), null);
 });
