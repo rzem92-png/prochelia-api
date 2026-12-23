@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { homeServicesStatus } from "../src/index.js";
+import worker, { homeServicesStatus } from "../src/index.js";
 
 const authenticated = { user:{ id:"preview-user" } };
 const session = auth => async () => auth;
@@ -46,4 +46,15 @@ test("Home Services status reports missing database binding as unavailable", asy
   const response=await homeServicesStatus(new Request("https://api.example.test/api/home-services/status"),{},session(authenticated));
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,"DATABASE_UNAVAILABLE");
+});
+
+
+test("Worker blocks direct Home Services business routes outside explicit Preview before auth", async () => {
+  const response=await worker.fetch(new Request("https://api.example.test/api/home-services/requests",{
+    method:"POST",
+    headers:{"content-type":"application/json"},
+    body:JSON.stringify({service_code:"CLEANING"})
+  }),{DB:{}});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"HOME_SERVICES_PREVIEW_ONLY");
 });
