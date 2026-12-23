@@ -88,6 +88,7 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
       safety_review_status TEXT NOT NULL DEFAULT 'PENDING', safety_reviewed_by_user_id TEXT,
       status TEXT NOT NULL DEFAULT 'SUBMITTED', idempotency_key TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      transition_token TEXT,
       UNIQUE (organization_id,id), UNIQUE (organization_id,client_user_id,idempotency_key),
       FOREIGN KEY (organization_id) REFERENCES organizations(id),
       FOREIGN KEY (organization_id,client_user_id) REFERENCES organization_memberships(organization_id,user_id),
@@ -139,6 +140,32 @@ describe("HOME_SERVICES request and quote journey in the authenticated Workers r
 
     const crossTenant = await callApi({ token: otherTenantClientToken, organizationId: "hs-runtime-org-a", path: "/api/home-services/requests", method: "POST", body: { ...body, idempotency_key: "runtime-home-request-002" } });
     expect(crossTenant.status).toBe(403);
+  });
+
+  it("serializes concurrent safety reviews and records exactly one transition event", async () => {
+    const created = await callApi({
+      token: clientToken, organizationId: "hs-runtime-org-a",
+      path: "/api/home-services/requests", method: "POST",
+      body: { service_code: "CLEANING", idempotency_key: "runtime-home-race-001" }
+    });
+    expect(created.status).toBe(201);
+    const requestId = (await created.json()).request.id;
+    const review = () => callApi({
+      token: managerToken, organizationId: "hs-runtime-org-a",
+      path: `/api/home-services/requests/${requestId}/safety-review`, method: "POST",
+      body: { decision: "CLEARED" }
+    });
+    const responses = await Promise.all([review(), review()]);
+    expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
+    const events = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id=? AND request_id=? AND event_type='SAFETY_REVIEW_CLEARED'"
+    ).bind("hs-runtime-org-a", requestId).first();
+    expect(Number(events?.n || 0)).toBe(1);
+    const row = await env.DB.prepare(
+      "SELECT safety_review_status,transition_token FROM home_service_requests WHERE organization_id=? AND id=?"
+    ).bind("hs-runtime-org-a", requestId).first();
+    expect(row.safety_review_status).toBe("CLEARED");
+    expect(row.transition_token).toBeTruthy();
   });
 
   it("runs human safety review, qualification, quote issue and client acceptance", async () => {
