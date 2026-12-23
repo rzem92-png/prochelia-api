@@ -77,9 +77,9 @@ jobs:
           for target in \
             "https://belybuz-nexus-supra-preview.rzem92.workers.dev/agents/nexus-supra/executive/status" \
             "https://53afb9a0.prochelia.pages.dev/api/nexus-supra/executive/status" \
-            "https://72e81318.prochelia.pages.dev/api/nexus-supra/executive/tasks"; do
+            "https://53afb9a0.prochelia.pages.dev/api/nexus-supra/executive/tasks"; do
             code="$(curl --silent --show-error --retry 5 --retry-connrefused --retry-delay 2 --output /tmp/nexus-smoke-body --write-out '%{http_code}' \
-              -H 'Origin: https://72e81318.prochelia.pages.dev' \
+              -H 'Origin: https://53afb9a0.prochelia.pages.dev' \
               -H 'Sec-Fetch-Site: same-origin' "$target")"
             if [ "$code" != "401" ]; then
               echo "Expected unauthenticated fail-closed 401, got $code for $target"
@@ -90,10 +90,10 @@ jobs:
           done
           code="$(curl --silent --show-error --retry 5 --retry-connrefused --retry-delay 2 --output /tmp/nexus-run-body --write-out '%{http_code}' \
             -X POST -H 'content-type: application/json' \
-            -H 'Origin: https://72e81318.prochelia.pages.dev' \
+            -H 'Origin: https://53afb9a0.prochelia.pages.dev' \
             -H 'Sec-Fetch-Site: same-origin' \
             --data '{"objective":"Évaluer le contrôle de sécurité du parcours.","domains":["SECURITY"],"risk":"LOW"}' \
-            "https://72e81318.prochelia.pages.dev/api/nexus-supra/executive/team/collaborate/run")"
+            "https://53afb9a0.prochelia.pages.dev/api/nexus-supra/executive/team/collaborate/run")"
           if [ "$code" != "401" ]; then
             echo "Expected unauthenticated fail-closed 401 for multi-agent route, got $code"
             cat /tmp/nexus-run-body
