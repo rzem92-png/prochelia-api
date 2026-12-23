@@ -406,6 +406,7 @@ db.execute(
        VALUES ('hs-req-001', 'org-a', 'client-home-001', 'HOME_CLEAN', 'hs-idem-001')"""
 )
 db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='user-a' WHERE id='hs-req-001'")
+assert db.execute("SELECT COUNT(*) FROM home_service_events WHERE request_id='hs-req-001' AND event_type='SAFETY_REVIEW_CLEARED'").fetchone()[0] == 1
 db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-req-001'")
 db.execute(
     """INSERT INTO home_service_quotes
@@ -413,8 +414,10 @@ db.execute(
        VALUES ('hs-quote-001', 'org-a', 'hs-req-001', 1, 10000, 8000, 2000, 'user-a', '2099-01-01T00:00:00Z')"""
 )
 db.execute("UPDATE home_service_quotes SET status='ISSUED' WHERE id='hs-quote-001'")
+assert db.execute("SELECT COUNT(*) FROM home_service_events WHERE request_id='hs-req-001' AND event_type='QUOTE_ISSUED'").fetchone()[0] == 1
 db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-req-001'")
 db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='client-home-001' WHERE id='hs-quote-001'")
+assert db.execute("SELECT COUNT(*) FROM home_service_events WHERE request_id='hs-req-001' AND event_type='QUOTE_ACCEPTED'").fetchone()[0] == 1
 db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-req-001'")
 for check_type, scope, outcome in [
     ("SKILL", "HOME_CLEAN", "PASS"),
@@ -430,6 +433,12 @@ for check_type, scope, outcome in [
                    '2026-12-01T00:00:00Z', '2099-12-01T00:00:00Z', 'user-a')""",
         (f"check-{check_type.lower()}", check_type, scope, outcome),
     )
+assert db.execute("SELECT COUNT(*) FROM home_service_provider_check_events WHERE organization_id='org-a' AND provider_user_id='provider-home-001' AND event_type='PROVIDER_CHECK_RECORDED'").fetchone()[0] == 4
+try:
+    db.execute("UPDATE home_service_provider_check_events SET event_type='TAMPERED'")
+    raise AssertionError("Provider-check audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
 db.execute(
     """INSERT INTO home_service_assignments
        (id, organization_id, request_id, quote_id, provider_user_id, status)
