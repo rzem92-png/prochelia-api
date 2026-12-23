@@ -17,6 +17,7 @@
       }
     ]
   },
+  "triggers": { "crons": ["15 4 * * *"] },
   "observability": {
     "logs": {
       "enabled": true,
