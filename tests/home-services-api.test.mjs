@@ -54,7 +54,7 @@ test("manager request listing is scoped to one active organization", async () =>
   assert.equal(response.status,200);
   assert.equal(body.scope.organization_id,"org-a");
   const membershipRead = fx.calls.find(x=>x.sql?.includes("FROM organization_memberships"));
-  assert.match(membershipRead.sql,/m\.role IN \\(\x27OWNER\x27,\x27MANAGER\x27,\x27CLIENT\x27\\)/);
+  assert.match(membershipRead.sql,/m\\.role IN \\('OWNER','MANAGER','CLIENT'\\)/);
   assert.doesNotMatch(membershipRead.sql,/ADMIN|MEMBER|ENTREPRISE/);
   const read = fx.calls.find(x=>x.sql?.includes("FROM home_service_requests"));
   assert.deepEqual(read.values,["org-a",51,0]);
