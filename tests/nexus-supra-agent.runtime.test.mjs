@@ -811,3 +811,59 @@ describe("NEXUS advisory plan persistence inside the tenant Durable Object", () 
     expect(unknownDomain.status).toBe(400);
   });
 });
+
+
+describe("NEXUS governed multi-specialist orchestration", () => {
+  let tokenA;
+  beforeAll(async () => {
+    tokenA = await seedMember({ userId: "runtime-orchestrator-user", organizationId: "runtime-orchestrator-org" });
+  });
+
+  it("invokes every assigned specialist and the independent auditor before reconciliation", async () => {
+    const id = env.NexusSupra.idFromName("org-runtime-orchestrator-org");
+    const stub = env.NexusSupra.get(id);
+    const result = await runInDurableObject(stub, async (instance) => {
+      const invoked = [];
+      instance.invokeSpecialist = async (request) => {
+        const payload = await request.json();
+        invoked.push(payload.agent_id);
+        const auditor = payload.agent_id === "auditor";
+        const report = auditor
+          ? { agent_id: "auditor", summary: "Aucune affirmation non étayée à valider.", claims: [], assumptions: ["Aucune source externe n'est fournie."], risks: [], recommendations: ["Faire vérifier les sources avant toute décision."], confidence: "MEDIUM", review_status: "REVIEWED", challenges: [] }
+          : { agent_id: payload.agent_id, summary: "Analyse consultative du domaine terminée.", claims: [], assumptions: ["Aucune source externe n'est fournie."], risks: [], recommendations: ["Vérifier les éléments auprès de sources compétentes."], confidence: "MEDIUM" };
+        return new Response(JSON.stringify({ ok: true, report }), { status: 200, headers: { "content-type": "application/json" } });
+      };
+      const response = await instance.runSpecialistRound(new Request("https://nexus.internal/team/collaborate/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ objective: "Évaluer le contrôle de sécurité du parcours.", domains: ["SECURITY"], risk: "LOW" })
+      }));
+      return { status: response.status, body: await response.json(), invoked };
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.ok).toBe(true);
+    expect(result.body.mode).toBe("GOVERNED_MULTI_AGENT_ADVISORY");
+    expect(result.body.execution_enabled).toBe(false);
+    expect(result.body.result.status).toBe("ADVISORY_READY");
+    expect(result.invoked).toContain("cyber");
+    expect(result.invoked).toContain("auditor");
+    expect(result.invoked).toHaveLength(2);
+  });
+
+  it("rejects an invalid multi-specialist objective before invoking a model", async () => {
+    const id = env.NexusSupra.idFromName("org-runtime-orchestrator-org");
+    const stub = env.NexusSupra.get(id);
+    const result = await runInDurableObject(stub, async (instance) => {
+      instance.invokeSpecialist = async () => { throw new Error("must_not_invoke"); };
+      const response = await instance.runSpecialistRound(new Request("https://nexus.internal/team/collaborate/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ objective: "trop court", domains: ["SECURITY"], risk: "LOW" })
+      }));
+      return { status: response.status, body: await response.json() };
+    });
+    expect(result.status).toBe(400);
+    expect(result.body.ok).toBe(false);
+    expect(result.body.error).toBe("INVALID_COLLABORATION_TASK");
+  });
+});
