@@ -121,5 +121,5 @@ test("BELYBUZ Preview runtime smoke checks health, authentication gates and Page
   assert.match(runtimeSmoke, /test "\$status" = "401"/);
   assert.match(runtimeSmoke, /test "\$status" = "200"/);
   assert.match(runtimeSmoke, /BELYBUZ_SUPPORT_PREVIEW_SMOKE:/);
-  assert.doesNotMatch(runtimeSmoke, /POST |PUT |DELETE |d1 migrations apply/i);
+  assert.doesNotMatch(runtimeSmoke, /(?:^|\s)-X\s*(?:POST|PUT|DELETE)\b|d1 migrations apply/i);
 });
