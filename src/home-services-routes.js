@@ -81,12 +81,12 @@ function assignmentTransitionEventStatement(env, { organizationId, requestId, as
      SELECT ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM home_service_assignments
-         WHERE organization_id=? AND id=? AND transition_token=?
+         WHERE organization_id=? AND id=? AND request_id=? AND transition_token=?
       )`
   ).bind(
     crypto.randomUUID(), organizationId, requestId, actorUserId, eventType,
     JSON.stringify({ assignment_id: assignmentId }),
-    organizationId, assignmentId, transitionToken
+    organizationId, assignmentId, requestId, transitionToken
   );
 }
 
