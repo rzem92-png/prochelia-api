@@ -1,5 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
-import { handleAuthLifecycleRoute } from "./belybuz/auth-lifecycle.js";
+import { handleAuthLifecycleRoute, startLoginEmailChallenge } from "./belybuz/auth-lifecycle.js";
 import { buildNexusDelegationPlan } from "./belybuz/nexus-agent-registry.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
@@ -322,23 +322,29 @@ async function login(request, env) {
   }
 
   const user = await env.DB.prepare(
-    `SELECT id, role, email, first_name, last_name, phone, status, created_at, updated_at, password_hash
+    `SELECT id, role, email, first_name, last_name, phone, status, created_at, updated_at,
+            password_hash, email_verified_at, disabled_at, must_reset_password
        FROM users WHERE email = ? LIMIT 1`
   ).bind(email).first();
 
-  if (!user || user.status !== 'active' || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+  if (!user || user.status !== 'active' || user.disabled_at || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
     return json({ ok: false, error: 'INVALID_CREDENTIALS', version: VERSION }, 401);
   }
+  if (Number(user.must_reset_password || 0) === 1) {
+    return json({ ok:false, error:'PASSWORD_RESET_REQUIRED', version:VERSION }, 403);
+  }
 
-  // Remove expired sessions for this user before creating a fresh one.
-  await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND expires_at <= CURRENT_TIMESTAMP`).bind(user.id).run();
-
-  const token = await createSession(env, user.id);
-  return json(
-    { ok: true, version: VERSION, user: safeUser(user), session: { authenticated: true, expires_in: SESSION_TTL_SECONDS } },
-    200,
-    { 'set-cookie': sessionCookie(token) }
-  );
+  const challenge = await startLoginEmailChallenge(env, request, user);
+  if (!challenge.ok) {
+    return json({ ok:false, error:challenge.limited ? 'LOGIN_MFA_RATE_LIMITED' : 'LOGIN_MFA_DELIVERY_UNAVAILABLE', version:VERSION }, challenge.limited ? 429 : 503);
+  }
+  return json({
+    ok:true,
+    mfa_required:true,
+    email_verification_required:challenge.purpose === 'EMAIL_VERIFICATION',
+    expires_in_seconds:600,
+    version:VERSION
+  },202);
 }
 
 async function logout(request, env) {
