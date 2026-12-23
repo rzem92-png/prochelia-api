@@ -57,5 +57,8 @@ test("NEXUS Agent has no general business mutation path and keeps approvals acti
   assert.match(agent, /production_actions: false/);
   assert.match(approval, /payload_hash/);
   assert.match(approval, /TWO_PERSON_APPROVAL_REQUIRED/);
-  assert.match(approval, /APPROVAL_VOTES_ARE_APPEND_ONLY/);
+  assert.match(approval, /INSERT INTO supra_approval_votes/);
+  assert.doesNotMatch(approval, /UPDATE\\s+supra_approval_votes/i);
+  const migration = await read("../migrations-preview-canonical/0022_supra_persisted_approvals.sql");
+  assert.match(migration, /trg_supra_approval_votes_no_update/);
 });
