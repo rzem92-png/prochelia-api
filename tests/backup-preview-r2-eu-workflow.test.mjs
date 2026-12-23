@@ -38,6 +38,11 @@ test("Preview R2 backup verifies both exact resources are EU before export", () 
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
   assert.match(workflow, /\.result\.uuid == \$id and \.result\.name == \$name and \.result\.jurisdiction == "eu"/);
   assert.match(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /r2\/buckets\/\$R2_BUCKET\/lock/);
+  assert.match(workflow, /preview-d1\//);
+  assert.match(workflow, /maxAgeSeconds >= 7776000/);
+  assert.match(workflow, /Require 90-day Object Lock for Preview backup prefix before export/);
+  assert.match(workflow, /refusing backup and export/);
   assert.match(workflow, /f2a79e9fa41566a8ec80fb24c02c60eb\.eu\.r2\.cloudflarestorage\.com/);
 });
 

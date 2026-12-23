@@ -1,0 +1,88 @@
+name: Deploy BELYBUZ support candidate to isolated Preview only
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY to deploy the isolated Preview Worker"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-support-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  preview-only:
+    if: github.ref == 'refs/heads/fix/support-tenant-isolation-20261223' && inputs.confirmation == 'DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+      - name: Generate isolated Preview Worker config
+        run: |
+          node scripts/generate-preview-wrangler-config.mjs
+          node scripts/enable-support-preview-config.mjs
+      - name: Assert source commit and Worker syntax
+        run: |
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          node --experimental-default-type=module --check src/index.js
+          node --experimental-default-type=module --check src/v7.js
+          node --experimental-default-type=module --check src/v7-routes.js
+      - name: Run support tenant-isolation regression tests
+        run: node --experimental-default-type=module --test tests/support-tenant-isolation.test.mjs
+      - name: Validate Wrangler bundle without deployment
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/belybuz-support-preview-dry-run"
+      - name: Verify Cloudflare token and exact Preview Worker access
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CLOUDFLARE_ACCOUNT_ID" = "f2a79e9fa41566a8ec80fb24c02c60eb"
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+          test -n "$token"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/token.json" --write-out '%{http_code}' https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e '.success == true and .result.status == "active"' "$RUNNER_TEMP/token.json" >/dev/null
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/workers.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e '.success == true and any(.result[]; .id == "prochelia-api-preview")' "$RUNNER_TEMP/workers.json" >/dev/null
+      - name: Verify isolated EU Preview D1 and locked EU R2 bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "f2a79e9fa41566a8ec80fb24c02c60eb"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/prochelia-preview-backups-eu-locked" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
+          test "$status" = "200"
+          jq -e '.success == true and .result.name == "prochelia-preview-backups-eu-locked" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/r2.json" >/dev/null
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/prochelia-preview-backups-eu-locked/lock" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
+          test "$status" = "200"
+          jq -e 'any(.result.rules[]?; .enabled == true and .prefix == "preview-d1/" and .condition.type == "Age" and .condition.maxAgeSeconds >= 7776000)' "$RUNNER_TEMP/r2-lock.json" >/dev/null
+      - name: Deploy ONLY the isolated BELYBUZ Preview Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.preview.generated.json
+      - name: Record strict Preview-only guardrails
+        run: |
+          {
+            echo 'Deployed only prochelia-api-preview from the exact support-isolation branch.'
+            echo 'Worker D1 binding is the isolated EU Preview DB; R2 binding is the locked EU Preview bucket.'
+            echo 'SUPPORT_WORKSPACE_ENABLED=true is scoped only to this generated Preview Worker config.'
+            echo 'No D1 migrations or writes; no Production Worker, D1, Pages environment, secrets, or payments changed.'
+          } >> "$GITHUB_STEP_SUMMARY"

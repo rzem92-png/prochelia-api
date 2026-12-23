@@ -177,6 +177,23 @@ async function getSessionUser(request, env) {
   return { user: safeUser(row), session_id: row.session_id, token_hash: tokenHash };
 }
 
+// Verify tenant columns before any organization-wide operational read.
+// Legacy rows with NULL tenant_id stay invisible; schemas without the column fail closed.
+async function tenantReadSchemaReady(env, tables) {
+  try {
+    for (const table of tables) {
+      const columns = await getTableColumns(env, table);
+      if (!columns.includes('tenant_id')) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Mutations whose handlers still lack complete resource-level tenant ownership
+// are denied before schema DDL, reads, or writes.
+
 function requireRole(auth, roles) {
   if (!auth?.user) return false;
   return roles.includes(auth.user.role);
@@ -1149,46 +1166,156 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+async function resolveDirectoryTenantContext(request, env, user) {
+  const requestedId = String(
+    request.headers.get("x-organization-id") ||
+    new URL(request.url).searchParams.get("organization_id") ||
+    ""
+  ).trim();
+
+  try {
+    const query = `SELECT o.id AS organization_id,
+                          o.status AS organization_status,
+                          m.role AS membership_role,
+                          m.status AS membership_status
+                     FROM organization_memberships m
+                     JOIN organizations o ON o.id = m.organization_id
+                    WHERE m.user_id = ?
+                      AND m.status = 'active'
+                      AND o.status = 'active'
+                      AND m.role IN ('OWNER','MANAGER')
+                      ${requestedId ? "AND o.id = ?" : ""}
+                    ORDER BY o.id
+                    LIMIT 2`;
+    const statement = env.DB.prepare(query);
+    const result = requestedId
+      ? await statement.bind(user.id, requestedId).all()
+      : await statement.bind(user.id).all();
+    const memberships = result.results || [];
+
+    if (!memberships.length) {
+      return {
+        response: json({
+          ok: false,
+          error: requestedId ? "ORGANIZATION_ACCESS_DENIED" : "ACTIVE_ORGANIZATION_REQUIRED",
+          version: VERSION
+        }, 403)
+      };
+    }
+    if (memberships.length > 1) {
+      return {
+        response: json({
+          ok: false,
+          error: "ORGANIZATION_SELECTION_REQUIRED",
+          version: VERSION
+        }, 409)
+      };
+    }
+    return {
+      organizationId: memberships[0].organization_id,
+      membershipRole: memberships[0].membership_role
+    };
+  } catch {
+    return {
+      response: json({ ok: false, error: "TENANT_SCHEMA_NOT_READY", version: VERSION }, 503)
+    };
+  }
+}
+
 export async function directoryList(request, env, kind, resolveSession = getSessionUser) {
   const auth = await resolveSession(request, env);
-  if (!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
-  if (auth.user.role !== 'gerante') return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
-  if (!env.DB) return json({ok:false,database:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  if (!env.DB) return json({ ok: false, database: false, error: "DATABASE_UNAVAILABLE", version: VERSION }, 503);
+  if (kind !== "clients" && kind !== "intervenants") {
+    return json({ ok: false, error: "INVALID_DIRECTORY_KIND", version: VERSION }, 400);
+  }
+
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+
+  const resourceType = kind === "clients" ? "client" : "intervenant";
+  const requiredLinkColumns = ["organization_id", "resource_type", "resource_id", "status"];
+  try {
+    const [entityColumns, linkColumns, userColumns] = await Promise.all([
+      getTableColumns(env, kind),
+      getTableColumns(env, "organization_resource_links"),
+      getTableColumns(env, "users")
+    ]);
+    if (!entityColumns.includes("tenant_id") ||
+        !requiredLinkColumns.every(column => linkColumns.includes(column)) ||
+        !["id", "first_name", "last_name", "email", "phone", "status"].every(column => userColumns.includes(column))) {
+      return json({
+        ok: false,
+        error: "DIRECTORY_TENANT_SCHEMA_NOT_READY",
+        version: VERSION,
+        read_enabled: false
+      }, 503);
+    }
+  } catch {
+    return json({ ok: false, error: "DIRECTORY_TENANT_SCHEMA_NOT_READY", version: VERSION, read_enabled: false }, 503);
+  }
 
   const url = new URL(request.url);
   const offset = parseDirectoryOffset(url);
-  if (offset === null) return json({ok:false,error:'INVALID_OFFSET',version:VERSION},400);
+  if (offset === null) return json({ ok: false, error: "INVALID_OFFSET", version: VERSION }, 400);
 
   const pageSize = 100;
   const limit = pageSize + 1;
   let rows;
-  if (kind === 'clients') {
-    rows = await env.DB.prepare(
-      `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM clients c JOIN users u ON u.id=c.user_id
-        ORDER BY c.created_at ASC,c.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
-  } else {
-    rows = await env.DB.prepare(
-      `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-              i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-              u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
-         FROM intervenants i JOIN users u ON u.id=i.user_id
-        ORDER BY i.created_at ASC,i.id ASC LIMIT ? OFFSET ?`
-    ).bind(limit, offset).all();
+  try {
+    if (kind === "clients") {
+      rows = await env.DB.prepare(
+        `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM organization_resource_links l
+           JOIN clients c
+             ON c.id = l.resource_id
+            AND c.tenant_id = l.organization_id
+           JOIN users u ON u.id = c.user_id
+          WHERE l.organization_id = ?
+            AND l.resource_type = ?
+            AND l.status = 'active'
+          ORDER BY c.created_at ASC,c.id ASC
+          LIMIT ? OFFSET ?`
+      ).bind(tenant.organizationId, resourceType, limit, offset).all();
+    } else {
+      rows = await env.DB.prepare(
+        `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
+                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
+                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+           FROM organization_resource_links l
+           JOIN intervenants i
+             ON i.id = l.resource_id
+            AND i.tenant_id = l.organization_id
+           JOIN users u ON u.id = i.user_id
+          WHERE l.organization_id = ?
+            AND l.resource_type = ?
+            AND l.status = 'active'
+          ORDER BY i.created_at ASC,i.id ASC
+          LIMIT ? OFFSET ?`
+      ).bind(tenant.organizationId, resourceType, limit, offset).all();
+    }
+  } catch {
+    return json({ ok: false, error: "DIRECTORY_READ_NOT_READY", version: VERSION, read_enabled: false }, 503);
   }
 
   const fetched = rows.results || [];
   const hasMore = fetched.length > pageSize;
   const items = fetched.slice(0, pageSize);
   return json({
-    ok:true,
-    version:VERSION,
+    ok: true,
+    version: VERSION,
+    scope: { tenant_scoped: true, organization_id: tenant.organizationId },
     items,
-    pagination:{offset,limit:pageSize,returned:items.length,has_more:hasMore,next_offset:hasMore ? offset + pageSize : null},
-    has_more:hasMore,
-    next_offset:hasMore ? offset + pageSize : null
+    pagination: {
+      offset,
+      limit: pageSize,
+      returned: items.length,
+      has_more: hasMore,
+      next_offset: hasMore ? offset + pageSize : null
+    },
+    has_more: hasMore,
+    next_offset: hasMore ? offset + pageSize : null
   });
 }
 
@@ -1414,7 +1541,14 @@ async function requireAuthRole(request, env, roles=[]) {
   return { auth };
 }
 
-async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}) {
+async function journal(env, actorType, actorId, action, entityType=null, entityId=null, result='OK', metadata={}, tenantId=null) {
+  if (tenantId) {
+    const columns = await getTableColumns(env, 'activity_journal');
+    if (!columns.includes('tenant_id')) throw new Error('TENANT_AUDIT_SCHEMA_NOT_READY');
+    await env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(crypto.randomUUID(),actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata),tenantId).run();
+    return;
+  }
   await env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(crypto.randomUUID(),actorType,actorId,action,entityType,entityId,result,JSON.stringify(metadata)).run();
 }
@@ -1580,28 +1714,87 @@ async function approveOperationalCase(request, env) {
 }
 
 async function getOperationsDashboard(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const queries={
-    open_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE status NOT IN ('RESOLVED','CLOSED')",
-    auto_cases:"SELECT COUNT(*) AS n FROM operational_cases WHERE status='RESOLVED' AND auto_mode='AUTO'",
-    complaints:"SELECT COUNT(*) AS n FROM complaints WHERE status NOT IN ('RESOLVED','CLOSED')",
-    commercial:"SELECT COUNT(*) AS n FROM commercial_tasks WHERE status='OPEN'",
-    recruitment:"SELECT COUNT(*) AS n FROM recruitment_tasks WHERE status='OPEN'",
-    notifications:"SELECT COUNT(*) AS n FROM notification_outbox WHERE status='PENDING'",
-    ledger:"SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger"
+  const gate = await financeAuth(request, env);
+  if (gate.response) return gate.response;
+  const auth = gate.auth;
+  const membershipRole = String(auth.tenantContext?.membership_role || '').toUpperCase();
+  if (!auth.tenantContext) return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  if (!['OWNER','MANAGER'].includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+  }
+
+  const tenantId = auth.tenantContext.organization_id;
+  const requiredTables = [
+    'operational_cases','complaints','commercial_tasks','recruitment_tasks',
+    'notification_outbox','accounting_ledger'
+  ];
+  if (!(await tenantReadSchemaReady(env, requiredTables))) {
+    return json({ok:false,error:'TENANT_SCOPE_SCHEMA_NOT_READY',version:VERSION,read_enabled:false},503);
+  }
+
+  const queries = {
+    open_cases: "SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id=? AND status NOT IN ('RESOLVED','CLOSED')",
+    auto_cases: "SELECT COUNT(*) AS n FROM operational_cases WHERE tenant_id=? AND status='RESOLVED' AND auto_mode='AUTO'",
+    complaints: "SELECT COUNT(*) AS n FROM complaints WHERE tenant_id=? AND status NOT IN ('RESOLVED','CLOSED')",
+    commercial: "SELECT COUNT(*) AS n FROM commercial_tasks WHERE tenant_id=? AND status='OPEN'",
+    recruitment: "SELECT COUNT(*) AS n FROM recruitment_tasks WHERE tenant_id=? AND status='OPEN'",
+    notifications: "SELECT COUNT(*) AS n FROM notification_outbox WHERE tenant_id=? AND status='PENDING'",
+    ledger: "SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) AS n FROM accounting_ledger WHERE tenant_id=?"
   };
-  const out={}; for(const [k,q] of Object.entries(queries)){const r=await env.DB.prepare(q).first();out[k]=Number(r?.n||0);}
-  return json({ok:true,version:VERSION,phase:await getSetting(env,'project_phase','TEST'),automation:'simple_low_impact_auto_sensitive_manager',dashboard:out},200);
+  try {
+    const out = {};
+    for (const [key, sql] of Object.entries(queries)) {
+      const result = await env.DB.prepare(sql).bind(tenantId).first();
+      out[key] = Number(result?.n || 0);
+    }
+    return json({
+      ok:true,version:VERSION,phase:await getSetting(env,'project_phase','TEST'),
+      automation:'simple_low_impact_auto_sensitive_manager',scope:{tenant_scoped:true,organization_id:tenantId},
+      dashboard:out
+    },200);
+  } catch {
+    return json({ok:false,error:'TENANT_SCOPED_OPERATIONS_READ_FAILED',version:VERSION},503);
+  }
 }
 
 async function getJournal(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const type=new URL(request.url).searchParams.get('type');
-  const tables={copilot_log:'SELECT * FROM copilot_log ORDER BY created_at DESC LIMIT 200',activity_journal:'SELECT * FROM activity_journal ORDER BY created_at DESC LIMIT 200',commercial_tasks:'SELECT * FROM commercial_tasks ORDER BY created_at DESC LIMIT 200',recruitment_tasks:'SELECT * FROM recruitment_tasks ORDER BY created_at DESC LIMIT 200',operational_cases:'SELECT * FROM operational_cases ORDER BY created_at DESC LIMIT 200'};
-  if(type && !tables[type])return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
-  if(type){const r=await env.DB.prepare(tables[type]).all();return json({ok:true,version:VERSION,type,rows:r.results||[]});}
-  const all={};for(const [k,q] of Object.entries(tables)){const r=await env.DB.prepare(q).all();all[k]=r.results||[];}
-  return json({ok:true,version:VERSION,journals:all});
+  const gate = await financeAuth(request, env);
+  if (gate.response) return gate.response;
+  const auth = gate.auth;
+  const membershipRole = String(auth.tenantContext?.membership_role || '').toUpperCase();
+  if (!auth.tenantContext) return json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403);
+  if (!['OWNER','MANAGER'].includes(membershipRole)) {
+    return json({ok:false,error:'ORGANIZATION_ROLE_NOT_AUTHORIZED',version:VERSION},403);
+  }
+
+  const tables = {
+    copilot_log:'SELECT * FROM copilot_log WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    activity_journal:'SELECT * FROM activity_journal WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    commercial_tasks:'SELECT * FROM commercial_tasks WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    recruitment_tasks:'SELECT * FROM recruitment_tasks WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',
+    operational_cases:'SELECT * FROM operational_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200'
+  };
+  const type = new URL(request.url).searchParams.get('type');
+  if (type && !tables[type]) return json({ok:false,error:'UNKNOWN_JOURNAL',version:VERSION},400);
+  if (!(await tenantReadSchemaReady(env, Object.keys(tables)))) {
+    return json({ok:false,error:'TENANT_SCOPE_SCHEMA_NOT_READY',version:VERSION,read_enabled:false},503);
+  }
+
+  const tenantId = auth.tenantContext.organization_id;
+  try {
+    if (type) {
+      const result = await env.DB.prepare(tables[type]).bind(tenantId).all();
+      return json({ok:true,version:VERSION,type,scope:{tenant_scoped:true,organization_id:tenantId},rows:result.results||[]});
+    }
+    const journals = {};
+    for (const [key, sql] of Object.entries(tables)) {
+      const result = await env.DB.prepare(sql).bind(tenantId).all();
+      journals[key] = result.results || [];
+    }
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenantId},journals});
+  } catch {
+    return json({ok:false,error:'TENANT_SCOPED_JOURNAL_READ_FAILED',version:VERSION},503);
+  }
 }
 
 async function metiers(request, env) {
@@ -1768,15 +1961,37 @@ async function pricingQuote(request, env) {
 }
 
 async function financeSummary(request, env) {
-  const gate=await requireAuthRole(request,env,['gerante']); if(gate.error)return gate.error;
-  const tx=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) gross,COALESCE(SUM(commission_cents),0) commission,COALESCE(SUM(provider_fee_cents),0) provider_fee,COALESCE(SUM(refund_cents),0) refunds,COALESCE(SUM(net_intervenant_cents),0) intervenant FROM payment_transactions`).first();
-  const ledger=await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' THEN amount_cents ELSE -amount_cents END),0) balance FROM accounting_ledger`).first();
-  const expenses=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total FROM business_expenses`).first();
-  const pending=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing','held')`).first();
-  const paid=await env.DB.prepare(`SELECT COALESCE(SUM(gross_cents),0) total,COUNT(*) n FROM payment_transactions WHERE status='paid'`).first();
-  const payouts=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payout_requests WHERE status IN ('requested','processing')`).first();
-  const disputed=await env.DB.prepare(`SELECT COALESCE(SUM(amount_cents),0) total,COUNT(*) n FROM payment_disputes WHERE status IN ('open','pending')`).first().catch(()=>null);
-  return json({ok:true,version:VERSION,finance:{gross_cents:Number(tx?.gross||0),commission_cents:Number(tx?.commission||0),provider_fee_cents:Number(tx?.provider_fee||0),refund_cents:Number(tx?.refunds||0),intervenant_cents:Number(tx?.intervenant||0),ledger_balance_cents:Number(ledger?.balance||0),expenses_cents:Number(expenses?.total||0),net_estimate_cents:Number(ledger?.balance||0)-Number(expenses?.total||0),pending_cents:Number(pending?.total||0),pending_transactions:Number(pending?.n||0),paid_cents:Number(paid?.total||0),paid_transactions:Number(paid?.n||0),payouts_pending_cents:Number(payouts?.total||0),payouts_pending:Number(payouts?.n||0),disputed_cents:Number(disputed?.total||0),disputes_pending:Number(disputed?.n||0)},models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'},finance_core_version:FINANCE_STRATEGIC_VERSION});
+  return financeSummaryTenantScoped(request, env);
+}
+
+async function financeSummaryTenantScoped(request, env) {
+  const access=await financeAuth(request,env);
+  if(access.response)return access.response;
+  const {auth}=access;
+  const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
+  const summary=financeSummaryFromRows(rows,{...auth.user,role:auth.financeRole});
+  const pending=rows.payments.filter(x=>['pending','processing','held'].includes(String(x.status||'').toLowerCase()));
+  const paid=rows.payments.filter(x=>String(x.status||'').toLowerCase()==='paid');
+  const payoutsPending=rows.payouts.filter(x=>['requested','processing'].includes(String(x.status||'').toLowerCase()));
+  const walletLedger=rows.walletLedger||[];
+  const walletLedgerSummary={
+    entries:walletLedger.length,
+    available_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.available_delta_cents||0),0),
+    pending_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.pending_delta_cents||0),0),
+    reserved_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.reserved_delta_cents||0),0),
+    paid_delta_cents:walletLedger.reduce((n,x)=>n+Number(x.paid_delta_cents||0),0)
+  };
+  return json({ok:true,version:VERSION,finance:{
+    ...summary,
+    pending_cents:pending.reduce((n,x)=>n+Number(x.gross_cents||0),0),
+    pending_transactions:pending.length,
+    paid_cents:paid.reduce((n,x)=>n+Number(x.gross_cents||0),0),
+    paid_transactions:paid.length,
+    payouts_pending_cents:payoutsPending.reduce((n,x)=>n+Number(x.amount_cents||0),0),
+    payouts_pending:payoutsPending.length,
+    wallet_ledger:walletLedgerSummary
+  },scope:{organization_id:auth.tenantContext?.organization_id||null,tenant_scoped:true},
+  models:{B2C:'client -> PROCHÉLIA -> intervenant',B2B:'société -> intervenant ; PROCHÉLIA facture sa commission/service'}});
 }
 
 async function complaintCreate(request, env) {
@@ -1805,7 +2020,7 @@ async function consolidatedInfo(env) {
 
 async function handleConsolidated(request, env) {
   const url=new URL(request.url);
-  const consolidatedPath = ['/api/consolidated/info','/api/ops/dashboard','/api/journal','/api/cases','/api/cases/approve','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/complaints','/api/settings/phase'].includes(url.pathname);
+  const consolidatedPath = ['/api/consolidated/info','/api/metiers','/api/metiers/suggest','/api/pricing/quote','/api/finance/summary','/api/settings/phase'].includes(url.pathname);
   if (consolidatedPath) {
     try { await ensureConsolidatedSchema(env); } catch (e) { return json({ok:false,error:'CONSOLIDATED_SCHEMA_ERROR',version:VERSION,message:e.message},500); }
   }
@@ -2857,68 +3072,82 @@ async function growthDashboard(request,env){
 
 /* ==================== V14.0.0 — COMPTABILITÉ MULTI-ESPACE / EXPORTS / RÉSOLUTION ==================== */
 async function ensureFinanceWorkspaceSchema(env) {
-  if (!env.DB) throw new Error('DATABASE_REQUIRED');
-  const sql = [
-    `CREATE TABLE IF NOT EXISTS finance_workspace_entries (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      entry_type TEXT NOT NULL,
-      direction TEXT NOT NULL DEFAULT 'IN',
-      amount_cents INTEGER NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'EUR',
-      label TEXT,
-      reference_type TEXT,
-      reference_id TEXT,
-      status TEXT NOT NULL DEFAULT 'posted',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_user ON finance_workspace_entries(user_id, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_workspace_ref ON finance_workspace_entries(reference_type, reference_id)`,
-    `CREATE TABLE IF NOT EXISTS finance_export_log (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      format TEXT NOT NULL,
-      period_start TEXT,
-      period_end TEXT,
-      row_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_export_user ON finance_export_log(user_id, created_at DESC)`,
-    `CREATE TABLE IF NOT EXISTS finance_resolution_cases (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL,
-      issue_type TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'OPEN',
-      severity TEXT NOT NULL DEFAULT 'LOW',
-      description TEXT,
-      proposed_solution TEXT,
-      resolution TEXT,
-      amount_cents INTEGER,
-      reference_id TEXT,
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      resolved_at TEXT
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_finance_resolution_user ON finance_resolution_cases(user_id, status, created_at DESC)`
-  ];
-  for (const q of sql) await env.DB.prepare(q).run();
+  if (!env?.DB?.prepare) throw new Error('DATABASE_REQUIRED');
+  const required = {
+    finance_workspace_entries: ['id','user_id','role','entry_type','direction','amount_cents','currency','label','reference_type','reference_id','status','metadata_json','created_at','updated_at','tenant_id'],
+    finance_export_log: ['id','user_id','role','format','period_start','period_end','row_count','created_at','tenant_id'],
+    finance_resolution_cases: ['id','user_id','role','issue_type','status','severity','description','proposed_solution','resolution','amount_cents','reference_id','metadata_json','created_at','resolved_at','tenant_id'],
+    payment_transactions: ['id','client_id','intervenant_id','tenant_id'],
+    payment_wallet_ledger: ['id','user_id','entry_type','available_delta_cents','pending_delta_cents','reserved_delta_cents','paid_delta_cents','tenant_id'],
+    payout_requests: ['id','user_id','tenant_id'],
+    activity_journal: ['id','tenant_id']
+  };
+  const missing = [];
+  for (const [table, columns] of Object.entries(required)) {
+    let rows;
+    try { rows = await env.DB.prepare('PRAGMA table_info(' + table + ')').all(); }
+    catch (_) { throw new Error('FINANCE_SCHEMA_UNAVAILABLE'); }
+    const found = new Set((rows?.results || []).map(row => String(row.name)));
+    if (!found.size) missing.push(table);
+    else for (const column of columns) if (!found.has(column)) missing.push(table + '.' + column);
+  }
+  if (missing.length) throw new Error('FINANCE_SCHEMA_NOT_MIGRATED:' + missing.join(','));
+}
+function financePersonalRoleAllowed(role) {
+  // Individual finance views are limited to a user's own client/intervenant rows.
+  // Company/manager authority must come from an active organization membership.
+  return ['CLIENT','CLIENT_SOCIAL','INTERVENANT'].includes(String(role||'').toUpperCase());
 }
 
-function financeRoleAllowed(role) {
-  return ['CLIENT','CLIENT_SOCIAL','SOCIETE','COMPANY','INTERVENANT','GERANTE','ADMIN','FINANCE','SUPPORT'].includes(String(role||'').toUpperCase());
+async function resolveFinanceTenantContext(request, env, user) {
+  const requestedId=String(request.headers.get('x-organization-id')||new URL(request.url).searchParams.get('organization_id')||'').trim();
+  let result;
+  try {
+    const query=`SELECT o.id AS organization_id,o.status AS organization_status,m.role AS membership_role,m.status AS membership_status
+      FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
+      WHERE m.user_id=? AND m.status='active' AND o.status='active' AND m.role IN ('OWNER','MANAGER','FINANCE')
+      ${requestedId?'AND o.id=?':''} ORDER BY o.id LIMIT 3`;
+    const stmt=env.DB.prepare(query);
+    result=requestedId?await stmt.bind(user.id,requestedId).all():await stmt.bind(user.id).all();
+  } catch (_) { return {response:json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503)}; }
+  const memberships=result.results||[];
+  if(!memberships.length) {
+    if(requestedId)return {response:json({ok:false,error:'ORGANIZATION_ACCESS_DENIED',version:VERSION},403)};
+    return {tenantContext:null};
+  }
+  if(memberships.length>1)return {response:json({ok:false,error:'ORGANIZATION_SELECTION_REQUIRED',version:VERSION},409)};
+  return {tenantContext:memberships[0]};
 }
 
 async function financeAuth(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return { response: json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401) };
-  if (!financeRoleAllowed(auth.user.role)) return { response: json({ok:false,error:'FORBIDDEN',version:VERSION},403) };
-  await ensureFinanceWorkspaceSchema(env);
+  // Active membership is the authority for company finance access. The global
+  // users.role is only a fallback for strictly personal client/intervenant views.
+  const tenant=await resolveFinanceTenantContext(request,env,auth.user);
+  if(tenant.response)return tenant;
+  if(tenant.tenantContext) {
+    auth.tenantContext=tenant.tenantContext;
+    auth.financeRole=String(tenant.tenantContext.membership_role||'').toUpperCase();
+  } else {
+    if(!financePersonalRoleAllowed(auth.user.role)) {
+      return {response:json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403)};
+    }
+    auth.financeRole=String(auth.user.role||'').toUpperCase();
+  }
+  try { await ensureFinanceWorkspaceSchema(env); }
+  catch (_) { return { response: json({ok:false,error:'FINANCE_SCHEMA_NOT_MIGRATED',version:VERSION,write_enabled:false},503) }; }
   return { auth };
+}
+
+// Personal finance access is read-only. Mutating the organization finance workspace
+// requires an active OWNER/MANAGER/FINANCE membership selected by financeAuth().
+function requireFinanceOrganizationWriter(auth) {
+  const role = String(auth?.financeRole || '').toUpperCase();
+  if (!auth?.tenantContext?.organization_id || !['OWNER', 'MANAGER', 'FINANCE'].includes(role)) {
+    return json({ ok: false, error: 'ORGANIZATION_FINANCE_ROLE_REQUIRED', version: VERSION, write_enabled: false }, 403);
+  }
+  return null;
 }
 
 function financeMoney(cents) {
@@ -2931,18 +3160,14 @@ function financeIso(v) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-async function financeRowsForUser(env, user) {
-  const role = String(user.role||'').toUpperCase();
-  const uid = user.id;
-  const params = [];
-  let where = '';
-  if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
-    where = '1=1';
-  } else if (role === 'INTERVENANT') {
-    where = 'intervenant_id=?'; params.push(uid);
-  } else {
-    where = 'client_id=?'; params.push(uid);
-  }
+async function financeRowsForUser(env, user, tenantContext = null) {
+  const role=String(tenantContext?.membership_role || user.role || '').toUpperCase(), uid=user.id;
+  const manager=Boolean(tenantContext?.organization_id);
+  if(manager&&!['OWNER','MANAGER','FINANCE'].includes(role))throw new Error('TENANT_ROLE_NOT_AUTHORIZED');
+  const params=[]; let where='';
+  if(manager){where='tenant_id=?';params.push(tenantContext.organization_id);}
+  else if(role==='INTERVENANT'){where='intervenant_id=?';params.push(uid);}
+  else{where='client_id=?';params.push(uid);}
 
   let payments = [];
   try {
@@ -2954,15 +3179,15 @@ async function financeRowsForUser(env, user) {
         ORDER BY created_at DESC LIMIT 5000`
     ).bind(...params).all();
     payments = r.results || [];
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
   let ledger = [];
   try {
-    if (['GERANTE','ADMIN','FINANCE'].includes(role)) {
+    if (manager) {
       const r = await env.DB.prepare(
         `SELECT id,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,status,created_at
-           FROM finance_workspace_entries ORDER BY created_at DESC LIMIT 5000`
-      ).all();
+           FROM finance_workspace_entries WHERE tenant_id=? ORDER BY created_at DESC LIMIT 5000`
+      ).bind(tenantContext.organization_id).all();
       ledger = r.results || [];
     } else {
       const r = await env.DB.prepare(
@@ -2971,16 +3196,24 @@ async function financeRowsForUser(env, user) {
       ).bind(uid).all();
       ledger = r.results || [];
     }
-  } catch (_) {}
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
+
+  let walletLedger=[];
+  try {
+    const q=manager
+      ? env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,created_at FROM payment_wallet_ledger WHERE tenant_id=? ORDER BY created_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
+      : env.DB.prepare(`SELECT id,transaction_id,payout_id,user_id,entry_type,available_delta_cents,pending_delta_cents,reserved_delta_cents,paid_delta_cents,currency,created_at FROM payment_wallet_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 5000`).bind(uid);
+    const r=await q.all(); walletLedger=r.results||[];
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
 
   let payouts=[];
   try {
-    const q = ['GERANTE','ADMIN','FINANCE'].includes(role)
-      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests ORDER BY requested_at DESC LIMIT 5000`)
+    const q=manager
+      ? env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE tenant_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(tenantContext.organization_id)
       : env.DB.prepare(`SELECT id,user_id,amount_cents,currency,mode,status,provider,provider_payout_id,failure_code,requested_at,completed_at FROM payout_requests WHERE user_id=? ORDER BY requested_at DESC LIMIT 5000`).bind(uid);
     const r=await q.all(); payouts=r.results||[];
-  } catch (_) {}
-  return {payments,ledger,payouts};
+  } catch (error) { throw new Error('FINANCE_READ_FAILED', { cause: error }); }
+  return {payments,ledger,walletLedger,payouts};
 }
 
 function financeSummaryFromRows(rows,user) {
@@ -3036,13 +3269,14 @@ function financeProblemSolution(issueType) {
 
 async function financeDashboard(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
-  const {auth}=a, rows=await financeRowsForUser(env,auth.user), summary=financeSummaryFromRows(rows,auth.user);
+  const {auth}=a, financeUser={...auth.user,role:auth.financeRole}, rows=await financeRowsForUser(env,auth.user,auth.tenantContext), summary=financeSummaryFromRows(rows,financeUser);
   return json({ok:true,version:VERSION,workspace:{
-    owner:{id:auth.user.id,role:auth.user.role,email:auth.user.email},
+    owner:{id:auth.user.id,role:auth.financeRole,email:auth.user.email},
     summary,
     payments:rows.payments,
     payouts:rows.payouts||[],
     ledger:rows.ledger,
+    wallet_ledger:rows.walletLedger||[],
     exports:['CSV','JSON','HTML/PDF'],
     support_resolution:{automatic_for_low_impact:true,human_validation_for_sensitive:true}
   }});
@@ -3053,7 +3287,7 @@ async function financeExport(request,env) {
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
   const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const rows=await financeRowsForUser(env,auth.user);
+  const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
   let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
@@ -3062,11 +3296,11 @@ async function financeExport(request,env) {
     remuneration_intervenant_eur:financeMoney(x.net_intervenant_cents), devise:x.currency||'EUR',
     motif:x.reason||''
   }));
-  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},auth.user);
+  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},{...auth.user,role:auth.financeRole});
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count) VALUES(?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,format,start,end,data.length).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end});
+  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count,tenant_id) VALUES(?,?,?,?,?,?,?,?)`)
+    .bind(id,auth.user.id,auth.financeRole,format,start,end,data.length,auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end},auth.tenantContext?.organization_id||null);
 
   if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
   if(format==='html' || format==='pdf') {
@@ -3082,26 +3316,30 @@ async function financeExport(request,env) {
 
 async function financeEntryCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
+  const writeDenied = requireFinanceOrganizationWriter(a.auth);
+  if (writeDenied) return writeDenied;
   const {auth}=a, b=await readJson(request)||{};
   const amount=Math.round(Number(b.amount_eur)*100);
   if(!Number.isFinite(amount)||amount<=0||!b.entry_type) return json({ok:false,error:'INVALID_FINANCE_ENTRY',version:VERSION},400);
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type});
+  await env.DB.prepare(`INSERT INTO finance_workspace_entries(id,user_id,role,entry_type,direction,amount_cents,currency,label,reference_type,reference_id,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,auth.user.id,auth.financeRole,String(b.entry_type),String(b.direction||'IN').toUpperCase()==='OUT'?'OUT':'IN',amount,b.currency||'EUR',clean(b.label)||null,clean(b.reference_type)||null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_ENTRY_CREATE','finance_workspace_entries',id,'OK',{entry_type:b.entry_type},auth.tenantContext?.organization_id||null);
   return json({ok:true,version:VERSION,id});
 }
 
 async function financeProblemCreate(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
+  const writeDenied = requireFinanceOrganizationWriter(a.auth);
+  if (writeDenied) return writeDenied;
   const {auth}=a,b=await readJson(request)||{}, [issueType,solution]=financeProblemSolution(b.issue_type);
   const severity=['CRITICAL','HIGH','MEDIUM','LOW'].includes(String(b.severity||'').toUpperCase())?String(b.severity).toUpperCase():'LOW';
   const auto=['LOW','MEDIUM'].includes(severity) && ['PAYMENT_FAILED','EXPORT_FAILED','INVOICE_MISSING','UNKNOWN'].includes(issueType);
   const status=auto?'AUTO_RESOLUTION_PROPOSED':'OPEN';
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.user.role,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{})).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto});
+  await env.DB.prepare(`INSERT INTO finance_resolution_cases(id,user_id,role,issue_type,status,severity,description,proposed_solution,amount_cents,reference_id,metadata_json,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,auth.user.id,auth.financeRole,issueType,status,severity,clean(b.description)||null,solution,Number.isFinite(Number(b.amount_cents))?Number(b.amount_cents):null,clean(b.reference_id)||null,JSON.stringify(b.metadata||{}),auth.tenantContext?.organization_id||null).run();
+  await journal(env,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_CREATE','finance_resolution_cases',id,status,{issue_type:issueType,auto},auth.tenantContext?.organization_id||null);
   return json({ok:true,version:VERSION,case:{id,issue_type:issueType,status,severity,automatic_resolution_possible:auto,proposed_solution:solution,requires_human_validation:!auto}});
 }
 
@@ -3109,17 +3347,33 @@ async function financeProblemResolve(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a,b=await readJson(request)||{},id=clean(b.case_id);
   if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? LIMIT 1').bind(id).first();
+  const manager=Boolean(auth.tenantContext?.organization_id);
+  const row=manager
+    ? await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND tenant_id=? LIMIT 1').bind(id,auth.tenantContext.organization_id).first()
+    : await env.DB.prepare('SELECT * FROM finance_resolution_cases WHERE id=? AND user_id=? LIMIT 1').bind(id,auth.user.id).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const role=String(auth.user.role||'').toUpperCase();
   const owner=String(row.user_id)===String(auth.user.id);
-  const manager=['GERANTE','ADMIN','FINANCE'].includes(role);
   if(!owner&&!manager)return json({ok:false,error:'FORBIDDEN',version:VERSION},403);
   const approved=Boolean(b.approve);
+  // A case owner may escalate their own case, but may not self-approve a
+  // resolution that requires human review. Only an organization manager may
+  // approve it; prequalified AUTO_RESOLUTION_PROPOSED cases keep their path.
+  if(approved&&!manager&&row.status!=='AUTO_RESOLUTION_PROPOSED') {
+    return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
+  }
   const resolution=clean(b.resolution)||row.proposed_solution||'Résolution contrôlée par le Copilote.';
   const status=approved?'RESOLVED':'ESCALATED';
-  await env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(status,resolution,id).run();
-  await journal(env,auth.user.role,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,{approved});
+  const auditId=crypto.randomUUID();
+  const update=manager
+    ? env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status=?`).bind(status,resolution,id,auth.tenantContext.organization_id,row.status)
+    : env.DB.prepare(`UPDATE finance_resolution_cases SET status=?,resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status=?`).bind(status,resolution,id,auth.user.id,row.status);
+  const audit=env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json,tenant_id)
+    SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1`)
+    .bind(auditId,auth.financeRole,auth.user.id,'FINANCE_PROBLEM_RESOLVE','finance_resolution_cases',id,status,JSON.stringify({approved}),auth.tenantContext?.organization_id||null);
+  const batch=await env.DB.batch([update,audit]);
+  if(Number(batch?.[0]?.meta?.changes||0)!==1) {
+    return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION},409);
+  }
   return json({ok:true,version:VERSION,case_id:id,status,resolution});
 }
 
@@ -3425,17 +3679,57 @@ function supportScenarioFor(category,severity){
   return 'CLIENT_COMPLAINT';
 }
 
-async function supportAuth(request,env){
+async function organizationMemberships(request,env){
   const auth=await getSessionUser(request,env).catch(()=>null);
-  if(!auth?.user?.id) return {response:json({ok:false,error:'UNAUTHORIZED',version:VERSION},401)};
-  const role=supportRoleNormalize(auth.user.role);
-  if(!supportRoleAllowed(role)) return {response:json({ok:false,error:'FORBIDDEN',version:VERSION},403)};
-  return {auth,role};
+  if(!auth?.user?.id) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  try {
+    const result=await env.DB.prepare(`SELECT o.id AS organization_id,o.display_name,o.legal_name,m.role AS membership_role
+      FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
+      WHERE m.user_id=? AND m.status='active' AND o.status='active'
+        AND m.role IN ('OWNER','MANAGER','FINANCE')
+      ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
+    return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true'&&request.headers.get('x-belybuz-support-enabled')==='true',organizations:(result.results||[]).map(row=>({
+      id:row.organization_id,
+      display_name:row.display_name,
+      legal_name:row.legal_name||null,
+      role:row.membership_role
+    }))});
+  } catch {
+    return json({ok:false,error:'TENANT_SCHEMA_NOT_READY',version:VERSION},503);
+  }
 }
 
-async function supportEvent(env,caseId,actorRole,actorId,eventType,details={}){
-  await env.DB.prepare(`INSERT INTO support_case_events(id,case_id,actor_role,actor_id,event_type,details_json) VALUES(?,?,?,?,?,?)`)
-    .bind(crypto.randomUUID(),caseId,actorRole||null,actorId||null,eventType,JSON.stringify(details||{})).run();
+async function supportAuth(request,env){
+  if(env.SUPPORT_WORKSPACE_ENABLED!=='true') return {response:json({ok:false,error:'SUPPORT_WORKSPACE_NOT_ENABLED',version:VERSION,read_enabled:false,write_enabled:false},503)};
+  const auth=await getSessionUser(request,env).catch(()=>null);
+  if(!auth?.user?.id) return {response:json({ok:false,error:'UNAUTHORIZED',version:VERSION},401)};
+  const tenant=await resolveFinanceTenantContext(request,env,auth.user);
+  if(tenant.response) return {response:tenant.response};
+  if(!tenant.tenantContext) return {response:json({ok:false,error:'ACTIVE_ORGANIZATION_REQUIRED',version:VERSION},403)};
+  const role=String(tenant.tenantContext.membership_role||'').toUpperCase();
+  if(!['OWNER','MANAGER','FINANCE'].includes(role)) return {response:json({ok:false,error:'FORBIDDEN',version:VERSION},403)};
+  try {
+    const [cases,events]=await Promise.all([
+      env.DB.prepare('PRAGMA table_info(support_cases)').all(),
+      env.DB.prepare('PRAGMA table_info(support_case_events)').all()
+    ]);
+    const caseColumns=new Set((cases.results||[]).map(x=>x.name));
+    const eventColumns=new Set((events.results||[]).map(x=>x.name));
+    const requiredCaseColumns=['id','tenant_id','source_role','requester_id','company_id','mission_id','complaint_id','category','severity','status','description','proposed_resolution','resolution','requires_manager','created_at','resolved_at'];
+    const requiredEventColumns=['id','case_id','tenant_id','actor_role','actor_id','event_type','details_json','created_at'];
+    if(!requiredCaseColumns.every(x=>caseColumns.has(x)) || !requiredEventColumns.every(x=>eventColumns.has(x))) {
+      return {response:json({ok:false,error:'SUPPORT_TENANT_SCHEMA_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503)};
+    }
+  } catch {
+    return {response:json({ok:false,error:'SUPPORT_TENANT_SCHEMA_NOT_READY',version:VERSION,read_enabled:false,write_enabled:false},503)};
+  }
+  auth.tenantContext=tenant.tenantContext;
+  return {auth,role,tenantId:tenant.tenantContext.organization_id};
+}
+
+async function supportEvent(env,caseId,tenantId,actorRole,actorId,eventType,details={}){
+  await env.DB.prepare(`INSERT INTO support_case_events(id,case_id,tenant_id,actor_role,actor_id,event_type,details_json) VALUES(?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),caseId,tenantId,actorRole||null,actorId||null,eventType,JSON.stringify(details||{})).run();
 }
 
 async function brandIdentityEndpoint(request,env){
@@ -3447,13 +3741,13 @@ async function brandIdentityEndpoint(request,env){
 
 async function brandClearanceRecord(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
+  if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'FORBIDDEN'},403);
   await ensureProcheliaMasterComplementSchema(env);
   const b=await readJson(request)||{};
   const id=crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO brand_clearance_log(id,search_type,term,source,result,evidence_ref,notes) VALUES(?,?,?,?,?,?,?)`)
     .bind(id,clean(b.search_type)||'SIMILARITY',clean(b.term)||'PROCHÉLIA',clean(b.source)||'INPI',clean(b.result)||'PENDING',clean(b.evidence_ref)||null,clean(b.notes)||null).run();
-  await journal(env,a.role,a.auth.user.id,'BRAND_CLEARANCE_RECORDED','brand_clearance_log',id,'OK',{term:b.term||'PROCHÉLIA',source:b.source||'INPI'});
+  await journal(env,a.role,a.auth.user.id,'BRAND_CLEARANCE_RECORDED','brand_clearance_log',id,'OK',{term:b.term||'PROCHÉLIA',source:b.source||'INPI'},a.tenantId);
   return json({ok:true,version:VERSION,id});
 }
 
@@ -3466,82 +3760,114 @@ async function interfaceConfigEndpoint(request,env){
 
 async function supportCreate(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  await ensureProcheliaMasterComplementSchema(env);
+  const rules=await env.DB.prepare('PRAGMA table_info(copilot_resolution_rules)').all().catch(()=>({results:[]}));
+  const ruleColumns=new Set((rules.results||[]).map(x=>x.name));
+  if(!['scenario_key','auto_allowed','manager_approval_required','steps_json'].every(x=>ruleColumns.has(x))) {
+    return json({ok:false,error:'SUPPORT_RULES_SCHEMA_NOT_READY',version:VERSION,write_enabled:false},503);
+  }
   const b=await readJson(request)||{};
-  const category=clean(b.category)||'GENERAL';
+  const categoryValue=clean(b.category)??'GENERAL';
+  const category=typeof categoryValue==='string'?categoryValue.toUpperCase():'';
   const severity=String(b.severity||'LOW').toUpperCase();
+  const description=typeof b.description==='string'?b.description.trim():'';
+  if(!/^[A-Z][A-Z0-9_]{1,39}$/.test(category) ||
+     !['LOW','MEDIUM','HIGH','CRITICAL'].includes(severity) ||
+     (b.description!=null && typeof b.description!=='string') ||
+     description.length>4000) {
+    return json({ok:false,error:'SUPPORT_PAYLOAD_INVALID',version:VERSION},400);
+  }
   const scenario=supportScenarioFor(category,severity);
   const rule=await env.DB.prepare(`SELECT * FROM copilot_resolution_rules WHERE scenario_key=? LIMIT 1`).bind(scenario).first();
   const auto=Number(rule?.auto_allowed||0)===1 && String(severity)!=='CRITICAL' && String(severity)!=='HIGH';
   const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
   const id=crypto.randomUUID();
-  const proposed=rule?JSON.parse(rule.steps_json||'[]'):{steps:['collect_evidence','copilot_analysis','notify','audit']};
-  await env.DB.prepare(`INSERT INTO support_cases(id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id,a.role,a.auth.user.id,b.company_id||null,b.mission_id||null,b.complaint_id||null,category,severity,auto?'PROCESSING':'OPEN',clean(b.description)||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
-  await supportEvent(env,id,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto});
+  const tenantId=a.tenantId;
+  const missionValue=clean(b.mission_id);
+  const complaintValue=clean(b.complaint_id);
+  if((missionValue!=null && (typeof missionValue!=='string'||missionValue.length>128)) ||
+     (complaintValue!=null && (typeof complaintValue!=='string'||complaintValue.length>128))) {
+    return json({ok:false,error:'SUPPORT_PAYLOAD_INVALID',version:VERSION},400);
+  }
+  const missionId=missionValue||null;
+  const complaintId=complaintValue||null;
+  if(missionId){
+    const owned=await env.DB.prepare('SELECT id FROM missions WHERE id=? AND tenant_id=? LIMIT 1').bind(missionId,tenantId).first();
+    if(!owned) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
+  }
+  if(complaintId){
+    const owned=await env.DB.prepare('SELECT id FROM complaints WHERE id=? AND tenant_id=? LIMIT 1').bind(complaintId,tenantId).first();
+    if(!owned) return json({ok:false,error:'COMPLAINT_NOT_FOUND',version:VERSION},404);
+  }
+  let ruleSteps=[];
+  try { ruleSteps=rule?JSON.parse(rule.steps_json||'[]'):[]; }
+  catch { return json({ok:false,error:'SUPPORT_RULES_INVALID',version:VERSION,write_enabled:false},503); }
+  const proposed=rule?ruleSteps:{steps:['collect_evidence','copilot_analysis','notify','audit']};
+  await env.DB.prepare(`INSERT INTO support_cases(id,tenant_id,source_role,requester_id,company_id,mission_id,complaint_id,category,severity,status,description,proposed_resolution,requires_manager) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id,tenantId,a.role,a.auth.user.id,tenantId,missionId,complaintId,category,severity,auto?'PROCESSING':'OPEN',description||null,JSON.stringify({scenario,steps:proposed.steps||proposed}),requiresManager?1:0).run();
+  await supportEvent(env,id,tenantId,a.role,a.auth.user.id,'CREATED',{scenario,auto,requiresManager});
+  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_CREATE','support_cases',id,'OK',{scenario,severity,auto},tenantId);
   let autoResult=null;
   if(auto){
-    autoResult=await supportAutoResolve(env,id,a.auth.user.id,a.role,scenario,b);
+    autoResult=await supportAutoResolve(env,id,tenantId,a.auth.user.id,a.role,scenario,b);
   }
-  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:!!auto,auto_result:autoResult,manager_approval_required:!auto});
+  const automaticallyResolved=autoResult?.closed===true;
+  return json({ok:true,version:VERSION,case_id:id,scenario,automatic_resolution:automaticallyResolved,auto_result:autoResult,manager_approval_required:!automaticallyResolved});
 }
 
-async function supportAutoResolve(env,caseId,actorId,actorRole,scenario,context={}){
+async function supportAutoResolve(env,caseId,tenantId,actorId,actorRole,scenario,context={}){
   const safeAuto=['DELAY_LIGHT','NOTIFICATION_FAILED','DOCUMENT_REMINDER','SIMPLE_REFUND_CHECK','CLIENT_COMPLAINT'];
   if(!safeAuto.includes(scenario)) return {ok:false,status:'MANAGER_REQUIRED'};
   // Sécurité de production : le Copilote ne doit jamais déclarer une résolution
   // simplement parce qu'il a généré une proposition. Une résolution automatique
   // n'est clôturée que lorsqu'une action downstream vérifiable a confirmé son succès.
-  const verified=String(context?.execution_verified||'').toLowerCase()==='true' || context?.execution_verified===true;
+  // Client request fields are never proof of a downstream action. Keep cases open
+  // until a server-side integration supplies independently verified evidence.
+  const verified=false;
   const resolution={scenario,actions:['verify_context','apply_only_reversible_or_preapproved_action','notify_requester','journal'],context:context||{}};
   if(!verified){
-    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId).run();
-    await supportEvent(env,caseId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
-    await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario});
+    await env.DB.prepare(`UPDATE support_cases SET status='WAITING_ACTION',resolution=?,resolved_at=NULL WHERE id=? AND tenant_id=?`).bind(JSON.stringify({...resolution,status:'ACTION_REQUIRED'}),caseId,tenantId).run();
+    await supportEvent(env,caseId,tenantId,actorRole,actorId,'AUTO_CHECKED_WAITING_ACTION',resolution);
+    await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_CHECK','support_cases',caseId,'WAITING_ACTION',{scenario},tenantId);
     return {ok:true,status:'WAITING_ACTION',scenario,closed:false,reason:'NO_VERIFIED_DOWNSTREAM_ACTION'};
   }
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?`).bind(JSON.stringify(resolution),caseId).run();
-  await supportEvent(env,caseId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
-  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario});
+  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?`).bind(JSON.stringify(resolution),caseId,tenantId).run();
+  await supportEvent(env,caseId,tenantId,actorRole,actorId,'AUTO_RESOLVED_VERIFIED',resolution);
+  await journal(env,actorRole,actorId,'SUPPORT_CASE_AUTO_RESOLVE','support_cases',caseId,'RESOLVED',{scenario},tenantId);
   return {ok:true,status:'RESOLVED',scenario,closed:true};
 }
 
 async function supportList(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  await ensureProcheliaMasterComplementSchema(env);
   const u=new URL(request.url),status=clean(u.searchParams.get('status')||'');
-  const isManager=['GERANTE','ADMIN'].includes(a.role);
   let r;
-  if(isManager){
-    r=status?await env.DB.prepare(`SELECT * FROM support_cases WHERE status=? ORDER BY created_at DESC LIMIT 200`).bind(status).all():await env.DB.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC LIMIT 200`).all();
-  }else{
-    r=status?await env.DB.prepare(`SELECT * FROM support_cases WHERE requester_id=? AND status=? ORDER BY created_at DESC LIMIT 200`).bind(a.auth.user.id,status).all():await env.DB.prepare(`SELECT * FROM support_cases WHERE requester_id=? ORDER BY created_at DESC LIMIT 200`).bind(a.auth.user.id).all();
-  }
+  const fields='id,category,severity,status,description,created_at,resolved_at,requires_manager';
+  r=status
+    ? await env.DB.prepare(`SELECT ${fields} FROM support_cases WHERE tenant_id=? AND status=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId,status).all()
+    : await env.DB.prepare(`SELECT ${fields} FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200`).bind(a.tenantId).all();
   return json({ok:true,version:VERSION,role:a.role,cases:r.results||[]});
 }
 
 async function supportResolve(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
-  await ensureProcheliaMasterComplementSchema(env);
+  if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'MANAGER_APPROVAL_REQUIRED',version:VERSION},403);
   const b=await readJson(request)||{}; const id=clean(b.case_id);
-  if(!id)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
-  const row=await env.DB.prepare(`SELECT * FROM support_cases WHERE id=? LIMIT 1`).bind(id).first();
+  if(typeof id!=='string'||!id||id.length>128)return json({ok:false,error:'CASE_ID_REQUIRED',version:VERSION},400);
+  const resolutionValue=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
+  if(typeof resolutionValue!=='string'||resolutionValue.length>4000)return json({ok:false,error:'RESOLUTION_INVALID',version:VERSION},400);
+  const row=await env.DB.prepare(`SELECT id,status,requires_manager FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
-  const resolution=clean(b.resolution)||'Résolution validée par la Gérante après contrôle du dossier.';
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=?`).bind(resolution,id).run();
-  await supportEvent(env,id,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution});
+  const resolution=resolutionValue;
+  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=?`).bind(resolution,id,a.tenantId).run();
+  await supportEvent(env,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
+  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution},a.tenantId);
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
 }
 
 async function supportDashboard(request,env){
   const a=await supportAuth(request,env); if(a.response)return a.response;
-  if(a.role!=='GERANTE'&&a.role!=='ADMIN') return json({ok:false,error:'FORBIDDEN'},403);
-  await ensureProcheliaMasterComplementSchema(env);
-  const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases GROUP BY status,severity ORDER BY status,severity`).all();
-  const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases ORDER BY created_at DESC LIMIT 30`).all();
+  if(!['OWNER','MANAGER'].includes(a.role)) return json({ok:false,error:'FORBIDDEN'},403);
+  const rows=await env.DB.prepare(`SELECT status,severity,COUNT(*) AS n FROM support_cases WHERE tenant_id=? GROUP BY status,severity ORDER BY status,severity`).bind(a.tenantId).all();
+  const recent=await env.DB.prepare(`SELECT id,source_role,category,severity,status,created_at,resolved_at FROM support_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 30`).bind(a.tenantId).all();
   return json({ok:true,version:VERSION,dashboard:{breakdown:rows.results||[],recent:recent.results||[],policy:{simple_low_impact:'AUTOMATIQUE_APRES_CONTROLE',sensitive_or_high_impact:'VALIDATION_GERANTE',security_legal_rgpd:'ESCALADE_IMMEDIATE'}}});
 }
 
@@ -3552,6 +3878,7 @@ handle = async function(request,env){
     if((u.pathname==='/api/brand/identity')&&request.method==='GET') return brandIdentityEndpoint(request,env);
     if((u.pathname==='/api/brand/clearance')&&request.method==='POST') return brandClearanceRecord(request,env);
     if((u.pathname==='/api/ui/config')&&request.method==='GET') return interfaceConfigEndpoint(request,env);
+    if((u.pathname==='/api/organizations/mine')&&request.method==='GET') return organizationMemberships(request,env);
     if((u.pathname==='/api/support/cases')&&request.method==='POST') return supportCreate(request,env);
     if((u.pathname==='/api/support/cases')&&request.method==='GET') return supportList(request,env);
     if((u.pathname==='/api/support/cases/resolve')&&request.method==='POST') return supportResolve(request,env);
@@ -3582,7 +3909,7 @@ async function productionSafetySchema(env){
 
 async function productionSubjectHash(request, route){
   const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
-  return sha256Hex(`${ip}|${route}`);
+  return sha256Base64url(`${ip}|${route}`);
 }
 
 async function productionRateLimit(request,env){
@@ -3651,6 +3978,39 @@ async function strictProductionAudit(request,env){
   return json({ok:true,version:VERSION,configuration_gate:configurationReady?'PASS':'BLOCKED',production_gate:overall?'OPEN':'CLOSED',ready_for_real_traffic:overall,checks,blocking:blocking.map(x=>x.code),note:overall?'All configuration and independently verified release-evidence gates passed.':'Production traffic remains blocked: configuration, independent acceptance evidence, and explicit human release approval are all required.'});
 }
 
+const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
+  ['GET /api/clients', 'TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY'],
+  ['GET /api/intervenants', 'TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY'],
+  ['POST /api/cases', 'TENANT_SCOPED_CASE_CREATE_NOT_READY'],
+  ['POST /api/cases/approve', 'TENANT_SCOPED_CASE_APPROVAL_NOT_READY'],
+  ['POST /api/complaints', 'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY'],
+  ['POST /api/ops/case/execute', 'TENANT_SCOPED_CASE_EXECUTION_NOT_READY'],
+  ['POST /api/ops/outbox/process', 'TENANT_SCOPED_OUTBOX_PROCESSING_NOT_READY'],
+  ['GET /api/copilot/briefing', 'TENANT_SCOPED_COPILOT_BRIEFING_NOT_READY'],
+  ['POST /api/clients/score', 'TENANT_SCOPED_CLIENT_SCORE_NOT_READY'],
+  ['POST /api/loyalty/update', 'TENANT_SCOPED_LOYALTY_UPDATE_NOT_READY'],
+  ['POST /api/quality', 'TENANT_SCOPED_QUALITY_EVENT_NOT_READY'],
+  ['GET /api/capacity/dashboard', 'TENANT_SCOPED_CAPACITY_READ_NOT_READY'],
+  ['POST /api/finance/forecast', 'TENANT_SCOPED_FINANCE_FORECAST_NOT_READY'],
+  ['POST /api/payments/mission/create', 'TENANT_SCOPED_PAYMENT_CREATION_NOT_READY'],
+  ['POST /api/payments/dispute', 'TENANT_SCOPED_PAYMENT_DISPUTE_NOT_READY'],
+  ['POST /api/payments/dispute/resolve', 'TENANT_SCOPED_PAYMENT_DISPUTE_RESOLUTION_NOT_READY'],
+  ['GET /api/system/audit', 'TENANT_SCOPED_SYSTEM_AUDIT_NOT_READY'],
+  ['GET /api/copilot/next-actions', 'TENANT_SCOPED_COPILOT_ACTIONS_NOT_READY'],
+  ['POST /api/jobs/process', 'TENANT_SCOPED_BACKGROUND_JOBS_NOT_READY'],
+  ['POST /api/copilot/commercial/prospect', 'TENANT_SCOPED_COMMERCIAL_PROSPECT_NOT_READY'],
+  ['POST /api/copilot/commercial/prospect-sheet', 'TENANT_SCOPED_COMMERCIAL_SHEET_NOT_READY'],
+  ['POST /api/copilot/commercial/playbook', 'TENANT_SCOPED_COMMERCIAL_PLAYBOOK_NOT_READY'],
+  ['POST /api/copilot/recruitment/candidate', 'TENANT_SCOPED_RECRUITMENT_CANDIDATE_NOT_READY'],
+  ['POST /api/copilot/recruitment/sheet', 'TENANT_SCOPED_RECRUITMENT_SHEET_NOT_READY'],
+  ['GET /api/copilot/growth-dashboard', 'TENANT_SCOPED_GROWTH_DASHBOARD_NOT_READY'],
+  ['POST /api/strategic/promotions/recommend', 'TENANT_SCOPED_PROMOTION_RECOMMENDATION_NOT_READY'],
+  ['GET /api/strategic/promotions', 'TENANT_SCOPED_PROMOTIONS_NOT_READY'],
+  ['POST /api/strategic/promotions', 'TENANT_SCOPED_PROMOTIONS_NOT_READY'],
+  ['POST /api/strategic/promotions/activate', 'TENANT_SCOPED_PROMOTION_ACTIVATION_NOT_READY'],
+  ['GET /api/strategic/dashboard', 'TENANT_SCOPED_STRATEGIC_DASHBOARD_NOT_READY']
+]);
+
 const __procheliaProductionSafetyHandle = handle;
 handle = async function(request,env){
   try{
@@ -3666,6 +4026,13 @@ handle = async function(request,env){
     // the database is unavailable, instead of masking them as a generic 500.
     if (isMutatingMethod(preflightMethod) && !securityOriginAllowed(request,env)) {
       return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
+    }
+    // Block legacy routes before rate limiting, schema DDL, or any business query.
+    // These routes are not yet proven to enforce active organization membership
+    // and tenant ownership on every read/write; temporary 503 is fail-closed.
+    const tenantScopeBlock = TENANT_SCOPE_BLOCKED_ROUTES.get(`${preflightMethod} ${preflightPath}`);
+    if (tenantScopeBlock) {
+      return json({ok:false,error:tenantScopeBlock,version:VERSION,read_enabled:false,write_enabled:false},503);
     }
     // Block anonymous mission validation before rate limiting touches D1.
     if (preflightPath === '/api/missions/validate') {

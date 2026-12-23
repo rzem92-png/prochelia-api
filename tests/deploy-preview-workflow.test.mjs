@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const workflow = await readFile(new URL("../.github/workflows/deploy-preview-worker-manual.yml", import.meta.url), "utf8");
 const generator = await readFile(new URL("../scripts/generate-preview-wrangler-config.mjs", import.meta.url), "utf8");
+const supportWorkflow = await readFile(new URL("../.github/workflows/deploy-belybuz-support-preview.yml", import.meta.url), "utf8");
+const supportConfig = await readFile(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -25,9 +27,16 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
-  assert.match(generator, /bucket_name:\s*"prochelia-preview-backups-eu-v2"/);
+  assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
+  assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
+  assert.match(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-v2/);
+  assert.match(workflow, /r2\/buckets\/prochelia-preview-backups-eu-locked\/lock/);
+  assert.match(workflow, /preview-d1\//);
+  assert.match(workflow, /maxAgeSeconds >= 7776000/);
+  assert.match(workflow, /No active 90-day Object Lock rule covers preview-d1/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
 });
@@ -64,9 +73,35 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.name, "prochelia-api-preview");
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
+    assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-locked");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
+    const enableScript = fileURLToPath(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url));
+    const enableResult = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
+    assert.equal(enableResult.status, 0, enableResult.stderr || enableResult.stdout);
+    const enabled = JSON.parse(await readFile(join(directory, "wrangler.preview.generated.json"), "utf8"));
+    assert.equal(enabled.vars.SUPPORT_WORKSPACE_ENABLED, "true");
+    enabled.d1_databases[0].database_id = "04f52830-ef5a-4f17-a640-42bbc2381bba";
+    await writeFile(join(directory, "wrangler.preview.generated.json"), JSON.stringify(enabled));
+    const rejected = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
+    assert.notEqual(rejected.status, 0, "support flag must refuse the Production D1 identity");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+
+test("BELYBUZ support Preview deployment is pinned to one feature branch and exact confirmation", () => {
+  assert.match(supportWorkflow, /workflow_dispatch:/);
+  assert.match(supportWorkflow, /refs\/heads\/fix\/support-tenant-isolation-20261223/);
+  assert.match(supportWorkflow, /DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY/);
+  assert.match(supportWorkflow, /prochelia-api-preview/);
+  assert.match(supportWorkflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
+  assert.match(supportWorkflow, /--dry-run/);
+  assert.doesNotMatch(supportWorkflow, /d1 migrations apply|wrangler deploy --env production/i);
+  assert.match(supportConfig, /SUPPORT_WORKSPACE_ENABLED = "true"/);
+  assert.match(supportConfig, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(supportConfig, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
+  assert.match(supportConfig, /prochelia-preview-backups-eu-locked/);
+  assert.match(supportConfig, /jurisdiction !== "eu"/);
 });

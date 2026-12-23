@@ -108,6 +108,19 @@ jobs:
           jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/preview-d1-eu.json" >/dev/null || { echo "::error::Preview D1 is not the exact EU database."; exit 1; }
           echo "PASS: exact D1 and R2 resources confirmed in EU before backup."
 
+
+      - name: Require 90-day Object Lock for Preview backup prefix before export
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200" || { echo "::error::Preview R2 Object Lock lookup failed; refusing backup."; exit 1; }
+          jq -e 'any(.result.rules[]?; .enabled == true and .prefix == "preview-d1/" and .condition.type == "Age" and .condition.maxAgeSeconds >= 7776000)' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
+            echo "::error::No active 90-day Object Lock rule covers preview-d1/; refusing backup and export."
+            exit 1
+          }
+          echo "PASS: active 90-day Object Lock covers preview-d1/."
+
       - name: Install local restore-validation tools
         shell: bash
         run: |
