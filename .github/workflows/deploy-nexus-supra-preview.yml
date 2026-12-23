@@ -55,6 +55,8 @@ jobs:
           console.log("NEXUS Preview target validated; Production config is unchanged.");
           NODE
       - run: npm ci --ignore-scripts
+      - name: Install pinned NEXUS runtime test tools
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @cloudflare/vitest-plugin@1.10.3 vitest@5.1.2
       - name: Run NEXUS runtime acceptance tests
         run: ./node_modules/.bin/vitest run --config vitest.nexus.config.mjs
       - name: Validate Worker bundle without deployment side effects
