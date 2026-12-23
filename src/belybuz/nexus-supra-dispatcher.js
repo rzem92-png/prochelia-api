@@ -106,8 +106,7 @@ export class NexusSupraDispatcher extends Agent {
       try {
         const heartbeat = await this.dispatchTenant(organizationId);
         if (!heartbeat || !Array.isArray(heartbeat.checks)) {
-          failedOrganizationId = organizationId;
-          break;
+          throw new Error("INVALID_SUPERVISOR_HEARTBEAT");
         }
         lastSuccessfulId = organizationId;
         dispatched += 1;
