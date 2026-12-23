@@ -393,9 +393,17 @@ db.execute(
     ("membership-provider-home", "provider-home-001"),
 )
 db.execute(
+    "INSERT INTO users (id, role, email, first_name, last_name, password_hash) VALUES (?, 'client', ?, 'Client', 'One', 'TEST_ONLY_NOT_AUTHENTICATABLE')",
+    ("client-home-001", "client-home@example.invalid"),
+)
+db.execute(
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, 'org-a', ?, 'CLIENT', 'active')",
+    ("membership-client-home", "client-home-001"),
+)
+db.execute(
     """INSERT INTO home_service_requests
        (id, organization_id, client_user_id, service_code, idempotency_key)
-       VALUES ('hs-req-001', 'org-a', 'user-a', 'HOME_CLEAN', 'hs-idem-001')"""
+       VALUES ('hs-req-001', 'org-a', 'client-home-001', 'HOME_CLEAN', 'hs-idem-001')"""
 )
 db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='user-a' WHERE id='hs-req-001'")
 db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-req-001'")
@@ -406,7 +414,7 @@ db.execute(
 )
 db.execute("UPDATE home_service_quotes SET status='ISSUED' WHERE id='hs-quote-001'")
 db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-req-001'")
-db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='user-a' WHERE id='hs-quote-001'")
+db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='client-home-001' WHERE id='hs-quote-001'")
 db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-req-001'")
 for check_type, scope, outcome in [
     ("SKILL", "HOME_CLEAN", "PASS"),
@@ -461,6 +469,30 @@ try:
     raise AssertionError("Overlapping visits for the same provider must be rejected.")
 except sqlite3.IntegrityError:
     pass
+db.execute(
+    """INSERT INTO home_service_evidence
+       (id, organization_id, request_id, visit_id, submitted_by_user_id, evidence_type, object_key, consent_recorded_at)
+       VALUES ('hs-evidence-client-confirmation', 'org-a', 'hs-req-001', 'hs-visit-001',
+               'client-home-001', 'CLIENT_CONFIRMATION', 'private/client-confirmation', CURRENT_TIMESTAMP)"""
+)
+db.execute(
+    """INSERT INTO home_service_evidence
+       (id, organization_id, request_id, visit_id, submitted_by_user_id, evidence_type, object_key)
+       VALUES ('hs-evidence-provider-note', 'org-a', 'hs-req-001', 'hs-visit-001',
+               'provider-home-001', 'PROVIDER_NOTE', 'private/provider-note')"""
+)
+for actor, evidence_type in [('provider-home-001', 'CLIENT_CONFIRMATION'), ('client-home-001', 'PROVIDER_NOTE')]:
+    try:
+        db.execute(
+            """INSERT INTO home_service_evidence
+               (id, organization_id, request_id, visit_id, submitted_by_user_id, evidence_type, object_key)
+               VALUES (?, 'org-a', 'hs-req-001', 'hs-visit-001', ?, ?, 'private/invalid-actor')""",
+            (f"invalid-evidence-{actor}-{evidence_type}", actor, evidence_type),
+        )
+        raise AssertionError(f"{evidence_type} must be submitted by its matching actor.")
+    except sqlite3.IntegrityError:
+        pass
+print("PASS: client confirmations and provider notes enforce actor identity.")
 db.execute("UPDATE home_service_visits SET status='PROVIDER_ON_SITE' WHERE id='hs-visit-001'")
 db.execute("UPDATE home_service_visits SET status='IN_PROGRESS', started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-001'")
 db.execute("UPDATE home_service_visits SET status='COMPLETED', completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-001'")
