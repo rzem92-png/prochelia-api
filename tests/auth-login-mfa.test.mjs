@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleAuthLifecycleRoute } from "../src/belybuz/auth-lifecycle.js";
+import { handleAuthLifecycleRoute, validEmail, validEmailCode, b64url } from "../src/belybuz/auth-lifecycle.js";
+import { base64url as webauthnBase64url } from "../src/belybuz/auth-webauthn.js";
 import { readFile } from "node:fs/promises";
 
 test("login email verification route fails closed without D1", async () => {
@@ -35,4 +36,27 @@ test("successful email MFA response preserves the secure session cookie header",
   assert.match(helper, /\.\.\.extraHeaders/);
   assert.match(source, /"set-cookie":\s*`prochelia_session=/);
   assert.match(source, /HttpOnly; Secure; SameSite=Lax/);
+});
+
+
+test("email validation accepts normal addresses and rejects malformed values", () => {
+  assert.equal(validEmail("person@example.test"), true);
+  assert.equal(validEmail("first.last+tag@example.co.uk"), true);
+  assert.equal(validEmail("not-an-email"), false);
+  assert.equal(validEmail("person @example.test"), false);
+  assert.equal(validEmail("person@example"), false);
+});
+
+test("email verification accepts exactly eight decimal digits", () => {
+  assert.equal(validEmailCode("12345678"), true);
+  assert.equal(validEmailCode("00000001"), true);
+  assert.equal(validEmailCode("1234567"), false);
+  assert.equal(validEmailCode("123456789"), false);
+  assert.equal(validEmailCode("1234abcd"), false);
+});
+
+test("authentication and WebAuthn base64url encoders replace plus and slash characters", () => {
+  const bytes = new Uint8Array([251, 255]);
+  assert.equal(b64url(bytes), "-_8");
+  assert.equal(webauthnBase64url(bytes), "-_8");
 });
