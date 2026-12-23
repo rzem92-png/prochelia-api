@@ -41,16 +41,9 @@ async function callApi({ token, organizationId, path, method = "GET", body }) {
     "x-belybuz-organization-id": organizationId
   };
   if (body !== undefined) headers["content-type"] = "application/json";
-  const testEnv = new Proxy(env, {
-    get(target, property, receiver) {
-      if (property === "APP_ENV") return "preview";
-      if (property === "BELYBUZ_HOME_SERVICES_ENABLED") return "true";
-      return Reflect.get(target, property, receiver);
-    }
-  });
   return worker.fetch(new Request(`https://belybuz.test${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body)
-  }), testEnv, { waitUntil() {} });
+  }), env, { waitUntil() {} });
 }
 
 describe("HOME_SERVICES request and quote journey in the authenticated Workers runtime", () => {
