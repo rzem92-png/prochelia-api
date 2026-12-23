@@ -471,3 +471,29 @@ except sqlite3.IntegrityError:
     pass
 assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-001'").fetchone()[0] == "COMPLETED"
 print("PASS: provider visit overlap and status-transition SQL guards.")
+
+# Dispute SQL lifecycle: one open/investigating dispute per request and no reopening.
+db.execute(
+    """INSERT INTO home_service_disputes
+       (id, organization_id, request_id, opened_by_user_id, category, status)
+       VALUES ('hs-dispute-001', 'org-a', 'hs-req-001', 'user-a', 'QUALITY', 'OPEN')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id, organization_id, request_id, opened_by_user_id, category, status)
+           VALUES ('hs-dispute-002', 'org-a', 'hs-req-001', 'user-a', 'BILLING', 'OPEN')"""
+    )
+    raise AssertionError("A request must not have two open disputes.")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_disputes SET status='INVESTIGATING' WHERE id='hs-dispute-001'")
+db.execute("UPDATE home_service_disputes SET status='RESOLVED', resolution_object_key='private/resolution/opaque' WHERE id='hs-dispute-001'")
+db.execute("UPDATE home_service_disputes SET status='CLOSED' WHERE id='hs-dispute-001'")
+try:
+    db.execute("UPDATE home_service_disputes SET status='OPEN' WHERE id='hs-dispute-001'")
+    raise AssertionError("Closed disputes must not be reopened.")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT status FROM home_service_disputes WHERE id='hs-dispute-001'").fetchone()[0] == "CLOSED"
+print("PASS: BELYBUZ dispute uniqueness and human resolution transitions.")
