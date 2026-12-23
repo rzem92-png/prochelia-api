@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { handleAuthLifecycleRoute } from "./belybuz/auth-lifecycle.js";
 import { buildNexusDelegationPlan } from "./belybuz/nexus-agent-registry.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
@@ -3527,6 +3528,8 @@ async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    const authLifecycleResponse = await handleAuthLifecycleRoute(request, env);
+    if (authLifecycleResponse) return authLifecycleResponse;
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === "/api/copilot/nexus-supra/tasks" ||
