@@ -89,3 +89,42 @@ test("manager cannot respond as provider and unauthenticated access never querie
  const noAuth=await homeServicesProviderOperations(req("/api/home-services/providers/provider-1/checks",{check_type:"IDENTITY"}),anon.env,async()=>null);
  assert.equal(noAuth.status,401);assert.equal(anon.calls.length,0);
 });
+
+test("manager schedules a visit only for an accepted assignment and normalized future window",async()=>{
+ const fx=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",{scheduled_start_at:"2099-01-01T10:00:00+01:00",scheduled_end_at:"2099-01-01T11:00:00+01:00"}),fx.env,resolve(manager));
+ const body=await res.json();
+ assert.equal(res.status,201);assert.equal(body.visit.status,"SCHEDULED");
+ assert.equal(body.visit.scheduled_start_at,"2099-01-01T09:00:00.000Z");
+ assert.ok(fx.calls.some(x=>x.op==="batch"&&x.statements.some(s=>s.sql.includes("INSERT INTO home_service_visits"))));
+});
+
+test("visit scheduling rejects invalid windows and provider conflicts",async()=>{
+ const invalid=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"}});
+ const bad=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",{scheduled_start_at:"2099-01-01T11:00:00Z",scheduled_end_at:"2099-01-01T10:00:00Z"}),invalid.env,resolve(manager));
+ assert.equal(bad.status,400);
+ const conflict=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"},conflict:true});
+ const occupied=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",{scheduled_start_at:"2099-01-01T10:00:00Z",scheduled_end_at:"2099-01-01T11:00:00Z"}),conflict.env,resolve(manager));
+ assert.equal(occupied.status,409);assert.equal((await occupied.json()).error,"PROVIDER_SCHEDULE_CONFLICT");
+});
+
+test("assigned provider advances visit and request lifecycle atomically",async()=>{
+ const fx=fixture("PROVIDER",{visit:{id:"visit-a",request_id:"req-a",status:"PROVIDER_ON_SITE",provider_user_id:"provider-1"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/status",{status:"IN_PROGRESS"}),fx.env,resolve(provider));
+ assert.equal(res.status,200);assert.equal((await res.json()).status,"IN_PROGRESS");
+ const batch=fx.calls.find(x=>x.op==="batch");
+ assert.equal(batch.statements.length,3);
+ assert.match(batch.statements[0].sql,/UPDATE home_service_visits SET status/);
+ assert.match(batch.statements[1].sql,/SET status='IN_PROGRESS'/);
+});
+
+test("client evidence requires recorded consent and stays bound to their visit",async()=>{
+ const clientAuth={user:{id:"client-1"}};
+ const fx=fixture("CLIENT",{visit:{id:"visit-a",request_id:"req-a",client_user_id:"client-1",provider_user_id:"provider-1"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/evidence",{evidence_type:"BEFORE",object_key:"private/evidence/opaque-key",consent_confirmed:true}),fx.env,resolve(clientAuth));
+ assert.equal(res.status,200);
+ assert.equal((await res.json()).evidence.consent_recorded,true);
+ const batch=fx.calls.find(x=>x.op==="batch");
+ assert.match(batch.statements[0].sql,/INSERT INTO home_service_evidence/);
+ assert.match(batch.statements[1].sql,/VISIT_EVIDENCE_RECORDED/);
+});
