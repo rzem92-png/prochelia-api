@@ -278,7 +278,8 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
-    "0026_organization_resource_links.sql"
+    "0026_organization_resource_links.sql",
+    "0027_home_services_canonical_workflow.sql"
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
