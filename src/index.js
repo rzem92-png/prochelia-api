@@ -1,5 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
-import { handleOrganizationRoute } from "./tenant-context.js";
+import { handleOrganizationRoute, resolveTenantContext } from "./tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3703,3 +3703,37 @@ handle = async function(request,env){
     return json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500);
   }
 };
+
+
+/**
+ * NEXUS SUPRA authorization bridge for the canonical organization schema.
+ * Only an authenticated OWNER may enter the executive Durable Object.
+ * Tenant identity is resolved from the active D1 membership, never caller headers.
+ */
+export async function resolveNexusSupraTenant(request, env) {
+  if (!securityOriginAllowed(request, env)) {
+    return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+  }
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+
+  const resolved = await resolveTenantContext(request, env, auth);
+  if (!resolved.ok) return resolved.response;
+  if (resolved.tenant.role !== "OWNER") {
+    return json({ ok: false, error: "NEXUS_OWNER_PERMISSION_REQUIRED" }, 403);
+  }
+
+  return Object.freeze({
+    ...resolved.tenant,
+    organization_id: resolved.tenant.id,
+    user_id: auth.user.id,
+    permissions: Object.freeze(["nexus:execute", "nexus:approve"])
+  });
+}
+
+export async function authorizeNexusSupra(request, env) {
+  const tenant = await resolveNexusSupraTenant(request, env);
+  return tenant instanceof Response ? tenant : null;
+}
+
+export { securityOriginAllowed };

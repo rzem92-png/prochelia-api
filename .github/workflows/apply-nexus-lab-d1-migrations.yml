@@ -1,0 +1,97 @@
+name: BELYBUZ — Apply migrations to isolated NEXUS EU Lab D1
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type APPLY_BELYBUZ_NEXUS_LAB_D1_MIGRATIONS_ONLY to apply the canonical chain to the isolated EU Lab database"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-nexus-lab-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  apply-lab-migrations:
+    if: github.repository == 'rzem92-png/prochelia-api' && github.ref == 'refs/heads/main' && inputs.confirmation == 'APPLY_BELYBUZ_NEXUS_LAB_D1_MIGRATIONS_ONLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: nexus-supra-lab-migrations
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Assert exact isolated EU Lab D1 target
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const c = JSON.parse(fs.readFileSync("wrangler.nexus-lab-migrations.jsonc", "utf8"));
+          const db = c.d1_databases?.[0];
+          if (c.d1_databases?.length !== 1) throw Error("Exactly one D1 target is required");
+          if (db.binding !== "DB" || db.database_name !== "belybuz-nexus-supra-lab-eu" ||
+              db.database_id !== "55057609-8c35-4d11-a350-49faf24266a0" ||
+              db.migrations_dir !== "migrations-preview-canonical") {
+            throw Error("NEXUS Lab migration target mismatch");
+          }
+          if (["04f52830-ef5a-4f17-a640-42bbc2381bba", "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"].includes(db.database_id)) {
+            throw Error("Production/shared API Preview D1 is forbidden");
+          }
+          console.log("PASS: isolated NEXUS EU Lab D1 is the only migration target.");
+          NODE
+
+      - name: Validate the complete canonical migration chain locally
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --quiet sqlparse
+          python -m unittest tests.test_preview_canonical_migrations
+
+      - name: Require dedicated Lab migration credential
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || {
+            echo "::error::Missing NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN; refusing all remote D1 writes."
+            exit 1
+          }
+
+      - name: Inspect remote migration state before applying
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        run: npx --yes wrangler@4 d1 migrations list belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc
+
+      - name: Apply canonical migrations ONLY to isolated NEXUS EU Lab D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        run: npx --yes wrangler@4 d1 migrations apply belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --yes
+
+      - name: Verify migration tracking and required tenant tables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEXUS_CLOUDFLARE_LAB_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 migrations list belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc
+          npx --yes wrangler@4 d1 execute belybuz-nexus-supra-lab-eu --remote --config wrangler.nexus-lab-migrations.jsonc --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','organizations','organization_memberships') ORDER BY name;"
+          {
+            echo "Canonical migrations applied only to belybuz-nexus-supra-lab-eu (EU jurisdiction)."
+            echo "No shared API Preview D1 or Production D1 was targeted."
+            echo "No Worker deployment, payment, transfer, payout, or production mutation was performed."
+            echo "Tenant business-table scoping/backfill remains a separate release gate."
+          } >> "$GITHUB_STEP_SUMMARY"

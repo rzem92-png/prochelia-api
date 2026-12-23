@@ -1,3 +1,5 @@
+-- NEXUS integration explicitly consumes this canonical organization/membership schema.
+-- Keep role/status literals aligned with src/tenant-context.js and its tenant resolver.
 -- BELYBUZ tenant foundation v1.
 -- Additive only: creates organization identity and membership boundaries.
 -- Existing business rows are intentionally NOT assigned to a tenant here.
