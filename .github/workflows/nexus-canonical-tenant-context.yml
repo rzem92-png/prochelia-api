@@ -12,13 +12,18 @@ jobs:
   tenant-context:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout exact PR head (or pushed commit)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Assert exact branch commit
+      - name: Assert exact source SHA
         shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Run tenant context tests
         run: node --experimental-default-type=module --test tests/tenant-context.test.mjs
