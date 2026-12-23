@@ -66,6 +66,23 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler@4 deploy --config wrangler.nexus-preview.jsonc
+      - name: Smoke-test dedicated Worker and Pages service binding fail-closed
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in \
+            "https://belybuz-nexus-supra-preview.rzem92.workers.dev/agents/nexus-supra/executive/status" \
+            "https://26bb88eb.prochelia.pages.dev/api/nexus-supra/executive/status"; do
+            code="$(curl --silent --show-error --retry 5 --retry-connrefused --retry-delay 2 --output /tmp/nexus-smoke-body --write-out '%{http_code}' \
+              -H 'Origin: https://26bb88eb.prochelia.pages.dev' \
+              -H 'Sec-Fetch-Site: same-origin' "$target")"
+            if [ "$code" != "401" ]; then
+              echo "Expected unauthenticated fail-closed 401, got $code for $target"
+              cat /tmp/nexus-smoke-body
+              exit 1
+            fi
+            echo "PASS: unauthenticated request rejected with 401: $target"
+          done
       - name: Record deployment boundary
         run: |
           echo "Dedicated NEXUS Preview Worker deployed only if all validation steps passed." >> "$GITHUB_STEP_SUMMARY"
