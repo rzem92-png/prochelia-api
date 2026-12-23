@@ -3688,7 +3688,7 @@ async function organizationMemberships(request,env){
       WHERE m.user_id=? AND m.status='active' AND o.status='active'
         AND m.role IN ('OWNER','MANAGER','FINANCE')
       ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
-    return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true',organizations:(result.results||[]).map(row=>({
+    return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true'&&request.headers.get('x-belybuz-support-enabled')==='true',organizations:(result.results||[]).map(row=>({
       id:row.organization_id,
       display_name:row.display_name,
       legal_name:row.legal_name||null,
