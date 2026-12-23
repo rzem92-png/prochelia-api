@@ -3433,7 +3433,7 @@ async function handle(request,env){
     const url=new URL(request.url);
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
-    if (url.pathname === "/api/nexus-supra/delegation-plan") {
+    if (url.pathname === "/api/copilot/nexus-supra/delegation-plan") {
       if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405);
       return handleNexusDelegationPlan(request, env);
     }
