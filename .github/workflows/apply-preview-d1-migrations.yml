@@ -253,6 +253,13 @@ jobs:
                       print(f"::error::HOME_SERVICES SQL definition drift detected before migration: {key[1]}")
                       raise SystemExit(1)
           expected_db.close()
+          migration_0027_applied = "0027_home_services_canonical_workflow.sql" in remote
+          if migration_0027_applied and set(remote_home) != set(expected_home):
+              print("::error::Migration 0027 is recorded but the complete HOME_SERVICES schema is absent or divergent.")
+              raise SystemExit(1)
+          if not migration_0027_applied and remote_home:
+              print("::error::HOME_SERVICES objects exist without migration 0027 in the registry; refusing migration.")
+              raise SystemExit(1)
 
           table=by_name.get("organization_resource_links")
           if table and normalized(table.get("sql")) != normalized(expected_table):
