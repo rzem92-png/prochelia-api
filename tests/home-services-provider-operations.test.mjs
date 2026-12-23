@@ -292,3 +292,24 @@ test("dispute inbox is tenant-scoped for managers, clients and assigned provider
  assert.match(providerRead.sql,/EXISTS \(SELECT 1 FROM home_service_assignments/);
  assert.doesNotMatch(providerRead.sql.split(" FROM ")[0],/object_key|opened_by_user_id/);
 });
+
+
+test("NO_SHOW cancels the request so the client can open a formal dispute",async()=>{
+ const fx=fixture("MANAGER",{visit:{id:"visit-a",request_id:"req-a",status:"SCHEDULED",provider_user_id:"provider-1"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/status",{status:"NO_SHOW"}),fx.env,resolve(manager));
+ assert.equal(res.status,200);
+ assert.equal((await res.json()).status,"NO_SHOW");
+ const batch=fx.calls.find(x=>x.op==="batch");
+ assert.equal(batch.statements.length,4);
+ assert.match(batch.statements[2].sql,/UPDATE home_service_requests SET status/);
+ assert.deepEqual(batch.statements[2].values,["CANCELLED","org-a","req-a"]);
+ assert.equal(batch.statements[3].values[4],"VISIT_NO_SHOW");
+});
+
+test("assigned provider may open a dispute after the request was cancelled",async()=>{
+ const fx=fixture("PROVIDER",{request:{id:"req-a",client_user_id:"client-1",status:"CANCELLED",provider_user_id:"provider-1"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/requests/req-a/disputes",{category:"NO_SHOW"}),fx.env,resolve(provider));
+ assert.equal(res.status,201);
+ const requestRead=fx.calls.find(x=>x.op==="first"&&x.sql.includes("SELECT r.id,r.client_user_id,r.status"));
+ assert.match(requestRead.sql,/a\.accepted_at IS NOT NULL/);
+});
