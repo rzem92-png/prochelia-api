@@ -7,7 +7,7 @@ function fixture(role, options={}) {
   const DB={
     prepare(sql) {
       const st={sql,values:[],bind(...values){this.values=values;return this;},
-        async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships"))return {results:[{organization_id:"org-a",membership_role:role}]};if(sql.includes("FROM home_service_assignments a"))return {results:options.assignments||[]};if(sql.includes("FROM home_service_provider_checks"))return {results:options.providerChecks||[]};if(sql.includes("FROM home_service_visits v"))return {results:options.visits||[]};return {results:[]};},
+        async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships"))return {results:[{organization_id:"org-a",membership_role:role}]};if(sql.includes("FROM home_service_assignments a"))return {results:options.assignments||[]};if(sql.includes("FROM home_service_provider_checks"))return {results:options.providerChecks||[]};if(sql.includes("FROM home_service_disputes d"))return {results:options.disputes||[]};if(sql.includes("FROM home_service_visits v"))return {results:options.visits||[]};return {results:[]};},
         async first(){calls.push({op:"first",sql,values:this.values});
           if(sql.includes("SELECT 1 AS allowed FROM organization_memberships"))return options.provider?{allowed:1}:null;
           if(sql.includes("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?"))return options.requestOwned?{allowed:1}:null;
@@ -265,4 +265,30 @@ test("provider qualification history is tenant-scoped and hides private evidence
  const denied=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/providers/provider-2/checks?organization_id=org-a"),otherFx.env,resolve(provider));
  assert.equal(denied.status,403);
  assert.equal(otherFx.calls.some(x=>x.sql?.includes("FROM home_service_provider_checks")),false);
+});
+
+
+test("dispute inbox is tenant-scoped for managers, clients and assigned providers",async()=>{
+ const managerFx=fixture("MANAGER",{disputes:[{id:"dispute-a",request_id:"req-a",status:"OPEN"}]});
+ const managerRes=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/disputes?organization_id=org-a&status=OPEN"),managerFx.env,resolve(manager));
+ assert.equal(managerRes.status,200);
+ assert.equal((await managerRes.json()).scope.visibility,"ORGANIZATION");
+ const managerRead=managerFx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM home_service_disputes d"));
+ assert.deepEqual(managerRead.values,["org-a","OPEN"]);
+
+ const clientFx=fixture("CLIENT",{disputes:[{id:"dispute-client"}]});
+ const clientRes=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/disputes?organization_id=org-a"),clientFx.env,resolve({user:{id:"client-1"}}));
+ assert.equal(clientRes.status,200);
+ assert.equal((await clientRes.json()).scope.visibility,"OWN_CLIENT_DISPUTES");
+ const clientRead=clientFx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM home_service_disputes d"));
+ assert.deepEqual(clientRead.values,["org-a","client-1"]);
+
+ const providerFx=fixture("PROVIDER",{disputes:[{id:"dispute-provider"}]});
+ const providerRes=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/disputes?organization_id=org-a"),providerFx.env,resolve(provider));
+ assert.equal(providerRes.status,200);
+ assert.equal((await providerRes.json()).scope.visibility,"OWN_PROVIDER_DISPUTES");
+ const providerRead=providerFx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM home_service_disputes d"));
+ assert.deepEqual(providerRead.values,["org-a","provider-1"]);
+ assert.match(providerRead.sql,/EXISTS \(SELECT 1 FROM home_service_assignments/);
+ assert.doesNotMatch(providerRead.sql.split(" FROM ")[0],/object_key|opened_by_user_id/);
 });
