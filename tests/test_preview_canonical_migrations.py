@@ -29,6 +29,7 @@ EXPECTED = [
     "0022_supra_persisted_approvals.sql",
     "0023_organization_tenant_foundation.sql",
     "0024_home_services_tenant_workflow.sql",
+    "0025_home_services_transition_tokens.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -57,6 +58,8 @@ required = {
     "home_service_disputes", "home_service_recurring_plans", "home_service_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+request_columns = {row[1] for row in db.execute("PRAGMA table_info(home_service_requests)")}
+assert "transition_token" in request_columns, "Home-services transition token migration missing"
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database, creating users/sessions first; foreign_key_check=0.")
 
