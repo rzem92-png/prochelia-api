@@ -62,3 +62,14 @@ test("NEXUS Agent has no general business mutation path and keeps approvals acti
   const migration = await read("../migrations-preview-canonical/0022_supra_persisted_approvals.sql");
   assert.match(migration, /trg_supra_approval_votes_no_update/);
 });
+
+
+test("NEXUS Preview accepts only HTTPS subdomains of the BELYBUZ Pages project", async () => {
+  const api = await read("../src/index.js");
+  const config = await read("../wrangler.nexus-preview.jsonc");
+  assert.match(api, /rule\.startsWith\('https:\/\/\*\.'/);
+  assert.match(api, /parsed\.protocol === 'https:'/);
+  assert.match(api, /parsed\.origin === origin/);
+  assert.match(api, /parsed\.hostname\.endsWith\(suffix\)/);
+  assert.match(config, /https:\/\/\*\.prochelia\.pages\.dev/);
+});
