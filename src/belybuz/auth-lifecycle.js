@@ -3,7 +3,7 @@ import { sendAuthEmail } from "./auth-email-provider.js";
 const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const MAX_STARTS_PER_15M = 3;
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -17,11 +17,12 @@ function json(data, status = 200, extraHeaders = {}) {
 }
 function clean(v) { return typeof v === "string" ? v.trim() : ""; }
 function normalizeEmail(v) { return clean(v).toLowerCase(); }
-function validEmail(v) { return EMAIL_RE.test(v) && v.length <= 254; }
+export function validEmail(v) { return EMAIL_RE.test(v) && v.length <= 254; }
+export function validEmailCode(v) { return /^\d{8}$/.test(v); }
 function randomBytes(n = 32) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
-function b64url(bytes) {
+export function b64url(bytes) {
   let s = ""; for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 async function digest(v) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
@@ -119,7 +120,7 @@ async function ownerActivationVerify(request, env) {
   const firstName = clean(body?.first_name);
   const lastName = clean(body?.last_name);
   const password = body?.password;
-  if (email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL) || !/^\\d{8}$/.test(code) ||
+  if (email !== normalizeEmail(env.OWNER_ACTIVATION_EMAIL) || !/^\d{8}$/.test(code) ||
       firstName.length < 1 || firstName.length > 80 || lastName.length < 1 || lastName.length > 80 ||
       typeof password !== "string" || password.length < 12 || password.length > 200) {
     return json({ ok:false,error:"INVALID_ACTIVATION" },400);
@@ -180,7 +181,7 @@ async function completeLoginEmailChallenge(request, env) {
   const body = await request.json().catch(()=>null);
   const email = normalizeEmail(body?.email);
   const code = clean(body?.code);
-  if (!validEmail(email) || !/^\\d{8}$/.test(code)) return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
+  if (!validEmail(email) || !/^\d{8}$/.test(code)) return json({ok:false,error:"INVALID_OR_EXPIRED_CODE"},400);
   const challenge = await env.DB.prepare(`SELECT id,user_id,purpose,code_hash FROM auth_email_challenges
     WHERE email=? AND purpose IN ('LOGIN_MFA','EMAIL_VERIFICATION') AND delivery_status='SENT'
       AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND failed_attempts<max_attempts
@@ -245,7 +246,7 @@ async function passwordResetComplete(request, env) {
   const email = normalizeEmail(body?.email);
   const code = clean(body?.code);
   const password = body?.password;
-  if (!validEmail(email) || !/^\\d{8}$/.test(code) || typeof password !== "string" || password.length < 12 || password.length > 200) {
+  if (!validEmail(email) || !/^\d{8}$/.test(code) || typeof password !== "string" || password.length < 12 || password.length > 200) {
     return json({ ok:false,error:"INVALID_OR_EXPIRED_CODE" },400);
   }
   const challenge = await env.DB.prepare(`SELECT id,user_id,code_hash FROM auth_email_challenges
