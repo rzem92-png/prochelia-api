@@ -93,10 +93,10 @@ test("Preview deployment config generator emits only isolated EU Preview binding
 
 test("BELYBUZ support Preview deployment is pinned to one feature branch and exact confirmation", () => {
   assert.match(supportWorkflow, /workflow_dispatch:/);
-  assert.match(supportWorkflow, /push:\\s*branches:\\s*\\[main\\]/);
-  assert.match(supportWorkflow, /github\\.event_name == 'push'/);
+  assert.match(supportWorkflow, /push:\s*branches:\s*\[main\]/);
+  assert.match(supportWorkflow, /github\.event_name == 'push'/);
   assert.match(supportWorkflow, /BELYBUZ_SUPPORT_PREVIEW_ONLY:/);
-  assert.match(supportWorkflow, /github\\.event\\.head_commit\\.message/);
+  assert.match(supportWorkflow, /github\.event\.head_commit\.message/);
   assert.match(supportWorkflow, /refs\/heads\/fix\/support-tenant-isolation-20261223/);
   assert.match(supportWorkflow, /DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY/);
   assert.match(supportWorkflow, /prochelia-api-preview/);
