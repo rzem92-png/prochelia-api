@@ -3781,8 +3781,14 @@ async function supportCreate(request,env){
   const requiresManager=Number(rule?.manager_approval_required||1)===1 || !auto;
   const id=crypto.randomUUID();
   const tenantId=a.tenantId;
-  const missionId=clean(b.mission_id)||null;
-  const complaintId=clean(b.complaint_id)||null;
+  const missionValue=clean(b.mission_id);
+  const complaintValue=clean(b.complaint_id);
+  if((missionValue!=null && (typeof missionValue!=='string'||missionValue.length>128)) ||
+     (complaintValue!=null && (typeof complaintValue!=='string'||complaintValue.length>128))) {
+    return json({ok:false,error:'SUPPORT_REFERENCE_INVALID',version:VERSION},400);
+  }
+  const missionId=missionValue||null;
+  const complaintId=complaintValue||null;
   if(missionId){
     const owned=await env.DB.prepare('SELECT id FROM missions WHERE id=? AND tenant_id=? LIMIT 1').bind(missionId,tenantId).first();
     if(!owned) return json({ok:false,error:'MISSION_NOT_FOUND',version:VERSION},404);
