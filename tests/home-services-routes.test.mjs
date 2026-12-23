@@ -251,7 +251,7 @@ test("manager can propose only an eligible provider for an accepted tenant reque
     userId: "manager-a",
     allRows: [{ user_id: "provider-a" }],
     firstRows: (call) => {
-      if (call.sql.includes("SELECT id,service_code,status,safety_review_status")) {
+      if (call.sql.includes("service_code") && call.sql.includes("FROM home_service_requests") && call.sql.includes("safety_review_status")) {
         return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
       }
       if (call.sql.includes("SELECT id FROM home_service_quotes")) return { id: "quote-1" };
@@ -276,7 +276,7 @@ test("manager cannot propose a provider outside the verified candidate set", asy
     role: "MANAGER",
     allRows: [],
     firstRows: (call) => {
-      if (call.sql.includes("SELECT id,service_code,status,safety_review_status")) {
+      if (call.sql.includes("service_code") && call.sql.includes("FROM home_service_requests") && call.sql.includes("safety_review_status")) {
         return { id: "request-1", service_code: "CLEANING", status: "ACCEPTED", safety_review_status: "CLEARED" };
       }
       if (call.sql.includes("SELECT id FROM home_service_quotes")) return { id: "quote-1" };
