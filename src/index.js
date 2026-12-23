@@ -1622,7 +1622,6 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const type=String(body?.check_type||"").toUpperCase();
     const outcome=String(body?.outcome||"").toUpperCase();
-    const providerId=checkMatch[1];
     const scope=type==="SKILL"?String(body?.scope_code||"").trim():"*";
     const checkedAt=String(body?.checked_at||"");
     const expiresAt=String(body?.expires_at||"");
