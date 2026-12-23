@@ -872,12 +872,12 @@ describe("NEXUS governed multi-specialist orchestration", () => {
 describe("NEXUS bounded global Preview dispatcher", () => {
   it("discovers active owner tenants and starts their read-only supervisors", async () => {
     const tokenA = await seedMember({
-      userId: "runtime-dispatch-user-a",
-      organizationId: "runtime-dispatch-org-a"
+      userId: "zz-dispatch-user-a",
+      organizationId: "zz-dispatch-org-a"
     });
     const tokenB = await seedMember({
-      userId: "runtime-dispatch-user-b",
-      organizationId: "runtime-dispatch-org-b"
+      userId: "zz-dispatch-user-b",
+      organizationId: "zz-dispatch-org-b"
     });
     expect(tokenA).toBeTruthy();
     expect(tokenB).toBeTruthy();
@@ -885,22 +885,22 @@ describe("NEXUS bounded global Preview dispatcher", () => {
     const dispatcherId = env.NexusSupraDispatcher.idFromName("global");
     const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
     const result = await runInDurableObject(dispatcherStub, (instance) => {
-      instance.setState({ ...instance.state, cursor: "runtime-dispatch-org-0" });
+      instance.setState({ ...instance.state, cursor: "zz-dispatch-org-0" });
       return instance.dispatchBatch();
     });
 
     expect(result.ok).toBe(true);
     expect(result.dispatched).toBeGreaterThanOrEqual(2);
     expect(result.batch_size).toBeLessThanOrEqual(25);
-    expect(await heartbeatCount("runtime-dispatch-org-a")).toBeGreaterThan(0);
-    expect(await heartbeatCount("runtime-dispatch-org-b")).toBeGreaterThan(0);
+    expect(await heartbeatCount("zz-dispatch-org-a")).toBeGreaterThan(0);
+    expect(await heartbeatCount("zz-dispatch-org-b")).toBeGreaterThan(0);
   });
 
-  it("keeps the dispatch cursor bounded and retries the first failed tenant on the next batch", async () => {
+  it("advances the durable cursor through the next bounded tenant batch", async () => {
     const dispatcherId = env.NexusSupraDispatcher.idFromName("global");
     const dispatcherStub = env.NexusSupraDispatcher.get(dispatcherId);
     const result = await runInDurableObject(dispatcherStub, async (instance) => {
-      instance.setState({ ...instance.state, cursor: "runtime-dispatch-org-a" });
+      instance.setState({ ...instance.state, cursor: "zz-dispatch-org-a" });
       return instance.dispatchBatch();
     });
     expect(result.ok).toBe(true);
