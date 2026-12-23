@@ -212,3 +212,27 @@ test("support routes deny an organization not belonging to the authenticated use
   assert.equal((await response.json()).error, "ORGANIZATION_ACCESS_DENIED");
   assert.equal(fx.calls.some(x => x.sql.includes("FROM support_cases")), false);
 });
+
+
+test("support creation rejects invalid severity, category, oversized description and malformed references", async () => {
+  const invalidBodies = [
+    { category: "GENERAL", severity: "URGENT" },
+    { category: "!!", severity: "LOW" },
+    { category: "GENERAL", severity: "LOW", description: "x".repeat(4001) },
+    { category: "GENERAL", severity: "LOW", mission_id: 42 }
+  ];
+  for (const body of invalidBodies) {
+    const fx = fixture(["org-a"]);
+    const response = await worker.fetch(new Request("https://api.example.test/api/support/cases", {
+      method: "POST",
+      headers: {
+        cookie: "prochelia_session=valid-session-token",
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(body)
+    }), fx.env);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "SUPPORT_PAYLOAD_INVALID");
+    assert.equal(fx.calls.some(x => x.sql.includes("INSERT INTO support_cases")), false);
+  }
+});
