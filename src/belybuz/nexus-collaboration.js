@@ -49,7 +49,7 @@ export function buildNexusCollaborationRound({ task_id, objective, domains, risk
       competency,
       objective,
       instruction: assignment.independent_review
-        ? "Independently challenge unsupported claims, identify contradictions, missing evidence and unresolved risks. Do not rubber-stamp specialist conclusions."
+        ? `Independently challenge unsupported claims, identify contradictions, missing evidence and unresolved risks. Qualification is currently ${competency?.qualification?.status || "UNKNOWN"} at ${competency?.qualification?.level || "UNASSESSED"}; do not claim expert certification. Do not rubber-stamp specialist conclusions.`
         : `Analyze the objective strictly within your specialist domain (${assignment.domain}). Qualification is currently ${competency?.qualification?.status || "UNKNOWN"} at ${competency?.qualification?.level || "UNASSESSED"}; do not claim expert certification. Provide evidence-backed findings, assumptions, risks and recommendations. Do not make decisions or claim authority.`,
       response_contract: Object.freeze({
         required_fields: ["agent_id", "summary", "claims", "assumptions", "risks", "recommendations", "confidence"],
