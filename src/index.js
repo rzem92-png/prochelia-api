@@ -1454,8 +1454,6 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
         "UPDATE home_service_requests SET safety_review_status=?, safety_reviewed_by_user_id=?, status=CASE WHEN ?='CLEARED' AND status='SUBMITTED' THEN 'QUALIFYING' ELSE status END, updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND safety_review_status='PENDING' AND status='SUBMITTED'"
       ).bind(outcome,auth.user.id,outcome,tenant.organization_id,requestId).run();
       if (!result.meta?.changes) return json({ok:false,error:"REQUEST_NOT_REVIEWABLE",version:VERSION},409);
-      await env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),tenant.organization_id,requestId,auth.user.id,"SAFETY_REVIEW_"+outcome,JSON.stringify({outcome})).run();
       return json({ok:true,version:VERSION,request_id:requestId,safety_review_status:outcome,status:outcome==="CLEARED"?"QUALIFYING":"SUBMITTED"});
     } catch {
       return json({ok:false,error:"SAFETY_REVIEW_CONFLICT_OR_SCHEMA_NOT_READY",version:VERSION},409);
