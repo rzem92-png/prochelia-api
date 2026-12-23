@@ -1640,7 +1640,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
-  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || /\\/api\\/home-services\\/requests\\/[^/]+\\/assignments$/.test(url.pathname)) {\n    return homeServicesProviderOperations(request, env);\n  }\n\n  if (url.pathname.startsWith("/api/home-services/requests/") || url.pathname.startsWith("/api/home-services/quotes/")) {
+  if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || (url.pathname.startsWith("/api/home-services/requests/") && url.pathname.endsWith("/assignments"))) {\n    return homeServicesProviderOperations(request, env);\n  }\n\n  if (url.pathname.startsWith("/api/home-services/requests/") || url.pathname.startsWith("/api/home-services/quotes/")) {
     return homeServicesQuotes(request, env);
   }
 
