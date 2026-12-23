@@ -224,11 +224,13 @@ async function revokePasskey(request,env,credentialId) {
   const active=await env.DB.prepare("SELECT credential_id FROM auth_passkeys WHERE credential_id=? AND user_id=? AND revoked_at IS NULL")
     .bind(credentialId,user.id).first();
   if(!active) return json({ok:false,error:"PASSKEY_NOT_FOUND"},404);
-  const remaining=await env.DB.prepare("SELECT COUNT(*) AS n FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL")
-    .bind(user.id).first();
-  if(Number(remaining?.n||0)<=1) return json({ok:false,error:"LAST_PASSKEY_CANNOT_BE_REVOKED",message:"Ajoutez d'abord une autre méthode de connexion."},409);
-  await env.DB.prepare("UPDATE auth_passkeys SET revoked_at=CURRENT_TIMESTAMP WHERE credential_id=? AND user_id=? AND revoked_at IS NULL")
-    .bind(credentialId,user.id).run();
+  const result=await env.DB.prepare(`UPDATE auth_passkeys SET revoked_at=CURRENT_TIMESTAMP
+    WHERE credential_id=? AND user_id=? AND revoked_at IS NULL
+      AND (SELECT COUNT(*) FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL)>1`)
+    .bind(credentialId,user.id,user.id).run();
+  if(Number(result?.meta?.changes||0)!==1) {
+    return json({ok:false,error:"LAST_PASSKEY_CANNOT_BE_REVOKED",message:"Ajoutez d'abord une autre méthode de connexion."},409);
+  }
   await audit(env,"PASSKEY_REVOKED","SUCCESS",user.id);
   return json({ok:true,revoked:true});
 }
