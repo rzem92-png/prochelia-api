@@ -380,3 +380,64 @@ for table in TENANT_SCOPED_TABLES:
     assert columns["tenant_id"][3] == 0, f"legacy Preview {table}.tenant_id must remain nullable"
 
 print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves both existing organization-resource links and their indexes.")
+
+
+# BELYBUZ home-services SQL enforcement: one active assignment per request,
+# tenant-bound provider membership, and acceptance only with current verified checks.
+db.execute(
+    "INSERT INTO users (id, role, email, first_name, last_name, password_hash) VALUES (?, 'intervenant', ?, 'Provider', 'One', 'TEST_ONLY_NOT_AUTHENTICATABLE')",
+    ("provider-home-001", "provider-home@example.invalid"),
+)
+db.execute(
+    "INSERT INTO organization_memberships (id, organization_id, user_id, role, status) VALUES (?, 'org-a', ?, 'PROVIDER', 'active')",
+    ("membership-provider-home", "provider-home-001"),
+)
+db.execute(
+    """INSERT INTO home_service_requests
+       (id, organization_id, client_user_id, service_code, safety_review_status, status, idempotency_key)
+       VALUES ('hs-req-001', 'org-a', 'user-a', 'HOME_CLEAN', 'CLEARED', 'QUALIFYING', 'hs-idem-001')"""
+)
+db.execute(
+    """INSERT INTO home_service_quotes
+       (id, organization_id, request_id, version, total_amount_minor, provider_amount_minor, platform_fee_minor, reviewed_by_user_id, valid_until)
+       VALUES ('hs-quote-001', 'org-a', 'hs-req-001', 1, 10000, 8000, 2000, 'user-a', '2099-01-01T00:00:00Z')"""
+)
+db.execute("UPDATE home_service_quotes SET status='ISSUED' WHERE id='hs-quote-001'")
+db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-req-001'")
+db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='user-a' WHERE id='hs-quote-001'")
+db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-req-001'")
+for check_type, scope, outcome in [
+    ("SKILL", "HOME_CLEAN", "PASS"),
+    ("INSURANCE", "*", "PASS"),
+    ("IDENTITY", "*", "PASS"),
+    ("RIGHT_TO_WORK", "*", "NOT_APPLICABLE"),
+]:
+    db.execute(
+        """INSERT INTO home_service_provider_checks
+           (id, organization_id, provider_user_id, check_type, scope_code, outcome,
+            evidence_object_key, checked_at, expires_at, reviewed_by_user_id)
+           VALUES (?, 'org-a', 'provider-home-001', ?, ?, ?, 'private/opaque-proof',
+                   '2026-12-01T00:00:00Z', '2099-12-01T00:00:00Z', 'user-a')""",
+        (f"check-{check_type.lower()}", check_type, scope, outcome),
+    )
+db.execute(
+    """INSERT INTO home_service_assignments
+       (id, organization_id, request_id, quote_id, provider_user_id, status)
+       VALUES ('hs-assignment-001', 'org-a', 'hs-req-001', 'hs-quote-001', 'provider-home-001', 'PROPOSED')"""
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id, organization_id, request_id, quote_id, provider_user_id, status)
+           VALUES ('hs-assignment-002', 'org-a', 'hs-req-001', 'hs-quote-001', 'provider-home-001', 'PROPOSED')"""
+    )
+    raise AssertionError("A second active assignment for the same request must be rejected.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    "UPDATE home_service_assignments SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP WHERE id='hs-assignment-001'"
+)
+db.execute("UPDATE home_service_requests SET status='SCHEDULED' WHERE id='hs-req-001'")
+assert db.execute("SELECT status FROM home_service_assignments WHERE id='hs-assignment-001'").fetchone()[0] == "ACCEPTED"
+assert db.execute("SELECT status FROM home_service_requests WHERE id='hs-req-001'").fetchone()[0] == "SCHEDULED"
+print("PASS: BELYBUZ request/quote/provider-check/assignment SQL gates; duplicate active assignment rejected; fully verified provider accepted.")
