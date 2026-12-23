@@ -1788,8 +1788,42 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
 }
 
+export async function homeServicesStatus(request, env, resolveSession = getSessionUser) {
+  const auth = await resolveSession(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok:false, error:"UNAUTHENTICATED", version:VERSION }, 401);
+  if (!env?.DB) return json({ ok:false, error:"DATABASE_UNAVAILABLE", version:VERSION }, 503);
+  const environment = env.BELYBUZ_ENVIRONMENT === "PREVIEW" ? "PREVIEW" : "UNKNOWN";
+  const enabled = environment === "PREVIEW" && env.BELYBUZ_HOME_SERVICES_ENABLED === "true";
+  return json({
+    ok:true,
+    version:VERSION,
+    enabled,
+    environment,
+    capabilities: {
+      requests:enabled,
+      provider_checks:enabled,
+      quotes:enabled,
+      assignments:enabled,
+      visits:enabled,
+      evidence:enabled,
+      disputes:enabled,
+      payments:false
+    },
+    safety: {
+      preview_only:true,
+      production_payments:false,
+      human_review_required:true
+    }
+  });
+}
+
 async function handleBase(request, env) {
   const url = new URL(request.url);
+
+  if (url.pathname === "/api/home-services/status") {
+    if (request.method !== "GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{"allow":"GET"});
+    return homeServicesStatus(request, env);
+  }
 
   if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname.startsWith("/api/home-services/visits/") || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
     return homeServicesProviderOperations(request, env);
