@@ -747,3 +747,67 @@ describe("NEXUS persisted approval workflow in the authenticated tenant runtime"
 
 
 });
+
+
+describe("NEXUS advisory plan persistence inside the tenant Durable Object", () => {
+  let tokenA;
+  let tokenB;
+  beforeAll(async () => {
+    tokenA = await seedMember({ userId: "runtime-plan-user-a", organizationId: "runtime-plan-org-a" });
+    tokenB = await seedMember({ userId: "runtime-plan-user-b", organizationId: "runtime-plan-org-b" });
+  });
+
+  it("creates and lists plans for the owner tenant without cross-tenant disclosure", async () => {
+    const created = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-plan-org-a",
+      path: "tasks",
+      method: "POST",
+      body: { domains: ["FINANCE", "LEGAL"], risk: "HIGH" }
+    });
+    expect(created.status).toBe(201);
+    const createdBody = await created.json();
+    expect(createdBody.ok).toBe(true);
+    expect(createdBody.mode).toBe("ADVISORY_ONLY");
+    expect(createdBody.execution_enabled).toBe(false);
+    expect(createdBody.task.id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(createdBody.task.plan.assignments.length).toBeGreaterThan(0);
+
+    const sameTenant = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-plan-org-a",
+      path: "tasks"
+    });
+    expect(sameTenant.status).toBe(200);
+    const sameBody = await sameTenant.json();
+    expect(sameBody.tasks).toHaveLength(1);
+    expect(sameBody.tasks[0].id).toBe(createdBody.task.id);
+
+    const otherTenant = await requestAgentRoute({
+      token: tokenB,
+      organizationId: "runtime-plan-org-b",
+      path: "tasks"
+    });
+    expect(otherTenant.status).toBe(200);
+    expect((await otherTenant.json()).tasks).toHaveLength(0);
+  });
+
+  it("rejects malformed or over-scoped advisory plan requests", async () => {
+    const malformed = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-plan-org-a",
+      path: "tasks",
+      method: "POST",
+      body: { domains: ["FINANCE"], risk: "LOW", execute: true }
+    });
+    expect(malformed.status).toBe(400);
+    const unknownDomain = await requestAgentRoute({
+      token: tokenA,
+      organizationId: "runtime-plan-org-a",
+      path: "tasks",
+      method: "POST",
+      body: { domains: ["ROOT_ACCESS"], risk: "LOW" }
+    });
+    expect(unknownDomain.status).toBe(400);
+  });
+});
