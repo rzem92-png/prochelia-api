@@ -211,9 +211,13 @@ async function passwordResetComplete(request, env) {
 
 export async function handleAuthLifecycleRoute(request, env) {
   const path = new URL(request.url).pathname;
-  if (path === "/api/auth/owner/activation/start" && request.method === "POST") return ownerActivationStart(request,env);
-  if (path === "/api/auth/owner/activation/verify" && request.method === "POST") return ownerActivationVerify(request,env);
-  if (path === "/api/auth/password/forgot" && request.method === "POST") return passwordResetStart(request,env);
-  if (path === "/api/auth/password/reset" && request.method === "POST") return passwordResetComplete(request,env);
-  return null;
+  try {
+    if (path === "/api/auth/owner/activation/start" && request.method === "POST") return await ownerActivationStart(request,env);
+    if (path === "/api/auth/owner/activation/verify" && request.method === "POST") return await ownerActivationVerify(request,env);
+    if (path === "/api/auth/password/forgot" && request.method === "POST") return await passwordResetStart(request,env);
+    if (path === "/api/auth/password/reset" && request.method === "POST") return await passwordResetComplete(request,env);
+    return null;
+  } catch {
+    return json({ ok:false, error:"AUTH_LIFECYCLE_UNAVAILABLE" },503);
+  }
 }
