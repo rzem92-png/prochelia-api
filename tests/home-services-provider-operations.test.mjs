@@ -144,7 +144,7 @@ test("client or assigned provider opens a tenant-scoped dispute and flags the re
  assert.equal(batch.statements.length,3);
  assert.match(batch.statements[0].sql,/INSERT INTO home_service_disputes/);
  assert.match(batch.statements[1].sql,/SET status='DISPUTED'/);
- assert.match(batch.statements[2].sql,/DISPUTE_OPENED/);
+ assert.equal(batch.statements[2].values[4],"DISPUTE_OPENED");
 });
 
 test("manager resolves a dispute through ordered human review states",async()=>{
@@ -153,7 +153,7 @@ test("manager resolves a dispute through ordered human review states",async()=>{
  assert.equal(res.status,200);assert.equal((await res.json()).status,"RESOLVED");
  const batch=fx.calls.find(x=>x.op==="batch");
  assert.match(batch.statements[0].sql,/UPDATE home_service_disputes SET status/);
- assert.match(batch.statements[1].sql,/DISPUTE_RESOLVED/);
+ assert.equal(batch.statements[1].values[4],"DISPUTE_RESOLVED");
 });
 
 test("dispute resolution rejects non-manager and resolution without evidence reference",async()=>{
