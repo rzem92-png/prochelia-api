@@ -336,6 +336,35 @@ BEGIN
   SELECT RAISE(ABORT, 'HOME_SERVICE_VISIT_REQUIRES_ACCEPTED_ASSIGNMENT');
 END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_visit_no_provider_overlap
+BEFORE INSERT ON home_service_visits
+WHEN EXISTS (
+  SELECT 1 FROM home_service_visits v
+  JOIN home_service_assignments a
+    ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+  JOIN home_service_assignments incoming
+    ON incoming.organization_id=NEW.organization_id AND incoming.id=NEW.assignment_id
+  WHERE v.organization_id=NEW.organization_id
+    AND a.provider_user_id=incoming.provider_user_id
+    AND v.status NOT IN ('CANCELLED','NO_SHOW','COMPLETED')
+    AND v.scheduled_start_at<NEW.scheduled_end_at
+    AND v.scheduled_end_at>NEW.scheduled_start_at
+)
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_PROVIDER_SCHEDULE_OVERLAP');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_visit_status_transitions
+BEFORE UPDATE OF status ON home_service_visits
+WHEN NOT (
+  (OLD.status='SCHEDULED' AND NEW.status IN ('PROVIDER_ON_SITE','CANCELLED','NO_SHOW')) OR
+  (OLD.status='PROVIDER_ON_SITE' AND NEW.status IN ('IN_PROGRESS','CANCELLED','NO_SHOW')) OR
+  (OLD.status='IN_PROGRESS' AND NEW.status='COMPLETED')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'INVALID_HOME_SERVICE_VISIT_STATUS_TRANSITION');
+END;
+
 CREATE TABLE IF NOT EXISTS home_service_evidence (
   id TEXT PRIMARY KEY NOT NULL,
   organization_id TEXT NOT NULL,
