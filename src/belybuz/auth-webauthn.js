@@ -78,8 +78,8 @@ function publicUser(user) {
 }
 
 async function registrationOptions(request, env, cfg) {
-  const user = await authenticatedUser(request,env);
-  if (!user) return json({ok:false,error:"UNAUTHENTICATED_OR_EMAIL_UNVERIFIED"},401);
+  const user = await authenticatedUser(request,env,true);
+  if (!user) return json({ok:false,error:"RECENT_AUTHENTICATION_REQUIRED"},401);
   const { generateRegistrationOptions } = await library();
   const existing = await env.DB.prepare("SELECT credential_id,transports_json FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL")
     .bind(user.id).all();
@@ -99,8 +99,8 @@ async function registrationOptions(request, env, cfg) {
   return json({ok:true,challenge_id:challengeId,options});
 }
 async function registrationVerify(request, env, cfg) {
-  const user = await authenticatedUser(request,env);
-  if (!user) return json({ok:false,error:"UNAUTHENTICATED_OR_EMAIL_UNVERIFIED"},401);
+  const user = await authenticatedUser(request,env,true);
+  if (!user) return json({ok:false,error:"RECENT_AUTHENTICATION_REQUIRED"},401);
   const body = await request.json().catch(()=>null);
   if (!body?.challenge_id || !body?.credential || typeof body.display_name !== "string") return json({ok:false,error:"INVALID_PASSKEY_RESPONSE"},400);
   const challenge = await env.DB.prepare(`SELECT id,challenge FROM auth_webauthn_challenges
@@ -219,8 +219,8 @@ async function listPasskeys(request,env) {
   }))});
 }
 async function revokePasskey(request,env,credentialId) {
-  const user=await authenticatedUser(request,env);
-  if(!user) return json({ok:false,error:"UNAUTHENTICATED_OR_EMAIL_UNVERIFIED"},401);
+  const user=await authenticatedUser(request,env,true);
+  if(!user) return json({ok:false,error:"RECENT_AUTHENTICATION_REQUIRED"},401);
   const active=await env.DB.prepare("SELECT credential_id FROM auth_passkeys WHERE credential_id=? AND user_id=? AND revoked_at IS NULL")
     .bind(credentialId,user.id).first();
   if(!active) return json({ok:false,error:"PASSKEY_NOT_FOUND"},404);
