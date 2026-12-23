@@ -203,8 +203,14 @@ async function passwordResetComplete(request, env) {
       env.DB.prepare(`UPDATE users SET password_hash=?,password_changed_at=CURRENT_TIMESTAMP,must_reset_password=0
         WHERE id=? AND email=? AND status='active' AND disabled_at IS NULL
           AND EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_at=?)`).bind(passwordHash,challenge.user_id,email,challenge.id,consumeMarker),
-      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(challenge.user_id),
-      env.DB.prepare("UPDATE auth_session_families SET revoked_at=CURRENT_TIMESTAMP,revoke_reason='PASSWORD_RESET' WHERE user_id=? AND revoked_at IS NULL").bind(challenge.user_id)
+      // Revoke sessions only after the guarded password update actually succeeded.
+      // D1 batch statements are sequential: without this EXISTS gate, a disabled/missing
+      // account could lose every session even though its password was not changed.
+      env.DB.prepare(`DELETE FROM sessions WHERE user_id=?
+        AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)`).bind(challenge.user_id,challenge.user_id,passwordHash),
+      env.DB.prepare(`UPDATE auth_session_families SET revoked_at=CURRENT_TIMESTAMP,revoke_reason='PASSWORD_RESET'
+        WHERE user_id=? AND revoked_at IS NULL
+          AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)`).bind(challenge.user_id,challenge.user_id,passwordHash)
     ]);
   } catch { return json({ ok:false,error:"RESET_NOT_COMMITTED" },503); }
   const user = await env.DB.prepare("SELECT id FROM users WHERE id=? AND password_hash=?").bind(challenge.user_id,passwordHash).first();
