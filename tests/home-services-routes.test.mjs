@@ -309,7 +309,7 @@ test("only the assigned provider can accept an assignment and the decision event
   assert.equal(response.status, 200);
   assert.match(h.batches[0][0].sql, /transition_token=\?/);
   assert.match(h.batches[0][1].sql, /INSERT INTO home_service_events[\s\S]*WHERE EXISTS/);
-  assert.equal(h.batches[0][0].values[2], h.batches[0][1].values[8]);
+  assert.equal(h.batches[0][0].values[2], h.batches[0][1].values[9]);
 });
 
 test("provider cannot accept an assignment belonging to another user", async () => {
