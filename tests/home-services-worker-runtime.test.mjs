@@ -226,31 +226,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId).status,"UPLOADED");
 
-  database.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,provider_user_id,status) VALUES('assignment-evidence-upload','org-a',?,'provider-a','PROPOSED')").run(requestId);
-  database.prepare("UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP WHERE organization_id='org-a' AND id='assignment-evidence-upload' AND status='PROPOSED'").run();
-  database.prepare("INSERT INTO home_service_visits(id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status) VALUES('visit-evidence-upload','org-a',?,'assignment-evidence-upload','2099-01-10T09:00:00.000Z','2099-01-10T10:00:00.000Z','SCHEDULED')").run(requestId);
-  const visitIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
-    subject_type:"VISIT",request_id:requestId,visit_id:"visit-evidence-upload",
-    evidence_type:"BEFORE",declared_mime:"application/pdf",max_bytes:1024
-  },{},evidenceEnv);
-  assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
-  assert.equal(visitIntent.payload.intent.consent_required,true);
-  assert.equal(visitIntent.payload.intent.consent_recorded,false);
-  const visitUploadToken=visitIntent.payload.upload_token;
-  const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
-    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
-  },evidenceEnv);
-  assert.equal(blockedBeforeConsent.response.status,409);
-  assert.equal(blockedBeforeConsent.payload.error,"CLIENT_CONSENT_REQUIRED");
-  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
-  assert.equal(managerConsent.response.status,403);
-  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
-  assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
-  const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
-    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
-  },evidenceEnv);
-  assert.equal(providerUploadAfterConsent.response.status,201,JSON.stringify(providerUploadAfterConsent.payload));
-  assert.equal(database.prepare("SELECT consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",visitIntent.payload.intent.id).consent_recorded_by_user_id,"client-a");
+
 
   const replay=await call("clientA","org-a","/api/home-services/requests","POST",{
     service_code:"HOME_CLEAN",urgency:"NORMAL",
@@ -381,6 +357,47 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const tenantBVisits=await call("managerB","org-b","/api/home-services/visits");
   assert.equal(tenantBVisits.response.status,200);
   assert.equal(tenantBVisits.payload.items.length,0);
+
+  const visitRequestCreated=await call("clientA","org-a","/api/home-services/requests","POST",{
+    service_code:"HOME_CLEAN",urgency:"NORMAL",
+    requested_start_at:"2099-01-11T09:00:00.000Z",requested_end_at:"2099-01-11T12:00:00.000Z"
+  },{"Idempotency-Key":"visit-evidence-request-0001"});
+  assert.equal(visitRequestCreated.response.status,201,JSON.stringify(visitRequestCreated.payload));
+  const visitRequestId=visitRequestCreated.payload.request.id;
+  const visitSafety=await call("managerA","org-a","/api/home-services/requests/"+visitRequestId+"/safety-review","POST",{outcome:"CLEARED"});
+  assert.equal(visitSafety.response.status,200);
+  const visitQuote=await call("managerA","org-a","/api/home-services/requests/"+visitRequestId+"/quotes","POST",{
+    total_amount_minor:12500,provider_amount_minor:10000,platform_fee_minor:2500,valid_until:"2099-01-01T00:00:00.000Z"
+  });
+  assert.equal(visitQuote.response.status,201);
+  const visitQuoteAccepted=await call("clientA","org-a","/api/home-services/quotes/"+visitQuote.payload.quote.id+"/accept","POST",{});
+  assert.equal(visitQuoteAccepted.response.status,200);
+  database.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,quote_id,provider_user_id,status) VALUES('assignment-evidence-upload','org-a',?,?,'provider-a','PROPOSED')")
+    .run(visitRequestId,visitQuote.payload.quote.id);
+  database.prepare("UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP WHERE organization_id='org-a' AND id='assignment-evidence-upload' AND status='PROPOSED'").run();
+  database.prepare("INSERT INTO home_service_visits(id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status) VALUES('visit-evidence-upload','org-a',?,'assignment-evidence-upload','2099-01-11T09:00:00.000Z','2099-01-11T10:00:00.000Z','SCHEDULED')").run(visitRequestId);
+  const visitIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"VISIT",request_id:visitRequestId,visit_id:"visit-evidence-upload",
+    evidence_type:"BEFORE",declared_mime:"application/pdf",max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
+  assert.equal(visitIntent.payload.intent.consent_required,true);
+  assert.equal(visitIntent.payload.intent.consent_recorded,false);
+  const visitUploadToken=visitIntent.payload.upload_token;
+  const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
+  },evidenceEnv);
+  assert.equal(blockedBeforeConsent.response.status,409);
+  assert.equal(blockedBeforeConsent.payload.error,"CLIENT_CONSENT_REQUIRED");
+  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(managerConsent.response.status,403);
+  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
+  const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
+  },evidenceEnv);
+  assert.equal(providerUploadAfterConsent.response.status,201,JSON.stringify(providerUploadAfterConsent.payload));
+  assert.equal(database.prepare("SELECT consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",visitIntent.payload.intent.id).consent_recorded_by_user_id,"client-a");
 
   const fakeEvidence=await call("providerA","org-a","/api/home-services/visits/visit-not-created/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/fake"});
   assert.equal(fakeEvidence.response.status,503);
