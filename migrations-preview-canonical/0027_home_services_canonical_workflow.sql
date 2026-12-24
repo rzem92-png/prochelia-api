@@ -620,3 +620,73 @@ BEGIN
          json_object('quote_id',NEW.id,'version',NEW.version,'total_amount_minor',NEW.total_amount_minor,'currency',NEW.currency));
 END;
 
+
+-- Transaction guards: dependent state changes must be backed by the preceding
+-- canonical transition. These triggers make a zero-row conditional UPDATE abort
+-- the enclosing D1 batch instead of allowing a partial workflow to commit.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_request_transition_dependencies
+BEFORE UPDATE OF status ON home_service_requests
+WHEN
+  (NEW.status='QUOTED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_quotes q
+     WHERE q.organization_id=NEW.organization_id AND q.request_id=NEW.id AND q.status='ISSUED'
+  ))
+  OR (NEW.status='ACCEPTED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_quotes q
+     WHERE q.organization_id=NEW.organization_id AND q.request_id=NEW.id
+       AND q.status='ACCEPTED' AND q.accepted_by_user_id=NEW.client_user_id
+  ))
+  OR (NEW.status='SCHEDULED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_assignments a
+     WHERE a.organization_id=NEW.organization_id AND a.request_id=NEW.id AND a.status='ACCEPTED'
+  ))
+  OR (NEW.status='IN_PROGRESS' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+     WHERE v.organization_id=NEW.organization_id AND v.request_id=NEW.id AND v.status='IN_PROGRESS'
+  ))
+  OR (NEW.status='COMPLETED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+     WHERE v.organization_id=NEW.organization_id AND v.request_id=NEW.id AND v.status='COMPLETED'
+  ))
+  OR (NEW.status='CANCELLED' AND OLD.status='SCHEDULED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+    JOIN home_service_assignments a
+      ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+     WHERE v.organization_id=NEW.organization_id AND v.request_id=NEW.id
+       AND v.status IN ('CANCELLED','NO_SHOW') AND a.status='CANCELLED'
+  ))
+  OR (NEW.status='DISPUTED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_disputes d
+     WHERE d.organization_id=NEW.organization_id AND d.request_id=NEW.id
+       AND d.status IN ('OPEN','INVESTIGATING')
+  ))
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_REQUEST_TRANSITION_DEPENDENCY_MISSING');
+END;
+
+-- A repeated batch must not create duplicate audit events for the same
+-- entity/transition. A uniqueness failure rolls back every statement in D1.batch.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_event_quote_transition
+  ON home_service_events(organization_id,event_type,json_extract(metadata_json,'$.quote_id'))
+  WHERE event_type IN ('QUOTE_ISSUED','QUOTE_ACCEPTED')
+    AND json_valid(metadata_json) AND json_type(metadata_json,'$.quote_id')='text';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_event_assignment_transition
+  ON home_service_events(organization_id,event_type,json_extract(metadata_json,'$.assignment_id'))
+  WHERE event_type IN ('PROVIDER_ASSIGNMENT_PROPOSED','PROVIDER_ASSIGNMENT_ACCEPTED','PROVIDER_ASSIGNMENT_DECLINED')
+    AND json_valid(metadata_json) AND json_type(metadata_json,'$.assignment_id')='text';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_event_visit_transition
+  ON home_service_events(organization_id,event_type,json_extract(metadata_json,'$.visit_id'))
+  WHERE event_type IN ('VISIT_SCHEDULED','VISIT_PROVIDER_ON_SITE','VISIT_IN_PROGRESS','VISIT_COMPLETED','VISIT_CANCELLED','VISIT_NO_SHOW')
+    AND json_valid(metadata_json) AND json_type(metadata_json,'$.visit_id')='text';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_event_visit_evidence
+  ON home_service_events(organization_id,event_type,json_extract(metadata_json,'$.evidence_id'))
+  WHERE event_type='VISIT_EVIDENCE_RECORDED'
+    AND json_valid(metadata_json) AND json_type(metadata_json,'$.evidence_id')='text';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_event_dispute_transition
+  ON home_service_events(organization_id,event_type,json_extract(metadata_json,'$.dispute_id'))
+  WHERE event_type IN ('DISPUTE_OPENED','DISPUTE_INVESTIGATING','DISPUTE_RESOLVED','DISPUTE_CLOSED')
+    AND json_valid(metadata_json) AND json_type(metadata_json,'$.dispute_id')='text';
