@@ -7,6 +7,7 @@ import {
   handleDataExportJobsRequest,
   normalizeExportRequest,
   processDataExportQueueMessage,
+  purgeExpiredExportArtifacts,
   sha256Hex
 } from "../src/data-export-jobs.js";
 
@@ -72,6 +73,27 @@ test("export API authenticates before exposing runtime configuration", async () 
   const authorized = await handleDataExportJobsRequest(request, {}, { user: { id: "user-a" } });
   assert.equal(authorized.status, 503);
   assert.equal((await authorized.json()).error, "EXPORT_RUNTIME_NOT_CONFIGURED");
+});
+
+test("token recovery route is recognized but remains disabled until bindings are configured", async () => {
+  const response = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-a/token", { method: "POST" }),
+    {},
+    { user: { id: "user-a" } }
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "EXPORT_RUNTIME_NOT_CONFIGURED");
+});
+
+test("retention worker is a no-op while export runtime is disabled", async () => {
+  const result = await purgeExpiredExportArtifacts({});
+  assert.equal(result.ok, false);
+  assert.equal(result.skipped, true);
+});
+
+test("SHA-256 helper emits a lowercase 64-character digest", async () => {
+  const digest = await sha256Hex("BELYBUZ");
+  assert.match(digest, /^[0-9a-f]{64}$/);
 });
 
 test("unrelated routes are not captured by export handler", async () => {
