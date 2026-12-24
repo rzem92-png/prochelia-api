@@ -34,6 +34,7 @@ export function canonicalHomeServiceScannerAttestationPayload(value) {
     value.scanner_version,
     value.engine_version,
     value.signature_database_version,
+    value.signature_database_updated_at,
     value.scanned_at
   ]);
 }
@@ -55,7 +56,7 @@ async function readBoundedJson(response, maxBytes = MAX_SCANNER_RESPONSE_BYTES) 
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        try { await reader.cancel(); } catch {}
         return null;
       }
       chunks.push(value);
@@ -88,13 +89,13 @@ export async function verifyHomeServiceScannerAttestation({
   maxAgeMs = 10 * 60 * 1000,
   maxFutureSkewMs = 60 * 1000
 }) {
-  if (!attestation || typeof attestation !== "object" || typeof key !== "string" || key.length < 32) {
+  if (!attestation || typeof attestation !== "object" || typeof key !== "string" || new TextEncoder().encode(key).byteLength < 32) {
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_CONFIG_INVALID");
   }
   const fields = [
     "organization_id", "intent_id", "object_id", "verdict", "sha256",
     "detected_mime", "scanner_name", "scanner_version", "engine_version",
-    "signature_database_version", "scanned_at", "signature"
+    "signature_database_version", "signature_database_updated_at", "scanned_at", "signature"
   ];
   if (fields.some((field) => typeof attestation[field] !== "string" || !attestation[field])) {
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_INCOMPLETE");
@@ -127,6 +128,12 @@ export async function verifyHomeServiceScannerAttestation({
   if (!Number.isFinite(scannedAt) || scannedAt > now + maxFutureSkewMs || now - scannedAt > maxAgeMs) {
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_STALE");
   }
+  const signatureDatabaseUpdatedAt = Date.parse(attestation.signature_database_updated_at);
+  if (!Number.isFinite(signatureDatabaseUpdatedAt) ||
+      signatureDatabaseUpdatedAt > now + maxFutureSkewMs ||
+      now - signatureDatabaseUpdatedAt > 24 * 60 * 60 * 1000) {
+    return failure("HOME_SERVICE_SCANNER_SIGNATURE_DATABASE_STALE");
+  }
   const signature = decodeBase64Url(attestation.signature);
   if (!signature) return failure("HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
   const payload = new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(attestation));
@@ -156,6 +163,7 @@ export async function verifyHomeServiceScannerAttestation({
     scanner_version: attestation.scanner_version,
     engine_version: attestation.engine_version,
     signature_database_version: attestation.signature_database_version,
+    signature_database_updated_at: new Date(signatureDatabaseUpdatedAt).toISOString(),
     scanned_at: new Date(scannedAt).toISOString(),
     attestation_sha256: attestationHash
   };
@@ -192,7 +200,7 @@ export async function scanHomeServiceEvidence({
     return failure("HOME_SERVICE_EVIDENCE_CHECKSUM_INVALID");
   }
   const prefix = `quarantine/${organizationId}/${intentId}/`;
-  if (typeof objectKey !== "string" || !objectKey.startsWith(prefix) || objectKey.includes("..")) {
+  if (typeof objectKey !== "string" || !objectKey.startsWith(prefix) || objectKey.length <= prefix.length || objectKey.includes("..") || objectKey.includes("\\\\")) {
     return failure("HOME_SERVICE_EVIDENCE_OBJECT_KEY_INVALID");
   }
   if (!env?.HOME_SERVICE_EVIDENCE || typeof env.HOME_SERVICE_EVIDENCE.get !== "function") {
@@ -201,11 +209,19 @@ export async function scanHomeServiceEvidence({
   if (!env?.HOME_SERVICE_EVIDENCE_SCANNER || typeof env.HOME_SERVICE_EVIDENCE_SCANNER.fetch !== "function") {
     return failure("HOME_SERVICE_SCANNER_UNAVAILABLE");
   }
-  if (typeof env.HOME_SERVICE_SCANNER_ATTESTATION_KEY !== "string" || env.HOME_SERVICE_SCANNER_ATTESTATION_KEY.length < 32) {
+  if (typeof env.HOME_SERVICE_SCANNER_ATTESTATION_KEY !== "string" || new TextEncoder().encode(env.HOME_SERVICE_SCANNER_ATTESTATION_KEY).byteLength < 32) {
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_KEY_MISSING");
   }
-  const object = await env.HOME_SERVICE_EVIDENCE.get(objectKey);
+  let object;
+  try {
+    object = await env.HOME_SERVICE_EVIDENCE.get(objectKey);
+  } catch {
+    return failure("HOME_SERVICE_EVIDENCE_STORAGE_UNAVAILABLE");
+  }
   if (!object) return failure("HOME_SERVICE_EVIDENCE_OBJECT_NOT_FOUND");
+  if (!object.body || typeof object.body.getReader !== "function") {
+    return failure("HOME_SERVICE_EVIDENCE_OBJECT_BODY_INVALID");
+  }
   if (!Number.isInteger(object.size) || object.size < 1 || object.size > maxBytes || object.size > MAX_EVIDENCE_BYTES) {
     return failure("HOME_SERVICE_EVIDENCE_SIZE_INVALID");
   }
