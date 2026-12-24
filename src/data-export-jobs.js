@@ -251,10 +251,14 @@ export async function handleDataExportJobsRequest(request, env, auth) {
   const isCreate = url.pathname === "/api/data-exports/jobs" && method === "POST";
   if (!isCreate && !parsed) return null;
   if (!auth?.user?.id) return reply({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  if (!runtimeReady(env)) return reply({ ok: false, error: "EXPORT_RUNTIME_NOT_CONFIGURED", read_enabled: false, write_enabled: false }, 503);
+  if (!storageReady(env)) return reply({ ok: false, error: "EXPORT_RUNTIME_NOT_CONFIGURED", read_enabled: false, write_enabled: false }, 503);
+  if (isCreate && !env.EXPORT_QUEUE?.send) return reply({ ok: false, error: "EXPORT_QUEUE_NOT_CONFIGURED", read_enabled: false, write_enabled: false }, 503);
   const userId = String(auth.user.id);
 
   if (isCreate) {
+    if (!String(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) {
+      return reply({ ok: false, error: "CONTENT_TYPE_MUST_BE_JSON" }, 415);
+    }
     const parsedBody = await readBoundedJson(request, 4096);
     if (parsedBody.tooLarge) return reply({ ok: false, error: "EXPORT_REQUEST_TOO_LARGE" }, 413);
     if (parsedBody.invalid) return reply({ ok: false, error: "INVALID_EXPORT_REQUEST" }, 400);
@@ -310,6 +314,7 @@ export async function handleDataExportJobsRequest(request, env, auth) {
   if (method === "POST" && parsed.action === "token") {
     const job = await getOwnedJob(env, parsed.id, userId);
     if (!job || ["CANCEL_REQUESTED", "CANCELLED", "FAILED", "EXPIRED"].includes(job.status)) return reply({ ok: false, error: "EXPORT_JOB_NOT_AVAILABLE" }, 404);
+    if (job.expires_at <= new Date().toISOString()) return reply({ ok: false, error: "EXPORT_JOB_EXPIRED" }, 410);
     const downloadToken = b64url(randomBytes(32));
     const tokenHash = await sha256Hex(downloadToken);
     const expiry = job.status === "READY"
