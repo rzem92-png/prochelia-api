@@ -441,6 +441,7 @@ jobs:
               "trg_home_service_evidence_intent_creator",
               "trg_home_service_evidence_intent_resource_binding",
               "trg_home_service_provider_check_pass_requires_verified_evidence",
+              "trg_home_service_provider_check_consume_verified_evidence",
               "trg_home_service_evidence_intent_initial_state",
               "trg_home_service_evidence_intent_immutable_fields",
               "trg_home_service_evidence_consent_immutable",
