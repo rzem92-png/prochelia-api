@@ -93,7 +93,8 @@ export async function scanAndPromoteHomeServiceEvidence({
   if (row.intent_status === "REJECTED" || row.object_status === "REJECTED") {
     return failure("HOME_SERVICE_EVIDENCE_REJECTED", 409);
   }
-  const expiresAt = Date.parse(row.expires_at);\n  if (!Number.isFinite(expiresAt) || expiresAt <= now) return failure("HOME_SERVICE_EVIDENCE_INTENT_EXPIRED", 410);
+  const expiresAt = Date.parse(row.expires_at);
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) return failure("HOME_SERVICE_EVIDENCE_INTENT_EXPIRED", 410);
   if (row.byte_size < 1 || row.byte_size > row.max_bytes ||
       row.object_declared_mime !== row.declared_mime ||
       typeof row.etag !== "string" || !row.etag) {
