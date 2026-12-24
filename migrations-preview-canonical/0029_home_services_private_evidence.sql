@@ -310,6 +310,16 @@ BEFORE UPDATE ON home_service_evidence_objects
 WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.intent_id<>OLD.intent_id
   OR NEW.object_key<>OLD.object_key OR NEW.byte_size<>OLD.byte_size
   OR NEW.declared_mime<>OLD.declared_mime OR NEW.created_at<>OLD.created_at
+  OR (OLD.etag IS NOT NULL AND COALESCE(NEW.etag,'')<>OLD.etag)
+  OR (OLD.detected_mime IS NOT NULL AND COALESCE(NEW.detected_mime,'')<>OLD.detected_mime)
+  OR (OLD.sha256 IS NOT NULL AND COALESCE(NEW.sha256,'')<>OLD.sha256)
+  OR (OLD.scan_status<>'PENDING' AND NEW.scan_status<>OLD.scan_status)
+  OR (OLD.scanner_name IS NOT NULL AND COALESCE(NEW.scanner_name,'')<>OLD.scanner_name)
+  OR (OLD.scanner_version IS NOT NULL AND COALESCE(NEW.scanner_version,'')<>OLD.scanner_version)
+  OR (OLD.scanner_engine_version IS NOT NULL AND COALESCE(NEW.scanner_engine_version,'')<>OLD.scanner_engine_version)
+  OR (OLD.scanner_signature_version IS NOT NULL AND COALESCE(NEW.scanner_signature_version,'')<>OLD.scanner_signature_version)
+  OR (OLD.scanner_attestation_sha256 IS NOT NULL AND COALESCE(NEW.scanner_attestation_sha256,'')<>OLD.scanner_attestation_sha256)
+  OR (OLD.scanned_at IS NOT NULL AND COALESCE(NEW.scanned_at,'')<>OLD.scanned_at)
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_IMMUTABLE_FIELDS'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_upload_guard
