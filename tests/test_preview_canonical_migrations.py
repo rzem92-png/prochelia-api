@@ -195,6 +195,31 @@ except sqlite3.IntegrityError:
 
 
 
+def normalize_sql(sql):
+    return " ".join((sql or "").lower().replace("if not exists", "").split()).rstrip(";").strip()
+
+def verify_migration_ddl(migration_name):
+    migration_sql = (ROOT / "migrations-preview-canonical" / migration_name).read_text()
+    for name in re.findall(r"CREATE TABLE IF NOT EXISTS\\s+(\\w+)", migration_sql, re.IGNORECASE):
+        match = re.search(rf"CREATE TABLE IF NOT EXISTS\\s+{re.escape(name)}\\s*\\(.*?\\n\\);", migration_sql, re.IGNORECASE | re.DOTALL)
+        actual = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+        assert match and actual and normalize_sql(actual[0]) == normalize_sql(match.group(0)), f"Table DDL drift: {name}"
+    for name in re.findall(r"CREATE\\s+(?:UNIQUE\\s+)?INDEX IF NOT EXISTS\\s+(\\w+)", migration_sql, re.IGNORECASE):
+        match = re.search(rf"CREATE\\s+(?:UNIQUE\\s+)?INDEX IF NOT EXISTS\\s+{re.escape(name)}\\b[^;]*;", migration_sql, re.IGNORECASE | re.DOTALL)
+        actual = db.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name=?", (name,)).fetchone()
+        assert match and actual and normalize_sql(actual[0]) == normalize_sql(match.group(0)), f"Index DDL drift: {name}"
+    for name in re.findall(r"CREATE TRIGGER IF NOT EXISTS\\s+(\\w+)", migration_sql, re.IGNORECASE):
+        match = re.search(rf"CREATE TRIGGER IF NOT EXISTS\\s+{re.escape(name)}\\b.*?END;", migration_sql, re.IGNORECASE | re.DOTALL)
+        actual = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()
+        assert match and actual and normalize_sql(actual[0]) == normalize_sql(match.group(0)), f"Trigger DDL drift: {name}"
+
+for migration_name in (
+    "0027_data_export_jobs.sql",
+    "0028_home_services_canonical_workflow.sql",
+    "0029_home_services_private_evidence.sql",
+):
+    verify_migration_ddl(migration_name)
+
 TENANT_SCOPED_TABLES = [
     "clients", "intervenants", "missions", "paiements", "disponibilites",
     "tarifs",
