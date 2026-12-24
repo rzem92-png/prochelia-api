@@ -3967,10 +3967,11 @@ async function strictProductionAudit(request,env){
     {code:'TENANT_ISOLATION',status:'NOT_VERIFIED'},
     {code:'SECURITY_LEGAL_REVIEW',status:'NOT_VERIFIED'},
     {code:'LOAD_RECOVERY',status:'NOT_VERIFIED'},
-    {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'}
+    {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'},
+    {code:'PRIVATE_EVIDENCE_PIPELINE',status:'NOT_VERIFIED'}
   ];
   checks.push(...releaseEvidence);
-  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL']);
+  const blockingCodes=new Set(['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2','PSP_ADAPTER','PSP_SANDBOX_E2E','BACKUP_RESTORE_E2E','TENANT_ISOLATION','SECURITY_LEGAL_REVIEW','LOAD_RECOVERY','HUMAN_RELEASE_APPROVAL','PRIVATE_EVIDENCE_PIPELINE']);
   const blocking=checks.filter(x=>blockingCodes.has(x.code)&&x.status!=='OK');
   const configurationReady=result.blocking===0 && checks.filter(x=>['SECRET:PAYMENT_PROVIDER','SECRET:PAYMENT_WEBHOOK_SECRET','SECURITY_CODE_DELIVERY','CORS_ORIGIN','BACKUP_R2'].includes(x.code)).every(x=>x.status==='OK');
   const overall=configurationReady && releaseEvidence.every(x=>x.status==='OK');
