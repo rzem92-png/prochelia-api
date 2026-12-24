@@ -63,10 +63,20 @@ assert db.execute('PRAGMA foreign_key_list("data_export_jobs")').fetchall() == [
 assert db.execute('PRAGMA foreign_key_list("data_export_audit_events")').fetchall() == []
 export_indexes = {row[1] for row in db.execute('PRAGMA index_list("data_export_jobs")')}
 assert {
-    "idx_data_export_jobs_idempotency", "idx_data_export_jobs_queue",
-    "idx_data_export_jobs_tenant", "idx_data_export_jobs_subject",
-    "idx_data_export_jobs_expiry",
+    "idx_data_export_jobs_queue", "idx_data_export_jobs_tenant",
+    "idx_data_export_jobs_subject", "idx_data_export_jobs_expiry",
+    "idx_data_export_outbox_dispatch", "idx_data_export_audit_job",
 } <= export_indexes
+export_triggers = {row[0] for row in db.execute(
+    "SELECT name FROM sqlite_master WHERE type='trigger'"
+)}
+assert {
+    "trg_data_export_outbox_transitions", "trg_data_export_job_initial_state",
+    "trg_data_export_job_identity_immutable", "trg_data_export_job_status_transitions",
+    "trg_data_export_job_audit_insert", "trg_data_export_job_audit_status",
+    "trg_data_export_job_audit_redaction", "trg_data_export_audit_no_update",
+    "trg_data_export_audit_no_delete",
+} <= export_triggers
 
 fingerprint = "a" * 64
 db.execute(
