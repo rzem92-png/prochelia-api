@@ -469,6 +469,85 @@ db.execute(
        VALUES ('hs-visit-001', 'org-a', 'hs-req-001', 'hs-assignment-001',
                '2099-01-01T10:00:00.000Z', '2099-01-01T11:00:00.000Z', 'SCHEDULED')"""
 )
+
+# Secure evidence lifecycle: intent -> private quarantine -> scanner CLEAN -> verified.
+db.execute(
+    """INSERT INTO home_service_evidence_intents
+       (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+        max_bytes,upload_token_hash,consent_required,expires_at,created_by_user_id)
+       VALUES ('intent-visit-before','org-a','hs-req-001','VISIT','hs-visit-001','BEFORE',
+               'image/jpeg',5242880,?,1,'2099-01-01T00:00:00Z','client-home-001')""",
+    ("a" * 43,),
+)
+try:
+    db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+    raise AssertionError("An upload intent cannot advance without a quarantined object.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """INSERT INTO home_service_evidence_objects
+       (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+       VALUES ('evidence-object-before','org-a','intent-visit-before',
+               'quarantine/org-a/intent-visit-before/opaque-random-key',1024,'image/jpeg')"""
+)
+db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id='evidence-object-before'")
+db.execute("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+try:
+    db.execute("UPDATE home_service_evidence_objects SET status='VERIFIED' WHERE id='evidence-object-before'")
+    raise AssertionError("A quarantined file cannot be verified without a clean scanner result.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """UPDATE home_service_evidence_objects
+       SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+           scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+           detected_mime='image/jpeg',sha256=?
+       WHERE id='evidence-object-before'""",
+    ("b" * 64,),
+)
+try:
+    db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+    raise AssertionError("Consent-required evidence cannot be verified without recorded consent.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """UPDATE home_service_evidence_intents
+       SET consent_recorded_at=CURRENT_TIMESTAMP,consent_recorded_by_user_id='client-home-001',
+           updated_by_user_id='client-home-001'
+       WHERE id='intent-visit-before'"""
+)
+db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+assert db.execute("SELECT status FROM home_service_evidence_intents WHERE id='intent-visit-before'").fetchone()[0] == "VERIFIED"
+assert db.execute("SELECT status,scan_status FROM home_service_evidence_objects WHERE id='evidence-object-before'").fetchone() == ("VERIFIED","CLEAN")
+try:
+    db.execute("UPDATE home_service_evidence_intents SET consent_recorded_by_user_id='user-a' WHERE id='intent-visit-before'")
+    raise AssertionError("Recorded consent must be immutable.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE home_service_evidence_objects SET object_key='quarantine/org-b/forged/key' WHERE id='evidence-object-before'")
+    raise AssertionError("Object identity and tenant binding must be immutable.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE home_service_evidence_audit_events SET event_type='SCAN_REJECTED' WHERE intent_id='intent-visit-before'")
+    raise AssertionError("Evidence audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+audit_types={row[0] for row in db.execute("SELECT event_type FROM home_service_evidence_audit_events WHERE intent_id='intent-visit-before'")}
+assert {"INTENT_CREATED","OBJECT_QUARANTINED","SCAN_STARTED","SCAN_CLEAN","CONSENT_RECORDED","INTENT_STATE_CHANGED"} <= audit_types
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_objects
+           (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+           VALUES ('evidence-cross-tenant','org-b','intent-visit-before',
+                   'quarantine/org-b/intent-visit-before/forged',100,'image/jpeg')"""
+    )
+    raise AssertionError("Evidence object cannot cross tenant intent boundaries.")
+except sqlite3.IntegrityError:
+    pass
+print("PASS: private evidence intent, tenant binding, consent, quarantine, clean scan, immutable audit and verification guards.")
 try:
     db.execute(
         """INSERT INTO home_service_visits
