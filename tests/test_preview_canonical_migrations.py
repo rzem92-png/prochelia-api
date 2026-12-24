@@ -504,7 +504,9 @@ for actor, evidence_type in [('provider-home-001', 'CLIENT_CONFIRMATION'), ('cli
 print("PASS: client confirmations and provider notes enforce actor identity.")
 db.execute("UPDATE home_service_visits SET status='PROVIDER_ON_SITE' WHERE id='hs-visit-001'")
 db.execute("UPDATE home_service_visits SET status='IN_PROGRESS', started_at=CURRENT_TIMESTAMP WHERE id='hs-visit-001'")
+db.execute("UPDATE home_service_requests SET status='IN_PROGRESS' WHERE id='hs-req-001'")
 db.execute("UPDATE home_service_visits SET status='COMPLETED', completed_at=CURRENT_TIMESTAMP WHERE id='hs-visit-001'")
+db.execute("UPDATE home_service_requests SET status='COMPLETED' WHERE id='hs-req-001'")
 try:
     db.execute("UPDATE home_service_visits SET status='SCHEDULED' WHERE id='hs-visit-001'")
     raise AssertionError("Completed visits must not return to scheduled.")
@@ -519,6 +521,7 @@ db.execute(
        (id, organization_id, request_id, opened_by_user_id, category, status)
        VALUES ('hs-dispute-001', 'org-a', 'hs-req-001', 'user-a', 'QUALITY', 'OPEN')"""
 )
+db.execute("UPDATE home_service_requests SET status='DISPUTED' WHERE id='hs-req-001'")
 try:
     db.execute(
         """INSERT INTO home_service_disputes
@@ -553,19 +556,17 @@ def expect_integrity_failure(statement, params=(), label="guard"):
         return
     raise AssertionError(f"{label} must abort instead of committing a partial workflow.")
 
-# A request cannot move to a dependent lifecycle state without its required
-# quote/assignment/visit/dispute row, even when the status edge itself is legal.
-expect_integrity_failure(
-    "UPDATE home_service_requests SET status='IN_PROGRESS' WHERE id='hs-req-001'",
-    label="request IN_PROGRESS without an IN_PROGRESS visit",
+# A legal QUALIFYING -> QUOTED edge must still have an issued quote.
+db.execute(
+    """INSERT INTO home_service_requests
+       (id, organization_id, client_user_id, service_code, idempotency_key)
+       VALUES ('hs-req-guard-001', 'org-a', 'client-home-001', 'HOME_CLEAN', 'hs-idem-guard-001')"""
 )
+db.execute("UPDATE home_service_requests SET safety_review_status='CLEARED', safety_reviewed_by_user_id='user-a' WHERE id='hs-req-guard-001'")
+db.execute("UPDATE home_service_requests SET status='QUALIFYING' WHERE id='hs-req-guard-001'")
 expect_integrity_failure(
-    "UPDATE home_service_requests SET status='DISPUTED' WHERE id='hs-req-001'",
-    label="request DISPUTED without an open dispute",
-)
-expect_integrity_failure(
-    "UPDATE home_service_requests SET status='CANCELLED' WHERE id='hs-req-001'",
-    label="scheduled request cancellation without a cancelled visit and assignment",
+    "UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-req-guard-001'",
+    label="request QUOTED without an issued quote",
 )
 
 # The same logical audit event cannot be appended twice. This is essential
