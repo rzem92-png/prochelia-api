@@ -436,6 +436,29 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },evidenceEnv);
   assert.equal(providerUploadAfterConsent.response.status,201,JSON.stringify(providerUploadAfterConsent.payload));
   assert.equal(database.prepare("SELECT consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",visitIntent.payload.intent.id).consent_recorded_by_user_id,"client-a");
+  // A zero-row conditional update must never be reported as recorded consent.
+  // This simulates a concurrent winner between the initial SELECT and UPDATE.
+  const afterIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"VISIT",request_id:visitRequestId,visit_id:"visit-evidence-upload",
+    evidence_type:"AFTER",declared_mime:"application/pdf",max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(afterIntent.response.status,201,JSON.stringify(afterIntent.payload));
+  const noOpConsentDb={
+    prepare(sql){
+      if(sql.startsWith("UPDATE home_service_evidence_intents SET consent_recorded_at=")){
+        return {bind(){return {run:async()=>({success:true,meta:{changes:0}})}}};
+      }
+      return evidenceEnv.DB.prepare(sql);
+    }
+  };
+  const lostConsentRace=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},{...evidenceEnv,DB:noOpConsentDb});
+  assert.equal(lostConsentRace.response.status,409);
+  assert.equal(lostConsentRace.payload.error,"EVIDENCE_CONSENT_CONFLICT");
+  const stillPending=database.prepare("SELECT consent_recorded_at FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",afterIntent.payload.intent.id);
+  assert.equal(stillPending.consent_recorded_at,null);
+  const retryConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(retryConsent.response.status,200,JSON.stringify(retryConsent.payload));
+  assert.equal(retryConsent.payload.consent_recorded,true);
 
   const fakeEvidence=await call("providerA","org-a","/api/home-services/visits/visit-not-created/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/fake"});
   assert.equal(fakeEvidence.response.status,503);
