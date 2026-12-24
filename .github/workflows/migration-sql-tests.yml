@@ -15,6 +15,7 @@ on:
       - ".github/workflows/migration-sql-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
       - "wrangler.preview-migrations.jsonc"
+      - "docs/data-export-runtime.md"
   push:
     branches: [main]
     paths:
