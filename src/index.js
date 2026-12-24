@@ -1538,6 +1538,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (!env.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE",version:VERSION},503);
   const url=new URL(request.url), method=request.method.toUpperCase();
   const checkMatch=url.pathname.match(/^\/api\/home-services\/providers\/([A-Za-z0-9_-]+)\/checks$/);
+  const eligibleProvidersMatch=url.pathname==="/api/home-services/providers/eligible";
   const providerAssignmentsMatch=url.pathname.match(/^\/api\/home-services\/providers\/me\/assignments$/);
   const visitsListMatch=url.pathname==="/api/home-services/visits";
   const disputesListMatch=url.pathname==="/api/home-services/disputes";
@@ -1548,7 +1549,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const evidenceMatch=url.pathname.match(/^\/api\/home-services\/visits\/([A-Za-z0-9_-]+)\/evidence$/);
   const disputeCreateMatch=url.pathname.match(/^\/api\/home-services\/requests\/([A-Za-z0-9_-]+)\/disputes$/);
   const disputeResolveMatch=url.pathname.match(/^\/api\/home-services\/disputes\/([A-Za-z0-9_-]+)\/resolve$/);
-  if (!checkMatch && !providerAssignmentsMatch && !visitsListMatch && !disputesListMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
+  if (!checkMatch && !eligibleProvidersMatch && !providerAssignmentsMatch && !visitsListMatch && !disputesListMatch && !assignmentMatch && !respondMatch && !visitCreateMatch && !visitStatusMatch && !evidenceMatch && !disputeCreateMatch && !disputeResolveMatch) return json({ok:false,error:"NOT_FOUND",version:VERSION},404);
   const organizationId=String(request.headers.get("x-organization-id")||url.searchParams.get("organization_id")||"").trim();
   let memberships;
   try {
@@ -1560,6 +1561,30 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (!memberships.length) return json({ok:false,error:organizationId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length>1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
   const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+
+  if (eligibleProvidersMatch) {
+    if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
+    if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    const serviceCode=String(url.searchParams.get("service_code")||"").trim();
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(serviceCode)) return json({ok:false,error:"SERVICE_CODE_REQUIRED",version:VERSION},400);
+    try {
+      const rows=await env.DB.prepare(
+        "WITH required(check_type,scope_code) AS (VALUES ('IDENTITY','*'),('INSURANCE','*'),('RIGHT_TO_WORK','*'),('SKILL',?)) " +
+        "SELECT u.id AS provider_user_id,u.first_name,u.last_name FROM organization_memberships m " +
+        "JOIN users u ON u.id=m.user_id WHERE m.organization_id=? AND m.role='PROVIDER' AND m.status='active' AND u.status='active' " +
+        "AND NOT EXISTS (SELECT 1 FROM required req WHERE NOT EXISTS (" +
+        "SELECT 1 FROM home_service_provider_checks c WHERE c.organization_id=m.organization_id AND c.provider_user_id=m.user_id " +
+        "AND c.check_type=req.check_type AND c.scope_code=req.scope_code " +
+        "AND c.id=(SELECT c2.id FROM home_service_provider_checks c2 WHERE c2.organization_id=c.organization_id " +
+        "AND c2.provider_user_id=c.provider_user_id AND c2.check_type=c.check_type AND c2.scope_code=c.scope_code " +
+        "ORDER BY COALESCE(c2.checked_at,c2.created_at) DESC,c2.created_at DESC,c2.id DESC LIMIT 1) " +
+        "AND c.outcome IN ('PASS',CASE WHEN req.check_type='RIGHT_TO_WORK' THEN 'NOT_APPLICABLE' ELSE 'PASS' END) " +
+        "AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at)>julianday('now')))" +
+        " ORDER BY u.last_name,u.first_name,u.id LIMIT 100"
+      ).bind(serviceCode,tenant.organization_id).all();
+      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,eligibility:"CURRENT_REQUIRED_CHECKS",service_code:serviceCode},items:(rows.results||[]).map(row=>({provider_user_id:row.provider_user_id,display_name:[row.first_name,row.last_name].filter(Boolean).join(" ")}))});
+    } catch { return json({ok:false,error:"PROVIDER_DIRECTORY_UNAVAILABLE",version:VERSION},503); }
+  }
 
   if (providerAssignmentsMatch) {
     if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
