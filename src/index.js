@@ -1944,11 +1944,12 @@ export async function homeServicesStatus(request, env, resolveSession = getSessi
     environment,
     capabilities: {
       requests:enabled,
-      provider_checks:enabled,
+      provider_checks:false,
+      provider_matching:false,
       quotes:enabled,
-      assignments:enabled,
+      assignments:false,
       visits:enabled,
-      evidence:enabled,
+      evidence:false,
       disputes:enabled,
       payments:false
     },
