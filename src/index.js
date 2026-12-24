@@ -1699,9 +1699,6 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     }
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
-    // Assignment is fail-closed until provider qualification evidence is stored
-    // privately, scanned, provenance-checked and bound to this tenant.
-    return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const providerId=String(body?.provider_user_id||"").trim(), quoteId=String(body?.quote_id||"").trim();
     if (!providerId || !quoteId) return json({ok:false,error:"PROVIDER_AND_ACCEPTED_QUOTE_REQUIRED",version:VERSION},400);
@@ -1726,6 +1723,9 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       "))"
     ).bind(tenant.organization_id,requestId,tenant.organization_id,providerId).first();
     if (!providerChecks) return json({ok:false,error:"PROVIDER_CHECKS_NOT_CURRENT",version:VERSION},409);
+    // Qualification status alone is insufficient until the referenced evidence
+    // has passed private storage, malware scanning and provenance verification.
+    return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     const id=crypto.randomUUID();
     try {
       await env.DB.batch([
