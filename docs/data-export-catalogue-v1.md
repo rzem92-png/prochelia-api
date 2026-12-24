@@ -51,6 +51,34 @@ Organization exports must not be built by adding a tenant filter to every table 
 - `operational_cases`, `complaints`, `case_actions`, `quality_events`, `support_cases`, `support_case_events`, `commercial_tasks`, `recruitment_tasks`: excluded until requester visibility, third-party data, evidence and free-text redaction are reviewed table by table.
 - `copilot_*`, `supra_audit_events`, `security_audit`, `security_rate_limits`, `identity_verifications`, `document_security_scans`, `notification_outbox`, `action_outbox`: excluded; operational/security internals are not a general customer export.
 
+## Canonical schema inventory checked
+
+The candidate mappings below were checked against Preview-canonical migrations `0000`, `0001`, `0023`, `0024`, `0025` and `0026`. These columns are an inventory, not an export allowlist.
+
+| Table | Canonical columns observed | Tenant/ownership notes | Decision |
+|---|---|---|---|
+| `users` | `id, role, email, first_name, last_name, phone, password_hash, status, created_at, updated_at` | Personal owner is `id`; no tenant column in auth foundation | Only the explicit profile projection is enabled; never export `password_hash` |
+| `sessions` | `id, user_id, token_hash, expires_at, created_at` | `user_id` is personal owner | Excluded entirely |
+| `clients` | `id, user_id, address, city, postal_code, notes, created_at, updated_at` | `user_id`; nullable `tenant_id` added by 0024 | Candidate only; `notes` excluded until reviewed |
+| `intervenants` | `id, user_id, professional_status, description, service_area, hourly_rate, validation_status, created_at, updated_at` | `user_id`; nullable `tenant_id` added by 0024 | Candidate only; free text excluded |
+| `missions` | `id, client_id, intervenant_id, prestation_id, start_at, end_at, address, price_client, price_intervenant, commission, status, created_at, updated_at` | nullable `tenant_id` added by 0024; joins both counterpart records | Excluded until third-party redaction and ownership proof |
+| `paiements` | `id, mission_id, amount, status, provider_reference, created_at` | nullable `tenant_id` added by 0024; mission-linked | Finance excluded |
+| `disponibilites` | `id, intervenant_id, start_at, end_at, status` | nullable `tenant_id` added by 0024 | Candidate only; schedule/location risk |
+| `evaluations` | `id, mission_id, author_user_id, target_user_id, rating, comment, created_at` | nullable `tenant_id` added by 0024; authored and received paths differ | Excluded pending third-party/comment policy |
+| `documents` | `id, user_id, document_type, file_reference, status, expires_at, created_at` | nullable `tenant_id` added by 0024 | Excluded; never expose private object references by default |
+| `conflits` | `id, mission_id, type, description, status, created_at` | nullable `tenant_id` added by 0024; mission-linked | Excluded; free text and counterpart data |
+| `journal` | `id, user_id, action, entity_type, entity_id, details, created_at` | nullable `tenant_id` added by 0024 | Excluded until details are sanitized |
+| `organizations` | `id, legal_name, display_name, country_code, status, created_by_user_id, created_at, updated_at` | Organization identity is not personal ownership | Organization scope only after active membership check |
+| `organization_memberships` | `id, organization_id, user_id, role, status, invited_by_user_id, created_at, activated_at, revoked_at` | Active membership is the authorization edge; table has no tenant column | Personal export may eventually include only the subject's own membership metadata |
+| `organization_resource_links` | `id, organization_id, resource_type, resource_id, status, linked_by_user_id, created_at, revoked_at` | Resource edge is active only when status is active and resource tenant matches | Required additional ownership proof for linked resources; not permission by itself |
+| `payment_transactions` | `id, idempotency_key, mission_id, client_id, intervenant_id, type, status, gross_cents, commission_cents, provider_fee_cents, refund_cents, net_intervenant_cents, currency, provider, provider_payment_id, provider_payout_id, reason, metadata_json, created_at, updated_at` | nullable `tenant_id` added by 0025 | Excluded pending finance-specific review |
+| `payout_requests` | `id, idempotency_key, wallet_id, user_id, amount_cents, currency, mode, status, provider, provider_payout_id, failure_code, failure_message, requested_at, completed_at, updated_at` | nullable `tenant_id` added by 0025 | Excluded |
+| `payment_disputes` | `id, mission_id, transaction_id, client_id, intervenant_id, status, reason, amount_cents, resolution, resolved_at, created_at, updated_at` | nullable `tenant_id` added by 0025 | Excluded |
+| `payment_reconciliation` | `id, provider, external_id, internal_transaction_id, internal_payout_id, amount_cents, currency, status, checked_at` | nullable `tenant_id` added by 0025 | Excluded; reconciliation internals |
+| `payment_audit` | `id, event_type, transaction_id, payout_id, mission_id, user_id, result, metadata_json, created_at` | nullable `tenant_id` added by 0025 | Excluded; internal audit |
+
+The personal export runtime does not query any of these candidate tables today. It continues to query only the nine explicitly allowlisted `users` columns.
+
 ## Tenant NULLs and backfill
 
 The Preview-canonical migrations add nullable tenant columns to many legacy tables and create `tenant_backfill_reviews`. There is no automatic ownership backfill in this export work. Until a row has an approved mapping and the actual stored `tenant_id` is non-NULL and matches the organization, it is excluded from organization export. Never infer or repair ownership as part of an export request.
