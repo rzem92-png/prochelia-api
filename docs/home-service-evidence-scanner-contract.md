@@ -38,6 +38,7 @@ The scanner returns JSON with:
 - `verdict`: `CLEAN`, `MALICIOUS`, or `ERROR`;
 - `sha256`, `detected_mime`;
 - `scanner_name`, `scanner_version`, `engine_version`, `signature_database_version`;
+- `signature_database_updated_at` (UTC timestamp, at most 24 hours old);
 - `scanned_at` (UTC ISO timestamp);
 - `signature` (base64url HMAC-SHA-256).
 
@@ -57,13 +58,14 @@ The HMAC covers UTF-8 bytes of the JSON serialization of this exact ordered arra
   scanner_version,
   engine_version,
   signature_database_version,
+  signature_database_updated_at,
   scanned_at
 ]
 ```
 
-The shared key is a Worker secret named `HOME_SERVICE_SCANNER_ATTESTATION_KEY`, at least 32 bytes. It is not stored in D1, source control, R2 metadata, logs, or API responses. The API verifies HMAC in constant-time via Web Crypto, exact resource identity, size, expected digest (when supplied), allowed MIME, timestamp freshness (10 minutes maximum age; 60 seconds future skew), and bounded response size (16 KiB).
+The shared key is a Worker secret named `HOME_SERVICE_SCANNER_ATTESTATION_KEY`, at least 32 bytes. It is not stored in D1, source control, R2 metadata, logs, or API responses. The API verifies HMAC in constant-time via Web Crypto, exact resource identity, size, expected digest (when supplied), allowed MIME, scan timestamp freshness (10 minutes maximum age; 60 seconds future skew), signature database freshness (24 hours maximum age), and bounded response size (16 KiB).
 
-The D1 evidence object stores only the SHA-256 digest of the HMAC signature in `scanner_attestation_sha256`, plus scanner/engine/signature-database versions. The raw signature and shared key are not persisted.
+The D1 evidence object stores only the SHA-256 digest of the HMAC signature in `scanner_attestation_sha256`, plus scanner/engine/signature-database versions and the signature-database update timestamp. The raw signature and shared key are not persisted.
 
 ## State transitions
 
