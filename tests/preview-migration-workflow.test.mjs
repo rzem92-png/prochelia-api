@@ -250,7 +250,7 @@ test("Preview D1 migration requires an encrypted R2 EU backup round-trip before 
   assert.ok(upload >= 0 && verify > upload && artifact > verify && apply > artifact);
   assert.match(workflow, /PRAGMA integrity_check/);
   assert.match(workflow, /R2 round-trip checksum mismatch/);
-  assert.match(workflow, /roundtrip-restore\\.sqlite/);
+  assert.ok(workflow.includes("roundtrip-restore.sqlite"));
   assert.match(workflow, /R2 round-trip SQLite restore integrity_check failed/);
 });
 
