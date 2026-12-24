@@ -168,6 +168,13 @@ function runtimeFixture({ queueFails = false } = {}) {
             j.download_count += 1;
             return { meta: { changes: 1 } };
           }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='FAILED',error_code='EXPORT_QUEUE_DISPATCH_FAILED'")) {
+            const [id] = v;
+            const j = state.jobs.get(id);
+            if (!j || !["QUEUED", "RETRY_WAIT"].includes(j.status)) return { meta: { changes: 0 } };
+            Object.assign(j, { status: "FAILED", error_code: "EXPORT_QUEUE_DISPATCH_FAILED" });
+            return { meta: { changes: 1 } };
+          }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='FAILED'")) {
             const [id, leaseHash] = v;
             const j = state.jobs.get(id);
@@ -608,9 +615,14 @@ test("outbox dispatch stops after ten failures instead of retrying forever", asy
   assert.equal((await second.json()).dispatch_pending, true);
   assert.equal(outbox.status, "FAILED");
   assert.equal(outbox.attempt_count, 10);
+  const failedJob = [...state.jobs.values()][0];
+  assert.equal(failedJob.status, "FAILED");
+  assert.equal(failedJob.error_code, "EXPORT_QUEUE_DISPATCH_FAILED");
   const third = await handleDataExportJobsRequest(request(), env, { user: { id: "user-a" } });
-  assert.equal(third.status, 202);
-  assert.equal((await third.json()).dispatch_pending, true);
+  assert.equal(third.status, 200);
+  const terminal = await third.json();
+  assert.equal(terminal.job.status, "FAILED");
+  assert.equal(terminal.job.error_code, "EXPORT_QUEUE_DISPATCH_FAILED");
   assert.equal(outbox.attempt_count, 10);
   assert.equal(state.sent.length, 0);
 });
