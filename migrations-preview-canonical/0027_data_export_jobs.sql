@@ -63,8 +63,8 @@ CREATE TABLE IF NOT EXISTS data_export_jobs (
       AND download_expires_at IS NOT NULL)
     OR status<>'READY'
   ),
-  CHECK ((status='RUNNING' AND lease_token_hash IS NOT NULL AND lease_expires_at IS NOT NULL)
-      OR status<>'RUNNING'),
+  CHECK ((status IN ('RUNNING','FINALIZING') AND lease_token_hash IS NOT NULL AND lease_expires_at IS NOT NULL)
+      OR status NOT IN ('RUNNING','FINALIZING')),
   CHECK ((status='CANCEL_REQUESTED' AND cancel_requested_at IS NOT NULL)
       OR status<>'CANCEL_REQUESTED'),
   CHECK (purged_at IS NULL OR (
