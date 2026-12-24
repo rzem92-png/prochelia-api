@@ -227,8 +227,9 @@ BEGIN
     json_object('subject_type',NEW.subject_type,'evidence_type',NEW.evidence_type,'consent_required',NEW.consent_required));
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_audit_update
-AFTER UPDATE OF status,consent_recorded_at ON home_service_evidence_intents
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_audit_status
+AFTER UPDATE OF status ON home_service_evidence_intents
+WHEN NEW.status<>OLD.status
 BEGIN
   INSERT INTO home_service_evidence_audit_events
     (id,organization_id,intent_id,actor_type,actor_user_id,event_type,metadata_json)
@@ -236,12 +237,20 @@ BEGIN
     lower(hex(randomblob(16))),NEW.organization_id,NEW.id,
     CASE WHEN NEW.updated_by_user_id IS NULL THEN 'SYSTEM' ELSE 'HUMAN' END,
     NEW.updated_by_user_id,
-    CASE
-      WHEN OLD.consent_recorded_at IS NULL AND NEW.consent_recorded_at IS NOT NULL THEN 'CONSENT_RECORDED'
-      WHEN OLD.status='VERIFIED' AND NEW.status='CONSUMED' THEN 'INTENT_CONSUMED'
-      ELSE 'INTENT_STATE_CHANGED'
-    END,
+    CASE WHEN OLD.status='VERIFIED' AND NEW.status='CONSUMED' THEN 'INTENT_CONSUMED' ELSE 'INTENT_STATE_CHANGED' END,
     json_object('from',OLD.status,'to',NEW.status)
+  );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_audit_consent
+AFTER UPDATE OF consent_recorded_at ON home_service_evidence_intents
+WHEN OLD.consent_recorded_at IS NULL AND NEW.consent_recorded_at IS NOT NULL
+BEGIN
+  INSERT INTO home_service_evidence_audit_events
+    (id,organization_id,intent_id,actor_type,actor_user_id,event_type,metadata_json)
+  VALUES (
+    lower(hex(randomblob(16))),NEW.organization_id,NEW.id,'HUMAN',NEW.consent_recorded_by_user_id,
+    'CONSENT_RECORDED',json_object('consent_recorded_at',NEW.consent_recorded_at)
   );
 END;
 
