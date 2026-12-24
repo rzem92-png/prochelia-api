@@ -200,7 +200,7 @@ export async function scanHomeServiceEvidence({
     return failure("HOME_SERVICE_EVIDENCE_CHECKSUM_INVALID");
   }
   const prefix = `quarantine/${organizationId}/${intentId}/`;
-  if (typeof objectKey !== "string" || !objectKey.startsWith(prefix) || objectKey.length <= prefix.length || objectKey.includes("..") || objectKey.includes("\\\\")) {
+  if (typeof objectKey !== "string" || !objectKey.startsWith(prefix) || objectKey.length <= prefix.length || objectKey.includes("..") || objectKey.includes(String.fromCharCode(92))) {
     return failure("HOME_SERVICE_EVIDENCE_OBJECT_KEY_INVALID");
   }
   if (!env?.HOME_SERVICE_EVIDENCE || typeof env.HOME_SERVICE_EVIDENCE.get !== "function") {
