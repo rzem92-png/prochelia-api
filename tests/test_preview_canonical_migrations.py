@@ -33,6 +33,7 @@ EXPECTED = [
     "0026_organization_resource_links.sql",
     "0027_home_services_canonical_workflow.sql",
     "0028_home_services_private_evidence.sql",
+    "0029_data_export_jobs.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -757,3 +758,119 @@ expect_integrity_failure(
     label="duplicate dispute closure audit event",
 )
 print("PASS: dependent request transitions abort on missing state; duplicate transition audit events are rejected.")
+
+
+# Durable export-job foundation: scope binding, idempotency, lifecycle and audit immutability.
+db.execute(
+    """INSERT INTO data_export_jobs
+       (id,requester_user_id,scope_type,subject_user_id,idempotency_key,format,categories_json,expires_at)
+       VALUES ('export-personal-a','user-a','PERSONAL','user-a','personal-idempotency-key-001',
+               'ZIP','["profile","consents"]','2099-01-01T00:00:00Z')"""
+)
+db.execute(
+    """INSERT INTO data_export_jobs
+       (id,requester_user_id,tenant_id,scope_type,idempotency_key,format,categories_json,expires_at)
+       VALUES ('export-org-a','user-a','org-a','ORGANIZATION','org-idempotency-key-001',
+               'ZIP','["clients","missions","finance"]','2099-01-01T00:00:00Z')"""
+)
+db.execute(
+    """INSERT INTO data_export_jobs
+       (id,requester_user_id,tenant_id,scope_type,subject_user_id,idempotency_key,format,categories_json,expires_at)
+       VALUES ('export-subject-a','user-a','org-a','DATA_SUBJECT','user-b','subject-idempotency-key-001',
+               'JSON','["subject_data"]','2099-01-01T00:00:00Z')"""
+)
+assert db.execute(
+    "SELECT tenant_id FROM data_export_jobs WHERE id='export-org-a'"
+).fetchone()[0] == "org-a"
+assert db.execute(
+    "SELECT COUNT(*) FROM data_export_jobs WHERE tenant_id='org-b'"
+).fetchone()[0] == 0
+try:
+    db.execute(
+        """INSERT INTO data_export_jobs
+           (id,requester_user_id,tenant_id,scope_type,idempotency_key,format,categories_json,expires_at)
+           VALUES ('export-org-a-duplicate','user-a','org-a','ORGANIZATION','org-idempotency-key-001',
+                   'ZIP','["clients"]','2099-01-01T00:00:00Z')"""
+    )
+    raise AssertionError("Same requester/scope/tenant idempotency key must be unique.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO data_export_jobs
+           (id,requester_user_id,scope_type,subject_user_id,idempotency_key,format,categories_json,expires_at)
+           VALUES ('export-invalid-personal','user-a','PERSONAL','user-b','personal-invalid-key-001',
+                   'JSON','["profile"]','2099-01-01T00:00:00Z')"""
+    )
+    raise AssertionError("Personal export must be bound to the requester as its subject.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE data_export_jobs SET tenant_id='org-b' WHERE id='export-org-a'")
+    raise AssertionError("Export tenant identity must remain immutable.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE data_export_jobs SET status='READY' WHERE id='export-org-a'")
+    raise AssertionError("A job cannot skip processing and artifact finalization.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='RUNNING',attempt_count=1,lease_token_hash=?,lease_expires_at='2099-01-01T00:05:00Z',
+           heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+       WHERE id='export-org-a'""",
+    ("a" * 64,),
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='RETRY_WAIT',lease_token_hash=NULL,lease_expires_at=NULL,
+           cursor_json='{"table":"clients","last_id":"client-a"}',
+           rows_processed=1,updated_at=CURRENT_TIMESTAMP
+       WHERE id='export-org-a'"""
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='RUNNING',attempt_count=2,lease_token_hash=?,lease_expires_at='2099-01-01T00:05:00Z',
+           heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+       WHERE id='export-org-a'""",
+    ("b" * 64,),
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='FINALIZING',lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP
+       WHERE id='export-org-a'"""
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='READY',artifact_key='exports/org-a/export-org-a.enc',
+           artifact_format='ZIP',artifact_bytes=128,artifact_sha256=?,manifest_json='{"schema_version":1,"files":[]}',
+           encryption_key_version='kms-v1',download_token_hash=?,download_expires_at='2099-01-01T00:10:00Z',
+           completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+       WHERE id='export-org-a'""",
+    ("c" * 64,"d" * 64),
+)
+assert db.execute(
+    "SELECT status,artifact_sha256,encryption_key_version FROM data_export_jobs WHERE id='export-org-a'"
+).fetchone() == ("READY","c" * 64,"kms-v1")
+db.execute(
+    "UPDATE data_export_jobs SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE id='export-org-a'"
+)
+try:
+    db.execute("UPDATE data_export_audit_events SET event_type='FAILED' WHERE export_job_id='export-org-a'")
+    raise AssertionError("Export audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM data_export_audit_events WHERE export_job_id='export-org-a'")
+    raise AssertionError("Export audit events must not be deleted.")
+except sqlite3.IntegrityError:
+    pass
+export_audit_types = {
+    row[0] for row in db.execute(
+        "SELECT event_type FROM data_export_audit_events WHERE export_job_id='export-org-a'"
+    )
+}
+assert {"REQUESTED","CLAIMED","RETRY_SCHEDULED","FINALIZATION_STARTED","ARTIFACT_STORED","EXPIRED"} <= export_audit_types
+assert not db.execute("PRAGMA foreign_key_check").fetchall()
+print("PASS: export job scopes, tenant-bound idempotency, immutable identity, lifecycle transitions, artifact integrity metadata and append-only audit.")
