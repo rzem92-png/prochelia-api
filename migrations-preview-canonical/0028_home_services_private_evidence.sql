@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_intents (
   ),
   CHECK ((consent_required=0 AND consent_recorded_at IS NULL AND consent_recorded_by_user_id IS NULL)
       OR (consent_required=1 AND ((consent_recorded_at IS NULL AND consent_recorded_by_user_id IS NULL)
-          OR (consent_recorded_at IS NOT NULL AND consent_recorded_by_user_id IS NOT NULL))))
+          OR (consent_recorded_at IS NOT NULL AND consent_recorded_by_user_id IS NOT NULL)))),
+  CHECK (subject_type<>'VISIT' OR evidence_type NOT IN ('BEFORE','AFTER','CLIENT_CONFIRMATION') OR consent_required=1)
 );
 
 CREATE INDEX IF NOT EXISTS idx_home_service_evidence_intents_tenant_status
