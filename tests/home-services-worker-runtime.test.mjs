@@ -226,6 +226,31 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId).status,"UPLOADED");
 
+  database.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,provider_user_id,status,accepted_at) VALUES('assignment-evidence-upload','org-a',?,'provider-a','ACCEPTED',CURRENT_TIMESTAMP)").run(requestId);
+  database.prepare("INSERT INTO home_service_visits(id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status) VALUES('visit-evidence-upload','org-a',?,'assignment-evidence-upload','2099-01-10T09:00:00.000Z','2099-01-10T10:00:00.000Z','SCHEDULED')").run(requestId);
+  const visitIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"VISIT",request_id:requestId,visit_id:"visit-evidence-upload",
+    evidence_type:"BEFORE",declared_mime:"application/pdf",max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
+  assert.equal(visitIntent.payload.intent.consent_required,true);
+  assert.equal(visitIntent.payload.intent.consent_recorded,false);
+  const visitUploadToken=visitIntent.payload.upload_token;
+  const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
+  },evidenceEnv);
+  assert.equal(blockedBeforeConsent.response.status,409);
+  assert.equal(blockedBeforeConsent.payload.error,"CLIENT_CONSENT_REQUIRED");
+  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(managerConsent.response.status,403);
+  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
+  const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
+  },evidenceEnv);
+  assert.equal(providerUploadAfterConsent.response.status,201,JSON.stringify(providerUploadAfterConsent.payload));
+  assert.equal(database.prepare("SELECT consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",visitIntent.payload.intent.id).consent_recorded_by_user_id,"client-a");
+
   const replay=await call("clientA","org-a","/api/home-services/requests","POST",{
     service_code:"HOME_CLEAN",urgency:"NORMAL",
     requested_start_at:"2099-01-10T09:00:00.000Z",requested_end_at:"2099-01-10T12:00:00.000Z"
