@@ -426,7 +426,9 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   const payload = JSON.parse(await downloaded.text());
   assert.equal(payload.categories.profile.email, "a@example.invalid");
   assert.equal(Object.hasOwn(payload.categories.profile, "password_hash"), false);
-  assert.equal(state.audit.some(event => event.event_type === "DOWNLOAD_COMPLETED" && event.job_id === job.id), true);
+  const downloadAudit = state.audit.find(event => event.event_type === "DOWNLOAD_COMPLETED" && event.job_id === job.id);
+  assert.ok(downloadAudit);
+  assert.equal(JSON.parse(downloadAudit.metadata_json).bytes, JSON.parse(job.manifest_json).plaintext_bytes);
   const replay = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(replay.status, 403);
 });
