@@ -8,6 +8,7 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
       - "tests/test_preview_canonical_migrations.py"
+      - "tests/preview-migration-workflow.test.mjs"
       - "scripts/prepare-d1-restore.py"
       - "tests/test_prepare_d1_restore.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
@@ -22,6 +23,7 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
       - "tests/test_preview_canonical_migrations.py"
+      - "tests/preview-migration-workflow.test.mjs"
       - "scripts/tenant-backfill-audit.sql"
       - ".github/workflows/migration-sql-tests.yml"
       - ".github/workflows/apply-preview-d1-migrations.yml"
@@ -47,6 +49,12 @@ jobs:
           echo "EXPECTED_HEAD_SHA=$EXPECTED_HEAD_SHA"
           echo "CHECKED_OUT_SHA=$actual"
           test "$actual" = "$EXPECTED_HEAD_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Run Preview migration workflow contract tests
+        run: node --test tests/preview-migration-workflow.test.mjs
       - name: Lint isolated production restore workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7

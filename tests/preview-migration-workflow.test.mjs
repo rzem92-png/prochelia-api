@@ -213,7 +213,8 @@ test("all 28 canonical migrations required by the remote apply gate physically e
     "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
-    "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql"
+    "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql",
+    "0027_home_services_canonical_workflow.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
@@ -264,14 +265,33 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
   }
 });
 
-test("Preview post-migration registry expects each tenant migration exactly once", () => {
+test("Preview post-migration registry expects all 28 canonical migrations exactly once", () => {
   const start = workflow.indexOf("expected_migrations=sorted([");
   const end = workflow.indexOf("\n          ])", start);
   assert.ok(start >= 0 && end > start, "expected exact remote migration inventory block");
   const block = workflow.slice(start, end);
   const names = [...block.matchAll(/"([^"]+\.sql)"/g)].map(item => item[1]);
   assert.deepEqual(names, [
+    "0000_auth_foundation.sql",
+    "0001_core_business_schema.sql",
+    "0002_server_pricing.sql",
+    "0003_route_address_provenance.sql",
+    "0004_atomic_wallet_ledger.sql",
+    "0005_security_rate_limits.sql",
+    "0006_copilot_schema.sql",
+    "0007_trust_passport_schema.sql",
+    "0008_commercial_recruitment_schema.sql",
+    "0009_finance_workspace_schema.sql",
+    "0010_strategic_schema.sql",
+    "0011_final_hardening_schema.sql",
+    "0012_national_continuity_schema.sql",
+    "0013_master_complement_schema.sql",
+    "0014_operational_schema.sql",
+    "0015_production_security_events.sql",
     "0016_security_identity_schema.sql",
+    "0017_document_security_scans.sql",
+    "0018_consolidated_business_schema.sql",
+    "0019_backup_verifications.sql",
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
@@ -279,7 +299,42 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
-    "0027_home_services_canonical_workflow.sql"
+    "0027_home_services_canonical_workflow.sql",
   ]);
+  assert.equal(names.length, 28, "post-apply registry must contain the complete canonical chain");
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
+});
+
+test("Preview post-migration verification inventories every HOME_SERVICES object from migration 0027", async () => {
+  const migration = await readFile(new URL("../migrations-preview-canonical/0027_home_services_canonical_workflow.sql", import.meta.url), "utf8");
+  const expected = {
+    table: ["home_service_requests", "home_service_quotes", "home_service_provider_checks", "home_service_provider_check_events", "home_service_assignments", "home_service_visits", "home_service_evidence", "home_service_disputes", "home_service_recurring_plans", "home_service_events"],
+    index: ["idx_home_service_requests_tenant_status", "idx_home_service_requests_client", "idx_home_service_quotes_request", "idx_home_service_provider_checks_latest", "idx_home_service_provider_check_events_provider", "idx_home_service_assignments_request", "uq_home_service_assignment_active_request", "idx_home_service_visits_schedule", "idx_home_service_evidence_visit", "idx_home_service_disputes_status", "uq_home_service_dispute_open_request", "idx_home_service_recurring_due", "idx_home_service_events_request", "uq_home_service_event_quote_transition", "uq_home_service_event_assignment_transition", "uq_home_service_event_visit_transition", "uq_home_service_event_visit_evidence", "uq_home_service_event_dispute_transition"],
+    trigger: ["trg_home_service_request_status_transitions", "trg_home_service_request_transition_dependencies", "trg_home_service_quote_initial_state", "trg_home_service_quote_acceptance", "trg_home_service_quote_status_transitions", "trg_home_service_quote_issue_requires_ready_request", "trg_home_service_provider_check_roles", "trg_home_service_provider_checks_no_update", "trg_home_service_provider_checks_no_delete", "trg_home_service_provider_check_audit", "trg_home_service_provider_check_events_no_update", "trg_home_service_provider_check_events_no_delete", "trg_home_service_assignment_status_transitions", "trg_home_service_assignment_initial_state", "trg_home_service_assignment_eligibility", "trg_home_service_visit_assignment", "trg_home_service_visit_no_provider_overlap", "trg_home_service_visit_status_transitions", "trg_home_service_evidence_active_actor", "trg_home_service_evidence_type_actor", "trg_home_service_evidence_no_update", "trg_home_service_evidence_no_delete", "trg_home_service_dispute_status_transitions", "trg_home_service_dispute_active_actor", "trg_home_service_request_client_role", "trg_home_service_recurring_client_role", "trg_home_service_safety_review", "trg_home_service_request_initial_state", "trg_home_service_request_no_delete", "trg_home_service_event_active_actor", "trg_home_service_event_transition_state", "trg_home_service_events_no_update", "trg_home_service_events_no_delete", "trg_home_service_safety_review_audit", "trg_home_service_quote_audit"]
+  };
+  const patterns = {
+    table: /CREATE TABLE IF NOT EXISTS\s+([a-z0-9_]+)/gi,
+    index: /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\s+([a-z0-9_]+)/gi,
+    trigger: /CREATE TRIGGER IF NOT EXISTS\s+([a-z0-9_]+)/gi
+  };
+  for (const [kind, pattern] of Object.entries(patterns)) {
+    const actual = [...migration.matchAll(pattern)].map(match => match[1]).sort();
+    assert.deepEqual(actual, [...expected[kind]].sort(), `migration 0027 ${kind} inventory changed`);
+    for (const name of expected[kind]) assert.ok(workflow.includes(`"${name}"`), `missing post-migration ${kind} verification for ${name}`);
+  }
+  assert.match(workflow, /PASS: twenty-eight required migrations, twenty-one verified tables, thirty-two indexes and forty-two triggers/);
+});
+
+
+test("Preview migration fails closed on partial or drifted HOME_SERVICES SQL definitions", () => {
+  assert.match(workflow, /SELECT type, name, sql FROM sqlite_master WHERE/);
+  for (const prefix of ["home_service_%", "idx_home_service_%", "uq_home_service_%", "trg_home_service_%"]) assert.ok(workflow.includes(prefix), `remote schema query must fetch ${prefix}`);
+  assert.match(workflow, /expected_db\.executescript\(pathlib\.Path\("migrations-preview-canonical\/0027_home_services_canonical_workflow\.sql"\)/);
+  assert.match(workflow, /Partial or unexpected HOME_SERVICES schema exists before migration/);
+  assert.match(workflow, /HOME_SERVICES SQL definition drift detected before migration/);
+  assert.match(workflow, /Migration 0027 is recorded but the complete HOME_SERVICES schema is absent or divergent/);
+  assert.match(workflow, /HOME_SERVICES objects exist without migration 0027 in the registry/);
+  assert.match(workflow, /HOME_SERVICES sqlite_master object inventory differs from migration 0027/);
+  assert.match(workflow, /HOME_SERVICES SQL definition mismatch/);
+  assert.match(workflow, /normalized_sql\(remote_home\[key\]\) != normalized_sql\(expected_sql\)/);
 });
