@@ -3956,14 +3956,14 @@ export function financeExportDate(value, endOfDay = false) {
   if (value === null || value === undefined || value === "") return null;
   const raw = String(value).trim();
   // Accept a calendar date or an explicit ISO-8601 timestamp only.
-  if (!/^\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2}))?$/.test(raw)) return null;
-  const normalized = /^\\d{4}-\\d{2}-\\d{2}$/.test(raw)
+  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(raw)) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw)
     ? (endOfDay ? raw + "T23:59:59.999Z" : raw + "T00:00:00.000Z")
     : raw;
   const parsed = new Date(normalized);
   if (Number.isNaN(parsed.getTime())) return null;
   // Reject impossible calendar dates normalized by the Date parser.
-  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(raw) && parsed.toISOString().slice(0,10) !== raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw) && parsed.toISOString().slice(0,10) !== raw) return null;
   return parsed.toISOString();
 }
 
@@ -3971,7 +3971,7 @@ export function financeCsvCell(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return '"' + String(value) + '"';
   let text = String(value ?? "");
   // Prevent spreadsheet formula execution after whitespace/control prefixes.
-  if (/^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
+  if (/^[\s\u0000-\u001f]*[=+@-]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
@@ -4018,8 +4018,8 @@ async function financeExport(request,env) {
     return new Response(html,{status:200,headers:{...headers,'content-type':'text/html; charset=UTF-8','content-disposition':`inline; filename="belybuz-finance-${id}.html"`,'x-export-complete':'true'}});
   }
   const header=['date','type','status','mission_id','montant_brut_eur','remboursement_eur','commission_eur','frais_psp_eur','remuneration_intervenant_eur','devise','motif'];
-  const csv=[header,...data.map(r=>header.map(k=>r[k]))].map(row=>row.map(financeCsvCell).join(';')).join('\\r\\n');
-  return new Response('\\ufeff'+csv,{status:200,headers:{...headers,'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="belybuz-finance-${id}.csv"`,'x-export-complete':'true','x-export-row-count':String(data.length)}});
+  const csv=[header,...data.map(r=>header.map(k=>r[k]))].map(row=>row.map(financeCsvCell).join(';')).join('\r\n');
+  return new Response('\ufeff'+csv,{status:200,headers:{...headers,'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="belybuz-finance-${id}.csv"`,'x-export-complete':'true','x-export-row-count':String(data.length)}});
 }
 
 async function financeEntryCreate(request,env) {
