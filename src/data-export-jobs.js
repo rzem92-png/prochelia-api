@@ -183,9 +183,12 @@ function parseJobPath(pathname) {
   return match ? { id: match[1], action: match[2] || "status" } : null;
 }
 
+function databaseReady(env) {
+  return env?.EXPORT_JOBS_ENABLED === "true" && Boolean(env.DB);
+}
+
 function storageReady(env) {
-  return env?.EXPORT_JOBS_ENABLED === "true"
-    && Boolean(env.DB)
+  return databaseReady(env)
     && Boolean(env.EXPORT_BUCKET?.put && env.EXPORT_BUCKET?.get && env.EXPORT_BUCKET?.delete)
     && typeof env.EXPORT_ENCRYPTION_KEY === "string"
     && env.EXPORT_ENCRYPTION_KEY.length >= 32
@@ -271,8 +274,11 @@ export async function handleDataExportJobsRequest(request, env, auth) {
   const isCreate = url.pathname === "/api/data-exports/jobs" && method === "POST";
   if (!isCreate && !parsed) return null;
   if (!auth?.user?.id) return reply({ ok: false, error: "UNAUTHENTICATED" }, 401);
-  if (!storageReady(env)) return reply({ ok: false, error: "EXPORT_RUNTIME_NOT_CONFIGURED", read_enabled: false, write_enabled: false }, 503);
-  if (isCreate && !env.EXPORT_QUEUE?.send) return reply({ ok: false, error: "EXPORT_QUEUE_NOT_CONFIGURED", read_enabled: false, write_enabled: false }, 503);
+  if (!databaseReady(env)) return reply({ ok: false, error: "EXPORT_RUNTIME_NOT_CONFIGURED", read_enabled: false, write_enabled: false }, 503);
+  if ((isCreate || parsed?.action === "download") && !storageReady(env)) {
+    return reply({ ok: false, error: "EXPORT_STORAGE_NOT_CONFIGURED", read_enabled: true, write_enabled: false }, 503);
+  }
+  if (isCreate && !env.EXPORT_QUEUE?.send) return reply({ ok: false, error: "EXPORT_QUEUE_NOT_CONFIGURED", read_enabled: true, write_enabled: false }, 503);
   const userId = String(auth.user.id);
 
   if (isCreate) {
@@ -335,6 +341,12 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     const job = await getOwnedJob(env, parsed.id, userId);
     if (!job || ["CANCEL_REQUESTED", "CANCELLED", "FAILED", "EXPIRED"].includes(job.status)) return reply({ ok: false, error: "EXPORT_JOB_NOT_AVAILABLE" }, 404);
     if (job.expires_at <= new Date().toISOString()) return reply({ ok: false, error: "EXPORT_JOB_EXPIRED" }, 410);
+    if (job.status === "READY" && !storageReady(env)) {
+      return reply({ ok: false, error: "EXPORT_STORAGE_NOT_CONFIGURED", read_enabled: true, write_enabled: false }, 503);
+    }
+    if (["QUEUED", "RETRY_WAIT"].includes(job.status) && !env.EXPORT_QUEUE?.send) {
+      return reply({ ok: false, error: "EXPORT_QUEUE_NOT_CONFIGURED", read_enabled: true, write_enabled: false }, 503);
+    }
     const downloadToken = b64url(randomBytes(32));
     const tokenHash = await sha256Hex(downloadToken);
     const expiry = job.status === "READY"
