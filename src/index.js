@@ -1688,7 +1688,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
       "AND c.id=(SELECT c2.id FROM home_service_provider_checks c2 WHERE c2.organization_id=c.organization_id " +
       "AND c2.provider_user_id=c.provider_user_id AND c2.check_type=c.check_type AND c2.scope_code=c.scope_code " +
       "ORDER BY COALESCE(c2.checked_at,c2.created_at) DESC,c2.created_at DESC,c2.id DESC LIMIT 1) " +
-      "AND c.outcome='PASS' AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at)>julianday('now')" +
+      "AND c.outcome IN ('PASS',CASE WHEN req.check_type='RIGHT_TO_WORK' THEN 'NOT_APPLICABLE' ELSE 'PASS' END) AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at)>julianday('now')" +
       "))"
     ).bind(tenant.organization_id,requestId,tenant.organization_id,providerId).first();
     if (!providerChecks) return json({ok:false,error:"PROVIDER_CHECKS_NOT_CURRENT",version:VERSION},409);
