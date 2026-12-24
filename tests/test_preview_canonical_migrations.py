@@ -219,6 +219,13 @@ assert required_evidence_triggers <= triggers, (
     f"Private evidence schema missing safety triggers: {sorted(required_evidence_triggers-triggers)}"
 )
 
+intent_table_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='home_service_evidence_intents'"
+).fetchone()[0]
+assert "evidence_type NOT IN ('BEFORE','AFTER','CLIENT_CONFIRMATION') OR consent_required=1" in intent_table_sql, (
+    "Visit evidence must require explicit consent at the database boundary."
+)
+
 
 
 # Synthetic two-tenant isolation exercise on this disposable in-memory SQLite DB.
