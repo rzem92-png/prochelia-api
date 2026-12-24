@@ -134,8 +134,8 @@ BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_INTENT_MUST_START_CREATED'); END
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_consent_immutable
 BEFORE UPDATE ON home_service_evidence_intents
 WHEN OLD.consent_recorded_at IS NOT NULL AND (
-  NEW.consent_recorded_at<>OLD.consent_recorded_at
-  OR NEW.consent_recorded_by_user_id<>OLD.consent_recorded_by_user_id
+  NEW.consent_recorded_at IS NOT OLD.consent_recorded_at
+  OR NEW.consent_recorded_by_user_id IS NOT OLD.consent_recorded_by_user_id
 )
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_CONSENT_IMMUTABLE'); END;
 
