@@ -172,7 +172,19 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
       database.prepare("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id=?").run(objectId);
       database.prepare("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
-      database.prepare("UPDATE home_service_evidence_objects SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,detected_mime='application/pdf',sha256=? WHERE id=?")
+      const leaseOne=tokenHash(randomUUID()+randomUUID());
+      const leaseTwo=tokenHash(randomUUID()+randomUUID());
+      database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=?,scan_lease_expires_at=datetime('now','+5 minutes'),scan_attempt_count=1 WHERE id=?")
+        .run(leaseOne,objectId);
+      assert.throws(
+        ()=>database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=?,scan_lease_expires_at=datetime('now','+5 minutes'),scan_attempt_count=2 WHERE id=?").run(leaseTwo,objectId),
+        /HOME_SERVICE_EVIDENCE_SCAN_LEASE_OWNED_OR_ATTEMPT_INVALID/
+      );
+      database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=NULL,scan_lease_expires_at=NULL WHERE id=? AND scan_lease_token_hash=?")
+        .run(objectId,leaseOne);
+      database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=?,scan_lease_expires_at=datetime('now','+5 minutes'),scan_attempt_count=2 WHERE id=?")
+        .run(leaseTwo,objectId);
+      database.prepare("UPDATE home_service_evidence_objects SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,detected_mime='application/pdf',sha256=?,scan_lease_token_hash=NULL,scan_lease_expires_at=NULL WHERE id=?")
         .run(digest,objectId);
       database.prepare("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
     }
