@@ -275,12 +275,12 @@ jobs:
                   raise SystemExit(1)
               export_sql=pathlib.Path("migrations-preview-canonical/0027_data_export_jobs.sql").read_text()
               for name in export_tables:
-                  match=re.search(rf"CREATE TABLE IF NOT EXISTS\\s+{re.escape(name)}\\s*\\(.*?\\n\\);",export_sql,re.IGNORECASE|re.DOTALL)
+                  match=re.search(rf"CREATE TABLE IF NOT EXISTS\s+{re.escape(name)}\s*\(.*?\n\);",export_sql,re.IGNORECASE|re.DOTALL)
                   if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
                       print(f"::error::{name} exists with a schema different from the reviewed export migration.")
                       raise SystemExit(1)
               for name in export_indexes:
-                  match=re.search(rf"CREATE\\s+(?:UNIQUE\\s+)?INDEX IF NOT EXISTS\\s+{re.escape(name)}\\b[^;]*;",export_sql,re.IGNORECASE|re.DOTALL)
+                  match=re.search(rf"CREATE\s+(?:UNIQUE\s+)?INDEX IF NOT EXISTS\s+{re.escape(name)}\b[^;]*;",export_sql,re.IGNORECASE|re.DOTALL)
                   if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
                       print(f"::error::{name} exists with an index definition different from the reviewed export migration.")
                       raise SystemExit(1)
