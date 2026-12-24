@@ -196,11 +196,14 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const dispute=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY"});
   assert.equal(dispute.response.status,201);
   const disputeId=dispute.payload.dispute.id;
-  for(const actor of ["clientA","providerA","managerA"]){
+  for(const actor of ["clientA","managerA"]){
     const disputes=await call(actor,"org-a","/api/home-services/disputes");
     assert.equal(disputes.response.status,200,actor);
     assert.equal(disputes.payload.items.length,1,actor);
   }
+  const providerDisputes=await call("providerA","org-a","/api/home-services/disputes");
+  assert.equal(providerDisputes.response.status,200);
+  assert.equal(providerDisputes.payload.items.length,0,"provider without accepted assignment cannot see client dispute");
   const tenantBDisputes=await call("managerB","org-b","/api/home-services/disputes");
   assert.equal(tenantBDisputes.response.status,200);
   assert.equal(tenantBDisputes.payload.items.length,0);
