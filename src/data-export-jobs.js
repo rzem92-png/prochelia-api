@@ -274,7 +274,7 @@ export async function handleDataExportJobsRequest(request, env, auth) {
 
   if (method === "POST" && parsed.action === "token") {
     const job = await getOwnedJob(env, parsed.id, userId);
-    if (!job || ["CANCELLED", "FAILED", "EXPIRED"].includes(job.status)) return reply({ ok: false, error: "EXPORT_JOB_NOT_AVAILABLE" }, 404);
+    if (!job || ["CANCEL_REQUESTED", "CANCELLED", "FAILED", "EXPIRED"].includes(job.status)) return reply({ ok: false, error: "EXPORT_JOB_NOT_AVAILABLE" }, 404);
     const downloadToken = b64url(randomBytes(32));
     const tokenHash = await sha256Hex(downloadToken);
     const expiry = job.status === "READY"
@@ -313,10 +313,6 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     if (!job || job.status !== "READY" || !job.download_expires_at || job.download_expires_at <= new Date().toISOString()) {
       return reply({ ok: false, error: "EXPORT_NOT_AVAILABLE" }, 404);
     }
-    const consumed = await env.DB.prepare(
-      "UPDATE data_export_jobs SET download_count=download_count+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status='READY' AND download_token_hash=? AND download_expires_at>? AND download_count<max_downloads"
-    ).bind(parsed.id, userId, tokenHash, new Date().toISOString()).run();
-    if (Number(consumed?.meta?.changes || 0) !== 1) return reply({ ok: false, error: "DOWNLOAD_TOKEN_INVALID_OR_USED" }, 403);
     const object = await env.EXPORT_BUCKET.get(job.artifact_key);
     if (!object) return reply({ ok: false, error: "EXPORT_ARTIFACT_MISSING" }, 503);
     const encryptedBytes = new Uint8Array(await object.arrayBuffer());
@@ -326,6 +322,10 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     if (decrypted.key_version !== job.encryption_key_version || await sha256Hex(decrypted.plaintext) !== manifest.plaintext_sha256) {
       return reply({ ok: false, error: "EXPORT_PLAINTEXT_INTEGRITY_FAILED" }, 503);
     }
+    const consumed = await env.DB.prepare(
+      "UPDATE data_export_jobs SET download_count=download_count+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status='READY' AND download_token_hash=? AND download_expires_at>? AND download_count<max_downloads"
+    ).bind(parsed.id, userId, tokenHash, new Date().toISOString()).run();
+    if (Number(consumed?.meta?.changes || 0) !== 1) return reply({ ok: false, error: "DOWNLOAD_TOKEN_INVALID_OR_USED" }, 403);
     return new Response(decrypted.plaintext, {
       status: 200,
       headers: {
@@ -401,6 +401,7 @@ export async function processDataExportQueueMessage(message, env) {
       message.ack();
     } else if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED"].includes(current.status)) message.ack();
     else if (current?.status === "RUNNING") message.ack();
+    else if (!current) message.ack();
     else message.retry({ delaySeconds: 30 });
     return { ok: false, error: "EXPORT_JOB_NOT_CLAIMED" };
   }
