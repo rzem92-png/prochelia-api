@@ -288,7 +288,8 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     if(!afterConflict||metadata.organization_id!==tenant.organization_id||
        metadata.intent_id!==intent.id||metadata.upload_token_hash!==intent.upload_token_hash||
        metadata.declared_mime!==intent.declared_mime||metadata.sha256!==digest||
-       !metadata.object_id||!/^[A-Za-z0-9_-]{1,128}$/.test(metadata.object_id)||\n       !Number.isInteger(afterConflict.size)||afterConflict.size!==body.bytes.byteLength||
+       !metadata.object_id||!/^[A-Za-z0-9_-]{1,128}$/.test(metadata.object_id)||
+       !Number.isInteger(afterConflict.size)||afterConflict.size!==body.bytes.byteLength||
        !afterConflict.etag) {
       return json({ok:false,error:"QUARANTINE_OBJECT_CONFLICT"},409);
     }
