@@ -83,6 +83,19 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(status.payload.environment,"PREVIEW");
   assert.equal(status.payload.capabilities.payments,false);
 
+  // The Preview feature flag must never override an explicit production environment.
+  const productionGuard=await worker.fetch(new Request("https://api.example.test/api/home-services/requests",{
+    method:"POST",
+    headers:{
+      cookie:"prochelia_session="+tokens["client-a"],
+      "x-organization-id":"org-a",
+      "content-type":"application/json"
+    },
+    body:JSON.stringify({service_code:"HOME_CLEAN",urgency:"NORMAL"})
+  }),{...env,APP_ENV:"production",BELYBUZ_HOME_SERVICES_ENABLED:"true"});
+  assert.equal(productionGuard.status,503);
+  assert.equal((await productionGuard.json()).error,"HOME_SERVICES_PREVIEW_ONLY");
+
   const createdA=await call("clientA","org-a","/api/home-services/requests","POST",{
     service_code:"HOME_CLEAN",urgency:"NORMAL",
     requested_start_at:"2099-01-10T09:00:00.000Z",requested_end_at:"2099-01-10T12:00:00.000Z"
