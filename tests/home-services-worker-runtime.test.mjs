@@ -100,10 +100,15 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       .run("session-"+actor.id,actor.id,tokenHash(tokens[actor.id]),"2099-01-01T00:00:00.000Z");
   }
 
-  async function call(actorKey,org,path,method="GET",body,extra={}){
+  async function call(actorKey,org,path,method="GET",body,extra={},callEnv=env){
     const actor=actors[actorKey],headers=new Headers({cookie:"prochelia_session="+tokens[actor.id],"x-organization-id":org,...extra});
     if(body!==undefined) headers.set("content-type","application/json");
-    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}),env);
+    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}),callEnv);
+    return {response,payload:await response.json()};
+  }
+  async function callRaw(actorKey,org,path,method,body,extra={},callEnv=env){
+    const actor=actors[actorKey],headers=new Headers({cookie:"prochelia_session="+tokens[actor.id],"x-organization-id":org,...extra});
+    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body}),callEnv);
     return {response,payload:await response.json()};
   }
 
@@ -132,6 +137,96 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },{"Idempotency-Key":"runtime-request-a-0001"});
   assert.equal(createdA.response.status,201);
   const requestId=createdA.payload.request.id;
+
+  // Authenticated intent creation + private R2 upload. A simulated D1 failure after
+  // the conditional R2 PUT must be recoverable from private object metadata.
+  const evidenceObjects=new Map();
+  const evidenceBucket={
+    head:async key=>{
+      const item=evidenceObjects.get(key);
+      return item?{size:item.bytes.byteLength,etag:item.etag,customMetadata:item.customMetadata}:null;
+    },
+    put:async(key,value,options)=>{
+      if(options?.onlyIf?.etagDoesNotMatch==="*"&&evidenceObjects.has(key)) return null;
+      const bytes=value instanceof Uint8Array?new Uint8Array(value):new Uint8Array(await new Response(value).arrayBuffer());
+      const item={bytes,etag:"r2-etag-"+randomUUID(),customMetadata:options.customMetadata};
+      evidenceObjects.set(key,item);
+      return {size:bytes.byteLength,etag:item.etag,customMetadata:item.customMetadata};
+    },
+    get:async key=>{
+      const item=evidenceObjects.get(key);
+      if(!item)return null;
+      return {size:item.bytes.byteLength,etag:item.etag,body:new ReadableStream({start(controller){controller.enqueue(item.bytes);controller.close();}})};
+    }
+  };
+  const evidenceEnv={...env,HOME_SERVICE_EVIDENCE:evidenceBucket};
+  const uploadBytes=new TextEncoder().encode("private provider qualification evidence");
+  const uploadDigest=createHash("sha256").update(uploadBytes).digest("hex");
+  const intentCreated=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"SKILL",evidence_type:"SKILL",declared_mime:"application/pdf",
+    max_bytes:1024,expected_sha256:uploadDigest
+  },{},evidenceEnv);
+  assert.equal(intentCreated.response.status,201,JSON.stringify(intentCreated.payload));
+  const evidenceIntentId=intentCreated.payload.intent.id;
+  const uploadToken=intentCreated.payload.upload_token;
+  assert.match(uploadToken,/^[A-Za-z0-9_-]{43}$/);
+  const storedIntent=database.prepare("SELECT upload_token_hash,status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId);
+  assert.equal(storedIntent.upload_token_hash,tokenHash(uploadToken));
+  assert.notEqual(storedIntent.upload_token_hash,uploadToken);
+
+  const wrongToken=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":"A".repeat(43)
+  },evidenceEnv);
+  assert.equal(wrongToken.response.status,403);
+  const wrongActor=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(wrongActor.response.status,403);
+  const wrongTenant=await callRaw("managerB","org-b","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(wrongTenant.response.status,404);
+  const wrongMime=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"image/png","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(wrongMime.response.status,415);
+
+  const originalBatch=evidenceEnv.DB.batch.bind(evidenceEnv.DB);
+  let failMetadataCommit=true;
+  evidenceEnv.DB.batch=async statements=>{
+    if(failMetadataCommit){failMetadataCommit=false;throw new Error("simulated transient D1 batch failure");}
+    return originalBatch(statements);
+  };
+  const firstUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(firstUpload.response.status,503);
+  assert.equal(evidenceObjects.size,1,"private R2 object remains quarantined for reconciliation");
+  evidenceEnv.DB.batch=originalBatch;
+  const recoveredUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(recoveredUpload.response.status,200,JSON.stringify(recoveredUpload.payload));
+  assert.equal(recoveredUpload.payload.idempotent,true);
+  assert.equal("object_key" in recoveredUpload.payload,false);
+  const uploadedIntent=database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId);
+  const uploadedObject=database.prepare("SELECT status,sha256,etag FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",evidenceIntentId);
+  assert.equal(uploadedIntent.status,"UPLOADED");
+  assert.equal(uploadedObject.status,"QUARANTINED");
+  assert.equal(uploadedObject.sha256,uploadDigest);
+  assert.ok(uploadedObject.etag);
+  const uploadReplay=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(uploadReplay.response.status,200);
+  assert.equal(uploadReplay.payload.idempotent,true);
+  const scanWithoutBinding=await call("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/scan","POST",{}, {},evidenceEnv);
+  assert.equal(scanWithoutBinding.response.status,503);
+  assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId).status,"UPLOADED");
+
+
 
   const replay=await call("clientA","org-a","/api/home-services/requests","POST",{
     service_code:"HOME_CLEAN",urgency:"NORMAL",
@@ -262,6 +357,47 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const tenantBVisits=await call("managerB","org-b","/api/home-services/visits");
   assert.equal(tenantBVisits.response.status,200);
   assert.equal(tenantBVisits.payload.items.length,0);
+
+  const visitRequestCreated=await call("clientA","org-a","/api/home-services/requests","POST",{
+    service_code:"HOME_CLEAN",urgency:"NORMAL",
+    requested_start_at:"2099-01-11T09:00:00.000Z",requested_end_at:"2099-01-11T12:00:00.000Z"
+  },{"Idempotency-Key":"visit-evidence-request-0001"});
+  assert.equal(visitRequestCreated.response.status,201,JSON.stringify(visitRequestCreated.payload));
+  const visitRequestId=visitRequestCreated.payload.request.id;
+  const visitSafety=await call("managerA","org-a","/api/home-services/requests/"+visitRequestId+"/safety-review","POST",{outcome:"CLEARED"});
+  assert.equal(visitSafety.response.status,200);
+  const visitQuote=await call("managerA","org-a","/api/home-services/requests/"+visitRequestId+"/quotes","POST",{
+    total_amount_minor:12500,provider_amount_minor:10000,platform_fee_minor:2500,valid_until:"2099-01-01T00:00:00.000Z"
+  });
+  assert.equal(visitQuote.response.status,201);
+  const visitQuoteAccepted=await call("clientA","org-a","/api/home-services/quotes/"+visitQuote.payload.quote.id+"/accept","POST",{});
+  assert.equal(visitQuoteAccepted.response.status,200);
+  database.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,quote_id,provider_user_id,status) VALUES('assignment-evidence-upload','org-a',?,?,'provider-a','PROPOSED')")
+    .run(visitRequestId,visitQuote.payload.quote.id);
+  database.prepare("UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP WHERE organization_id='org-a' AND id='assignment-evidence-upload' AND status='PROPOSED'").run();
+  database.prepare("INSERT INTO home_service_visits(id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status) VALUES('visit-evidence-upload','org-a',?,'assignment-evidence-upload','2099-01-11T09:00:00.000Z','2099-01-11T10:00:00.000Z','SCHEDULED')").run(visitRequestId);
+  const visitIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"VISIT",request_id:visitRequestId,visit_id:"visit-evidence-upload",
+    evidence_type:"BEFORE",declared_mime:"application/pdf",max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
+  assert.equal(visitIntent.payload.intent.consent_required,true);
+  assert.equal(visitIntent.payload.intent.consent_recorded,false);
+  const visitUploadToken=visitIntent.payload.upload_token;
+  const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
+  },evidenceEnv);
+  assert.equal(blockedBeforeConsent.response.status,409);
+  assert.equal(blockedBeforeConsent.payload.error,"CLIENT_CONSENT_REQUIRED");
+  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(managerConsent.response.status,403);
+  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
+  const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
+  },evidenceEnv);
+  assert.equal(providerUploadAfterConsent.response.status,201,JSON.stringify(providerUploadAfterConsent.payload));
+  assert.equal(database.prepare("SELECT consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",visitIntent.payload.intent.id).consent_recorded_by_user_id,"client-a");
 
   const fakeEvidence=await call("providerA","org-a","/api/home-services/visits/visit-not-created/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/fake"});
   assert.equal(fakeEvidence.response.status,503);
@@ -455,9 +591,10 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(changedState.scan_lease_token_hash,null);
 
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
-  for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
+  for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED"]) assert.equal(events[event],2,event);
+  for(const event of ["DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
   for(const event of ["PROVIDER_ASSIGNMENT_PROPOSED","PROVIDER_ASSIGNMENT_ACCEPTED","VISIT_COMPLETED","VISIT_EVIDENCE_RECORDED","DISPUTE_RESOLVED","DISPUTE_CLOSED"]) assert.equal(events[event]||0,0,event);
-  assert.equal(events.REQUEST_SUBMITTED,2);
+  assert.equal(events.REQUEST_SUBMITTED,3);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_provider_check_events WHERE organization_id='org-a'").get().n),4);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length,0);
 });

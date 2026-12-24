@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { homeServicesEvidenceRoutes } from "./home-service-evidence-routes.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -1981,6 +1982,10 @@ async function handleBase(request, env) {
   if (url.pathname === "/api/home-services/status") {
     if (request.method !== "GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{"allow":"GET"});
     return homeServicesStatus(request, env);
+  }
+
+  if (url.pathname === "/api/home-services/evidence-intents" || url.pathname.startsWith("/api/home-services/evidence-intents/")) {
+    return homeServicesEvidenceRoutes(request, env, getSessionUser);
   }
 
   if (url.pathname.startsWith("/api/home-services/providers/") || url.pathname.startsWith("/api/home-services/assignments/") || url.pathname === "/api/home-services/visits" || url.pathname.startsWith("/api/home-services/visits/") || url.pathname === "/api/home-services/disputes" || url.pathname.startsWith("/api/home-services/disputes/") || (url.pathname.startsWith("/api/home-services/requests/") && (url.pathname.endsWith("/assignments") || url.pathname.endsWith("/disputes")))) {
