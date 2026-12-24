@@ -1,3 +1,6 @@
+// Retained business-path tests are skipped while #1118 blocks finance before
+// authentication and D1. Re-enable after approved Worker/D1 tenant A/B E2E.
+// Do not interpret these skipped tests as evidence that finance is operational.
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
@@ -89,7 +92,7 @@ async function resolveCase(fx, approve) {
   return { response, body: await response.json() };
 }
 
-test("case owner cannot approve a high-severity finance resolution without manager review", async () => {
+test.skip("case owner cannot approve a high-severity finance resolution without manager review", async () => {
   const fx = fixture({ role: "client", userId: "client-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH" });
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 403);
@@ -97,7 +100,7 @@ test("case owner cannot approve a high-severity finance resolution without manag
   assert.equal(fx.calls.some(call => call.operation === "run" && call.sql.startsWith("UPDATE finance_resolution_cases")), false);
 });
 
-test("case owner can escalate their own high-severity finance case", async () => {
+test.skip("case owner can escalate their own high-severity finance case", async () => {
   const fx = fixture({ role: "client", userId: "client-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH" });
   const { response, body } = await resolveCase(fx, false);
   assert.equal(response.status, 200);
@@ -109,14 +112,14 @@ test("case owner can escalate their own high-severity finance case", async () =>
   assert.ok(batch.statements[1].sql.includes("WHERE changes()=1"));
 });
 
-test("prequalified automatic-resolution cases retain their owner resolution path", async () => {
+test.skip("prequalified automatic-resolution cases retain their owner resolution path", async () => {
   const fx = fixture({ role: "client", userId: "client-1", caseOwner: "client-1", caseStatus: "AUTO_RESOLUTION_PROPOSED", severity: "LOW" });
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 200);
   assert.equal(body.status, "RESOLVED");
 });
 
-test("FINANCE role may approve a high-severity case owned by another user", async () => {
+test.skip("FINANCE role may approve a high-severity case owned by another user", async () => {
   const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "CRITICAL", membershipRole: "FINANCE" });
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 200);
@@ -124,7 +127,7 @@ test("FINANCE role may approve a high-severity case owned by another user", asyn
 });
 
 
-test("concurrent finance case state change prevents a stale resolution update", async () => {
+test.skip("concurrent finance case state change prevents a stale resolution update", async () => {
   const fx = fixture({ role: "FINANCE", userId: "finance-1", caseOwner: "client-1", caseStatus: "OPEN", severity: "HIGH", updateChanges: 0, membershipRole: "FINANCE" });
   const { response, body } = await resolveCase(fx, true);
   assert.equal(response.status, 409);
@@ -134,4 +137,17 @@ test("concurrent finance case state change prevents a stale resolution update", 
   assert.match(batch.statements[0].sql, /^UPDATE finance_resolution_cases/);
   assert.ok(batch.statements[1].sql.includes("INSERT INTO activity_journal"));
   assert.ok(batch.statements[1].sql.includes("WHERE changes()=1"));
+});
+
+
+test("finance case resolution is blocked before D1 for every role and decision", async () => {
+  for (const [role, approve] of [["client", true], ["client", false], ["FINANCE", true], ["gerante", true]]) {
+    const fx = fixture({ role, userId: role + "-1", caseOwner: "client-1" });
+    const { response, body } = await resolveCase(fx, approve);
+    assert.equal(response.status, 503);
+    assert.equal(body.error, "TENANT_SCOPED_FINANCE_CASE_RESOLVE_NOT_READY");
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0, "hard-stop must run before session lookup, case reads or writes");
+  }
 });

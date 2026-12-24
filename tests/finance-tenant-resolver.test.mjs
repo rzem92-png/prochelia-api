@@ -1,3 +1,6 @@
+// Retained tenant resolver behavior tests are skipped while #1118 blocks the
+// finance dashboard before authentication and D1. Re-enable after approved
+// Worker/D1 tenant A/B E2E. These skips are an explicit coverage limitation.
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
@@ -56,7 +59,7 @@ function req(headers={}) {
 }
 const membership=(id)=>({organization_id:id,organization_status:"active",membership_role:"MANAGER",membership_status:"active"});
 
-test("manager finance reads are scoped to the single active organization",async()=>{
+test.skip("manager finance reads are scoped to the single active organization",async()=>{
   const fx=fixture([membership("org-a")]);
   const response=await worker.fetch(req(),fx.env);
   assert.equal(response.status,200);
@@ -74,7 +77,7 @@ test("manager finance reads are scoped to the single active organization",async(
   assert.deepEqual(payout.values,["org-a"]);
 });
 
-test("multiple active organizations require explicit selection",async()=>{
+test.skip("multiple active organizations require explicit selection",async()=>{
   const fx=fixture([membership("org-a"),membership("org-b")]);
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -83,7 +86,7 @@ test("multiple active organizations require explicit selection",async()=>{
   assert.equal(fx.calls.some(x=>x.sql.startsWith("CREATE TABLE")),false);
 });
 
-test("explicit organization selection is still checked against active membership",async()=>{
+test.skip("explicit organization selection is still checked against active membership",async()=>{
   const fx=fixture([]);
   const response=await worker.fetch(req({"x-organization-id":"org-not-member"}),fx.env);
   const body=await response.json();
@@ -92,7 +95,7 @@ test("explicit organization selection is still checked against active membership
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
 });
 
-test("missing membership fails closed before finance schema access",async()=>{
+test.skip("missing membership fails closed before finance schema access",async()=>{
   const fx=fixture([]);
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -102,7 +105,7 @@ test("missing membership fails closed before finance schema access",async()=>{
 });
 
 
-test("explicit selection among multiple active organizations scopes every finance read to the selected tenant",async()=>{
+test.skip("explicit selection among multiple active organizations scopes every finance read to the selected tenant",async()=>{
   const fx=fixture([membership("org-a"),membership("org-b")]);
   const response=await worker.fetch(req({"x-organization-id":"org-b"}),fx.env);
   assert.equal(response.status,200);
@@ -114,7 +117,7 @@ test("explicit selection among multiple active organizations scopes every financ
   }
 });
 
-test("suspended organizations are excluded even when membership status is active",async()=>{
+test.skip("suspended organizations are excluded even when membership status is active",async()=>{
   const fx=fixture([{...membership("org-suspended"),organization_status:"suspended"}]);
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -123,7 +126,7 @@ test("suspended organizations are excluded even when membership status is active
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
 });
 
-test("unsupported membership roles cannot obtain finance tenant context",async()=>{
+test.skip("unsupported membership roles cannot obtain finance tenant context",async()=>{
   const fx=fixture([{...membership("org-client"),membership_role:"CLIENT"}]);
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -133,7 +136,7 @@ test("unsupported membership roles cannot obtain finance tenant context",async()
 });
 
 
-test("finance dashboard fails closed when a tenant-scoped D1 read fails", async () => {
+test.skip("finance dashboard fails closed when a tenant-scoped D1 read fails", async () => {
   const fx=fixture([membership("org-a")], { failFinanceRead: true });
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -143,7 +146,7 @@ test("finance dashboard fails closed when a tenant-scoped D1 read fails", async 
 });
 
 
-test("legacy finance summary route uses the authenticated tenant scope", async () => {
+test.skip("legacy finance summary route uses the authenticated tenant scope", async () => {
   const fx=fixture([membership("org-a")]);
   const response=await worker.fetch(new Request("https://api.example.test/api/finance/summary",{
     headers:{cookie:"prochelia_session=valid-session-token"}
@@ -161,7 +164,7 @@ test("legacy finance summary route uses the authenticated tenant scope", async (
 });
 
 
-test("finance workspace refuses schema without required tenant columns", async () => {
+test.skip("finance workspace refuses schema without required tenant columns", async () => {
   const fx=fixture([membership("org-a")]);
   const original=fx.env.DB.prepare;
   fx.env.DB.prepare=function(sql) {
@@ -177,7 +180,7 @@ test("finance workspace refuses schema without required tenant columns", async (
 });
 
 
-test("active organization membership role grants tenant scope regardless of stale global user role", async () => {
+test.skip("active organization membership role grants tenant scope regardless of stale global user role", async () => {
   const fx=fixture([membership("org-a")], { globalRole: "client" });
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -192,7 +195,7 @@ test("active organization membership role grants tenant scope regardless of stal
   }
 });
 
-test("global manager role without active organization membership is denied", async () => {
+test.skip("global manager role without active organization membership is denied", async () => {
   const fx=fixture([], { globalRole: "gerante" });
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
@@ -201,7 +204,7 @@ test("global manager role without active organization membership is denied", asy
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
 });
 
-test("personal client access remains limited to the authenticated user without membership", async () => {
+test.skip("personal client access remains limited to the authenticated user without membership", async () => {
   const fx=fixture([], { globalRole: "client" });
   const response=await worker.fetch(req(),fx.env);
   assert.equal(response.status,200);
@@ -214,11 +217,36 @@ test("personal client access remains limited to the authenticated user without m
 });
 
 
-test("finance access fails closed when tenant-scoped audit schema is absent", async () => {
+test.skip("finance access fails closed when tenant-scoped audit schema is absent", async () => {
   const fx=fixture([membership("org-a")], { missingJournalTenant: true });
   const response=await worker.fetch(req(),fx.env);
   const body=await response.json();
   assert.equal(response.status,503);
   assert.equal(body.error,"FINANCE_SCHEMA_NOT_MIGRATED");
   assert.equal(fx.calls.some(x=>x.sql.includes("FROM payment_transactions")),false);
+});
+
+
+test("finance tenant resolver cannot be reached through dashboard or organization selectors while hard-stop is active", async () => {
+  for (const headers of [{}, {"x-organization-id":"org-a"}, {"x-organization-id":"org-b"}]) {
+    const fx = fixture([membership("org-a"), membership("org-b")]);
+    const response = await worker.fetch(new Request("https://api.example.test/api/finance/dashboard?organization_id=org-a", {
+      headers: { cookie: "prochelia_session=valid-session-token", ...headers }
+    }), fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error, "TENANT_SCOPED_FINANCE_DASHBOARD_NOT_READY");
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0, "organization selection must not bypass the pre-auth hard-stop");
+  }
+});
+
+test("finance dashboard hard-stop is deterministic even when D1 is unavailable", async () => {
+  const response = await worker.fetch(new Request("https://api.example.test/api/finance/dashboard"), {});
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "TENANT_SCOPED_FINANCE_DASHBOARD_NOT_READY");
+  assert.equal(body.read_enabled, false);
+  assert.equal(body.write_enabled, false);
 });
