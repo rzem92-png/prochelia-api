@@ -443,8 +443,8 @@ export async function processDataExportQueueMessage(message, env) {
     if (current?.status === "CANCEL_REQUESTED" && (!current.lease_expires_at || current.lease_expires_at < new Date().toISOString())) {
       await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED'").bind(jobId).run();
       message.ack();
-    } else if (current?.status === "RUNNING" && Number(current.attempt_count || 0) >= MAX_ATTEMPTS && current.lease_expires_at < new Date().toISOString()) {
-      await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_ATTEMPTS_EXHAUSTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND lease_expires_at<?").bind(jobId, new Date().toISOString()).run();
+    } else if (["RUNNING", "FINALIZING"].includes(current?.status) && Number(current.attempt_count || 0) >= MAX_ATTEMPTS && current.lease_expires_at < new Date().toISOString()) {
+      await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',artifact_key=NULL,lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_ATTEMPTS_EXHAUSTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('RUNNING','FINALIZING') AND lease_expires_at<?").bind(jobId, new Date().toISOString()).run();
       message.ack();
     } else if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED"].includes(current.status)) message.ack();
     else if (current?.status === "RUNNING") message.ack();
