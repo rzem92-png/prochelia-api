@@ -1573,23 +1573,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     // verified private-upload, malware-scan and provenance pipeline. Never expose
     // an eligible directory until that evidence chain is independently validated.
     return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,read_enabled:false,write_enabled:false},503);
-    try {
-      const rows=await env.DB.prepare(
-        "WITH required(check_type,scope_code) AS (VALUES ('IDENTITY','*'),('INSURANCE','*'),('RIGHT_TO_WORK','*'),('SKILL',?)) " +
-        "SELECT u.id AS provider_user_id,u.first_name,u.last_name FROM organization_memberships m " +
-        "JOIN users u ON u.id=m.user_id WHERE m.organization_id=? AND m.role='PROVIDER' AND m.status='active' AND u.status='active' " +
-        "AND NOT EXISTS (SELECT 1 FROM required req WHERE NOT EXISTS (" +
-        "SELECT 1 FROM home_service_provider_checks c WHERE c.organization_id=m.organization_id AND c.provider_user_id=m.user_id " +
-        "AND c.check_type=req.check_type AND c.scope_code=req.scope_code " +
-        "AND c.id=(SELECT c2.id FROM home_service_provider_checks c2 WHERE c2.organization_id=c.organization_id " +
-        "AND c2.provider_user_id=c.provider_user_id AND c2.check_type=c.check_type AND c2.scope_code=c.scope_code " +
-        "ORDER BY COALESCE(c2.checked_at,c2.created_at) DESC,c2.created_at DESC,c2.id DESC LIMIT 1) " +
-        "AND c.reviewed_by_user_id IS NOT NULL AND c.outcome IN ('PASS',CASE WHEN req.check_type='RIGHT_TO_WORK' THEN 'NOT_APPLICABLE' ELSE 'PASS' END) " +
-        "AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at)>julianday('now')))" +
-        " ORDER BY u.last_name,u.first_name,u.id LIMIT 100"
-      ).bind(serviceCode,tenant.organization_id).all();
-      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,eligibility:"CURRENT_REQUIRED_CHECKS",service_code:serviceCode},items:(rows.results||[]).map(row=>({provider_user_id:row.provider_user_id,display_name:[row.first_name,row.last_name].filter(Boolean).join(" ")}))});
-    } catch { return json({ok:false,error:"PROVIDER_DIRECTORY_UNAVAILABLE",version:VERSION},503); }
+
   }
 
   if (providerAssignmentsMatch) {
@@ -1728,16 +1712,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     // Qualification status alone is insufficient until the referenced evidence
     // has passed private storage, malware scanning and provenance verification.
     return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
-    const id=crypto.randomUUID();
-    try {
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,quote_id,provider_user_id,status) VALUES(?,?,?,?,?,'PROPOSED')")
-          .bind(id,tenant.organization_id,requestId,quoteId,providerId),
-        env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),tenant.organization_id,requestId,auth.user.id,"PROVIDER_ASSIGNMENT_PROPOSED",JSON.stringify({assignment_id:id,provider_user_id:providerId,quote_id:quoteId}))
-      ]);
-      return json({ok:true,version:VERSION,assignment:{id,organization_id:tenant.organization_id,request_id:requestId,quote_id:quoteId,provider_user_id:providerId,status:"PROPOSED"}},201);
-    } catch { return json({ok:false,error:"ASSIGNMENT_CONFLICT",version:VERSION},409); }
+
   }
 
   if (respondMatch) {
@@ -1842,32 +1817,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
     // A caller-supplied object_key is not proof of a private, scanned upload.
     return json({ok:false,error:"SECURE_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
-    let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
-    const type=String(body?.evidence_type||"").toUpperCase(), objectKey=String(body?.object_key||"").trim();
-    const needsConsent=["BEFORE","AFTER","CLIENT_CONFIRMATION"].includes(type);
-    if (!["BEFORE","AFTER","CLIENT_CONFIRMATION","PROVIDER_NOTE","OTHER"].includes(type) ||
-        !objectKey || objectKey.length>512 || (/^https?:/i.test(objectKey)) || objectKey.includes("..") ||
-        (needsConsent && body?.consent_confirmed!==true)) {
-      return json({ok:false,error:"INVALID_EVIDENCE_OR_CONSENT",version:VERSION},400);
-    }
-    const visit=await env.DB.prepare("SELECT v.id,v.request_id,r.client_user_id,a.provider_user_id FROM home_service_visits v JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id WHERE v.organization_id=? AND v.id=?")
-      .bind(tenant.organization_id,evidenceMatch[1]).first();
-    const clientActor=tenant.membership_role==="CLIENT" && visit?.client_user_id===auth.user.id;
-    const providerActor=tenant.membership_role==="PROVIDER" && visit?.provider_user_id===auth.user.id;
-    if (!visit || (!clientActor && !providerActor)) return json({ok:false,error:"EVIDENCE_ACCESS_DENIED",version:VERSION},403);
-    if ((type==="CLIENT_CONFIRMATION" && !clientActor) || (type==="PROVIDER_NOTE" && !providerActor)) {
-      return json({ok:false,error:"EVIDENCE_TYPE_ACTOR_MISMATCH",version:VERSION},403);
-    }
-    const id=crypto.randomUUID();
-    try {
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO home_service_evidence(id,organization_id,request_id,visit_id,submitted_by_user_id,evidence_type,object_key,consent_recorded_at) VALUES(?,?,?,?,?,?,?,?)")
-          .bind(id,tenant.organization_id,visit.request_id,visit.id,auth.user.id,type,objectKey,needsConsent?new Date().toISOString():null),
-        env.DB.prepare("INSERT INTO home_service_events(id,organization_id,request_id,actor_user_id,event_type,metadata_json) VALUES(?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),tenant.organization_id,visit.request_id,auth.user.id,"VISIT_EVIDENCE_RECORDED",JSON.stringify({visit_id:visit.id,evidence_id:id,evidence_type:type}))
-      ]);
-      return json({ok:true,version:VERSION,evidence:{id,visit_id:visit.id,evidence_type:type,consent_recorded:Boolean(needsConsent),object_key_recorded:true}});
-    } catch { return json({ok:false,error:"EVIDENCE_RECORDING_CONFLICT",version:VERSION},409); }
+
   }
 
   if (disputeCreateMatch) {
