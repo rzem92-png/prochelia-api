@@ -14,8 +14,8 @@ import {
   readBoundedJson,
   sha256Hex
 } from "../src/data-export-jobs.js";
-function runtimeFixture({ queueFails = false } = {}) {
-  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, corruptReadback: false, reads: 0, audit: [], auditFails: false };
+function runtimeFixture({ queueFails = false, insertRace = false } = {}) {
+  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, insertRace, corruptReadback: false, reads: 0, audit: [], auditFails: false };
   const DB = {
     prepare(sql) {
       const normalized = sql.replace(/\\s+/g, " ").trim();
@@ -83,6 +83,22 @@ function runtimeFixture({ queueFails = false } = {}) {
             if ([...state.jobs.values()].some(j => j.requester_user_id === requester && j.scope_type === "PERSONAL" && j.tenant_id === null && j.idempotency_key === idempotency)) {
               throw new Error("UNIQUE_IDEMPOTENCY_CONFLICT");
             }
+            if (state.insertRace) {
+              state.insertRace = false;
+              const racedId = "raced-export-job";
+              state.jobs.set(racedId, {
+                id: racedId, requester_user_id: requester, tenant_id: null, scope_type: "PERSONAL", subject_user_id: subject,
+                idempotency_key: idempotency, request_fingerprint: fingerprint, schema_version: schemaVersion,
+                format: "JSON", categories_json: categories, filters_json: "{}", status: "QUEUED",
+                rows_processed: 0, bytes_processed: 0, attempt_count: 0, artifact_key: null, artifact_bytes: null,
+                artifact_sha256: null, manifest_json: null, encryption_key_version: null,
+                download_token_hash: tokenHash, download_expires_at: null, download_count: 0, max_downloads: 1,
+                expires_at: expiresAt, purge_after: purgeAfter, created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(), completed_at: null, lease_token_hash: null, lease_expires_at: null
+              });
+              state.outbox.set("outbox-" + racedId, { id: "outbox-" + racedId, job_id: racedId, event_type: "EXPORT_REQUESTED", status: "PENDING", attempt_count: 0 });
+              throw new Error("SIMULATED_CONCURRENT_IDEMPOTENCY_INSERT");
+            }
             state.jobs.set(id, {
               id, requester_user_id: requester, tenant_id: null, scope_type: "PERSONAL", subject_user_id: subject,
               idempotency_key: idempotency, request_fingerprint: fingerprint, schema_version: schemaVersion,
@@ -120,9 +136,11 @@ function runtimeFixture({ queueFails = false } = {}) {
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='RUNNING'")) {
-            const [leaseHash, leaseUntil, id, now] = v;
+            const [leaseHash, leaseUntil, id, eligibleAt, now] = v;
             const j = state.jobs.get(id);
-            if (!j || j.attempt_count >= 5 || !(["QUEUED", "RETRY_WAIT"].includes(j.status) || (["RUNNING", "FINALIZING"].includes(j.status) && j.lease_expires_at < now))) return { meta: { changes: 0 } };
+            if (!j || j.attempt_count >= 5 ||
+                (j.status === "RETRY_WAIT" && j.next_attempt_at && j.next_attempt_at > eligibleAt) ||
+                !(["QUEUED", "RETRY_WAIT"].includes(j.status) || (["RUNNING", "FINALIZING"].includes(j.status) && j.lease_expires_at < now))) return { meta: { changes: 0 } };
             Object.assign(j, { status: "RUNNING", artifact_key: null, attempt_count: j.attempt_count + 1, lease_token_hash: leaseHash, lease_expires_at: leaseUntil });
             return { meta: { changes: 1 } };
           }
@@ -576,6 +594,39 @@ test("expired FINALIZING lease recovers and removes the previous orphan candidat
   assert.notEqual(job.artifact_key, oldKey);
   assert.equal(state.objects.has(oldKey), false);
   assert.equal(state.objects.has(job.artifact_key), true);
+});
+
+test("idempotency insert race replays the winning job and dispatches its pending outbox", async () => {
+  const { env, state } = runtimeFixture({ insertRace: true });
+  const response = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-race-01" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).idempotent_replay, true);
+  assert.equal(state.sent.length, 1);
+  assert.equal([...state.outbox.values()][0].status, "PUBLISHED");
+});
+
+test("Queue retry cannot claim a RETRY_WAIT job before next_attempt_at", async () => {
+  const { env, state } = runtimeFixture();
+  const nextAttempt = new Date(Date.now() + 60_000).toISOString();
+  state.jobs.set("job-backoff", {
+    id: "job-backoff", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", status: "RETRY_WAIT", attempt_count: 1, next_attempt_at: nextAttempt,
+    lease_expires_at: null, artifact_key: null
+  });
+  let retried = false;
+  const result = await processDataExportQueueMessage({
+    body: { type: "EXPORT_JOB", job_id: "job-backoff" },
+    ack() { throw new Error("future retry must not be acknowledged"); },
+    retry() { retried = true; }
+  }, env);
+  assert.equal(result.ok, false);
+  assert.equal(retried, true);
+  assert.equal(state.jobs.get("job-backoff").status, "RETRY_WAIT");
+  assert.equal(state.jobs.get("job-backoff").attempt_count, 1);
 });
 
 test("Queue dispatch failure leaves a recoverable outbox and idempotent retry", async () => {
