@@ -271,32 +271,34 @@ test("payment dispute routes remain fail-closed until tenant ownership and membe
 });
 
 
-test("personal finance roles are read-only and cannot create organization finance entries or cases", async () => {
+test("personal finance roles cannot bypass the pre-auth finance hard-stop", async () => {
   for (const role of ["client", "client_social", "intervenant"]) {
     for (const path of ["/api/finance/entry", "/api/finance/problem"]) {
       const fx = fixture([], { role, allowWrites: true });
       const response = await worker.fetch(postRequest(path), fx.env);
       const body = await response.json();
 
-      assert.equal(response.status, 403, role + " " + path);
-      assert.equal(body.error, "ORGANIZATION_FINANCE_ROLE_REQUIRED");
+      assert.equal(response.status, 503, role + " " + path);
+      assert.equal(body.error, path.endsWith("/entry")
+        ? "TENANT_SCOPED_FINANCE_ENTRY_NOT_READY"
+        : "TENANT_SCOPED_FINANCE_CASE_CREATE_NOT_READY");
+      assert.equal(body.read_enabled, false);
       assert.equal(body.write_enabled, false);
-      assert.equal(fx.calls.some(call =>
-        /INSERT\s+INTO\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)
-      ), false, "personal role must be rejected before any financial write");
+      assert.equal(fx.calls.length, 0, "blocked personal finance request must not reach D1");
     }
   }
 });
 
-test("organization finance membership is the only authority for finance workspace mutations", async () => {
+test("organization finance membership cannot bypass the pre-auth finance hard-stop", async () => {
   for (const membershipRole of ["OWNER", "MANAGER", "FINANCE"]) {
     const fx = fixture([membership("org-a", membershipRole)], { allowWrites: true });
     const response = await worker.fetch(postRequest("/api/finance/entry"), fx.env);
-    // The test request intentionally has no valid amount/type; reaching validation
-    // proves the organization writer guard passed before any database mutation.
-    assert.equal(response.status, 400, membershipRole);
-    assert.equal((await response.json()).error, "INVALID_FINANCE_ENTRY");
-    assert.equal(fx.calls.some(call => /INSERT\s+INTO\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)), false);
+    const body = await response.json();
+    assert.equal(response.status, 503, membershipRole);
+    assert.equal(body.error, "TENANT_SCOPED_FINANCE_ENTRY_NOT_READY");
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0, "blocked organization finance request must not reach D1");
   }
 });
 
