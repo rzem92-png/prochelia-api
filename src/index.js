@@ -3952,13 +3952,47 @@ async function financeDashboard(request,env) {
   }});
 }
 
+function financeExportDate(value, endOfDay = false) {
+  if (value === null || value === undefined || value === "") return null;
+  const raw = String(value).trim();
+  // Accept a calendar date or an explicit ISO-8601 timestamp only.
+  if (!/^\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2}))?$/.test(raw)) return null;
+  const normalized = /^\\d{4}-\\d{2}-\\d{2}$/.test(raw)
+    ? (endOfDay ? raw + "T23:59:59.999Z" : raw + "T00:00:00.000Z")
+    : raw;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return null;
+  // Reject impossible calendar dates normalized by the Date parser.
+  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(raw) && parsed.toISOString().slice(0,10) !== raw) return null;
+  return parsed.toISOString();
+}
+
+function financeCsvCell(value) {
+  let text = String(value ?? "");
+  // Prevent spreadsheet formula execution after whitespace/control prefixes.
+  if (/^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
 async function financeExport(request,env) {
   const a=await financeAuth(request,env); if(a.response)return a.response;
   const {auth}=a, url=new URL(request.url);
   const format=String(url.searchParams.get('format')||'csv').toLowerCase();
-  const start=url.searchParams.get('from'), end=url.searchParams.get('to');
-  const rows=await financeRowsForUser(env,auth.user,auth.tenantContext);
-  let payments=rows.payments.filter(x=>(!start||String(x.created_at)>=start)&&(!end||String(x.created_at)<=end));
+  if(!['csv','json','html','pdf'].includes(format)) return json({ok:false,error:'EXPORT_FORMAT_NOT_SUPPORTED',version:VERSION,allowed_formats:['csv','json','html','pdf']},400);
+  const rawStart=url.searchParams.get('from'), rawEnd=url.searchParams.get('to');
+  const start=financeExportDate(rawStart,false), end=financeExportDate(rawEnd,true);
+  if((rawStart&&!start)||(rawEnd&&!end)) return json({ok:false,error:'EXPORT_DATE_INVALID',version:VERSION},400);
+  if(start&&end&&start>end) return json({ok:false,error:'EXPORT_DATE_RANGE_INVALID',version:VERSION},400);
+
+  let rows;
+  try { rows=await financeRowsForUser(env,auth.user,auth.tenantContext); }
+  catch (_) { return json({ok:false,error:'EXPORT_SOURCE_UNAVAILABLE',version:VERSION},503); }
+  const inPeriod=(value)=>{const date=financeExportDate(value);return Boolean(date)&&(!start||date>=start)&&(!end||date<=end);};
+  const payments=(rows.payments||[]).filter(x=>inPeriod(x.created_at));
+  // financeRowsForUser currently reads at most 5,000 rows per source. Never
+  // silently issue an apparently complete export from a capped source.
+  if((rows.payments||[]).length>=5000) return json({ok:false,error:'EXPORT_REQUIRES_ASYNC_JOB',version:VERSION,limit:5000,complete_export:false},413);
+  const ledger=(rows.ledger||[]).filter(x=>inPeriod(x.created_at));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
     montant_brut_eur:financeMoney(x.gross_cents), remboursement_eur:financeMoney(x.refund_cents),
@@ -3966,22 +4000,25 @@ async function financeExport(request,env) {
     remuneration_intervenant_eur:financeMoney(x.net_intervenant_cents), devise:x.currency||'EUR',
     motif:x.reason||''
   }));
-  const summary=financeSummaryFromRows({payments,ledger:rows.ledger},{...auth.user,role:auth.financeRole});
+  const summary=financeSummaryFromRows({payments,ledger},{...auth.user,role:auth.financeRole});
   const id=crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count,tenant_id) VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(id,auth.user.id,auth.financeRole,format,start,end,data.length,auth.tenantContext?.organization_id||null).run();
-  await journal(env,auth.financeRole,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end},auth.tenantContext?.organization_id||null);
+  try {
+    await env.DB.prepare(`INSERT INTO finance_export_log(id,user_id,role,format,period_start,period_end,row_count,tenant_id) VALUES(?,?,?,?,?,?,?,?)`)
+      .bind(id,auth.user.id,auth.financeRole,format,start,end,data.length,auth.tenantContext?.organization_id||null).run();
+    await journal(env,auth.financeRole,auth.user.id,'FINANCE_EXPORT','finance_export',id,'OK',{format,row_count:data.length,from:start,to:end,complete:true},auth.tenantContext?.organization_id||null);
+  } catch (_) { return json({ok:false,error:'EXPORT_AUDIT_FAILED',version:VERSION},503); }
 
-  if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id});
+  const headers={'cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"};
+  if(format==='json') return json({ok:true,version:VERSION,summary,rows:data,export_id:id,complete:true,manifest:{format,from:start,to:end,row_count:data.length,tenant_scoped:Boolean(auth.tenantContext?.organization_id)}},{headers});
   if(format==='html' || format==='pdf') {
     const escHtml=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const body=data.map(r=>`<tr><td>${escHtml(r.date)}</td><td>${escHtml(r.type)}</td><td>${escHtml(r.status)}</td><td>${r.montant_brut_eur.toFixed(2)}</td><td>${r.remboursement_eur.toFixed(2)}</td><td>${r.commission_eur.toFixed(2)}</td><td>${r.frais_psp_eur.toFixed(2)}</td><td>${r.remuneration_intervenant_eur.toFixed(2)}</td></tr>`).join('');
-    const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>PROCHÉLIA — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>PROCHÉLIA — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
-    return new Response(html,{status:200,headers:{'content-type':'text/html; charset=UTF-8','content-disposition':`inline; filename="prochelia-finance-${id}.html"`,'cache-control':'no-store'}});
+    const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BELYBUZ — Export financier</title><style>body{font-family:Arial,sans-serif;margin:30px;color:#172a2a}h1{font-size:22px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ddd;padding:6px}th{background:#eee}.tot{margin:14px 0}</style></head><body><h1>BELYBUZ — Export financier</h1><div class="tot">Période : ${escHtml(start||'Toutes')} → ${escHtml(end||'Toutes')} · Transactions : ${summary.transactions} · Brut : ${summary.gross_eur.toFixed(2)} € · Remboursements : ${summary.refunds_eur.toFixed(2)} €</div><table><thead><tr><th>Date</th><th>Type</th><th>Statut</th><th>Brut €</th><th>Remb. €</th><th>Commission €</th><th>PSP €</th><th>Intervenant €</th></tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`;
+    return new Response(html,{status:200,headers:{...headers,'content-type':'text/html; charset=UTF-8','content-disposition':`inline; filename="belybuz-finance-${id}.html"`,'x-export-complete':'true'}});
   }
   const header=['date','type','status','mission_id','montant_brut_eur','remboursement_eur','commission_eur','frais_psp_eur','remuneration_intervenant_eur','devise','motif'];
-  const csv=[header,...data.map(r=>header.map(k=>String(r[k]??'').replace(/"/g,'""')))].map(row=>row.map(v=>`"${v}"`).join(';')).join('\r\n');
-  return new Response('\ufeff'+csv,{status:200,headers:{'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="prochelia-finance-${id}.csv"`,'cache-control':'no-store'}});
+  const csv=[header,...data.map(r=>header.map(k=>r[k]))].map(row=>row.map(financeCsvCell).join(';')).join('\\r\\n');
+  return new Response('\\ufeff'+csv,{status:200,headers:{...headers,'content-type':'text/csv; charset=UTF-8','content-disposition':`attachment; filename="belybuz-finance-${id}.csv"`,'x-export-complete':'true','x-export-row-count':String(data.length)}});
 }
 
 async function financeEntryCreate(request,env) {
