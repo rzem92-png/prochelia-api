@@ -146,11 +146,11 @@ test("fails closed when scanner, storage or attestation key is missing", async (
   })).code, "HOME_SERVICE_SCANNER_UNAVAILABLE");
   assert.equal((await scanHomeServiceEvidence({
     env: { HOME_SERVICE_EVIDENCE_SCANNER: { fetch: async () => new Response("{}") } },
-    ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", now: NOW
+    ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", maxBytes: 1024, now: NOW
   })).code, "HOME_SERVICE_EVIDENCE_STORAGE_UNAVAILABLE");
   assert.equal((await scanHomeServiceEvidence({
     env: { HOME_SERVICE_EVIDENCE: { get: async () => r2Object() }, HOME_SERVICE_EVIDENCE_SCANNER: { fetch: async () => new Response("{}") } },
-    ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", now: NOW
+    ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", maxBytes: 1024, now: NOW
   })).code, "HOME_SERVICE_SCANNER_ATTESTATION_KEY_MISSING");
 });
 
