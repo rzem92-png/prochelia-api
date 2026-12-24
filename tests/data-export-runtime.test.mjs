@@ -13,7 +13,7 @@ import {
   sha256Hex
 } from "../src/data-export-jobs.js";
 function runtimeFixture({ queueFails = false } = {}) {
-  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, corruptReadback: false, reads: 0 };
+  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, corruptReadback: false, reads: 0, audit: [], auditFails: false };
   const DB = {
     prepare(sql) {
       const normalized = sql.replace(/\\s+/g, " ").trim();
@@ -67,6 +67,11 @@ function runtimeFixture({ queueFails = false } = {}) {
         },
         async run() {
           const v = this.values;
+          if (normalized.startsWith("INSERT INTO data_export_audit_events")) {
+            if (state.auditFails) throw new Error("audit unavailable");
+            state.audit.push({ id: v[0], job_id: v[1], event_type: v[2], metadata_json: v[3] });
+            return { meta: { changes: 1 } };
+          }
           if (normalized.startsWith("INSERT INTO data_export_jobs")) {
             const [id, requester, subject, idempotency, fingerprint, schemaVersion, categories, tokenHash, expiresAt, purgeAfter] = v;
             if ([...state.jobs.values()].some(j => j.requester_user_id === requester && j.scope_type === "PERSONAL" && j.tenant_id === null && j.idempotency_key === idempotency)) {
@@ -366,6 +371,7 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   const payload = JSON.parse(await downloaded.text());
   assert.equal(payload.categories.profile.email, "a@example.invalid");
   assert.equal(Object.hasOwn(payload.categories.profile, "password_hash"), false);
+  assert.equal(state.audit.some(event => event.event_type === "DOWNLOAD_COMPLETED" && event.job_id === job.id), true);
   const replay = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(replay.status, 403);
 });
