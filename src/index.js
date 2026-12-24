@@ -1565,6 +1565,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (eligibleProvidersMatch) {
     if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    // Qualification records currently reference object keys but are not backed by a
+    // verified private-upload, malware-scan and provenance pipeline. Never expose
+    // an eligible directory until that evidence chain is independently validated.
+    return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,read_enabled:false,write_enabled:false},503);
     const serviceCode=String(url.searchParams.get("service_code")||"").trim();
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(serviceCode)) return json({ok:false,error:"SERVICE_CODE_REQUIRED",version:VERSION},400);
     try {
@@ -1653,6 +1657,8 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const type=String(body?.check_type||"").toUpperCase();
+    const requestedOutcome=String(body?.outcome||"").toUpperCase();
+    if (requestedOutcome==="PASS") return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     const outcome=String(body?.outcome||"").toUpperCase();
     const scope=type==="SKILL"?String(body?.scope_code||"").trim():"*";
     const checkedAt=String(body?.checked_at||"");
@@ -1693,6 +1699,9 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     }
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    // Assignment is fail-closed until provider qualification evidence is stored
+    // privately, scanned, provenance-checked and bound to this tenant.
+    return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const providerId=String(body?.provider_user_id||"").trim(), quoteId=String(body?.quote_id||"").trim();
     if (!providerId || !quoteId) return json({ok:false,error:"PROVIDER_AND_ACCEPTED_QUOTE_REQUIRED",version:VERSION},400);
@@ -1826,6 +1835,8 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
 
   if (evidenceMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    // A caller-supplied object_key is not proof of a private, scanned upload.
+    return json({ok:false,error:"SECURE_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const type=String(body?.evidence_type||"").toUpperCase(), objectKey=String(body?.object_key||"").trim();
     const needsConsent=["BEFORE","AFTER","CLIENT_CONFIRMATION"].includes(type);
@@ -1894,6 +1905,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
         (["RESOLVED","CLOSED"].includes(target) && (!resolutionKey || resolutionKey.length>512 || /^https?:/i.test(resolutionKey) || resolutionKey.includes("..")))) {
       return json({ok:false,error:"INVALID_DISPUTE_RESOLUTION",version:VERSION},400);
     }
+    if (["RESOLVED","CLOSED"].includes(target)) return json({ok:false,error:"SECURE_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     const disputeId=disputeResolveMatch[1];
     const dispute=await env.DB.prepare("SELECT id,request_id,status FROM home_service_disputes WHERE organization_id=? AND id=?")
       .bind(tenant.organization_id,disputeId).first();
