@@ -83,6 +83,18 @@ The D1 evidence object stores only the SHA-256 digest of the HMAC signature in `
 
 The SQL migration requires scanner provenance for VERIFIED objects and makes checksum, scan verdict, scanner identity, engine/signature versions, timestamp and attestation digest immutable after verification/rejection.
 
+## API orchestration helper
+
+The API-side `scanAndPromoteHomeServiceEvidence` helper is a server-only orchestration primitive, not an upload endpoint:
+- It loads the intent and its single private object using both organization and intent identifiers.
+- It claims the bounded hashed lease before calling the internal scanner binding. A live lease cannot be replaced; an expired/released lease may be reacquired up to the ten-attempt ceiling.
+- It requires the R2 `head` metadata to match the recorded ETag and byte size before scanning, then repeats the check after the scanner returns. Any change leaves the evidence unverified.
+- A signed CLEAN response and unchanged R2 object are promoted in one D1 batch: object first, intent second. Signed MALICIOUS/ERROR responses become REJECTED. Scanner outage, timeout, malformed response or storage uncertainty release the lease and leave the records SCANNING for a later bounded retry.
+- A lost lease or failed conditional update cannot be reported as successful promotion; the helper rereads D1 and confirms the final object and intent states.
+- Callers must authenticate the actor, resolve active tenant membership, authorize the evidence subject and consent, and rate-limit before invoking it. The raw lease token and R2 object key must never be returned to the browser.
+
+No upload-intent creation or upload route is exposed by this helper. The Worker routes remain fail-closed until the separate authenticated intent/upload flow and hosted scanner are validated.
+
 ## Operational gates — not yet satisfied
 
 - Provision a dedicated scanner Worker/service with an independently reviewed antivirus engine and update policy.
