@@ -1,5 +1,4 @@
 const MAX_ATTEMPTS = 5;
-const MAX_DOWNLOADS = 1;
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 const DOWNLOAD_TTL_MS = 15 * 60 * 1000;
 const PURGE_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -186,10 +185,6 @@ function storageReady(env) {
     && Boolean(env.EXPORT_BUCKET?.put && env.EXPORT_BUCKET?.get && env.EXPORT_BUCKET?.delete)
     && typeof env.EXPORT_ENCRYPTION_KEY === "string"
     && typeof env.EXPORT_ENCRYPTION_KEY_VERSION === "string";
-}
-
-function runtimeReady(env) {
-  return storageReady(env) && Boolean(env.EXPORT_QUEUE?.send);
 }
 
 function safeJob(job) {
@@ -379,7 +374,8 @@ export async function handleDataExportJobsRequest(request, env, auth) {
       }
     });
   }
-  return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow: parsed.action === "cancel" ? "POST" : "GET" });
+  const allow = ["cancel", "token"].includes(parsed.action) ? "POST" : "GET";
+  return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow });
 }
 
 export async function purgeExpiredExportArtifacts(env, limit = 25) {
