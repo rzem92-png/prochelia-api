@@ -281,7 +281,7 @@ export async function handleDataExportJobsRequest(request, env, auth) {
       ? new Date(Math.min(Date.now() + DOWNLOAD_TTL_MS, Date.parse(job.expires_at))).toISOString()
       : null;
     await env.DB.prepare(
-      "UPDATE data_export_jobs SET download_token_hash=?,download_expires_at=?,download_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status IN ('QUEUED','RUNNING','RETRY_WAIT','FINALIZING','CANCEL_REQUESTED','READY')"
+      "UPDATE data_export_jobs SET download_token_hash=?,download_expires_at=?,download_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status IN ('QUEUED','RUNNING','RETRY_WAIT','FINALIZING','READY')"
     ).bind(tokenHash, expiry, parsed.id, userId).run();
     if (["QUEUED", "RETRY_WAIT"].includes(job.status)) {
       try { await dispatchOutbox(env, parsed.id); } catch (_) {}
@@ -399,7 +399,7 @@ export async function processDataExportQueueMessage(message, env) {
     } else if (current?.status === "RUNNING" && Number(current.attempt_count || 0) >= MAX_ATTEMPTS && current.lease_expires_at < new Date().toISOString()) {
       await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_ATTEMPTS_EXHAUSTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND lease_expires_at<?").bind(jobId, new Date().toISOString()).run();
       message.ack();
-    } else if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED", "CANCEL_REQUESTED"].includes(current.status)) message.ack();
+    } else if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED"].includes(current.status)) message.ack();
     else if (current?.status === "RUNNING") message.ack();
     else message.retry({ delaySeconds: 30 });
     return { ok: false, error: "EXPORT_JOB_NOT_CLAIMED" };
