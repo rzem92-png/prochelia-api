@@ -44,7 +44,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0028_home_services_canonical_workflow.sql",
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0027_data_export_jobs.sql", "0028_home_services_canonical_workflow.sql",
     "0029_home_services_private_evidence.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
@@ -89,6 +89,26 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_approval_votes_no_delete", "trg_supra_approval_events_no_update",
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
     "trg_supra_approval_status_evidence",
+    "0027_data_export_jobs.sql",
+    "data_export_jobs",
+    "data_export_outbox",
+    "data_export_audit_events",
+    "idx_data_export_jobs_idempotency",
+    "idx_data_export_jobs_queue",
+    "idx_data_export_jobs_tenant",
+    "idx_data_export_jobs_subject",
+    "idx_data_export_jobs_expiry",
+    "idx_data_export_outbox_dispatch",
+    "idx_data_export_audit_job",
+    "trg_data_export_outbox_transitions",
+    "trg_data_export_job_initial_state",
+    "trg_data_export_job_identity_immutable",
+    "trg_data_export_job_status_transitions",
+    "trg_data_export_job_audit_insert",
+    "trg_data_export_job_audit_status",
+    "trg_data_export_job_audit_redaction",
+    "trg_data_export_audit_no_update",
+    "trg_data_export_audit_no_delete",
     "0029_home_services_private_evidence.sql",
     "home_service_evidence_intents",
     "home_service_evidence_objects",
@@ -125,7 +145,7 @@ test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 29/);
+  assert.match(workflow, /len\(local\) != 30/);
   assert.match(workflow, /remote == local/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
@@ -243,7 +263,8 @@ test("all 30 canonical migrations required by the remote apply gate physically e
     "0021_supra_audit_events.sql", "0022_supra_persisted_approvals.sql",
     "0023_organization_membership_foundation.sql",
     "0024_nullable_tenant_scope_columns.sql",
-    "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql"
+    "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql",
+    "0027_data_export_jobs.sql", "0028_home_services_canonical_workflow.sql", "0029_home_services_private_evidence.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
