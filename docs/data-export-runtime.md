@@ -59,7 +59,7 @@ A job identifier alone is never authorization. Each request rechecks the authent
 1. D1 inserts the job; schema triggers append a minimal audit event and create the outbox row in the same database transaction.
 2. The dispatcher claims the outbox row with a short lease and publishes `{type:"EXPORT_JOB",job_id}`. Publication is at-least-once; the consumer claims the job with a lease and bounded attempts.
 3. Expired queued jobs are failed and acknowledged without reading user data or writing R2. The consumer currently projects only the allowlisted basic user profile columns. Authentication hashes, session tokens and reset credentials are never selected.
-4. A random data-encryption key encrypts the export with AES-256-GCM. That data key is wrapped with the configured key-encryption key. The encrypted object and manifest include SHA-256 digests; immediately after R2 upload the Worker reads the object back and recalculates both stored byte length and SHA-256 before allowing READY. Download independently recalculates the encrypted digest, unwraps/decrypts, then verifies the plaintext digest.
+4. A random data-encryption key encrypts the export with AES-256-GCM. That data key is wrapped with the configured key-encryption key. The encrypted object and manifest include SHA-256 digests; immediately after R2 upload the Worker reads the object back and recalculates both stored byte length and SHA-256 before allowing READY. Download independently recalculates the encrypted digest, unwraps/decrypts, then verifies the plaintext digest. The one-use download authorization audit and token consumption are executed in a single D1 batch so an audit-write failure rolls back token consumption; concurrent replays can consume at most one download.
 5. The R2 key is private and opaque. No public object URL is created.
 6. Cancellation is cooperative and checked before/after artifact storage. Retries are bounded; terminal failures are explicit.
 7. The daily scheduled maintenance hook deletes expired artifacts and, after the retention grace period, redacts requester/subject identifiers and appends a purge audit event.
@@ -78,3 +78,6 @@ The scheduled hook runs only when a corresponding Cron trigger is configured and
 - Keep BFF and frontend routes disabled until the full Pages → BFF → Worker → D1 → Queue → R2 → download journey passes.
 
 Current CI proves unit/in-memory lifecycle behavior, SQLite migration invariants, syntax and Wrangler dry-run only. It does not prove live Cloudflare resources or production readiness.
+
+
+The runtime consumes the immutable, versioned allowlist in `src/data-export-catalogue.js`. Catalogue version 1 enables only `PERSONAL / JSON / profile`; scope, format or category strings not defined by the catalogue are rejected. The review matrix in `docs/data-export-catalogue-v1.md` records excluded data sources and the evidence required before extending the catalogue.
