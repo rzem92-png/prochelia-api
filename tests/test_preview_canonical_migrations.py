@@ -33,6 +33,7 @@ EXPECTED = [
     "0026_organization_resource_links.sql",
     "0027_home_services_canonical_workflow.sql",
     "0028_home_services_private_evidence.sql",
+    "0029_home_services_scan_leases.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -214,10 +215,22 @@ required_evidence_triggers = {
     "trg_home_service_evidence_object_verification_guard",
     "trg_home_service_evidence_audit_no_update",
     "trg_home_service_evidence_audit_no_delete",
+    "trg_home_service_evidence_scan_lease_guard",
+    "trg_home_service_evidence_scan_lease_audit",
 }
 assert required_evidence_triggers <= triggers, (
     f"Private evidence schema missing safety triggers: {sorted(required_evidence_triggers-triggers)}"
 )
+
+scan_columns = {
+    row[1] for row in db.execute("PRAGMA table_info(home_service_evidence_objects)")
+}
+assert {"scan_lease_token_hash", "scan_lease_expires_at", "scan_attempt_count"} <= scan_columns
+
+lease_trigger_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_guard'"
+).fetchone()[0]
+assert "10 minutes" in lease_trigger_sql and "SCANNING" in lease_trigger_sql
 
 intent_table_sql = db.execute(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name='home_service_evidence_intents'"
