@@ -378,17 +378,20 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     if (decrypted.key_version !== job.encryption_key_version || await sha256Hex(decrypted.plaintext) !== manifest.plaintext_sha256) {
       return reply({ ok: false, error: "EXPORT_PLAINTEXT_INTEGRITY_FAILED" }, 503);
     }
-    const consumed = await env.DB.prepare(
-      "UPDATE data_export_jobs SET download_count=download_count+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status='READY' AND download_token_hash=? AND download_expires_at>? AND download_count<max_downloads"
-    ).bind(parsed.id, userId, tokenHash, new Date().toISOString()).run();
-    if (Number(consumed?.meta?.changes || 0) !== 1) return reply({ ok: false, error: "DOWNLOAD_TOKEN_INVALID_OR_USED" }, 403);
+    let consumed;
     try {
-      await env.DB.prepare(
-        "INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json) VALUES(?,?,'HUMAN','DOWNLOAD_COMPLETED',?)"
-      ).bind(crypto.randomUUID(), parsed.id, JSON.stringify({ format: job.format, bytes: Number(manifest.plaintext_bytes || 0) })).run();
+      const audit = env.DB.prepare(
+        "INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json) VALUES(?,?,'HUMAN','DOWNLOAD_AUTHORIZED',?)"
+      ).bind(crypto.randomUUID(), parsed.id, JSON.stringify({ format: job.format, bytes: Number(manifest.plaintext_bytes || 0) }));
+      const consume = env.DB.prepare(
+        "UPDATE data_export_jobs SET download_count=download_count+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status='READY' AND download_token_hash=? AND download_expires_at>? AND download_count<max_downloads"
+      ).bind(parsed.id, userId, tokenHash, new Date().toISOString());
+      const results = await env.DB.batch([audit, consume]);
+      consumed = results?.[1];
     } catch (_) {
       return reply({ ok: false, error: "EXPORT_AUDIT_UNAVAILABLE" }, 503);
     }
+    if (Number(consumed?.meta?.changes || 0) !== 1) return reply({ ok: false, error: "DOWNLOAD_TOKEN_INVALID_OR_USED" }, 403);
     return new Response(decrypted.plaintext, {
       status: 200,
       headers: {
