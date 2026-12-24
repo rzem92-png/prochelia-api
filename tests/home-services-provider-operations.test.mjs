@@ -109,25 +109,15 @@ test("manager assignment is blocked when the provider lacks current PASS checks 
  assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
-test("only assigned provider can accept; database eligibility trigger remains final gate",async()=>{
- const fx=fixture("PROVIDER",{assignment:{id:"assignment-a",request_id:"req-a",status:"PROPOSED"}});
- const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/respond",{decision:"ACCEPT"}),fx.env,resolve(provider));
- const body=await res.json();
- assert.equal(res.status,200);assert.equal(body.status,"ACCEPTED");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,3);
- assert.match(batch.statements[0].sql,/status='ACCEPTED'/);
- assert.match(batch.statements[1].sql,/status='SCHEDULED'/);
- assert.equal(batch.statements[2].values[4],"PROVIDER_ASSIGNMENT_ACCEPTED");
-});
-
-test("assigned provider may decline without scheduling the request",async()=>{
- const fx=fixture("PROVIDER",{assignment:{id:"assignment-a",request_id:"req-a",status:"PROPOSED"}});
- const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/respond",{decision:"DECLINE"}),fx.env,resolve(provider));
- assert.equal(res.status,200);assert.equal((await res.json()).status,"DECLINED");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,2);
- assert.equal(batch.statements.some(x=>x.sql.includes("SET status='SCHEDULED'")),false);
+test("provider assignment response stays fail-closed while assignments capability is disabled",async()=>{
+ for (const decision of ["ACCEPT","DECLINE"]) {
+  const fx=fixture("PROVIDER",{assignment:{id:"assignment-a",request_id:"req-a",status:"PROPOSED"}});
+  const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/respond",{decision}),fx.env,resolve(provider));
+  assert.equal(res.status,503);
+  assert.equal((await res.json()).error,"ASSIGNMENTS_CAPABILITY_DISABLED");
+  assert.equal(fx.calls.some(x=>x.op==="first"&&x.sql.includes("FROM home_service_assignments WHERE")),false);
+  assert.equal(fx.calls.some(x=>x.op==="run"||x.op==="batch"),false);
+ }
 });
 
 test("manager cannot respond as provider and unauthenticated access never queries D1",async()=>{
