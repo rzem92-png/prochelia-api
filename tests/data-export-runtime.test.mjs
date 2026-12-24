@@ -28,6 +28,10 @@ function runtimeFixture({ queueFails = false } = {}) {
           if (normalized.startsWith("SELECT id FROM data_export_outbox")) {
             return [...state.outbox.values()].find(o => o.job_id === v[0] && o.event_type === "EXPORT_REQUESTED" && (o.status === "PENDING" || (o.status === "LEASED" && o.lease_expires_at < v[1]))) || null;
           }
+          if (normalized.startsWith("SELECT status FROM data_export_outbox")) {
+            const o = [...state.outbox.values()].find(item => item.job_id === v[0] && item.event_type === "EXPORT_REQUESTED");
+            return o ? { status: o.status } : null;
+          }
           if (normalized.startsWith("SELECT * FROM data_export_jobs WHERE id=? AND requester_user_id=?")) {
             const j = state.jobs.get(v[0]);
             return j && j.requester_user_id === v[1] && j.scope_type === "PERSONAL" ? j : null;
@@ -88,11 +92,12 @@ function runtimeFixture({ queueFails = false } = {}) {
             Object.assign(o, { status: "PUBLISHED", published_at: new Date().toISOString(), lease_token_hash: null, lease_expires_at: null });
             return { meta: { changes: 1 } };
           }
-          if (normalized.startsWith("UPDATE data_export_outbox SET status='PENDING'")) {
+          if (normalized.startsWith("UPDATE data_export_outbox SET status=CASE")) {
             const [id, leaseHash] = v.slice(-2);
             const o = state.outbox.get(id);
             if (!o || o.status !== "LEASED" || o.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
-            Object.assign(o, { status: "PENDING", attempt_count: o.attempt_count + 1, lease_token_hash: null, lease_expires_at: null });
+            const nextAttempt = o.attempt_count + 1;
+            Object.assign(o, { status: nextAttempt >= 10 ? "FAILED" : "PENDING", attempt_count: Math.min(nextAttempt, 10), lease_token_hash: null, lease_expires_at: null });
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='RUNNING'")) {
@@ -364,6 +369,25 @@ test("Queue dispatch failure leaves a recoverable outbox and idempotent retry", 
   assert.equal((await retry.json()).idempotent_replay, true);
   assert.equal(state.sent.length, 1);
   assert.equal([...state.outbox.values()][0].status, "PUBLISHED");
+});
+
+test("outbox dispatch stops after ten failures instead of retrying forever", async () => {
+  const { env, state } = runtimeFixture({ queueFails: true });
+  const request = () => new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0004" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  });
+  const first = await handleDataExportJobsRequest(request(), env, { user: { id: "user-a" } });
+  assert.equal(first.status, 202);
+  const outbox = [...state.outbox.values()][0];
+  outbox.attempt_count = 9;
+  const second = await handleDataExportJobsRequest(request(), env, { user: { id: "user-a" } });
+  assert.equal(second.status, 202);
+  assert.equal((await second.json()).dispatch_pending, true);
+  assert.equal(outbox.status, "FAILED");
+  assert.equal(outbox.attempt_count, 10);
+  assert.equal(state.sent.length, 0);
 });
 
 test("personal export cannot be read or downloaded by another account", async () => {
