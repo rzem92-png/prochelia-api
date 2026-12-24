@@ -17,6 +17,7 @@ on:
       - ".github/workflows/apply-preview-d1-migrations.yml"
       - "wrangler.preview-migrations.jsonc"
       - "docs/data-export-runtime.md"
+      - "docs/data-export-catalogue-v1.md"
   push:
     branches: [main]
     paths:
