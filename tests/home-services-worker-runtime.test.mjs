@@ -4,6 +4,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
+import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
+import { canonicalHomeServiceScannerAttestationPayload } from "../src/home-service-evidence-scanner.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -34,6 +36,34 @@ class SQLiteD1 {
   }
 }
 const tokenHash=token=>createHash("sha256").update(token).digest("base64url");
+
+const SCANNER_TEST_KEY="runtime-scanner-attestation-key-with-more-than-32-bytes";
+function base64url(bytes){
+  let binary="";
+  for(const byte of bytes) binary+=String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+}
+async function signedScannerAttestation({organizationId,intentId,objectId,bytes,mime,now=Date.now()}){
+  const value={
+    protocol_version:1,
+    organization_id:organizationId,
+    intent_id:intentId,
+    object_id:objectId,
+    size_bytes:bytes.byteLength,
+    verdict:"CLEAN",
+    sha256:createHash("sha256").update(bytes).digest("hex"),
+    detected_mime:mime,
+    scanner_name:"ClamAV",
+    scanner_version:"1.0.0",
+    engine_version:"1.2.3",
+    signature_database_version:"runtime-test-signatures",
+    signature_database_updated_at:new Date(now-60_000).toISOString(),
+    scanned_at:new Date(now).toISOString()
+  };
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SCANNER_TEST_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(value))));
+  return {...value,signature:base64url(signature)};
+}
 
 async function createDatabase() {
   const database=new DatabaseSync(":memory:");
