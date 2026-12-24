@@ -44,7 +44,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0028_home_services_canonical_workflow.sql",
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0027_data_export_jobs.sql", "0028_home_services_canonical_workflow.sql",
     "0029_home_services_private_evidence.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
