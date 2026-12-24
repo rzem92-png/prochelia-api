@@ -13,7 +13,7 @@ import {
   sha256Hex
 } from "../src/data-export-jobs.js";
 function runtimeFixture({ queueFails = false } = {}) {
-  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [] };
+  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails };
   const DB = {
     prepare(sql) {
       const normalized = sql.replace(/\\s+/g, " ").trim();
@@ -154,7 +154,7 @@ function runtimeFixture({ queueFails = false } = {}) {
     EXPORT_ENCRYPTION_KEY_VERSION: "test-kek-v1",
     EXPORT_QUEUE: {
       async send(message) {
-        if (queueFails) throw new Error("queue down");
+        if (state.queueFails) throw new Error("queue down");
         state.sent.push(message);
       }
     },
@@ -319,16 +319,44 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   assert.equal(status.status, 200);
   assert.equal((await status.json()).job.status, "READY");
 
-  const downloadRequest = () => new Request("https://worker.example/api/data-exports/jobs/" + job.id + "/download", {
-    headers: { "x-export-download-token": created.download_token }
+  const rotated = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs/" + job.id + "/token", { method: "POST" }), env, { user: { id: "user-a" } });
+  assert.equal(rotated.status, 200);
+  const rotatedToken = (await rotated.json()).download_token;
+  const downloadRequest = token => new Request("https://worker.example/api/data-exports/jobs/" + job.id + "/download", {
+    headers: { "x-export-download-token": token }
   });
-  const downloaded = await handleDataExportJobsRequest(downloadRequest(), env, { user: { id: "user-a" } });
+  const downloaded = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(downloaded.status, 200);
   const payload = JSON.parse(await downloaded.text());
   assert.equal(payload.categories.profile.email, "a@example.invalid");
   assert.equal(Object.hasOwn(payload.categories.profile, "password_hash"), false);
-  const replay = await handleDataExportJobsRequest(downloadRequest(), env, { user: { id: "user-a" } });
+  const replay = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(replay.status, 403);
+});
+
+test("Queue dispatch failure leaves a recoverable outbox and idempotent retry", async () => {
+  const { env, state } = runtimeFixture({ queueFails: true });
+  const request = () => new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0002" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  });
+  const first = await handleDataExportJobsRequest(request(), env, { user: { id: "user-a" } });
+  assert.equal(first.status, 202);
+  const firstBody = await first.json();
+  assert.equal(firstBody.dispatch_pending, true);
+  assert.equal(typeof firstBody.download_token, "string");
+  const job = state.jobs.get(firstBody.job.id);
+  assert.equal(job.idempotency_key.length, 64);
+  assert.notEqual(job.idempotency_key, "idempotency-key-0002");
+  assert.equal([...state.outbox.values()][0].status, "PENDING");
+
+  state.queueFails = false;
+  const retry = await handleDataExportJobsRequest(request(), env, { user: { id: "user-a" } });
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).idempotent_replay, true);
+  assert.equal(state.sent.length, 1);
+  assert.equal([...state.outbox.values()][0].status, "PUBLISHED");
 });
 
 test("personal export cannot be read or downloaded by another account", async () => {
