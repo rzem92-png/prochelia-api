@@ -273,6 +273,29 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",partialIntent.payload.intent.id).status,"UPLOADED");
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",partialIntent.payload.intent.id).status,"QUARANTINED");
 
+  // If the intent expires during the R2 PUT, the D1 promotion must remain closed.
+  const expiringIntent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"IDENTITY",evidence_type:"IDENTITY",declared_mime:"application/pdf",
+    max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(expiringIntent.response.status,201,JSON.stringify(expiringIntent.payload));
+  const originalPut=evidenceBucket.put;
+  evidenceBucket.put=async(key,value,options)=>{
+    const saved=await originalPut(key,value,options);
+    database.prepare("UPDATE home_service_evidence_intents SET expires_at=? WHERE organization_id=? AND id=?")
+      .run(new Date(Date.now()-1000).toISOString(),"org-a",expiringIntent.payload.intent.id);
+    return saved;
+  };
+  const expiredDuringUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+expiringIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":expiringIntent.payload.upload_token
+  },evidenceEnv);
+  evidenceBucket.put=originalPut;
+  assert.equal(expiredDuringUpload.response.status,410,JSON.stringify(expiredDuringUpload.payload));
+  assert.equal(expiredDuringUpload.payload.error,"EVIDENCE_INTENT_EXPIRED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",expiringIntent.payload.intent.id).status,"CREATED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",expiringIntent.payload.intent.id).status,"QUARANTINED");
+
   const scanWithoutBinding=await call("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/scan","POST",{}, {},evidenceEnv);
   assert.equal(scanWithoutBinding.response.status,503);
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
