@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   preview-only:
-    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -116,7 +116,14 @@ jobs:
             echo "::error::Preview R2 bucket is not verified in EU jurisdiction; refusing deployment."
             exit 1
           }
-          echo "PASS: dedicated Preview R2 bucket jurisdiction is eu."
+          echo "PASS: dedicated Preview backup R2 bucket jurisdiction is eu."
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/home-service-evidence-r2-eu.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/belybuz-home-services-evidence-preview-eu" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
+          test "$status" = "200" || { echo "::error::HOME SERVICES evidence R2 bucket lookup failed (HTTP $status)."; exit 1; }
+          jq -e '.success == true and .result.name == "belybuz-home-services-evidence-preview-eu" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/home-service-evidence-r2-eu.json" >/dev/null || {
+            echo "::error::HOME SERVICES evidence bucket is not verified in EU jurisdiction; refusing Preview deployment."
+            exit 1
+          }
+          echo "PASS: HOME SERVICES evidence bucket jurisdiction is eu."
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/prochelia-preview-backups-eu-locked/lock" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
           test "$status" = "200" || { echo "::error::Preview R2 Object Lock lookup failed; refusing deployment."; exit 1; }
           jq -e 'any(.result.rules[]?; .enabled == true and .prefix == "preview-d1/" and .condition.type == "Age" and .condition.maxAgeSeconds >= 7776000)' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null || {
@@ -134,6 +141,7 @@ jobs:
           {
             echo 'Preview Worker only: prochelia-api-preview.'
             echo 'D1 binding is pinned to Preview DB e3cf167c-37e1-4d72-9ac6-b3e27c14b97f.'
+            echo 'HOME_SERVICE_EVIDENCE is bound only to the dedicated EU Preview evidence bucket.'
             echo "Backend source deployed from commit ${GITHUB_SHA}. Preview CORS allowlist includes the exact Pages Preview origin."
             echo 'Preview APP_ENV and explicit CORS configuration are applied; no dashboard variables are implicitly preserved. No migrations, no production Worker, and no production D1 changes.'
           } >> "$GITHUB_STEP_SUMMARY"
