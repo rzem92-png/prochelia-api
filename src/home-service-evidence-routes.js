@@ -270,6 +270,33 @@ async function recordEvidenceConsent(request,env,user,tenant,intentId) {
 }
 
 async function commitQuarantinedObject(env,tenant,intent,object) {
+  const readState=()=>env.DB.prepare(
+    "SELECT i.status AS intent_status,i.upload_token_hash,o.id AS object_id FROM home_service_evidence_intents i LEFT JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?"
+  ).bind(tenant.organization_id,intent.id).first();
+  const reconcile=async()=>{
+    let state;
+    try{state=await readState();}catch{return {ok:false};}
+    if(state?.intent_status==="UPLOADED"&&state.object_id) {
+      return {ok:true,idempotent:true,objectId:state.object_id};
+    }
+    // A committed quarantine row with an unchanged CREATED intent can occur
+    // when a D1 batch reports zero affected rows without throwing. Reconcile
+    // only with the same one-time upload capability, then verify the joined
+    // state again; never infer UPLOADED from an object row alone.
+    if(state?.intent_status==="CREATED"&&state.object_id&&state.upload_token_hash===intent.upload_token_hash) {
+      try {
+        await env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=?")
+          .bind(intent.created_by_user_id,tenant.organization_id,intent.id,intent.upload_token_hash).run();
+        state=await readState();
+      } catch {
+        return {ok:false};
+      }
+      if(state?.intent_status==="UPLOADED"&&state.object_id) {
+        return {ok:true,idempotent:true,objectId:state.object_id};
+      }
+    }
+    return {ok:false};
+  };
   try {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime,sha256,etag) VALUES(?,?,?,?,?,?,?,?)")
@@ -278,16 +305,14 @@ async function commitQuarantinedObject(env,tenant,intent,object) {
         .bind(intent.created_by_user_id,tenant.organization_id,intent.id,intent.upload_token_hash)
     ]);
   } catch {
-    const existing=await env.DB.prepare("SELECT id FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?")
-      .bind(tenant.organization_id,intent.id).first();
-    const current=await env.DB.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?")
-      .bind(tenant.organization_id,intent.id).first();
-    if(existing&&current?.status==="UPLOADED") return {ok:true,idempotent:true,objectId:existing.id};
-    return {ok:false};
+    return reconcile();
   }
-  const saved=await env.DB.prepare("SELECT id FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?")
-    .bind(tenant.organization_id,intent.id).first();
-  return {ok:true,idempotent:false,objectId:saved?.id||object.objectId};
+  let state;
+  try{state=await readState();}catch{return {ok:false};}
+  if(state?.intent_status==="UPLOADED"&&state.object_id) {
+    return {ok:true,idempotent:false,objectId:state.object_id};
+  }
+  return reconcile();
 }
 
 async function uploadEvidence(request,env,user,tenant,intentId) {
