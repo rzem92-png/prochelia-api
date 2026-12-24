@@ -573,11 +573,22 @@ db.execute(
 db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
 assert db.execute("SELECT status FROM home_service_evidence_intents WHERE id='intent-visit-before'").fetchone()[0] == "VERIFIED"
 assert db.execute("SELECT status,scan_status FROM home_service_evidence_objects WHERE id='evidence-object-before'").fetchone() == ("VERIFIED","CLEAN")
-try:
-    db.execute("UPDATE home_service_evidence_intents SET consent_recorded_by_user_id='user-a' WHERE id='intent-visit-before'")
-    raise AssertionError("Recorded consent must be immutable.")
-except sqlite3.IntegrityError:
-    pass
+# Consent must be immutable even when an attacker tries to null out either field.
+for statement, label in [
+    ("UPDATE home_service_evidence_intents SET consent_recorded_at=NULL WHERE id='intent-visit-before'",
+     "Recorded consent timestamp must not be nullified."),
+    ("UPDATE home_service_evidence_intents SET consent_recorded_by_user_id=NULL WHERE id='intent-visit-before'",
+     "Recorded consent actor must not be nullified."),
+    ("UPDATE home_service_evidence_intents SET consent_recorded_at='2099-01-02T00:00:00Z' WHERE id='intent-visit-before'",
+     "Recorded consent timestamp must not be replaced."),
+    ("UPDATE home_service_evidence_intents SET consent_recorded_by_user_id='user-a' WHERE id='intent-visit-before'",
+     "Recorded consent actor must not be replaced."),
+]:
+    try:
+        db.execute(statement)
+        raise AssertionError(label)
+    except sqlite3.IntegrityError:
+        pass
 try:
     db.execute("UPDATE home_service_evidence_objects SET object_key='quarantine/org-b/forged/key' WHERE id='evidence-object-before'")
     raise AssertionError("Object identity and tenant binding must be immutable.")
