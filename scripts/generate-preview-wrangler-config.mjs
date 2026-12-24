@@ -4,6 +4,7 @@ const production = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
 const expectedPreviewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
 const expectedProductionId = "04f52830-ef5a-4f17-a640-42bbc2381bba";
 const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked";
+const expectedHomeServiceEvidenceBucket = "belybuz-home-services-evidence-preview-eu";
 
 if (production.name !== "prochelia-api") {
   throw new Error("Unexpected Production Worker config");
@@ -37,6 +38,10 @@ const preview = {
     binding: "BACKUP_BUCKET",
     bucket_name: expectedPreviewBackupBucket,
     jurisdiction: "eu"
+  }, {
+    binding: "HOME_SERVICE_EVIDENCE",
+    bucket_name: expectedHomeServiceEvidenceBucket,
+    jurisdiction: "eu"
   }],
   observability: { logs: { enabled: true, invocation_logs: true } }
 };
@@ -45,7 +50,11 @@ if (preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
     preview.r2_buckets[0].bucket_name !== expectedPreviewBackupBucket ||
-    preview.r2_buckets[0].jurisdiction !== "eu") {
+    preview.r2_buckets[0].jurisdiction !== "eu" ||
+    preview.r2_buckets[1].binding !== "HOME_SERVICE_EVIDENCE" ||
+    preview.r2_buckets[1].bucket_name !== expectedHomeServiceEvidenceBucket ||
+    preview.r2_buckets[1].jurisdiction !== "eu" ||
+    preview.r2_buckets[0].bucket_name === preview.r2_buckets[1].bucket_name) {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 
