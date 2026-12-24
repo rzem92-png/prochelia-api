@@ -489,6 +489,21 @@ for check_type, scope, outcome in [
          verified_provider_evidence.get(check_type)),
     )
 assert db.execute("SELECT COUNT(*) FROM home_service_provider_check_events WHERE organization_id='org-a' AND provider_user_id='provider-home-001' AND event_type='PROVIDER_CHECK_RECORDED'").fetchone()[0] == 4
+for check_type in ("SKILL", "INSURANCE", "IDENTITY"):
+    intent_id = f"intent-provider-{check_type.lower()}"
+    assert db.execute("SELECT status FROM home_service_evidence_intents WHERE id=?", (intent_id,)).fetchone()[0] == "CONSUMED"
+try:
+    db.execute(
+        """INSERT INTO home_service_provider_checks
+           (id,organization_id,provider_user_id,check_type,scope_code,outcome,
+            evidence_object_key,checked_at,expires_at,reviewed_by_user_id)
+           VALUES ('check-skill-replay','org-a','provider-home-001','SKILL','HOME_CLEAN','PASS',
+                   ?,'2026-12-01T00:00:00Z','2099-12-01T00:00:00Z','user-a')""",
+        (verified_provider_evidence["SKILL"],),
+    )
+    raise AssertionError("A verified evidence intent must be consumed after its provider check is recorded.")
+except sqlite3.IntegrityError:
+    pass
 try:
     db.execute("UPDATE home_service_provider_check_events SET event_type='TAMPERED'")
     raise AssertionError("Provider-check audit events must be append-only.")
