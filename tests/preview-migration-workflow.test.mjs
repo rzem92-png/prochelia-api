@@ -106,6 +106,10 @@ test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre
   assert.match(workflow, /non_internal/);
   assert.match(workflow, /len\(local\) != 28/);
   assert.match(workflow, /remote == local/);
+  assert.match(workflow, /remote == pre_resource/);
+  assert.match(workflow, /remote == pre_export/);
+  assert.match(workflow, /Unregistered export schema objects exist before migration 0027/);
+  assert.match(workflow, /reviewed export migration/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
   assert.doesNotMatch(workflow, /legacy=/);
