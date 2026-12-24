@@ -472,11 +472,46 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   const secondTokenResponse = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs/" + secondJob.id + "/token", { method: "POST" }), env, { user: { id: "user-a" } });
   const secondToken = (await secondTokenResponse.json()).download_token;
   state.auditFails = true;
-  const auditFailure = await handleDataExportJobsRequest(downloadRequest(secondToken).url === undefined
-    ? downloadRequest(secondToken)
-    : new Request("https://worker.example/api/data-exports/jobs/" + secondJob.id + "/download", { headers: { "x-export-download-token": secondToken } }), env, { user: { id: "user-a" } });
+  const auditFailure = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/" + secondJob.id + "/download", {
+      headers: { "x-export-download-token": secondToken }
+    }), env, { user: { id: "user-a" } });
   assert.equal(auditFailure.status, 503);
   assert.equal(state.jobs.get(secondJob.id).download_count, 0, "audit failure must roll back one-use token consumption");
+});
+
+test("concurrent one-use downloads allow at most one response", async () => {
+  const { env, state } = runtimeFixture();
+  state.users.set("user-a", {
+    id: "user-a", role: "CLIENT", email: "a@example.invalid", first_name: "Test", last_name: "A",
+    phone: "000", status: "active", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z"
+  });
+  const create = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0008" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  const created = await create.json();
+  await processDataExportQueueMessage({
+    body: state.sent[0],
+    ack() {},
+    retry() { throw new Error("unexpected retry"); }
+  }, env);
+  const tokenResult = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/" + created.job.id + "/token", { method: "POST" }),
+    env, { user: { id: "user-a" } }
+  );
+  const token = (await tokenResult.json()).download_token;
+  const makeRequest = () => new Request("https://worker.example/api/data-exports/jobs/" + created.job.id + "/download", {
+    headers: { "x-export-download-token": token }
+  });
+  const responses = await Promise.all([
+    handleDataExportJobsRequest(makeRequest(), env, { user: { id: "user-a" } }),
+    handleDataExportJobsRequest(makeRequest(), env, { user: { id: "user-a" } })
+  ]);
+  assert.equal(responses.filter(response => response.status === 200).length, 1);
+  assert.equal(responses.filter(response => response.status === 403).length, 1);
+  assert.equal(state.jobs.get(created.job.id).download_count, 1);
 });
 
 test("expired FINALIZING lease recovers and removes the previous orphan candidate", async () => {
