@@ -571,8 +571,25 @@ db.execute(
        VALUES ('evidence-object-before','org-a','intent-visit-before',
                'quarantine/org-a/intent-visit-before/opaque-random-key',1024,'image/jpeg')"""
 )
+try:
+    db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id='evidence-object-before'")
+    raise AssertionError("An object cannot enter scanning before its intent is marked UPLOADED.")
+except sqlite3.IntegrityError:
+    pass
 db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
 db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id='evidence-object-before'")
+try:
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+               scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+               detected_mime='image/jpeg',sha256=?
+           WHERE id='evidence-object-before'""",
+        ("b" * 64,),
+    )
+    raise AssertionError("An object cannot be VERIFIED before its intent enters SCANNING.")
+except sqlite3.IntegrityError:
+    pass
 db.execute("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
 try:
     db.execute("UPDATE home_service_evidence_objects SET status='VERIFIED' WHERE id='evidence-object-before'")
