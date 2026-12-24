@@ -61,7 +61,9 @@ export_tables = {row[0] for row in db.execute(
 assert {"data_export_jobs", "data_export_outbox", "data_export_audit_events"} <= export_tables
 assert db.execute('PRAGMA foreign_key_list("data_export_jobs")').fetchall() == []
 assert db.execute('PRAGMA foreign_key_list("data_export_audit_events")').fetchall() == []
-export_indexes = {row[1] for row in db.execute('PRAGMA index_list("data_export_jobs")')}
+export_indexes = {row[0] for row in db.execute(
+    "SELECT name FROM sqlite_master WHERE type='index'"
+)}
 assert {
     "idx_data_export_jobs_queue", "idx_data_export_jobs_tenant",
     "idx_data_export_jobs_subject", "idx_data_export_jobs_expiry",
