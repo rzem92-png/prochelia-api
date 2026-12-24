@@ -716,6 +716,24 @@ try:
     raise AssertionError("Object identity and tenant binding must be immutable.")
 except sqlite3.IntegrityError:
     pass
+# A verified scanner attestation, digest and object provenance cannot be rewritten.
+for statement, label in [
+    ("UPDATE home_service_evidence_objects SET sha256='" + ("c" * 64) + "' WHERE id='evidence-object-before'",
+     "Verified content digest must be immutable."),
+    ("UPDATE home_service_evidence_objects SET etag='forged-etag' WHERE id='evidence-object-before'",
+     "Verified storage ETag must be immutable."),
+    ("UPDATE home_service_evidence_objects SET scanner_name='forged-scanner' WHERE id='evidence-object-before'",
+     "Verified scanner identity must be immutable."),
+    ("UPDATE home_service_evidence_objects SET scanner_version='0.0-forged' WHERE id='evidence-object-before'",
+     "Verified scanner version must be immutable."),
+    ("UPDATE home_service_evidence_objects SET scanned_at='2099-01-01T00:00:00Z' WHERE id='evidence-object-before'",
+     "Verified scan timestamp must be immutable."),
+]:
+    try:
+        db.execute(statement)
+        raise AssertionError(label)
+    except sqlite3.IntegrityError:
+        pass
 try:
     db.execute("UPDATE home_service_evidence_audit_events SET event_type='SCAN_REJECTED' WHERE intent_id='intent-visit-before'")
     raise AssertionError("Evidence audit events must be append-only.")
