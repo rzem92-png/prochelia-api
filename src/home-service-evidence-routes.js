@@ -175,43 +175,147 @@ async function createEvidenceIntent(request,env,user,tenant) {
   return json({ok:true,intent:{id,subject_type:subject,evidence_type:evidenceType,status:"CREATED",expires_at:expiresAt,consent_required:Boolean(consentRequired),consent_recorded:Boolean(consentAt)},upload_token:token},201);
 }
 
+async function listEvidenceIntents(request,env,user,tenant) {
+  const url=new URL(request.url);
+  const requestId=String(url.searchParams.get("request_id")||"").trim();
+  const limitRaw=url.searchParams.get("limit");
+  const offsetRaw=url.searchParams.get("offset")||"0";
+  const limit=limitRaw===null?50:Number(limitRaw);
+  const offset=Number(offsetRaw);
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)||
+     !Number.isInteger(limit)||limit<1||limit>100||
+     !Number.isSafeInteger(offset)||offset<0) {
+    return json({ok:false,error:"INVALID_EVIDENCE_LIST_QUERY"},400);
+  }
+  const req=await requestRow(env.DB,tenant.organization_id,requestId);
+  if(!req) return json({ok:false,error:"REQUEST_NOT_FOUND"},404);
+  const manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+  const client=tenant.membership_role==="CLIENT"&&req.client_user_id===user.id;
+  const provider=tenant.membership_role==="PROVIDER";
+  if(!manager&&!client&&!provider) return json({ok:false,error:"EVIDENCE_LIST_ACCESS_DENIED"},403);
+  if(provider) {
+    const owned=await env.DB.prepare("SELECT 1 AS ok FROM home_service_evidence_intents WHERE organization_id=? AND request_id=? AND created_by_user_id=? LIMIT 1")
+      .bind(tenant.organization_id,requestId,user.id).first();
+    if(!owned) return json({ok:false,error:"EVIDENCE_LIST_NOT_FOUND"},404);
+  }
+  const providerFilter=provider?"AND i.created_by_user_id=?":"";
+  const bindings=provider
+    ? [tenant.organization_id,requestId,user.id,limit+1,offset]
+    : [tenant.organization_id,requestId,limit+1,offset];
+  try {
+    const result=await env.DB.prepare(`
+      SELECT i.id,i.subject_type,i.evidence_type,i.status,i.consent_required,
+             i.consent_recorded_at,i.expires_at,i.created_at,
+             o.status AS object_status,o.scan_status
+        FROM home_service_evidence_intents i
+        LEFT JOIN home_service_evidence_objects o
+          ON o.organization_id=i.organization_id AND o.intent_id=i.id
+       WHERE i.organization_id=? AND i.request_id=? ${providerFilter}
+       ORDER BY i.created_at DESC,i.id DESC
+       LIMIT ? OFFSET ?
+    `).bind(...bindings).all();
+    const rows=result.results||[];
+    const hasMore=rows.length>limit;
+    return json({
+      ok:true,request_id:requestId,
+      scope:{tenant_scoped:true,visibility:manager?"ORGANIZATION":client?"OWN_REQUEST":"OWN_CREATED_EVIDENCE"},
+      items:rows.slice(0,limit).map(row=>({
+        intent_id:row.id,subject_type:row.subject_type,evidence_type:row.evidence_type,
+        status:row.status,consent_required:Boolean(row.consent_required),
+        consent_recorded:Boolean(row.consent_recorded_at),
+        consent_recorded_at:row.consent_recorded_at,
+        expires_at:row.expires_at,created_at:row.created_at,
+        object_status:row.object_status||null,scan_status:row.scan_status||null
+      })),
+      pagination:{limit,offset,returned:Math.min(rows.length,limit),has_more:hasMore,next_offset:hasMore?offset+limit:null}
+    });
+  } catch {
+    return json({ok:false,error:"EVIDENCE_LIST_UNAVAILABLE"},503);
+  }
+}
+
 async function recordEvidenceConsent(request,env,user,tenant,intentId) {
   let body;
   try{body=await request.json();}catch{return json({ok:false,error:"INVALID_JSON"},400);}
   if(body?.confirmed!==true) return json({ok:false,error:"CLIENT_CONSENT_CONFIRMATION_REQUIRED"},400);
-  const intent=await env.DB.prepare("SELECT i.id,i.request_id,i.status,i.consent_required,i.consent_recorded_at,r.client_user_id FROM home_service_evidence_intents i JOIN home_service_requests r ON r.organization_id=i.organization_id AND r.id=i.request_id WHERE i.organization_id=? AND i.id=?")
+  const intent=await env.DB.prepare("SELECT i.id,i.request_id,i.status,i.consent_required,i.consent_recorded_at,i.consent_recorded_by_user_id,r.client_user_id FROM home_service_evidence_intents i JOIN home_service_requests r ON r.organization_id=i.organization_id AND r.id=i.request_id WHERE i.organization_id=? AND i.id=?")
     .bind(tenant.organization_id,intentId).first();
   if(!intent) return json({ok:false,error:"EVIDENCE_INTENT_NOT_FOUND"},404);
   if(tenant.membership_role!=="CLIENT"||intent.client_user_id!==user.id) return json({ok:false,error:"CLIENT_EVIDENCE_CONSENT_OWNER_REQUIRED"},403);
-  if(intent.status!=="CREATED"||intent.consent_required!==1||intent.consent_recorded_at) return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
+  if(intent.status!=="CREATED"||intent.consent_required!==1) return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
+  if(intent.consent_recorded_at) {
+    if(intent.consent_recorded_by_user_id===user.id) {
+      return json({ok:true,intent_id:intentId,consent_recorded:true,idempotent:true});
+    }
+    return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
+  }
   try {
-    await env.DB.prepare("UPDATE home_service_evidence_intents SET consent_recorded_at=?,consent_recorded_by_user_id=?,updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND consent_recorded_at IS NULL")
+    const update = await env.DB.prepare("UPDATE home_service_evidence_intents SET consent_recorded_at=?,consent_recorded_by_user_id=?,updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND consent_recorded_at IS NULL")
       .bind(new Date().toISOString(),user.id,user.id,tenant.organization_id,intentId).run();
-    return json({ok:true,intent_id:intentId,consent_recorded:true});
+    if (update?.meta?.changes === 1) {
+      return json({ok:true,intent_id:intentId,consent_recorded:true});
+    }
+    // A concurrent request may have won the conditional update. Only report
+    // idempotent success after a fresh read proves that this same client owns
+    // the recorded consent; unknown/zero-row writes are never treated as pass.
+    const current = await env.DB.prepare("SELECT consent_recorded_at,consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?")
+      .bind(tenant.organization_id,intentId).first();
+    if (current?.consent_recorded_at && current.consent_recorded_by_user_id === user.id) {
+      return json({ok:true,intent_id:intentId,consent_recorded:true,idempotent:true});
+    }
+    return json({ok:false,error:"EVIDENCE_CONSENT_CONFLICT"},409);
   } catch {
     return json({ok:false,error:"EVIDENCE_CONSENT_CONFLICT"},409);
   }
 }
 
 async function commitQuarantinedObject(env,tenant,intent,object) {
+  const readState=()=>env.DB.prepare(
+    "SELECT i.status AS intent_status,i.upload_token_hash,i.expires_at,o.id AS object_id FROM home_service_evidence_intents i LEFT JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?"
+  ).bind(tenant.organization_id,intent.id).first();
+  const reconcile=async()=>{
+    let state;
+    try{state=await readState();}catch{return {ok:false};}
+    if(state?.intent_status==="UPLOADED"&&state.object_id) {
+      return {ok:true,idempotent:true,objectId:state.object_id};
+    }
+    // A committed quarantine row with an unchanged CREATED intent can occur
+    // when a D1 batch reports zero affected rows without throwing. Reconcile
+    // only with the same one-time upload capability, then verify the joined
+    // state again; never infer UPLOADED from an object row alone.
+    if(state?.intent_status==="CREATED"&&Date.parse(state.expires_at)<=Date.now()) {
+      return {ok:false,expired:true};
+    }
+    if(state?.intent_status==="CREATED"&&state.object_id&&state.upload_token_hash===intent.upload_token_hash) {
+      try {
+        await env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=? AND julianday(expires_at)>julianday('now')")
+          .bind(intent.created_by_user_id,tenant.organization_id,intent.id,intent.upload_token_hash).run();
+        state=await readState();
+      } catch {
+        return {ok:false};
+      }
+      if(state?.intent_status==="UPLOADED"&&state.object_id) {
+        return {ok:true,idempotent:true,objectId:state.object_id};
+      }
+    }
+    return {ok:false};
+  };
   try {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime,sha256,etag) VALUES(?,?,?,?,?,?,?,?)")
         .bind(object.objectId,tenant.organization_id,intent.id,object.objectKey,object.size,intent.declared_mime,object.sha256,object.etag),
-      env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=?")
+      env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=? AND julianday(expires_at)>julianday('now')")
         .bind(intent.created_by_user_id,tenant.organization_id,intent.id,intent.upload_token_hash)
     ]);
   } catch {
-    const existing=await env.DB.prepare("SELECT id FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?")
-      .bind(tenant.organization_id,intent.id).first();
-    const current=await env.DB.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?")
-      .bind(tenant.organization_id,intent.id).first();
-    if(existing&&current?.status==="UPLOADED") return {ok:true,idempotent:true,objectId:existing.id};
-    return {ok:false};
+    return reconcile();
   }
-  const saved=await env.DB.prepare("SELECT id FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?")
-    .bind(tenant.organization_id,intent.id).first();
-  return {ok:true,idempotent:false,objectId:saved?.id||object.objectId};
+  let state;
+  try{state=await readState();}catch{return {ok:false};}
+  if(state?.intent_status==="UPLOADED"&&state.object_id) {
+    return {ok:true,idempotent:false,objectId:state.object_id};
+  }
+  return reconcile();
 }
 
 async function uploadEvidence(request,env,user,tenant,intentId) {
@@ -255,7 +359,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     const reconciled=await commitQuarantinedObject(env,tenant,intent,{
       objectId:metadata.object_id,objectKey,size:existingObject.size,etag:existingObject.etag,sha256:metadata.sha256
     });
-    if(!reconciled.ok) return json({ok:false,error:"EVIDENCE_METADATA_COMMIT_FAILED"},503);
+    if(!reconciled.ok) return json({ok:false,error:reconciled.expired?"EVIDENCE_INTENT_EXPIRED":"EVIDENCE_METADATA_COMMIT_FAILED"},reconciled.expired?410:503);
     return json({ok:true,idempotent:true,intent_id:intent.id,object_id:reconciled.objectId,status:"UPLOADED"},200);
   }
 
@@ -263,6 +367,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
   if(body.error) return json({ok:false,error:body.error},body.error==="EVIDENCE_TOO_LARGE"?413:400);
   const digest=await sha256Hex(body.bytes);
   if(intent.expected_sha256&&intent.expected_sha256!==digest) return json({ok:false,error:"EVIDENCE_CHECKSUM_MISMATCH"},422);
+  if(!Number.isFinite(expiresAt)||expiresAt<=Date.now()) return json({ok:false,error:"EVIDENCE_INTENT_EXPIRED"},410);
   const objectId=crypto.randomUUID();
   const customMetadata={
     organization_id:tenant.organization_id,
@@ -302,26 +407,30 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     objectId:savedObject.customMetadata?.object_id||objectId,
     objectKey,size:savedObject.size,etag:savedObject.etag,sha256:digest
   });
-  if(!committed.ok) return json({ok:false,error:"EVIDENCE_METADATA_COMMIT_FAILED"},503);
+  if(!committed.ok) return json({ok:false,error:committed.expired?"EVIDENCE_INTENT_EXPIRED":"EVIDENCE_METADATA_COMMIT_FAILED"},committed.expired?410:503);
   return json({ok:true,idempotent:committed.idempotent,intent_id:intent.id,object_id:committed.objectId,status:"UPLOADED"},committed.idempotent?200:201);
 }
 
 export async function homeServicesEvidenceRoutes(request,env,resolveSession) {
   const url=new URL(request.url);
-  const createMatch=url.pathname==="/api/home-services/evidence-intents";
+  const method=request.method.toUpperCase();
+  const evidenceIntentsPath=url.pathname==="/api/home-services/evidence-intents";
+  const createMatch=evidenceIntentsPath&&method==="POST";
+  const listMatch=evidenceIntentsPath&&method==="GET";
   const consentMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/consent$/);
   const uploadMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/upload$/);
   const scanMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/scan$/);
-  if(!createMatch&&!consentMatch&&!uploadMatch&&!scanMatch) return json({ok:false,error:"NOT_FOUND"},404);
+  if(!evidenceIntentsPath&&!consentMatch&&!uploadMatch&&!scanMatch) return json({ok:false,error:"NOT_FOUND"},404);
   const auth=await resolveSession(request,env).catch(()=>null);
   if(!auth?.user?.id) return json({ok:false,error:"UNAUTHENTICATED"},401);
   if(!env?.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE"},503);
   const resolved=await resolveTenant(request,env,auth.user);
   if(resolved.error) return json({ok:false,error:resolved.error},resolved.status);
   const tenant=resolved.tenant;
-  if(createMatch) {
-    if(request.method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED"},405,{allow:"POST"});
-    return createEvidenceIntent(request,env,auth.user,tenant);
+  if(evidenceIntentsPath) {
+    if(createMatch) return createEvidenceIntent(request,env,auth.user,tenant);
+    if(listMatch) return listEvidenceIntents(request,env,auth.user,tenant);
+    return json({ok:false,error:"METHOD_NOT_ALLOWED"},405,{allow:"GET, POST"});
   }
   if(consentMatch) {
     if(request.method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED"},405,{allow:"POST"});

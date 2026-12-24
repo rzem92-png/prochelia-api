@@ -5,6 +5,7 @@ import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
+import { planExpiredHomeServiceEvidencePurge } from "../src/home-service-evidence-lifecycle.js";
 import { canonicalHomeServiceScannerAttestationPayload } from "../src/home-service-evidence-scanner.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -117,6 +118,27 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(status.payload.enabled,true);
   assert.equal(status.payload.environment,"PREVIEW");
   assert.equal(status.payload.capabilities.payments,false);
+  assert.equal(status.payload.capabilities.evidence,false);
+
+  const evidenceReadyStatus=await worker.fetch(new Request("https://api.example.test/api/home-services/status",{
+    headers:{cookie:"prochelia_session="+tokens["client-a"],"x-organization-id":"org-a"}
+  }),{
+    ...env,
+    HOME_SERVICE_EVIDENCE:{put:async()=>null,head:async()=>null,get:async()=>null},
+    HOME_SERVICE_EVIDENCE_SCANNER:{fetch:async()=>new Response("{}")},
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY:"test-attestation-key-at-least-32-bytes-long"
+  });
+  assert.equal(evidenceReadyStatus.status,200);
+  assert.equal((await evidenceReadyStatus.json()).capabilities.evidence,true);
+
+  const missingScannerStatus=await worker.fetch(new Request("https://api.example.test/api/home-services/status",{
+    headers:{cookie:"prochelia_session="+tokens["client-a"],"x-organization-id":"org-a"}
+  }),{
+    ...env,
+    HOME_SERVICE_EVIDENCE:{put:async()=>null,head:async()=>null,get:async()=>null},
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY:"test-attestation-key-at-least-32-bytes-long"
+  });
+  assert.equal((await missingScannerStatus.json()).capabilities.evidence,false);
 
   // The Preview feature flag must never override an explicit production environment.
   const productionGuard=await worker.fetch(new Request("https://api.example.test/api/home-services/requests",{
@@ -221,6 +243,122 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },evidenceEnv);
   assert.equal(uploadReplay.response.status,200);
   assert.equal(uploadReplay.payload.idempotent,true);
+
+  // A D1 batch may commit the quarantine-object INSERT while the conditional
+  // intent UPDATE affects zero rows. The route must verify and reconcile state.
+  const partialIntent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"INSURANCE",evidence_type:"INSURANCE",declared_mime:"application/pdf",
+    max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(partialIntent.response.status,201,JSON.stringify(partialIntent.payload));
+  const partialBatchToken=partialIntent.payload.upload_token;
+  const normalBatch=evidenceEnv.DB.batch.bind(evidenceEnv.DB);
+  evidenceEnv.DB.batch=async statements=>{
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const inserted=statements[0].runSync();
+      database.exec("COMMIT");
+      return [inserted,{success:true,meta:{changes:0}}];
+    } catch(error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  };
+  const partialBatchUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+partialIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":partialBatchToken
+  },evidenceEnv);
+  assert.equal(partialBatchUpload.response.status,200,JSON.stringify(partialBatchUpload.payload));
+  assert.equal(partialBatchUpload.payload.idempotent,true);
+  evidenceEnv.DB.batch=normalBatch;
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",partialIntent.payload.intent.id).status,"UPLOADED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",partialIntent.payload.intent.id).status,"QUARANTINED");
+
+  // If the intent expires during the R2 PUT, the D1 promotion must remain closed.
+  const expiringIntent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"IDENTITY",evidence_type:"IDENTITY",declared_mime:"application/pdf",
+    max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(expiringIntent.response.status,201,JSON.stringify(expiringIntent.payload));
+  const originalExpiryBatch=evidenceEnv.DB.batch.bind(evidenceEnv.DB);
+  evidenceEnv.DB.batch=async statements=>{
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const inserted=statements[0].runSync();
+      database.exec("COMMIT");
+      return [inserted,{success:true,meta:{changes:0}}];
+    } catch(error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  };
+  const realDateNow=Date.now;
+  let expiryClockCalls=0;
+  // Session validation consumes the first clock read; the two upload checks remain valid, then reconciliation sees expiry.
+  Date.now=()=>++expiryClockCalls<=3?realDateNow():realDateNow()+16*60*1000;
+  let expiredDuringUpload;
+  try {
+    expiredDuringUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+expiringIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+      "content-type":"application/pdf","x-home-service-upload-token":expiringIntent.payload.upload_token
+    },evidenceEnv);
+  } finally {
+    Date.now=realDateNow;
+    evidenceEnv.DB.batch=originalExpiryBatch;
+  }
+  assert.equal(expiredDuringUpload.response.status,410,JSON.stringify(expiredDuringUpload.payload));
+  assert.equal(expiredDuringUpload.payload.error,"EVIDENCE_INTENT_EXPIRED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",expiringIntent.payload.intent.id).status,"CREATED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",expiringIntent.payload.intent.id).status,"QUARANTINED");
+
+  async function raceUploadIntent(label,providerCheckType,bodies,expectedStatuses) {
+    const intent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+      subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+      provider_check_type:providerCheckType,evidence_type:providerCheckType,
+      declared_mime:"application/pdf",max_bytes:1024
+    },{},evidenceEnv);
+    assert.equal(intent.response.status,201,JSON.stringify(intent.payload));
+    const key="quarantine/org-a/"+intent.payload.intent.id+"/"+intent.payload.intent.id;
+    const originalHead=evidenceBucket.head;
+    let missingReads=0,releaseBarrier;
+    const bothMissing=new Promise(resolve=>{releaseBarrier=resolve;});
+    evidenceBucket.head=async objectKey=>{
+      const current=await originalHead(objectKey);
+      if(objectKey===key&&!current) {
+        missingReads++;
+        if(missingReads===2) releaseBarrier();
+        await bothMissing;
+      }
+      return current;
+    };
+    let results;
+    try {
+      results=await Promise.all(bodies.map(body=>callRaw("managerA","org-a","/api/home-services/evidence-intents/"+intent.payload.intent.id+"/upload","PUT",body,{
+        "content-type":"application/pdf","x-home-service-upload-token":intent.payload.upload_token
+      },evidenceEnv)));
+    } finally {
+      evidenceBucket.head=originalHead;
+    }
+    assert.deepEqual(results.map(x=>x.response.status).sort((a,b)=>a-b),expectedStatuses,label);
+    const finalIntent=database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",intent.payload.intent.id);
+    const finalObject=database.prepare("SELECT status,sha256 FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",intent.payload.intent.id);
+    return {intentId:intent.payload.intent.id,finalIntent,finalObject};
+  }
+  const identicalRace=await raceUploadIntent("identical","RIGHT_TO_WORK",[uploadBytes,uploadBytes],[200,201]);
+  assert.equal(identicalRace.finalIntent.status,"UPLOADED");
+  assert.equal(identicalRace.finalObject.status,"QUARANTINED");
+  assert.equal(identicalRace.finalObject.sha256,uploadDigest);
+  const divergentBytesA=new TextEncoder().encode("evidence candidate A");
+  const divergentBytesB=new TextEncoder().encode("evidence candidate B");
+  const divergentRace=await raceUploadIntent("divergent","IDENTITY",[divergentBytesA,divergentBytesB],[201,409]);
+  assert.equal(divergentRace.finalIntent.status,"UPLOADED");
+  assert.equal(divergentRace.finalObject.status,"QUARANTINED");
+  const divergentDigests=[
+    createHash("sha256").update(divergentBytesA).digest("hex"),
+    createHash("sha256").update(divergentBytesB).digest("hex")
+  ];
+  assert.ok(divergentDigests.includes(divergentRace.finalObject.sha256));
+
   const scanWithoutBinding=await call("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/scan","POST",{}, {},evidenceEnv);
   assert.equal(scanWithoutBinding.response.status,503);
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
@@ -383,6 +521,23 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
   assert.equal(visitIntent.payload.intent.consent_required,true);
   assert.equal(visitIntent.payload.intent.consent_recorded,false);
+  const clientEvidenceInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(clientEvidenceInbox.response.status,200,JSON.stringify(clientEvidenceInbox.payload));
+  assert.equal(clientEvidenceInbox.payload.items.length,1);
+  assert.equal(clientEvidenceInbox.payload.items[0].intent_id,visitIntent.payload.intent.id);
+  assert.equal(clientEvidenceInbox.payload.items[0].consent_required,true);
+  assert.equal(clientEvidenceInbox.payload.items[0].consent_recorded,false);
+  assert.equal("upload_token" in clientEvidenceInbox.payload.items[0],false);
+  assert.equal("object_key" in clientEvidenceInbox.payload.items[0],false);
+  const managerEvidenceInbox=await call("managerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(managerEvidenceInbox.response.status,200);
+  const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(providerEvidenceInbox.response.status,200);
+  assert.equal(providerEvidenceInbox.payload.items.length,1);
+  const unrelatedProviderInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(requestId));
+  assert.equal(unrelatedProviderInbox.response.status,404);
+  const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(deniedEvidenceInbox.response.status,403);
   const visitUploadToken=visitIntent.payload.upload_token;
   const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
     "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
@@ -393,11 +548,37 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(managerConsent.response.status,403);
   const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
+  const replayedClientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(replayedClientConsent.response.status,200,JSON.stringify(replayedClientConsent.payload));
+  assert.equal(replayedClientConsent.payload.idempotent,true);
   const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
     "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
   },evidenceEnv);
   assert.equal(providerUploadAfterConsent.response.status,201,JSON.stringify(providerUploadAfterConsent.payload));
   assert.equal(database.prepare("SELECT consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",visitIntent.payload.intent.id).consent_recorded_by_user_id,"client-a");
+  // A zero-row conditional update must never be reported as recorded consent.
+  // This simulates a concurrent winner between the initial SELECT and UPDATE.
+  const afterIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"VISIT",request_id:visitRequestId,visit_id:"visit-evidence-upload",
+    evidence_type:"AFTER",declared_mime:"application/pdf",max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(afterIntent.response.status,201,JSON.stringify(afterIntent.payload));
+  const noOpConsentDb={
+    prepare(sql){
+      if(sql.startsWith("UPDATE home_service_evidence_intents SET consent_recorded_at=")){
+        return {bind(){return {run:async()=>({success:true,meta:{changes:0}})}}};
+      }
+      return evidenceEnv.DB.prepare(sql);
+    }
+  };
+  const lostConsentRace=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},{...evidenceEnv,DB:noOpConsentDb});
+  assert.equal(lostConsentRace.response.status,409);
+  assert.equal(lostConsentRace.payload.error,"EVIDENCE_CONSENT_CONFLICT");
+  const stillPending=database.prepare("SELECT consent_recorded_at FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",afterIntent.payload.intent.id);
+  assert.equal(stillPending.consent_recorded_at,null);
+  const retryConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(retryConsent.response.status,200,JSON.stringify(retryConsent.payload));
+  assert.equal(retryConsent.payload.consent_recorded,true);
 
   const fakeEvidence=await call("providerA","org-a","/api/home-services/visits/visit-not-created/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/fake"});
   assert.equal(fakeEvidence.response.status,503);
@@ -597,4 +778,28 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(events.REQUEST_SUBMITTED,3);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_provider_check_events WHERE organization_id='org-a'").get().n),4);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length,0);
+
+  // Retention planning is read-only and must exclude verified/consumed evidence,
+  // active scanner leases, and objects already referenced by provider checks.
+  const auditCountBeforePlan=Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events").get().n);
+  const retentionNow=Date.now()+16*60*1000;
+  const plan=await planExpiredHomeServiceEvidencePurge({
+    db:env.DB,organizationId:"org-a",
+    eligibleBefore:new Date(retentionNow).toISOString(),
+    now:retentionNow,limit:100
+  });
+  assert.equal(plan.ok,true,JSON.stringify(plan));
+  assert.equal(plan.read_only,true);
+  assert.equal(plan.action,"R2_DELETE_ONLY_AFTER_ETAG_RECHECK_KEEP_D1_TOMBSTONE");
+  assert.ok(plan.candidates.some(item=>item.intent_id===expiringIntent.payload.intent.id));
+  assert.ok(plan.candidates.every(item=>item.object_status!=="VERIFIED"));
+  assert.ok(plan.candidates.every(item=>item.preserve_d1_object_and_audit_rows===true));
+  assert.ok(plan.candidates.every(item=>item.deletion_requires_fresh_head_match===true));
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events").get().n),auditCountBeforePlan);
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id='org-a' AND intent_id=?").get(expiringIntent.payload.intent.id).status,"QUARANTINED");
+  const invalidRetentionPlan=await planExpiredHomeServiceEvidencePurge({
+    db:env.DB,organizationId:"org-a",eligibleBefore:"not-a-date",now:Date.now()
+  });
+  assert.equal(invalidRetentionPlan.ok,false);
+  assert.equal(invalidRetentionPlan.status,400);
 });
