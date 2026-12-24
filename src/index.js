@@ -6,6 +6,8 @@ import { handleV7Route } from "./v7-routes.js";
 // authentification/RBAC/idempotence/contrôles métier n'a pas été validée.
 
 const VERSION = 'V14.3.0-PREPRODUCTION-2026-10-19';
+// Assignment and visit mutations remain closed until provider evidence is privately stored, scanned and independently verified.
+const HOME_SERVICES_ASSIGNMENTS_ENABLED = false;
 const SECURITY_CODE_TTL_SECONDS = 15 * 60;
 const SECURITY_MAX_ATTEMPTS = 5;
 const SECURITY_LOCK_SECONDS = 15 * 60;
@@ -1741,6 +1743,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (respondMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
     if (tenant.membership_role!=="PROVIDER") return json({ok:false,error:"PROVIDER_RESPONSE_REQUIRED",version:VERSION},403);
+    if (!HOME_SERVICES_ASSIGNMENTS_ENABLED) return json({ok:false,error:"HOME_SERVICES_ASSIGNMENTS_DISABLED",version:VERSION,read_enabled:false,write_enabled:false},503);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const decision=String(body?.decision||"").toUpperCase();
     if (!["ACCEPT","DECLINE"].includes(decision)) return json({ok:false,error:"INVALID_ASSIGNMENT_DECISION",version:VERSION},400);
@@ -1772,6 +1775,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (visitCreateMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    if (!HOME_SERVICES_ASSIGNMENTS_ENABLED) return json({ok:false,error:"HOME_SERVICES_ASSIGNMENTS_DISABLED",version:VERSION,read_enabled:false,write_enabled:false},503);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const startMs=Date.parse(body?.scheduled_start_at), endMs=Date.parse(body?.scheduled_end_at);
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs<=startMs || startMs<Date.now()) {
@@ -1799,6 +1803,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
 
   if (visitStatusMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    if (!HOME_SERVICES_ASSIGNMENTS_ENABLED) return json({ok:false,error:"HOME_SERVICES_ASSIGNMENTS_DISABLED",version:VERSION,read_enabled:false,write_enabled:false},503);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const target=String(body?.status||"").toUpperCase();
     if (!["PROVIDER_ON_SITE","IN_PROGRESS","COMPLETED","CANCELLED","NO_SHOW"].includes(target)) return json({ok:false,error:"INVALID_VISIT_STATUS",version:VERSION},400);
@@ -1947,8 +1952,8 @@ export async function homeServicesStatus(request, env, resolveSession = getSessi
       provider_checks:false,
       provider_matching:false,
       quotes:enabled,
-      assignments:false,
-      visits:enabled,
+      assignments:HOME_SERVICES_ASSIGNMENTS_ENABLED,
+      visits:enabled && HOME_SERVICES_ASSIGNMENTS_ENABLED,
       evidence:false,
       disputes:enabled,
       payments:false
