@@ -701,6 +701,41 @@ test("read and cancel paths remain available when the Queue producer is temporar
   assert.equal((await create.json()).error, "EXPORT_QUEUE_NOT_CONFIGURED");
 });
 
+test("status and cancellation remain available during R2 or encryption-key outages", async () => {
+  const { env, state } = runtimeFixture();
+  delete env.EXPORT_BUCKET;
+  env.EXPORT_ENCRYPTION_KEY = "";
+  state.jobs.set("job-storage-outage", {
+    id: "job-storage-outage", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", categories_json: '["profile"]', status: "QUEUED",
+    rows_processed: 0, bytes_processed: 0, attempt_count: 0, created_at: "2026-12-24T00:00:00Z",
+    updated_at: "2026-12-24T00:00:00Z", expires_at: "2026-12-25T00:00:00Z", download_expires_at: null
+  });
+
+  const status = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-storage-outage"),
+    env, { user: { id: "user-a" } }
+  );
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).job.status, "QUEUED");
+
+  const download = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-storage-outage/download", {
+      headers: { "x-export-download-token": "any-token" }
+    }),
+    env, { user: { id: "user-a" } }
+  );
+  assert.equal(download.status, 503);
+  assert.equal((await download.json()).error, "EXPORT_STORAGE_NOT_CONFIGURED");
+
+  const cancel = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-storage-outage/cancel", { method: "POST" }),
+    env, { user: { id: "user-a" } }
+  );
+  assert.equal(cancel.status, 200);
+  assert.equal((await cancel.json()).job.status, "CANCELLED");
+});
+
 test("unrelated routes are not captured by export handler", async () => {
   const response = await handleDataExportJobsRequest(
     new Request("https://worker.example/api/health"),
