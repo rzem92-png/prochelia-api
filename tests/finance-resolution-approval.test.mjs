@@ -1,6 +1,6 @@
-// These legacy business-path tests are retained but skipped while #1118 blocks
-// finance routes before authentication and D1. Re-enable only after approved
-// Worker/D1 tenant A/B E2E and removal of the temporary hard-stop.
+// Retained business-path tests are skipped while #1118 blocks finance before
+// authentication and D1. Re-enable after approved Worker/D1 tenant A/B E2E.
+// Do not interpret these skipped tests as evidence that finance is operational.
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
@@ -139,45 +139,15 @@ test.skip("concurrent finance case state change prevents a stale resolution upda
   assert.ok(batch.statements[1].sql.includes("WHERE changes()=1"));
 });
 
-import test from "node:test";
-import assert from "node:assert/strict";
-import worker from "../src/index.js";
 
-function fixture() {
-  const calls = [];
-  return {
-    calls,
-    env: { DB: { prepare(sql) { calls.push(sql); throw new Error("finance hard-stop must run before D1"); } } }
-  };
-}
-
-async function resolveCase(fx, { role = "client", approve = true } = {}) {
-  const response = await worker.fetch(new Request("https://api.example.test/api/finance/problem/resolve", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      cookie: "prochelia_session=valid-session-token",
-      "x-test-role": role
-    },
-    body: JSON.stringify({ case_id: "case-1", approve })
-  }), fx.env);
-  return { response, body: await response.json() };
-}
-
-test("finance case resolution remains blocked before authentication and D1 until tenant A/B E2E acceptance", async () => {
-  for (const scenario of [
-    { role: "client", approve: true },
-    { role: "client", approve: false },
-    { role: "FINANCE", approve: true },
-    { role: "gerante", approve: true }
-  ]) {
-    const fx = fixture();
-    const { response, body } = await resolveCase(fx, scenario);
+test("finance case resolution is blocked before D1 for every role and decision", async () => {
+  for (const [role, approve] of [["client", true], ["client", false], ["FINANCE", true], ["gerante", true]]) {
+    const fx = fixture({ role, userId: role + "-1", caseOwner: "client-1" });
+    const { response, body } = await resolveCase(fx, approve);
     assert.equal(response.status, 503);
     assert.equal(body.error, "TENANT_SCOPED_FINANCE_CASE_RESOLVE_NOT_READY");
     assert.equal(body.read_enabled, false);
     assert.equal(body.write_enabled, false);
-    assert.deepEqual(fx.calls, [], "blocked finance resolution must not query or mutate D1");
+    assert.equal(fx.calls.length, 0, "hard-stop must run before session lookup, case reads or writes");
   }
 });
-
