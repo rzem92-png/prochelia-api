@@ -40,8 +40,11 @@ test("production traffic gate requires independent release evidence and a real P
     "TENANT_ISOLATION",
     "SECURITY_LEGAL_REVIEW",
     "LOAD_RECOVERY",
-    "HUMAN_RELEASE_APPROVAL"
+    "HUMAN_RELEASE_APPROVAL",
+    "PRIVATE_EVIDENCE_PIPELINE"
   ]) assert.ok(body.includes(code), `missing production blocker: ${code}`);
+  assert.match(body, /PRIVATE_EVIDENCE_PIPELINE/);
+  assert.match(body, /code:'PRIVATE_EVIDENCE_PIPELINE',status:'NOT_VERIFIED'/);
   assert.match(body, /paymentsConfigured\\(env\\)/);
   assert.match(body, /releaseEvidence\\.every\\(x=>x\\.status==='OK'\\)/);
   assert.match(body, /ready_for_real_traffic:overall/);
