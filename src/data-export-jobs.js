@@ -321,9 +321,10 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     const expiry = job.status === "READY"
       ? new Date(Math.min(Date.now() + DOWNLOAD_TTL_MS, Date.parse(job.expires_at))).toISOString()
       : null;
-    await env.DB.prepare(
+    const rotated = await env.DB.prepare(
       "UPDATE data_export_jobs SET download_token_hash=?,download_expires_at=?,download_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status IN ('QUEUED','RUNNING','RETRY_WAIT','FINALIZING','READY')"
     ).bind(tokenHash, expiry, parsed.id, userId).run();
+    if (Number(rotated?.meta?.changes || 0) !== 1) return reply({ ok: false, error: "EXPORT_JOB_STATE_CHANGED" }, 409);
     if (["QUEUED", "RETRY_WAIT"].includes(job.status)) {
       try { await dispatchOutbox(env, parsed.id); } catch (_) {}
     }
@@ -353,6 +354,9 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     const job = await getOwnedJob(env, parsed.id, userId);
     if (!job || job.status !== "READY" || !job.download_expires_at || job.download_expires_at <= new Date().toISOString()) {
       return reply({ ok: false, error: "EXPORT_NOT_AVAILABLE" }, 404);
+    }
+    if (job.download_token_hash !== tokenHash || Number(job.download_count || 0) >= Number(job.max_downloads || 1)) {
+      return reply({ ok: false, error: "DOWNLOAD_TOKEN_INVALID_OR_USED" }, 403);
     }
     const object = await env.EXPORT_BUCKET.get(job.artifact_key);
     if (!object) return reply({ ok: false, error: "EXPORT_ARTIFACT_MISSING" }, 503);
