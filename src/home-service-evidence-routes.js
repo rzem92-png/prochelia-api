@@ -271,7 +271,7 @@ async function recordEvidenceConsent(request,env,user,tenant,intentId) {
 
 async function commitQuarantinedObject(env,tenant,intent,object) {
   const readState=()=>env.DB.prepare(
-    "SELECT i.status AS intent_status,i.upload_token_hash,o.id AS object_id FROM home_service_evidence_intents i LEFT JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?"
+    "SELECT i.status AS intent_status,i.upload_token_hash,i.expires_at,o.id AS object_id FROM home_service_evidence_intents i LEFT JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?"
   ).bind(tenant.organization_id,intent.id).first();
   const reconcile=async()=>{
     let state;
@@ -283,9 +283,12 @@ async function commitQuarantinedObject(env,tenant,intent,object) {
     // when a D1 batch reports zero affected rows without throwing. Reconcile
     // only with the same one-time upload capability, then verify the joined
     // state again; never infer UPLOADED from an object row alone.
+    if(state?.intent_status==="CREATED"&&Date.parse(state.expires_at)<=Date.now()) {
+      return {ok:false,expired:true};
+    }
     if(state?.intent_status==="CREATED"&&state.object_id&&state.upload_token_hash===intent.upload_token_hash) {
       try {
-        await env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=?")
+        await env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=? AND julianday(expires_at)>julianday('now')")
           .bind(intent.created_by_user_id,tenant.organization_id,intent.id,intent.upload_token_hash).run();
         state=await readState();
       } catch {
@@ -301,7 +304,7 @@ async function commitQuarantinedObject(env,tenant,intent,object) {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime,sha256,etag) VALUES(?,?,?,?,?,?,?,?)")
         .bind(object.objectId,tenant.organization_id,intent.id,object.objectKey,object.size,intent.declared_mime,object.sha256,object.etag),
-      env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=?")
+      env.DB.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND upload_token_hash=? AND julianday(expires_at)>julianday('now')")
         .bind(intent.created_by_user_id,tenant.organization_id,intent.id,intent.upload_token_hash)
     ]);
   } catch {
@@ -356,7 +359,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     const reconciled=await commitQuarantinedObject(env,tenant,intent,{
       objectId:metadata.object_id,objectKey,size:existingObject.size,etag:existingObject.etag,sha256:metadata.sha256
     });
-    if(!reconciled.ok) return json({ok:false,error:"EVIDENCE_METADATA_COMMIT_FAILED"},503);
+    if(!reconciled.ok) return json({ok:false,error:reconciled.expired?"EVIDENCE_INTENT_EXPIRED":"EVIDENCE_METADATA_COMMIT_FAILED"},reconciled.expired?410:503);
     return json({ok:true,idempotent:true,intent_id:intent.id,object_id:reconciled.objectId,status:"UPLOADED"},200);
   }
 
@@ -364,6 +367,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
   if(body.error) return json({ok:false,error:body.error},body.error==="EVIDENCE_TOO_LARGE"?413:400);
   const digest=await sha256Hex(body.bytes);
   if(intent.expected_sha256&&intent.expected_sha256!==digest) return json({ok:false,error:"EVIDENCE_CHECKSUM_MISMATCH"},422);
+  if(!Number.isFinite(expiresAt)||expiresAt<=Date.now()) return json({ok:false,error:"EVIDENCE_INTENT_EXPIRED"},410);
   const objectId=crypto.randomUUID();
   const customMetadata={
     organization_id:tenant.organization_id,
@@ -403,7 +407,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     objectId:savedObject.customMetadata?.object_id||objectId,
     objectKey,size:savedObject.size,etag:savedObject.etag,sha256:digest
   });
-  if(!committed.ok) return json({ok:false,error:"EVIDENCE_METADATA_COMMIT_FAILED"},503);
+  if(!committed.ok) return json({ok:false,error:committed.expired?"EVIDENCE_INTENT_EXPIRED":"EVIDENCE_METADATA_COMMIT_FAILED"},committed.expired?410:503);
   return json({ok:true,idempotent:committed.idempotent,intent_id:intent.id,object_id:committed.objectId,status:"UPLOADED"},committed.idempotent?200:201);
 }
 
