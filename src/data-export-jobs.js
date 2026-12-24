@@ -1,11 +1,8 @@
+import { EXPORT_CATALOGUE, EXPORT_CATALOGUE_VERSION, resolveExportPlan } from "./data-export-catalogue.js";
 const MAX_ATTEMPTS = 5;
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 const DOWNLOAD_TTL_MS = 15 * 60 * 1000;
 const PURGE_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
-const PROFILE_FIELDS = Object.freeze([
-  "id", "role", "email", "first_name", "last_name", "phone",
-  "status", "created_at", "updated_at"
-]);
 
 export async function readBoundedJson(request, maxBytes) {
   const declared = Number(request.headers.get("content-length") || 0);
@@ -102,14 +99,13 @@ export async function normalizeExportRequest(body, idempotencyKey) {
   const keys = Object.keys(body).sort();
   if (keys.some(key => !["format", "categories"].includes(key))) return { error: "UNKNOWN_EXPORT_FIELD" };
   const format = String(body.format || "JSON").toUpperCase();
-  if (format !== "JSON") return { error: "EXPORT_FORMAT_NOT_SUPPORTED" };
-  if (!Array.isArray(body.categories) || body.categories.length !== 1 || body.categories[0] !== "profile") {
-    return { error: "EXPORT_CATEGORY_NOT_SUPPORTED" };
-  }
+  const plan = resolveExportPlan({ scope: "PERSONAL", format, categories: body.categories });
+  if (plan.error) return { error: plan.error };
   if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
     return { error: "IDEMPOTENCY_KEY_REQUIRED" };
   }
-  const normalized = { scope_type: "PERSONAL", format, categories: ["profile"], schema_version: 1, filters: {} };
+  const normalized = { scope_type: plan.value.scope_type, format: plan.value.format,
+    categories: plan.value.categories, schema_version: plan.value.catalogue_version, filters: {} };
   return {
     value: normalized,
     fingerprint: await sha256Hex(canonicalJson(normalized))
@@ -170,10 +166,11 @@ export async function decryptExportArtifact(encryptedBytes, secret) {
 
 export function buildProfileDocument(user, generatedAt = new Date().toISOString()) {
   const profile = {};
-  for (const field of PROFILE_FIELDS) profile[field] = user?.[field] ?? null;
+  for (const field of EXPORT_CATALOGUE.scopes.PERSONAL.categories.profile.fields) profile[field] = user?.[field] ?? null;
   return JSON.stringify({
     schema: "belybuz.personal-export",
-    schema_version: 1,
+    schema_version: EXPORT_CATALOGUE_VERSION,
+    catalogue_version: EXPORT_CATALOGUE_VERSION,
     generated_at: generatedAt,
     scope: "PERSONAL",
     categories: { profile },
@@ -479,7 +476,7 @@ export async function processDataExportQueueMessage(message, env) {
   let artifactKey = null;
   try {
     const job = await env.DB.prepare("SELECT * FROM data_export_jobs WHERE id=? AND lease_token_hash=? AND status='RUNNING'").bind(jobId, leaseHash).first();
-    if (!job || job.scope_type !== "PERSONAL" || job.format !== "JSON" || job.categories_json !== '["profile"]') {
+    if (!job || job.scope_type !== "PERSONAL" || job.format !== "JSON" || job.schema_version !== EXPORT_CATALOGUE_VERSION || job.categories_json !== '["profile"]') {
       throw new Error("EXPORT_JOB_SCOPE_NOT_SUPPORTED");
     }
     if (!job.expires_at || job.expires_at <= new Date().toISOString()) {
@@ -513,6 +510,7 @@ export async function processDataExportQueueMessage(message, env) {
     const manifest = {
       schema: "belybuz.export-manifest",
       schema_version: 1,
+      catalogue_version: EXPORT_CATALOGUE_VERSION,
       scope: "PERSONAL",
       categories: ["profile"],
       format: "JSON",
