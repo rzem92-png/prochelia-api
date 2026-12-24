@@ -265,14 +265,33 @@ test("restore workflows recognize the new EU Preview backup and never target Pre
   }
 });
 
-test("Preview post-migration registry expects each tenant migration exactly once", () => {
+test("Preview post-migration registry expects all 28 canonical migrations exactly once", () => {
   const start = workflow.indexOf("expected_migrations=sorted([");
   const end = workflow.indexOf("\n          ])", start);
   assert.ok(start >= 0 && end > start, "expected exact remote migration inventory block");
   const block = workflow.slice(start, end);
   const names = [...block.matchAll(/"([^"]+\.sql)"/g)].map(item => item[1]);
   assert.deepEqual(names, [
+    "0000_auth_foundation.sql",
+    "0001_core_business_schema.sql",
+    "0002_server_pricing.sql",
+    "0003_route_address_provenance.sql",
+    "0004_atomic_wallet_ledger.sql",
+    "0005_security_rate_limits.sql",
+    "0006_copilot_schema.sql",
+    "0007_trust_passport_schema.sql",
+    "0008_commercial_recruitment_schema.sql",
+    "0009_finance_workspace_schema.sql",
+    "0010_strategic_schema.sql",
+    "0011_final_hardening_schema.sql",
+    "0012_national_continuity_schema.sql",
+    "0013_master_complement_schema.sql",
+    "0014_operational_schema.sql",
+    "0015_production_security_events.sql",
     "0016_security_identity_schema.sql",
+    "0017_document_security_scans.sql",
+    "0018_consolidated_business_schema.sql",
+    "0019_backup_verifications.sql",
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql",
@@ -280,8 +299,9 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
-    "0027_home_services_canonical_workflow.sql"
+    "0027_home_services_canonical_workflow.sql",
   ]);
+  assert.equal(names.length, 28, "post-apply registry must contain the complete canonical chain");
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
 
