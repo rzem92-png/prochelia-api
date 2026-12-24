@@ -230,7 +230,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     if(existing) return json({ok:true,idempotent:true,intent_id:intentId,object_id:existing.id,status:"UPLOADED"});
   }
   if(intent.status!=="CREATED") return json({ok:false,error:"EVIDENCE_INTENT_NOT_UPLOADABLE"},409);
-  if(Date.parse(intent.expires_at)<=Date.now()) return json({ok:false,error:"EVIDENCE_INTENT_EXPIRED"},410);
+  const expiresAt=Date.parse(intent.expires_at);\n  if(!Number.isFinite(expiresAt)||expiresAt<=Date.now()) return json({ok:false,error:"EVIDENCE_INTENT_EXPIRED"},410);
   if(intent.consent_required===1&&!intent.consent_recorded_at) return json({ok:false,error:"CLIENT_CONSENT_REQUIRED"},409);
   const mime=String(request.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
   if(mime!==intent.declared_mime) return json({ok:false,error:"EVIDENCE_MIME_MISMATCH"},415);
@@ -287,13 +287,13 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     if(!afterConflict||metadata.organization_id!==tenant.organization_id||
        metadata.intent_id!==intent.id||metadata.upload_token_hash!==intent.upload_token_hash||
        metadata.declared_mime!==intent.declared_mime||metadata.sha256!==digest||
-       !metadata.object_id||!Number.isInteger(afterConflict.size)||afterConflict.size!==body.bytes.byteLength||
+       !metadata.object_id||!/^[A-Za-z0-9_-]{1,128}$/.test(metadata.object_id)||\n       !Number.isInteger(afterConflict.size)||afterConflict.size!==body.bytes.byteLength||
        !afterConflict.etag) {
       return json({ok:false,error:"QUARANTINE_OBJECT_CONFLICT"},409);
     }
     savedObject=afterConflict;
   }
-  if(savedObject.size!==body.bytes.byteLength||!savedObject.etag) {
+  if(savedObject.size!==body.bytes.byteLength||typeof savedObject.etag!=="string"||!savedObject.etag) {
     return json({ok:false,error:"QUARANTINE_OBJECT_METADATA_INVALID"},503);
   }
   const committed=await commitQuarantinedObject(env,tenant,intent,{
