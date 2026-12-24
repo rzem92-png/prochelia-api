@@ -145,13 +145,16 @@ function parseJobPath(pathname) {
   return match ? { id: match[1], action: match[2] || "status" } : null;
 }
 
-function runtimeReady(env) {
+function storageReady(env) {
   return env?.EXPORT_JOBS_ENABLED === "true"
     && Boolean(env.DB)
-    && Boolean(env.EXPORT_QUEUE?.send)
     && Boolean(env.EXPORT_BUCKET?.put && env.EXPORT_BUCKET?.get && env.EXPORT_BUCKET?.delete)
     && typeof env.EXPORT_ENCRYPTION_KEY === "string"
     && typeof env.EXPORT_ENCRYPTION_KEY_VERSION === "string";
+}
+
+function runtimeReady(env) {
+  return storageReady(env) && Boolean(env.EXPORT_QUEUE?.send);
 }
 
 function safeJob(job) {
@@ -216,7 +219,10 @@ export async function handleDataExportJobsRequest(request, env, auth) {
   const userId = String(auth.user.id);
 
   if (isCreate) {
-    const body = await request.json().catch(() => null);
+    const rawBody = await request.text().catch(() => "");
+    if (new TextEncoder().encode(rawBody).byteLength > 4096) return reply({ ok: false, error: "EXPORT_REQUEST_TOO_LARGE" }, 413);
+    let body = null;
+    try { body = JSON.parse(rawBody); } catch { return reply({ ok: false, error: "INVALID_EXPORT_REQUEST" }, 400); }
     const idempotencyKey = request.headers.get("idempotency-key") || "";
     const normalized = await normalizeExportRequest(body, idempotencyKey);
     if (normalized.error) return reply({ ok: false, error: normalized.error }, 400);
@@ -227,7 +233,7 @@ export async function handleDataExportJobsRequest(request, env, auth) {
       if (existing.request_fingerprint !== normalized.fingerprint) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST" }, 409);
       if (["QUEUED", "RETRY_WAIT"].includes(existing.status)) {
         try { await dispatchOutbox(env, existing.id); } catch (_) {
-          return reply({ ok: false, error: "EXPORT_DISPATCH_PENDING", job: safeJob(existing) }, 503);
+          return reply({ ok: true, idempotent_replay: true, dispatch_pending: true, job: safeJob(existing) }, 202);
         }
       }
       return reply({ ok: true, idempotent_replay: true, job: safeJob(existing) }, 200);
@@ -251,18 +257,34 @@ export async function handleDataExportJobsRequest(request, env, auth) {
       if (raced.request_fingerprint !== normalized.fingerprint) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST" }, 409);
       return reply({ ok: true, idempotent_replay: true, job: safeJob(raced) }, 200);
     }
-    try {
-      await dispatchOutbox(env, id);
-    } catch (_) {
-      return reply({ ok: false, error: "EXPORT_DISPATCH_PENDING", job: { id, status: "QUEUED" } }, 503);
-    }
-    return reply({ ok: true, idempotent_replay: false, job: { id, scope_type: "PERSONAL", format: "JSON", categories: ["profile"], status: "QUEUED", expires_at: expiresAt }, download_token: downloadToken }, 202);
+    let dispatchPending = false;
+    try { await dispatchOutbox(env, id); } catch (_) { dispatchPending = true; }
+    return reply({ ok: true, idempotent_replay: false, dispatch_pending: dispatchPending,
+      job: { id, scope_type: "PERSONAL", format: "JSON", categories: ["profile"], status: "QUEUED", expires_at: expiresAt },
+      download_token: downloadToken }, 202);
   }
 
   if (method === "GET" && parsed.action === "status") {
     const job = await getOwnedJob(env, parsed.id, userId);
     if (!job) return reply({ ok: false, error: "EXPORT_JOB_NOT_FOUND" }, 404);
     return reply({ ok: true, job: safeJob(job) });
+  }
+
+  if (method === "POST" && parsed.action === "token") {
+    const job = await getOwnedJob(env, parsed.id, userId);
+    if (!job || ["CANCELLED", "FAILED", "EXPIRED"].includes(job.status)) return reply({ ok: false, error: "EXPORT_JOB_NOT_AVAILABLE" }, 404);
+    const downloadToken = b64url(randomBytes(32));
+    const tokenHash = await sha256Hex(downloadToken);
+    const expiry = job.status === "READY"
+      ? new Date(Math.min(Date.now() + DOWNLOAD_TTL_MS, Date.parse(job.expires_at))).toISOString()
+      : null;
+    await env.DB.prepare(
+      "UPDATE data_export_jobs SET download_token_hash=?,download_expires_at=?,download_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND requester_user_id=? AND status IN ('QUEUED','RUNNING','RETRY_WAIT','FINALIZING','CANCEL_REQUESTED','READY')"
+    ).bind(tokenHash, expiry, parsed.id, userId).run();
+    if (["QUEUED", "RETRY_WAIT"].includes(job.status)) {
+      try { await dispatchOutbox(env, parsed.id); } catch (_) {}
+    }
+    return reply({ ok: true, download_token: downloadToken, job: safeJob(await getOwnedJob(env, parsed.id, userId)) }, 200);
   }
 
   if (method === "POST" && parsed.action === "cancel") {
@@ -322,7 +344,7 @@ export async function processDataExportQueueMessage(message, env) {
     message?.ack?.();
     return { ok: false, error: "INVALID_EXPORT_QUEUE_MESSAGE" };
   }
-  if (!runtimeReady(env)) {
+  if (!storageReady(env)) {
     message?.retry?.({ delaySeconds: 60 });
     return { ok: false, error: "EXPORT_RUNTIME_NOT_CONFIGURED" };
   }
@@ -334,8 +356,14 @@ export async function processDataExportQueueMessage(message, env) {
     "UPDATE data_export_jobs SET status='RUNNING',attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status IN ('QUEUED','RETRY_WAIT') OR (status='RUNNING' AND lease_expires_at<CURRENT_TIMESTAMP))"
   ).bind(leaseHash, leaseUntil, jobId).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) {
-    const current = await env.DB.prepare("SELECT status FROM data_export_jobs WHERE id=?").bind(jobId).first();
-    if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED", "CANCEL_REQUESTED"].includes(current.status)) message.ack();
+    const current = await env.DB.prepare("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs WHERE id=?").bind(jobId).first();
+    if (current?.status === "CANCEL_REQUESTED" && (!current.lease_expires_at || current.lease_expires_at < new Date().toISOString())) {
+      await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED'").bind(jobId).run();
+      message.ack();
+    } else if (current?.status === "RUNNING" && Number(current.attempt_count || 0) >= MAX_ATTEMPTS && current.lease_expires_at < new Date().toISOString()) {
+      await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_ATTEMPTS_EXHAUSTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND lease_expires_at<CURRENT_TIMESTAMP").bind(jobId).run();
+      message.ack();
+    } else if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED", "CANCEL_REQUESTED"].includes(current.status)) message.ack();
     else if (current?.status === "RUNNING") message.ack();
     else message.retry({ delaySeconds: 30 });
     return { ok: false, error: "EXPORT_JOB_NOT_CLAIMED" };
