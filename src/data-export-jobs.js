@@ -216,9 +216,15 @@ async function getOwnedJob(env, jobId, userId) {
 async function dispatchOutbox(env, jobId) {
   const now = new Date().toISOString();
   const outbox = await env.DB.prepare(
-    "SELECT id FROM data_export_outbox WHERE job_id=? AND event_type='EXPORT_REQUESTED' AND (status='PENDING' OR (status='LEASED' AND lease_expires_at<?)) LIMIT 1"
+    "SELECT id FROM data_export_outbox WHERE job_id=? AND event_type='EXPORT_REQUESTED' AND attempt_count<10 AND (status='PENDING' OR (status='LEASED' AND lease_expires_at<?)) LIMIT 1"
   ).bind(jobId, now).first();
-  if (!outbox?.id) return;
+  if (!outbox?.id) {
+    const current = await env.DB.prepare(
+      "SELECT status FROM data_export_outbox WHERE job_id=? AND event_type='EXPORT_REQUESTED' LIMIT 1"
+    ).bind(jobId).first();
+    if (current?.status === "FAILED") throw new Error("EXPORT_DISPATCH_ATTEMPTS_EXHAUSTED");
+    return;
+  }
   const lease = b64url(randomBytes(32));
   const leaseHash = await sha256Hex(lease);
   const leaseUntil = new Date(Date.now() + 60_000).toISOString();
@@ -233,7 +239,7 @@ async function dispatchOutbox(env, jobId) {
     ).bind(outbox.id, leaseHash).run();
   } catch (_) {
     await env.DB.prepare(
-      "UPDATE data_export_outbox SET status='PENDING',attempt_count=MIN(attempt_count+1,10),lease_token_hash=NULL,lease_expires_at=NULL,last_error_code='QUEUE_SEND_FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='LEASED' AND lease_token_hash=?"
+      "UPDATE data_export_outbox SET status=CASE WHEN attempt_count+1>=10 THEN 'FAILED' ELSE 'PENDING' END,attempt_count=MIN(attempt_count+1,10),lease_token_hash=NULL,lease_expires_at=NULL,last_error_code='QUEUE_SEND_FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='LEASED' AND lease_token_hash=?"
     ).bind(outbox.id, leaseHash).run();
     throw new Error("EXPORT_QUEUE_UNAVAILABLE");
   }
