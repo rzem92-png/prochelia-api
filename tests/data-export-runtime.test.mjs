@@ -376,7 +376,7 @@ test("runtime rejects weak encryption configuration before accepting a job", asy
     body: JSON.stringify({ format: "JSON", categories: ["profile"] })
   }), env, { user: { id: "user-a" } });
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).error, "EXPORT_RUNTIME_NOT_CONFIGURED");
+  assert.equal((await response.json()).error, "EXPORT_STORAGE_NOT_CONFIGURED");
 });
 
 test("expired queued export is failed and acknowledged without reading profile or writing R2", async () => {
