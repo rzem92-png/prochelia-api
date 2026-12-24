@@ -93,7 +93,7 @@ export async function scanAndPromoteHomeServiceEvidence({
   if (row.intent_status === "REJECTED" || row.object_status === "REJECTED") {
     return failure("HOME_SERVICE_EVIDENCE_REJECTED", 409);
   }
-  if (Date.parse(row.expires_at) <= now) return failure("HOME_SERVICE_EVIDENCE_INTENT_EXPIRED", 410);
+  const expiresAt = Date.parse(row.expires_at);\n  if (!Number.isFinite(expiresAt) || expiresAt <= now) return failure("HOME_SERVICE_EVIDENCE_INTENT_EXPIRED", 410);
   if (row.byte_size < 1 || row.byte_size > row.max_bytes ||
       row.object_declared_mime !== row.declared_mime ||
       typeof row.etag !== "string" || !row.etag) {
@@ -234,6 +234,17 @@ export async function scanAndPromoteHomeServiceEvidence({
   } catch {
     await releaseLease(env.DB, organizationId, row.object_id, leaseHash);
     return failure("HOME_SERVICE_EVIDENCE_PROMOTION_FAILED");
+  }
+
+  let committed;
+  try {
+    committed = await loadEvidenceRow(env.DB, organizationId, intentId);
+  } catch {
+    return failure("HOME_SERVICE_EVIDENCE_SCHEMA_NOT_READY");
+  }
+  if (!committed || committed.intent_status !== targetStatus || committed.object_status !== targetStatus ||
+      (clean && committed.scan_lease_token_hash !== null)) {
+    return failure("HOME_SERVICE_EVIDENCE_PROMOTION_NOT_COMMITTED", 409);
   }
 
   return clean
