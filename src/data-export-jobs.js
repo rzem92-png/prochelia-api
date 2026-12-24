@@ -184,7 +184,9 @@ function storageReady(env) {
     && Boolean(env.DB)
     && Boolean(env.EXPORT_BUCKET?.put && env.EXPORT_BUCKET?.get && env.EXPORT_BUCKET?.delete)
     && typeof env.EXPORT_ENCRYPTION_KEY === "string"
-    && typeof env.EXPORT_ENCRYPTION_KEY_VERSION === "string";
+    && env.EXPORT_ENCRYPTION_KEY.length >= 32
+    && typeof env.EXPORT_ENCRYPTION_KEY_VERSION === "string"
+    && /^[A-Za-z0-9._-]{1,40}$/.test(env.EXPORT_ENCRYPTION_KEY_VERSION);
 }
 
 function safeJob(job) {
@@ -469,6 +471,13 @@ export async function processDataExportQueueMessage(message, env) {
     const job = await env.DB.prepare("SELECT * FROM data_export_jobs WHERE id=? AND lease_token_hash=? AND status='RUNNING'").bind(jobId, leaseHash).first();
     if (!job || job.scope_type !== "PERSONAL" || job.format !== "JSON" || job.categories_json !== '["profile"]') {
       throw new Error("EXPORT_JOB_SCOPE_NOT_SUPPORTED");
+    }
+    if (!job.expires_at || job.expires_at <= new Date().toISOString()) {
+      await env.DB.prepare(
+        "UPDATE data_export_jobs SET status='FAILED',artifact_key=NULL,lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_JOB_EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND lease_token_hash=?"
+      ).bind(jobId, leaseHash).run();
+      message.ack();
+      return { ok: false, error: "EXPORT_JOB_EXPIRED" };
     }
     const user = await env.DB.prepare(
       "SELECT id,role,email,first_name,last_name,phone,status,created_at,updated_at FROM users WHERE id=? LIMIT 1"
