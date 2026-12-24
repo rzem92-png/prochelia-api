@@ -7,6 +7,9 @@ on:
         description: "Type DEPLOY_PREVIEW_ONLY to deploy the isolated Preview Worker"
         required: true
         type: string
+  push:
+    branches:
+      - security/home-services-private-evidence-foundation-20261224
 
 permissions:
   contents: read
@@ -17,7 +20,7 @@ concurrency:
 
 jobs:
   preview-only:
-    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY') || (github.event_name == 'push' && github.ref == 'refs/heads/security/home-services-private-evidence-foundation-20261224' && contains(github.event.head_commit.message, 'DEPLOY_BELYBUZ_EVIDENCE_PREVIEW_ONLY'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
