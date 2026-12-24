@@ -10,6 +10,7 @@ on:
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
       - "docs/data-export-runtime.md"
+      - "docs/data-export-catalogue-v1.md"
   push:
     branches: [main]
     paths:
