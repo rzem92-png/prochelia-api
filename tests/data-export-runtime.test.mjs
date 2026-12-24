@@ -69,7 +69,7 @@ function runtimeFixture({ queueFails = false } = {}) {
           const v = this.values;
           if (normalized.startsWith("INSERT INTO data_export_audit_events")) {
             if (state.auditFails) throw new Error("audit unavailable");
-            state.audit.push({ id: v[0], job_id: v[1], event_type: v[2], metadata_json: v[3] });
+            state.audit.push({ id: v[0], job_id: v[1], event_type: normalized.includes("'DOWNLOAD_COMPLETED'") ? "DOWNLOAD_COMPLETED" : "PURGE_COMPLETED", metadata_json: v[2] });
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("INSERT INTO data_export_jobs")) {
