@@ -310,6 +310,54 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",expiringIntent.payload.intent.id).status,"CREATED");
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",expiringIntent.payload.intent.id).status,"QUARANTINED");
 
+  async function raceUploadIntent(label,providerCheckType,bodies,expectedStatuses) {
+    const intent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+      subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+      provider_check_type:providerCheckType,evidence_type:providerCheckType,
+      declared_mime:"application/pdf",max_bytes:1024
+    },{},evidenceEnv);
+    assert.equal(intent.response.status,201,JSON.stringify(intent.payload));
+    const key="quarantine/org-a/"+intent.payload.intent.id+"/"+intent.payload.intent.id;
+    const originalHead=evidenceBucket.head;
+    let missingReads=0,releaseBarrier;
+    const bothMissing=new Promise(resolve=>{releaseBarrier=resolve;});
+    evidenceBucket.head=async objectKey=>{
+      const current=await originalHead(objectKey);
+      if(objectKey===key&&!current) {
+        missingReads++;
+        if(missingReads===2) releaseBarrier();
+        await bothMissing;
+      }
+      return current;
+    };
+    let results;
+    try {
+      results=await Promise.all(bodies.map(body=>callRaw("managerA","org-a","/api/home-services/evidence-intents/"+intent.payload.intent.id+"/upload","PUT",body,{
+        "content-type":"application/pdf","x-home-service-upload-token":intent.payload.upload_token
+      },evidenceEnv)));
+    } finally {
+      evidenceBucket.head=originalHead;
+    }
+    assert.deepEqual(results.map(x=>x.response.status).sort((a,b)=>a-b),expectedStatuses,label);
+    const finalIntent=database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",intent.payload.intent.id);
+    const finalObject=database.prepare("SELECT status,sha256 FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",intent.payload.intent.id);
+    return {intentId:intent.payload.intent.id,finalIntent,finalObject};
+  }
+  const identicalRace=await raceUploadIntent("identical","RIGHT_TO_WORK",[uploadBytes,uploadBytes],[200,201]);
+  assert.equal(identicalRace.finalIntent.status,"UPLOADED");
+  assert.equal(identicalRace.finalObject.status,"QUARANTINED");
+  assert.equal(identicalRace.finalObject.sha256,uploadDigest);
+  const divergentBytesA=new TextEncoder().encode("evidence candidate A");
+  const divergentBytesB=new TextEncoder().encode("evidence candidate B");
+  const divergentRace=await raceUploadIntent("divergent","IDENTITY",[divergentBytesA,divergentBytesB],[201,409]);
+  assert.equal(divergentRace.finalIntent.status,"UPLOADED");
+  assert.equal(divergentRace.finalObject.status,"QUARANTINED");
+  const divergentDigests=[
+    createHash("sha256").update(divergentBytesA).digest("hex"),
+    createHash("sha256").update(divergentBytesB).digest("hex")
+  ];
+  assert.ok(divergentDigests.includes(divergentRace.finalObject.sha256));
+
   const scanWithoutBinding=await call("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/scan","POST",{}, {},evidenceEnv);
   assert.equal(scanWithoutBinding.response.status,503);
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
