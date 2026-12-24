@@ -263,7 +263,12 @@ jobs:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
-              print("PASS: exact 28-entry registry and resource-link + Home Services schema are applied; migration 0028 is pending.")
+              print("PASS: exact 28-entry registry including export schema; HOME SERVICES migrations 0028-0029 are pending.")
+          elif registry_present and remote == after_home_services:
+              if not table or any(name not in by_name for name in expected_indexes):
+                  print("::error::Migration 0026 is recorded but its table/indexes are missing.")
+                  raise SystemExit(1)
+              print("PASS: exact 29-entry registry including export and HOME SERVICES schema; private evidence migration 0029 is pending.")
           elif registry_present and remote == local:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Canonical resource-link table/indexes are missing.")
@@ -441,6 +446,15 @@ jobs:
               "trg_supra_approval_events_no_delete",
               "trg_supra_approval_status_transitions",
               "trg_supra_approval_status_evidence",
+              "trg_data_export_outbox_transitions",
+              "trg_data_export_job_initial_state",
+              "trg_data_export_job_identity_immutable",
+              "trg_data_export_job_status_transitions",
+              "trg_data_export_job_audit_insert",
+              "trg_data_export_job_audit_status",
+              "trg_data_export_job_audit_redaction",
+              "trg_data_export_audit_no_update",
+              "trg_data_export_audit_no_delete",
               "trg_home_service_evidence_intent_creator",
               "trg_home_service_evidence_intent_resource_binding",
               "trg_home_service_evidence_intent_initial_state",
@@ -481,6 +495,13 @@ jobs:
               "idx_org_resource_links_org",
               "idx_org_resource_links_resource",
               "idx_organizations_status",
+              "idx_data_export_jobs_idempotency",
+              "idx_data_export_jobs_queue",
+              "idx_data_export_jobs_tenant",
+              "idx_data_export_jobs_subject",
+              "idx_data_export_jobs_expiry",
+              "idx_data_export_outbox_dispatch",
+              "idx_data_export_audit_job",
               "idx_home_service_evidence_intents_tenant_status",
               "idx_home_service_evidence_intents_request",
               "idx_home_service_evidence_objects_tenant_status",
@@ -496,7 +517,7 @@ jobs:
               print("Indexes:", actual_indexes)
               print("Triggers:", actual_triggers)
               raise SystemExit(1)
-          print("PASS: nine required migrations, fourteen verified tables, eighteen indexes and twenty-eight audit/state triggers are present on Preview D1.")
+          print("PASS: eleven required migrations, seventeen verified tables, twenty-five indexes and thirty-seven audit/state triggers are present on Preview D1.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
           echo "PASS: identity, rate-limit, Nexus audit/approval, tenant/payment, resource-link, Home Services and private evidence migrations are present on Preview D1."
