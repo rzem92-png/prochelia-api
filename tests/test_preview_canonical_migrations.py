@@ -543,3 +543,70 @@ except sqlite3.IntegrityError:
     pass
 assert db.execute("SELECT status FROM home_service_disputes WHERE id='hs-dispute-001'").fetchone()[0] == "CLOSED"
 print("PASS: BELYBUZ dispute uniqueness and human resolution transitions.")
+
+
+# Transition dependency and audit idempotency regression checks.
+def expect_integrity_failure(statement, params=(), label="guard"):
+    try:
+        db.execute(statement, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"{label} must abort instead of committing a partial workflow.")
+
+# A request cannot move to a dependent lifecycle state without its required
+# quote/assignment/visit/dispute row, even when the status edge itself is legal.
+expect_integrity_failure(
+    "UPDATE home_service_requests SET status='IN_PROGRESS' WHERE id='hs-req-001'",
+    label="request IN_PROGRESS without an IN_PROGRESS visit",
+)
+expect_integrity_failure(
+    "UPDATE home_service_requests SET status='DISPUTED' WHERE id='hs-req-001'",
+    label="request DISPUTED without an open dispute",
+)
+expect_integrity_failure(
+    "UPDATE home_service_requests SET status='CANCELLED' WHERE id='hs-req-001'",
+    label="scheduled request cancellation without a cancelled visit and assignment",
+)
+
+# The same logical audit event cannot be appended twice. This is essential
+# because D1.batch does not treat an UPDATE affecting zero rows as an SQL error.
+db.execute(
+    """INSERT INTO home_service_events
+       (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+       VALUES ('hs-event-assignment-accepted-001', 'org-a', 'hs-req-001', 'user-a',
+               'PROVIDER_ASSIGNMENT_ACCEPTED', '{"assignment_id":"hs-assignment-001"}')"""
+)
+expect_integrity_failure(
+    """INSERT INTO home_service_events
+       (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+       VALUES ('hs-event-assignment-accepted-duplicate', 'org-a', 'hs-req-001', 'user-a',
+               'PROVIDER_ASSIGNMENT_ACCEPTED', '{"assignment_id":"hs-assignment-001"}')""",
+    label="duplicate assignment acceptance audit event",
+)
+db.execute(
+    """INSERT INTO home_service_events
+       (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+       VALUES ('hs-event-visit-completed-001', 'org-a', 'hs-req-001', 'provider-home-001',
+               'VISIT_COMPLETED', '{"visit_id":"hs-visit-001"}')"""
+)
+expect_integrity_failure(
+    """INSERT INTO home_service_events
+       (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+       VALUES ('hs-event-visit-completed-duplicate', 'org-a', 'hs-req-001', 'provider-home-001',
+               'VISIT_COMPLETED', '{"visit_id":"hs-visit-001"}')""",
+    label="duplicate visit completion audit event",
+)
+db.execute(
+    """INSERT INTO home_service_events
+       (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+       VALUES ('hs-event-dispute-closed-001', 'org-a', 'hs-req-001', 'user-a',
+               'DISPUTE_CLOSED', '{"dispute_id":"hs-dispute-001"}')"""
+)
+expect_integrity_failure(
+    """INSERT INTO home_service_events
+       (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+       VALUES ('hs-event-dispute-closed-duplicate', 'org-a', 'hs-req-001', 'user-a',
+               'DISPUTE_CLOSED', '{"dispute_id":"hs-dispute-001"}')""",
+    label="duplicate dispute closure audit event",
+)
+print("PASS: dependent request transitions abort on missing state; duplicate transition audit events are rejected.")
