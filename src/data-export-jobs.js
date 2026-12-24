@@ -226,9 +226,10 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     const idempotencyKey = request.headers.get("idempotency-key") || "";
     const normalized = await normalizeExportRequest(body, idempotencyKey);
     if (normalized.error) return reply({ ok: false, error: normalized.error }, 400);
+    const idempotencyHash = await sha256Hex(idempotencyKey);
     const existing = await env.DB.prepare(
       "SELECT * FROM data_export_jobs WHERE requester_user_id=? AND scope_type='PERSONAL' AND tenant_id IS NULL AND idempotency_key=? LIMIT 1"
-    ).bind(userId, idempotencyKey).first();
+    ).bind(userId, idempotencyHash).first();
     if (existing) {
       if (existing.request_fingerprint !== normalized.fingerprint) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST" }, 409);
       if (["QUEUED", "RETRY_WAIT"].includes(existing.status)) {
@@ -248,11 +249,11 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     try {
       await env.DB.prepare(
         "INSERT INTO data_export_jobs (id,requester_user_id,scope_type,subject_user_id,idempotency_key,request_fingerprint,schema_version,format,categories_json,filters_json,download_token_hash,max_downloads,expires_at,purge_after) VALUES (?,?,'PERSONAL',?,?,?,?, 'JSON',?,'{}',?,1,?,?)"
-      ).bind(id, userId, userId, idempotencyKey, normalized.fingerprint, 1, JSON.stringify(normalized.value.categories), tokenHash, expiresAt, purgeAfter).run();
+      ).bind(id, userId, userId, idempotencyHash, normalized.fingerprint, 1, JSON.stringify(normalized.value.categories), tokenHash, expiresAt, purgeAfter).run();
     } catch (error) {
       const raced = await env.DB.prepare(
         "SELECT * FROM data_export_jobs WHERE requester_user_id=? AND scope_type='PERSONAL' AND tenant_id IS NULL AND idempotency_key=? LIMIT 1"
-      ).bind(userId, idempotencyKey).first();
+      ).bind(userId, idempotencyHash).first();
       if (!raced) return reply({ ok: false, error: "EXPORT_JOB_CREATE_FAILED" }, 503);
       if (raced.request_fingerprint !== normalized.fingerprint) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST" }, 409);
       return reply({ ok: true, idempotent_replay: true, job: safeJob(raced) }, 200);
@@ -336,6 +337,39 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     });
   }
   return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { allow: parsed.action === "cancel" ? "POST" : "GET" });
+}
+
+export async function purgeExpiredExportArtifacts(env, limit = 25) {
+  if (!storageReady(env)) return { ok: false, skipped: true, reason: "EXPORT_RUNTIME_NOT_CONFIGURED" };
+  const boundedLimit = Math.max(1, Math.min(Number(limit) || 25, 100));
+  const now = new Date().toISOString();
+  const expired = await env.DB.prepare(
+    "SELECT id,status,artifact_key FROM data_export_jobs WHERE (status='READY' AND expires_at<=?) OR (status IN ('EXPIRED','FAILED','CANCELLED') AND purge_after<=? AND redacted_at IS NULL) ORDER BY expires_at,id LIMIT ?"
+  ).bind(now, now, boundedLimit).all();
+  let artifactsDeleted = 0;
+  let recordsRedacted = 0;
+  for (const job of (expired.results || [])) {
+    if (job.artifact_key) {
+      await env.EXPORT_BUCKET.delete(job.artifact_key);
+      artifactsDeleted += 1;
+    }
+    if (job.status === "READY") {
+      await env.DB.prepare(
+        "UPDATE data_export_jobs SET status='EXPIRED',artifact_key=NULL,artifact_bytes=NULL,artifact_sha256=NULL,manifest_json=NULL,encryption_key_version=NULL,download_token_hash=NULL,download_expires_at=NULL,download_count=0,lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='READY' AND expires_at<=?"
+      ).bind(job.id, now).run();
+      continue;
+    }
+    const redacted = await env.DB.prepare(
+      "UPDATE data_export_jobs SET requester_user_id=NULL,subject_user_id=NULL,filters_json='{}',cursor_json=NULL,artifact_key=NULL,artifact_bytes=NULL,artifact_sha256=NULL,manifest_json=NULL,encryption_key_version=NULL,download_token_hash=NULL,download_expires_at=NULL,download_count=0,lease_token_hash=NULL,lease_expires_at=NULL,purged_at=CURRENT_TIMESTAMP,redacted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('EXPIRED','FAILED','CANCELLED') AND redacted_at IS NULL AND purge_after<=?"
+    ).bind(job.id, now).run();
+    if (Number(redacted?.meta?.changes || 0) === 1) {
+      recordsRedacted += 1;
+      await env.DB.prepare(
+        "INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json) VALUES(?,?,'SYSTEM','PURGE_COMPLETED','{\\"identifiers_redacted\\":true,\\"artifact_deleted\\":true}')"
+      ).bind(crypto.randomUUID(), job.id).run();
+    }
+  }
+  return { ok: true, scanned: (expired.results || []).length, artifacts_deleted: artifactsDeleted, records_redacted: recordsRedacted };
 }
 
 export async function processDataExportQueueMessage(message, env) {
