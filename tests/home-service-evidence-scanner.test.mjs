@@ -38,6 +38,7 @@ async function makeAttestation(overrides = {}, key = KEY) {
     scanner_version: "1.0.0",
     engine_version: "1.2.3",
     signature_database_version: "2026-12-24T12:00:00Z",
+    signature_database_updated_at: new Date(NOW - 60 * 60 * 1000).toISOString(),
     scanned_at: new Date(NOW).toISOString(),
     ...overrides
   };
@@ -126,6 +127,16 @@ test("rejects stale and future-dated attestations", async () => {
   const future = await makeAttestation({ scanned_at: new Date(NOW + 2 * 60 * 1000).toISOString() });
   assert.equal((await verifyHomeServiceScannerAttestation({ attestation: future, key: KEY, expected: EXPECTED, now: NOW })).code,
     "HOME_SERVICE_SCANNER_ATTESTATION_STALE");
+});
+
+test("rejects stale signature databases even when the scan attestation itself is recent", async () => {
+  const stale = await makeAttestation({
+    signature_database_updated_at: new Date(NOW - 25 * 60 * 60 * 1000).toISOString()
+  });
+  const result = await verifyHomeServiceScannerAttestation({
+    attestation: stale, key: KEY, expected: EXPECTED, now: NOW
+  });
+  assert.equal(result.code, "HOME_SERVICE_SCANNER_SIGNATURE_DATABASE_STALE");
 });
 
 test("signed malicious and scanner-error verdicts are never accepted as clean", async () => {
