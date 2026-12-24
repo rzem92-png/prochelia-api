@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
 const paths = [
-  ["/api/clients", "TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY"],
-  ["/api/intervenants", "TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY"]
+  ["/api/clients", "TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY", "GET"],
+  ["/api/intervenants", "TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY", "GET"],
+  ["/api/finance/export", "TENANT_SCOPED_FINANCE_EXPORT_NOT_READY", "GET"]
 ];
 
-for (const [path, expectedError] of paths) {
+for (const [path, expectedError, method] of paths) {
   test(path + " fails closed until directory queries are organization-scoped", async () => {
     let databaseTouched = false;
     const env = {
@@ -19,6 +20,7 @@ for (const [path, expectedError] of paths) {
       }
     };
     const response = await worker.fetch(new Request("https://api.example.test" + path, {
+      method,
       headers: {
         cookie: "prochelia_session=fixture",
         "x-organization-id": "org-fixture"
