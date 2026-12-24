@@ -35,21 +35,13 @@ function req(path,body,org="org-a"){
  return new Request(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
 }
 
-test("manager eligible-provider directory is tenant and service scoped and exposes only display-safe fields",async()=>{
+test("eligible-provider directory stays closed until evidence provenance and private scanning are verified",async()=>{
  const fx=fixture("MANAGER",{eligibleProviders:[{provider_user_id:"provider-a",first_name:"Aline",last_name:"Martin"}]});
  const request=new Request("https://api.example.test/api/home-services/providers/eligible?organization_id=org-a&service_code=HOME_CLEAN");
  const res=await homeServicesProviderOperations(request,fx.env,resolve(manager));
- const body=await res.json();
- assert.equal(res.status,200);
- assert.equal(body.scope.tenant_scoped,true);
- assert.equal(body.scope.service_code,"HOME_CLEAN");
- assert.deepEqual(body.items,[{provider_user_id:"provider-a",display_name:"Aline Martin"}]);
- const read=fx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM organization_memberships m JOIN users u"));
- assert.deepEqual(read.values,["HOME_CLEAN","org-a"]);
- assert.match(read.sql,/home_service_provider_checks/);
- assert.match(read.sql,/c\.reviewed_by_user_id IS NOT NULL/);
- assert.match(read.sql,/julianday\(c\.expires_at\)>julianday\('now'\)/);
- assert.doesNotMatch(JSON.stringify(body),/email|phone|evidence_object_key|private\//i);
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+ assert.equal(fx.calls.some(x=>x.op==="all"&&x.sql.includes("FROM organization_memberships m JOIN users u")),false);
 });
 test("eligible-provider directory rejects clients, missing service codes and non-GET methods",async()=>{
  const client=fixture("CLIENT");
@@ -62,14 +54,12 @@ test("eligible-provider directory rejects clients, missing service codes and non
  assert.equal(wrongMethod.status,405);
 });
  
-test("manager records append-only verified provider check with tenant and reviewer binding",async()=>{
+test("provider PASS qualification is blocked until evidence provenance and private scanning are verified",async()=>{
  const fx=fixture("MANAGER",{provider:true});
  const res=await homeServicesProviderOperations(req("/api/home-services/providers/provider-1/checks",{check_type:"INSURANCE",outcome:"PASS",checked_at:"2026-12-01T00:00:00Z",expires_at:"2027-12-01T00:00:00Z",evidence_object_key:"private/insurance/opaque"}),fx.env,resolve(manager));
  const body=await res.json();
- assert.equal(res.status,201);assert.equal(body.check.outcome,"PASS");assert.equal(body.check.reviewed_by_user_id,"manager-1");
- const write=fx.calls.find(x=>x.op==="run");
- assert.match(write.sql,/INSERT INTO home_service_provider_checks/);
- assert.equal(write.values[1],"org-a");assert.equal(write.values[2],"provider-1");assert.equal(write.values[9],"manager-1");
+ assert.equal(res.status,503);assert.equal(body.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+ assert.equal(fx.calls.some(x=>x.op==="run"||x.op==="batch"),false);
 });
 
 test("provider check rejects invalid expiry and PASS without evidence before writes",async()=>{
@@ -88,11 +78,9 @@ test("manager proposes assignment only against an accepted request and quote",as
  const fx=fixture("MANAGER",{ready:true,provider:true,providerChecksEligible:true});
  const res=await homeServicesProviderOperations(req("/api/home-services/requests/req-a/assignments",{provider_user_id:"provider-1",quote_id:"quote-a"}),fx.env,resolve(manager));
  const body=await res.json();
- assert.equal(res.status,201);assert.equal(body.assignment.status,"PROPOSED");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,2);
- assert.match(batch.statements[0].sql,/INSERT INTO home_service_assignments/);
- assert.equal(batch.statements[1].values[4],"PROVIDER_ASSIGNMENT_PROPOSED");
+ assert.equal(res.status,503);assert.equal(body.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+ assert.ok(fx.calls.some(x=>x.op==="first"&&x.sql.includes("WITH required(check_type,scope_code)")));
+ assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
 test("manager assignment is blocked when the provider lacks current PASS checks for identity, insurance, right to work and requested skill",async()=>{
@@ -173,11 +161,9 @@ test("client evidence requires recorded consent and stays bound to their visit",
  const clientAuth={user:{id:"client-1"}};
  const fx=fixture("CLIENT",{visit:{id:"visit-a",request_id:"req-a",client_user_id:"client-1",provider_user_id:"provider-1"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/evidence",{evidence_type:"BEFORE",object_key:"private/evidence/opaque-key",consent_confirmed:true}),fx.env,resolve(clientAuth));
- assert.equal(res.status,200);
- assert.equal((await res.json()).evidence.consent_recorded,true);
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.match(batch.statements[0].sql,/INSERT INTO home_service_evidence/);
- assert.equal(batch.statements[1].values[4],"VISIT_EVIDENCE_RECORDED");
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+ assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
 test("client or assigned provider opens a tenant-scoped dispute and flags the request",async()=>{
@@ -195,10 +181,8 @@ test("client or assigned provider opens a tenant-scoped dispute and flags the re
 test("manager resolves a dispute through ordered human review states",async()=>{
  const fx=fixture("MANAGER",{dispute:{id:"dispute-a",request_id:"req-a",status:"INVESTIGATING"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/disputes/dispute-a/resolve",{status:"RESOLVED",resolution_object_key:"private/resolutions/opaque"}),fx.env,resolve(manager));
- assert.equal(res.status,200);assert.equal((await res.json()).status,"RESOLVED");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.match(batch.statements[0].sql,/UPDATE home_service_disputes SET status/);
- assert.equal(batch.statements[1].values[4],"DISPUTE_RESOLVED");
+ assert.equal(res.status,503);assert.equal((await res.json()).error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+ assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
 test("dispute resolution rejects non-manager and resolution without evidence reference",async()=>{
