@@ -479,6 +479,35 @@ db.execute(
                'image/jpeg',5242880,?,1,'2099-01-01T00:00:00Z','client-home-001')""",
     ("a" * 43,),
 )
+# Expired intents, MIME substitution and size overruns cannot enter quarantine.
+for intent_id, token_hash, expires_at, max_bytes in [
+    ("intent-expired","c"*43,"2000-01-01T00:00:00Z",1024),
+    ("intent-size-limit","d"*43,"2099-01-01T00:00:00Z",1024),
+    ("intent-mime-limit","e"*43,"2099-01-01T00:00:00Z",1024),
+]:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES (?,'org-a','hs-req-001','VISIT','hs-visit-001','BEFORE','image/jpeg',?,?,?,'client-home-001')""",
+        (intent_id,max_bytes,token_hash,expires_at),
+    )
+for intent_id, object_id, key, size, mime in [
+    ("intent-expired","object-expired","quarantine/org-a/intent-expired/file",100,"image/jpeg"),
+    ("intent-size-limit","object-too-large","quarantine/org-a/intent-size-limit/file",1025,"image/jpeg"),
+    ("intent-mime-limit","object-wrong-mime","quarantine/org-a/intent-mime-limit/file",100,"image/png"),
+]:
+    try:
+        db.execute(
+            """INSERT INTO home_service_evidence_objects
+               (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+               VALUES (?,'org-a',?,?,?,?)""",
+            (object_id,intent_id,key,size,mime),
+        )
+        raise AssertionError(f"{intent_id} must not admit an invalid object.")
+    except sqlite3.IntegrityError:
+        pass
+
 try:
     db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
     raise AssertionError("An upload intent cannot advance without a quarantined object.")
