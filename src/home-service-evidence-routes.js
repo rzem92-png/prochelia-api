@@ -230,7 +230,7 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     if(existing) return json({ok:true,idempotent:true,intent_id:intentId,object_id:existing.id,status:"UPLOADED"});
   }
   if(intent.status!=="CREATED") return json({ok:false,error:"EVIDENCE_INTENT_NOT_UPLOADABLE"},409);
-  const expiresAt=Date.parse(intent.expires_at);\n  if(!Number.isFinite(expiresAt)||expiresAt<=Date.now()) return json({ok:false,error:"EVIDENCE_INTENT_EXPIRED"},410);
+  const expiresAt=Date.parse(intent.expires_at);
   if(intent.consent_required===1&&!intent.consent_recorded_at) return json({ok:false,error:"CLIENT_CONSENT_REQUIRED"},409);
   const mime=String(request.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
   if(mime!==intent.declared_mime) return json({ok:false,error:"EVIDENCE_MIME_MISMATCH"},415);
