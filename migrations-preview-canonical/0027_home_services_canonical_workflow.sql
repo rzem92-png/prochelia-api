@@ -690,3 +690,96 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_home_service_event_dispute_transition
   ON home_service_events(organization_id,event_type,json_extract(metadata_json,'$.dispute_id'))
   WHERE event_type IN ('DISPUTE_OPENED','DISPUTE_INVESTIGATING','DISPUTE_RESOLVED','DISPUTE_CLOSED')
     AND json_valid(metadata_json) AND json_type(metadata_json,'$.dispute_id')='text';
+
+
+-- Explicit route events are accepted only after their canonical state changes
+-- are visible. If a conditional UPDATE affected zero rows, the event insert
+-- aborts the same D1.batch and rolls back earlier writes.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_event_transition_state
+BEFORE INSERT ON home_service_events
+WHEN
+  (NEW.event_type='PROVIDER_ASSIGNMENT_PROPOSED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_assignments a
+    JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id
+     WHERE a.organization_id=NEW.organization_id
+       AND a.id=json_extract(NEW.metadata_json,'$.assignment_id')
+       AND a.status='PROPOSED'
+       AND r.status IN ('ACCEPTED','SCHEDULED','IN_PROGRESS','COMPLETED','CANCELLED','DISPUTED')
+  ))
+  OR (NEW.event_type='PROVIDER_ASSIGNMENT_ACCEPTED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_assignments a
+    JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id
+     WHERE a.organization_id=NEW.organization_id
+       AND a.id=json_extract(NEW.metadata_json,'$.assignment_id')
+       AND a.status='ACCEPTED'
+       AND r.status IN ('SCHEDULED','IN_PROGRESS','COMPLETED','CANCELLED','DISPUTED')
+  ))
+  OR (NEW.event_type='PROVIDER_ASSIGNMENT_DECLINED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_assignments a
+    JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id
+     WHERE a.organization_id=NEW.organization_id
+       AND a.id=json_extract(NEW.metadata_json,'$.assignment_id')
+       AND a.status='DECLINED' AND r.status='ACCEPTED'
+  ))
+  OR (NEW.event_type='VISIT_SCHEDULED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+    JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id
+     WHERE v.organization_id=NEW.organization_id
+       AND v.id=json_extract(NEW.metadata_json,'$.visit_id')
+       AND v.status='SCHEDULED' AND r.status='SCHEDULED'
+  ))
+  OR (NEW.event_type='VISIT_PROVIDER_ON_SITE' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+    JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id
+     WHERE v.organization_id=NEW.organization_id
+       AND v.id=json_extract(NEW.metadata_json,'$.visit_id')
+       AND v.status='PROVIDER_ON_SITE' AND r.status='SCHEDULED'
+  ))
+  OR (NEW.event_type='VISIT_IN_PROGRESS' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+    JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id
+     WHERE v.organization_id=NEW.organization_id
+       AND v.id=json_extract(NEW.metadata_json,'$.visit_id')
+       AND v.status='IN_PROGRESS' AND r.status='IN_PROGRESS'
+  ))
+  OR (NEW.event_type='VISIT_COMPLETED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+    JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id
+     WHERE v.organization_id=NEW.organization_id
+       AND v.id=json_extract(NEW.metadata_json,'$.visit_id')
+       AND v.status='COMPLETED' AND r.status IN ('COMPLETED','DISPUTED')
+  ))
+  OR (NEW.event_type IN ('VISIT_CANCELLED','VISIT_NO_SHOW') AND NOT EXISTS (
+    SELECT 1 FROM home_service_visits v
+    JOIN home_service_assignments a
+      ON a.organization_id=v.organization_id AND a.id=v.assignment_id
+    JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id
+     WHERE v.organization_id=NEW.organization_id
+       AND v.id=json_extract(NEW.metadata_json,'$.visit_id')
+       AND v.status=CASE NEW.event_type WHEN 'VISIT_CANCELLED' THEN 'CANCELLED' ELSE 'NO_SHOW' END
+       AND a.status='CANCELLED' AND r.status='CANCELLED'
+  ))
+  OR (NEW.event_type='VISIT_EVIDENCE_RECORDED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_evidence e
+     WHERE e.organization_id=NEW.organization_id
+       AND e.id=json_extract(NEW.metadata_json,'$.evidence_id')
+  ))
+  OR (NEW.event_type='DISPUTE_OPENED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_disputes d
+    JOIN home_service_requests r ON r.organization_id=d.organization_id AND r.id=d.request_id
+     WHERE d.organization_id=NEW.organization_id
+       AND d.id=json_extract(NEW.metadata_json,'$.dispute_id')
+       AND d.status='OPEN' AND r.status='DISPUTED'
+  ))
+  OR (NEW.event_type IN ('DISPUTE_INVESTIGATING','DISPUTE_RESOLVED','DISPUTE_CLOSED') AND NOT EXISTS (
+    SELECT 1 FROM home_service_disputes d
+     WHERE d.organization_id=NEW.organization_id
+       AND d.id=json_extract(NEW.metadata_json,'$.dispute_id')
+       AND d.status=CASE NEW.event_type
+         WHEN 'DISPUTE_INVESTIGATING' THEN 'INVESTIGATING'
+         WHEN 'DISPUTE_RESOLVED' THEN 'RESOLVED'
+         ELSE 'CLOSED' END
+  ))
+BEGIN
+  SELECT RAISE(ABORT, 'HOME_SERVICE_EVENT_WITHOUT_MATCHING_STATE_TRANSITION');
+END;
