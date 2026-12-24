@@ -31,6 +31,8 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
+    "0027_home_services_canonical_workflow.sql",
+    "0028_home_services_private_evidence.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -192,6 +194,11 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships",
+    "home_service_requests", "home_service_quotes", "home_service_provider_checks",
+    "home_service_provider_check_events", "home_service_assignments", "home_service_visits",
+    "home_service_evidence", "home_service_disputes", "home_service_recurring_plans",
+    "home_service_events", "home_service_evidence_intents", "home_service_evidence_objects",
+    "home_service_evidence_audit_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
