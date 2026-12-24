@@ -474,11 +474,23 @@ db.execute(
 db.execute(
     """INSERT INTO home_service_evidence_intents
        (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
-        max_bytes,upload_token_hash,consent_required,expires_at,created_by_user_id)
+        max_bytes,expected_sha256,upload_token_hash,consent_required,expires_at,created_by_user_id)
        VALUES ('intent-visit-before','org-a','hs-req-001','VISIT','hs-visit-001','BEFORE',
-               'image/jpeg',5242880,?,1,'2099-01-01T00:00:00Z','client-home-001')""",
-    ("a" * 43,),
+               'image/jpeg',5242880,?, ?,1,'2099-01-01T00:00:00Z','client-home-001')""",
+    ("b" * 64,"a" * 43),
 )
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-duplicate-token','org-a','hs-req-001','VISIT','hs-visit-001','BEFORE',
+                   'image/jpeg',1024,?,'2099-01-01T00:00:00Z','client-home-001')""",
+        ("a" * 43,),
+    )
+    raise AssertionError("Upload token hashes must be unique and replay resistant.")
+except sqlite3.IntegrityError:
+    pass
 # Expired intents, MIME substitution and size overruns cannot enter quarantine.
 for intent_id, token_hash, expires_at, max_bytes in [
     ("intent-expired","c"*43,"2000-01-01T00:00:00Z",1024),
@@ -525,6 +537,18 @@ db.execute("UPDATE home_service_evidence_intents SET status='SCANNING',updated_b
 try:
     db.execute("UPDATE home_service_evidence_objects SET status='VERIFIED' WHERE id='evidence-object-before'")
     raise AssertionError("A quarantined file cannot be verified without a clean scanner result.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+               scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+               detected_mime='image/jpeg',sha256=?
+           WHERE id='evidence-object-before'""",
+        ("c" * 64,),
+    )
+    raise AssertionError("A checksum mismatch against the upload intent must block verification.")
 except sqlite3.IntegrityError:
     pass
 db.execute(
