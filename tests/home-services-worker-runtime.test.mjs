@@ -43,14 +43,14 @@ function base64url(bytes){
   for(const byte of bytes) binary+=String.fromCharCode(byte);
   return btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,"");
 }
-async function signedScannerAttestation({organizationId,intentId,objectId,bytes,mime,now=Date.now()}){
+async function signedScannerAttestation({organizationId,intentId,objectId,bytes,mime,verdict="CLEAN",now=Date.now()}){
   const value={
     protocol_version:1,
     organization_id:organizationId,
     intent_id:intentId,
     object_id:objectId,
     size_bytes:bytes.byteLength,
-    verdict:"CLEAN",
+    verdict,
     sha256:createHash("sha256").update(bytes).digest("hex"),
     detected_mime:mime,
     scanner_name:"ClamAV",
@@ -399,6 +399,50 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(raceScannerCalls,1,"only the lease owner may call the scanner");
   assert.equal(raceResults.filter(x=>x.ok).length,1);
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",raceFixture.intentId).status,"VERIFIED");
+
+  const maliciousFixture=await seedScanIntent("malicious");
+  const maliciousEnv=scannerEnv(async(_url,init)=>{
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:maliciousFixture.intentId,objectId:maliciousFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf",verdict:"MALICIOUS"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const maliciousScan=await scanAndPromoteHomeServiceEvidence({env:maliciousEnv,organizationId:"org-a",intentId:maliciousFixture.intentId});
+  assert.equal(maliciousScan.ok,false);
+  assert.equal(maliciousScan.status,"REJECTED");
+  assert.equal(maliciousScan.code,"HOME_SERVICE_EVIDENCE_MALICIOUS");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",maliciousFixture.objectId).status,"REJECTED");
+
+  const changedFixture=await seedScanIntent("etag-change");
+  let headCalls=0,changedScannerCalls=0;
+  const changedEnv={
+    ...scannerEnv(async(_url,init)=>{
+      changedScannerCalls++;
+      const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+      const attestation=await signedScannerAttestation({
+        organizationId:"org-a",intentId:changedFixture.intentId,objectId:changedFixture.objectId,
+        bytes:scannedBytes,mime:"application/pdf"
+      });
+      return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+    }),
+    HOME_SERVICE_EVIDENCE:{
+      ...scanBucket,
+      head:async key=>{
+        const item=scanObjects.get(key);
+        headCalls++;
+        return item?{etag:headCalls===1?item.etag:"changed-etag-after-scan",size:item.bytes.byteLength}:null;
+      }
+    }
+  };
+  const changedScan=await scanAndPromoteHomeServiceEvidence({env:changedEnv,organizationId:"org-a",intentId:changedFixture.intentId});
+  assert.equal(changedScan.ok,false);
+  assert.equal(changedScan.code,"HOME_SERVICE_EVIDENCE_OBJECT_CHANGED");
+  assert.equal(changedScannerCalls,1);
+  const changedState=database.prepare("SELECT status,scan_lease_token_hash FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",changedFixture.objectId);
+  assert.equal(changedState.status,"SCANNING");
+  assert.equal(changedState.scan_lease_token_hash,null);
 
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
   for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
