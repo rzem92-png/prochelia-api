@@ -387,6 +387,10 @@ test("outbox dispatch stops after ten failures instead of retrying forever", asy
   assert.equal((await second.json()).dispatch_pending, true);
   assert.equal(outbox.status, "FAILED");
   assert.equal(outbox.attempt_count, 10);
+  const third = await handleDataExportJobsRequest(request(), env, { user: { id: "user-a" } });
+  assert.equal(third.status, 202);
+  assert.equal((await third.json()).dispatch_pending, true);
+  assert.equal(outbox.attempt_count, 10);
   assert.equal(state.sent.length, 0);
 });
 
