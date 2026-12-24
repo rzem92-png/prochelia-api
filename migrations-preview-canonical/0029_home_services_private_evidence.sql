@@ -338,6 +338,9 @@ WHEN NOT (
   AND length(trim(COALESCE(NEW.scanner_version,'')))>0
   AND length(trim(COALESCE(NEW.scanner_engine_version,'')))>0
   AND length(trim(COALESCE(NEW.scanner_signature_version,'')))>0
+  AND julianday(NEW.scanner_signature_updated_at) IS NOT NULL
+  AND julianday(NEW.scanner_signature_updated_at)>=julianday('now','-24 hours')
+  AND julianday(NEW.scanner_signature_updated_at)<=julianday('now','+1 minute')
   AND length(COALESCE(NEW.scanner_attestation_sha256,''))=64
   AND NEW.scanner_attestation_sha256 NOT GLOB '*[^0-9a-f]*'
   AND length(COALESCE(NEW.sha256,''))=64
