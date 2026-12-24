@@ -4,6 +4,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
+import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
+import { canonicalHomeServiceScannerAttestationPayload } from "../src/home-service-evidence-scanner.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -35,12 +37,40 @@ class SQLiteD1 {
 }
 const tokenHash=token=>createHash("sha256").update(token).digest("base64url");
 
+const SCANNER_TEST_KEY="runtime-scanner-attestation-key-with-more-than-32-bytes";
+function base64url(bytes){
+  let binary="";
+  for(const byte of bytes) binary+=String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,"");
+}
+async function signedScannerAttestation({organizationId,intentId,objectId,bytes,mime,verdict="CLEAN",now=Date.now()}){
+  const value={
+    protocol_version:1,
+    organization_id:organizationId,
+    intent_id:intentId,
+    object_id:objectId,
+    size_bytes:bytes.byteLength,
+    verdict,
+    sha256:createHash("sha256").update(bytes).digest("hex"),
+    detected_mime:mime,
+    scanner_name:"ClamAV",
+    scanner_version:"1.0.0",
+    engine_version:"1.2.3",
+    signature_database_version:"runtime-test-signatures",
+    signature_database_updated_at:new Date(now-60_000).toISOString(),
+    scanned_at:new Date(now).toISOString()
+  };
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SCANNER_TEST_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(value))));
+  return {...value,signature:base64url(signature)};
+}
+
 async function createDatabase() {
   const database=new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys=ON");
   const directory=new URL("../migrations-preview-canonical/",import.meta.url);
   const files=(await readdir(directory)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort();
-  assert.equal(files.length,30,"canonical Preview migrations 0000–0029");
+  assert.equal(files.length,31,"canonical Preview migrations 0000–0030");
   for(const file of files) database.exec(await readFile(new URL(file,directory),"utf8"));
   return database;
 }
@@ -244,6 +274,16 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const dispute=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY"});
   assert.equal(dispute.response.status,201);
   const disputeId=dispute.payload.dispute.id;
+
+  const forgedConsentIntent=()=>{
+    database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,dispute_id,evidence_type,declared_mime,max_bytes,upload_token_hash,consent_required,consent_recorded_at,consent_recorded_by_user_id,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("intent-forged-consent","org-a",requestId,"DISPUTE_DESCRIPTION",disputeId,"DISPUTE_DESCRIPTION","application/pdf",1024,tokenHash(randomUUID()+randomUUID()),1,new Date().toISOString(),"manager-a","2099-01-01T00:00:00.000Z","manager-a");
+  };
+  assert.throws(forgedConsentIntent,/HOME_SERVICE_EVIDENCE_CLIENT_CONSENT_REQUIRED/);
+  database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,dispute_id,evidence_type,declared_mime,max_bytes,upload_token_hash,consent_required,consent_recorded_at,consent_recorded_by_user_id,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run("intent-valid-consent","org-a",requestId,"DISPUTE_DESCRIPTION",disputeId,"DISPUTE_DESCRIPTION","application/pdf",1024,tokenHash(randomUUID()+randomUUID()),1,new Date().toISOString(),"client-a","2099-01-01T00:00:00.000Z","manager-a");
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events WHERE organization_id='org-a' AND intent_id='intent-valid-consent' AND event_type='CONSENT_RECORDED'").get().n),1);
+
   for(const actor of ["clientA","managerA"]){
     const disputes=await call(actor,"org-a","/api/home-services/disputes");
     assert.equal(disputes.response.status,200,actor);
@@ -262,6 +302,157 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(finalResolution.response.status,503);
   assert.equal(finalResolution.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
   assert.equal(database.prepare("SELECT status FROM home_service_disputes WHERE organization_id='org-a' AND id=?").get(disputeId).status,"INVESTIGATING");
+
+  // Exercise the real scan orchestrator against this disposable SQLite D1 adapter
+  // and a private in-memory R2/scanner contract. This is not hosted D1/R2/ClamAV E2E.
+  const scanObjects=new Map();
+  const scanBucket={
+    head:async key=>{const item=scanObjects.get(key);return item?{etag:item.etag,size:item.bytes.byteLength}:null;},
+    get:async key=>{
+      const item=scanObjects.get(key);
+      if(!item)return null;
+      return {
+        etag:item.etag,size:item.bytes.byteLength,
+        body:new ReadableStream({start(controller){controller.enqueue(item.bytes);controller.close();}})
+      };
+    }
+  };
+  async function seedScanIntent(label){
+    const intentId="intent-scan-"+label,objectId="object-scan-"+label;
+    const bytes=new TextEncoder().encode("safe-evidence-"+label);
+    const digest=createHash("sha256").update(bytes).digest("hex");
+    const objectKey="quarantine/org-a/"+intentId+"/"+objectId;
+    const etag="immutable-etag-"+label;
+    database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a","SKILL","SKILL","application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),"2099-01-01T00:00:00.000Z","manager-a");
+    database.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime,etag) VALUES(?,?,?,?,?,?,?)")
+      .run(objectId,"org-a",intentId,objectKey,bytes.byteLength,"application/pdf",etag);
+    database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+    scanObjects.set(objectKey,{bytes,etag});
+    return {intentId,objectId,objectKey,bytes,digest};
+  }
+  function scannerEnv(fetch){
+    return {
+      DB:env.DB,
+      HOME_SERVICE_EVIDENCE:scanBucket,
+      HOME_SERVICE_EVIDENCE_SCANNER:{fetch},
+      HOME_SERVICE_SCANNER_ATTESTATION_KEY:SCANNER_TEST_KEY
+    };
+  }
+  const cleanFixture=await seedScanIntent("clean");
+  let cleanScannerCalls=0;
+  const cleanEnv=scannerEnv(async(_url,init)=>{
+    cleanScannerCalls++;
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:cleanFixture.intentId,objectId:cleanFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const cleanScan=await scanAndPromoteHomeServiceEvidence({env:cleanEnv,organizationId:"org-a",intentId:cleanFixture.intentId});
+  assert.equal(cleanScan.ok,true,JSON.stringify(cleanScan));
+  assert.equal(cleanScan.status,"VERIFIED");
+  assert.equal(cleanScannerCalls,1);
+  const cleanRow=database.prepare("SELECT i.status AS intent_status,o.status AS object_status,o.scan_status,o.scan_attempt_count,o.scan_lease_token_hash,o.etag FROM home_service_evidence_intents i JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?").get("org-a",cleanFixture.intentId);
+  assert.equal(cleanRow.intent_status,"VERIFIED");
+  assert.equal(cleanRow.object_status,"VERIFIED");
+  assert.equal(cleanRow.scan_status,"CLEAN");
+  assert.equal(cleanRow.scan_attempt_count,1);
+  assert.equal(cleanRow.scan_lease_token_hash,null);
+  assert.equal(cleanRow.etag,"immutable-etag-clean");
+  const cleanReplay=await scanAndPromoteHomeServiceEvidence({env:cleanEnv,organizationId:"org-a",intentId:cleanFixture.intentId});
+  assert.equal(cleanReplay.ok,true);
+  assert.equal(cleanReplay.idempotent,true);
+
+  const retryFixture=await seedScanIntent("retry");
+  let retryScannerCalls=0;
+  const retryEnv=scannerEnv(async(_url,init)=>{
+    retryScannerCalls++;
+    if(retryScannerCalls===1) throw new Error("simulated scanner transport interruption");
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:retryFixture.intentId,objectId:retryFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const interrupted=await scanAndPromoteHomeServiceEvidence({env:retryEnv,organizationId:"org-a",intentId:retryFixture.intentId});
+  assert.equal(interrupted.ok,false);
+  assert.equal(interrupted.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
+  const retryState=database.prepare("SELECT status,scan_attempt_count,scan_lease_token_hash FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",retryFixture.objectId);
+  assert.equal(retryState.status,"SCANNING");
+  assert.equal(retryState.scan_attempt_count,1);
+  assert.equal(retryState.scan_lease_token_hash,null);
+  const retried=await scanAndPromoteHomeServiceEvidence({env:retryEnv,organizationId:"org-a",intentId:retryFixture.intentId});
+  assert.equal(retried.ok,true,JSON.stringify(retried));
+  assert.equal(retryScannerCalls,2);
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",retryFixture.intentId).status,"VERIFIED");
+  assert.equal(database.prepare("SELECT scan_attempt_count FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",retryFixture.objectId).scan_attempt_count,2);
+
+  const raceFixture=await seedScanIntent("race");
+  let raceScannerCalls=0;
+  const raceEnv=scannerEnv(async(_url,init)=>{
+    raceScannerCalls++;
+    await new Promise(resolve=>setTimeout(resolve,30));
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:raceFixture.intentId,objectId:raceFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const raceResults=await Promise.all([
+    scanAndPromoteHomeServiceEvidence({env:raceEnv,organizationId:"org-a",intentId:raceFixture.intentId}),
+    scanAndPromoteHomeServiceEvidence({env:raceEnv,organizationId:"org-a",intentId:raceFixture.intentId})
+  ]);
+  assert.equal(raceScannerCalls,1,"only the lease owner may call the scanner");
+  assert.equal(raceResults.filter(x=>x.ok).length,1);
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",raceFixture.intentId).status,"VERIFIED");
+
+  const maliciousFixture=await seedScanIntent("malicious");
+  const maliciousEnv=scannerEnv(async(_url,init)=>{
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:maliciousFixture.intentId,objectId:maliciousFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf",verdict:"MALICIOUS"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const maliciousScan=await scanAndPromoteHomeServiceEvidence({env:maliciousEnv,organizationId:"org-a",intentId:maliciousFixture.intentId});
+  assert.equal(maliciousScan.ok,false);
+  assert.equal(maliciousScan.status,"REJECTED");
+  assert.equal(maliciousScan.code,"HOME_SERVICE_EVIDENCE_MALICIOUS");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",maliciousFixture.objectId).status,"REJECTED");
+
+  const changedFixture=await seedScanIntent("etag-change");
+  let headCalls=0,changedScannerCalls=0;
+  const changedEnv={
+    ...scannerEnv(async(_url,init)=>{
+      changedScannerCalls++;
+      const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+      const attestation=await signedScannerAttestation({
+        organizationId:"org-a",intentId:changedFixture.intentId,objectId:changedFixture.objectId,
+        bytes:scannedBytes,mime:"application/pdf"
+      });
+      return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+    }),
+    HOME_SERVICE_EVIDENCE:{
+      ...scanBucket,
+      head:async key=>{
+        const item=scanObjects.get(key);
+        headCalls++;
+        return item?{etag:headCalls===1?item.etag:"changed-etag-after-scan",size:item.bytes.byteLength}:null;
+      }
+    }
+  };
+  const changedScan=await scanAndPromoteHomeServiceEvidence({env:changedEnv,organizationId:"org-a",intentId:changedFixture.intentId});
+  assert.equal(changedScan.ok,false);
+  assert.equal(changedScan.code,"HOME_SERVICE_EVIDENCE_OBJECT_CHANGED");
+  assert.equal(changedScannerCalls,1);
+  const changedState=database.prepare("SELECT status,scan_lease_token_hash FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",changedFixture.objectId);
+  assert.equal(changedState.status,"SCANNING");
+  assert.equal(changedState.scan_lease_token_hash,null);
 
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
   for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
