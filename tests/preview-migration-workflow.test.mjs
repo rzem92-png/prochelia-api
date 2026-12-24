@@ -44,8 +44,8 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0027_home_services_canonical_workflow.sql",
-    "0028_home_services_private_evidence.sql"
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0028_home_services_canonical_workflow.sql",
+    "0029_home_services_private_evidence.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -89,7 +89,7 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_approval_votes_no_delete", "trg_supra_approval_events_no_update",
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
     "trg_supra_approval_status_evidence",
-    "0028_home_services_private_evidence.sql",
+    "0029_home_services_private_evidence.sql",
     "home_service_evidence_intents",
     "home_service_evidence_objects",
     "home_service_evidence_audit_events",
@@ -121,7 +121,7 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-reconciliation or exact 29-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-reconciliation or exact 30-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
@@ -228,7 +228,7 @@ test("Preview migration commands use only the dedicated migration-only D1 config
   assert.doesNotMatch(workflow, /Path\("wrangler\.jsonc"\)/);
 });
 
-test("all 28 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
+test("all 30 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
   const expected = [
     "0000_auth_foundation.sql", "0001_core_business_schema.sql", "0002_server_pricing.sql",
     "0003_route_address_provenance.sql", "0004_atomic_wallet_ledger.sql",
@@ -309,8 +309,9 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
-    "0027_home_services_canonical_workflow.sql",
-    "0028_home_services_private_evidence.sql"
+    "0027_data_export_jobs.sql",
+    "0028_home_services_canonical_workflow.sql",
+    "0029_home_services_private_evidence.sql"
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
