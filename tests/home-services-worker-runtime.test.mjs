@@ -179,6 +179,14 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     "content-type":"application/pdf","x-home-service-upload-token":"A".repeat(43)
   },evidenceEnv);
   assert.equal(wrongToken.response.status,403);
+  const wrongActor=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(wrongActor.response.status,403);
+  const wrongTenant=await callRaw("managerB","org-b","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(wrongTenant.response.status,404);
   const wrongMime=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
     "content-type":"image/png","x-home-service-upload-token":uploadToken
   },evidenceEnv);
