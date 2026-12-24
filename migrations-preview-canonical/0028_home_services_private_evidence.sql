@@ -139,6 +139,28 @@ WHEN NEW.outcome='PASS' AND NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_PROVIDER_CHECK_REQUIRES_VERIFIED_EVIDENCE'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_consume_verified_evidence
+AFTER INSERT ON home_service_provider_checks
+WHEN NEW.outcome='PASS'
+BEGIN
+  UPDATE home_service_evidence_intents
+     SET status='CONSUMED',updated_by_user_id=NULL,updated_at=CURRENT_TIMESTAMP
+   WHERE organization_id=NEW.organization_id
+     AND id=(
+       SELECT i.id
+         FROM home_service_evidence_objects o
+         JOIN home_service_evidence_intents i
+           ON i.organization_id=o.organization_id AND i.id=o.intent_id
+        WHERE o.organization_id=NEW.organization_id
+          AND o.object_key=NEW.evidence_object_key
+          AND o.status='VERIFIED' AND o.scan_status='CLEAN'
+          AND i.status='VERIFIED' AND i.subject_type='PROVIDER_CHECK'
+          AND i.provider_user_id=NEW.provider_user_id
+          AND i.provider_check_type=NEW.check_type
+        LIMIT 1
+     );
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_creator
 BEFORE INSERT ON home_service_evidence_intents
 WHEN NOT EXISTS (
