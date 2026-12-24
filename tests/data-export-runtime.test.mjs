@@ -390,6 +390,27 @@ test("expired queued export is failed and acknowledged without reading profile o
   assert.equal(state.objects.size, 0);
 });
 
+test("queue worker refuses jobs created under an unknown catalogue version", async () => {
+  const { env, state } = runtimeFixture();
+  state.jobs.set("job-stale-catalogue", {
+    id: "job-stale-catalogue", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", schema_version: 999, format: "JSON", categories_json: '["profile"]', status: "QUEUED",
+    rows_processed: 0, bytes_processed: 0, attempt_count: 0, artifact_key: null,
+    expires_at: "2026-12-25T00:00:00Z", purge_after: "2027-01-25T00:00:00Z",
+    lease_token_hash: null, lease_expires_at: null
+  });
+  let retried = false;
+  const result = await processDataExportQueueMessage({
+    body: { type: "EXPORT_JOB", job_id: "job-stale-catalogue" },
+    ack() { throw new Error("unknown catalogue version must not be acknowledged as complete"); },
+    retry() { retried = true; }
+  }, env);
+  assert.equal(result.ok, false);
+  assert.equal(retried, true);
+  assert.equal(state.jobs.get("job-stale-catalogue").status, "RETRY_WAIT");
+  assert.equal(state.objects.size, 0);
+});
+
 test("retention worker is a no-op while export runtime is disabled", async () => {
   const result = await purgeExpiredExportArtifacts({});
   assert.equal(result.ok, false);
