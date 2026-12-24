@@ -20,12 +20,13 @@ function decodeBase64Url(value) {
   }
 }
 
-function canonicalAttestationPayload(value) {
+export function canonicalHomeServiceScannerAttestationPayload(value) {
   return JSON.stringify([
     value.protocol_version,
     value.organization_id,
     value.intent_id,
     value.object_id,
+    value.size_bytes,
     value.verdict,
     value.sha256,
     value.detected_mime,
@@ -99,6 +100,10 @@ export async function verifyHomeServiceScannerAttestation({
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_INCOMPLETE");
   }
   if (attestation.protocol_version !== 1) return failure("HOME_SERVICE_SCANNER_PROTOCOL_UNSUPPORTED");
+  if (!Number.isInteger(attestation.size_bytes) || attestation.size_bytes < 1 ||
+      attestation.size_bytes !== expected.sizeBytes) {
+    return failure("HOME_SERVICE_SCANNER_SIZE_MISMATCH");
+  }
   if (attestation.organization_id !== expected.organizationId ||
       attestation.intent_id !== expected.intentId ||
       attestation.object_id !== expected.objectId) {
@@ -124,7 +129,7 @@ export async function verifyHomeServiceScannerAttestation({
   }
   const signature = decodeBase64Url(attestation.signature);
   if (!signature) return failure("HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
-  const payload = new TextEncoder().encode(canonicalAttestationPayload(attestation));
+  const payload = new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(attestation));
   try {
     const cryptoKey = await crypto.subtle.importKey(
       "raw",
@@ -143,6 +148,7 @@ export async function verifyHomeServiceScannerAttestation({
     organization_id: attestation.organization_id,
     intent_id: attestation.intent_id,
     object_id: attestation.object_id,
+    size_bytes: attestation.size_bytes,
     verdict: attestation.verdict,
     sha256: attestation.sha256,
     detected_mime: attestation.detected_mime,
@@ -227,12 +233,15 @@ export async function scanHomeServiceEvidence({
     clearTimeout(timer);
   }
   if (!response?.ok) return failure("HOME_SERVICE_SCANNER_HTTP_FAILURE");
+  if (!(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+    return failure("HOME_SERVICE_SCANNER_RESPONSE_INVALID");
+  }
   const attestation = await readBoundedJson(response);
   if (!attestation) return failure("HOME_SERVICE_SCANNER_RESPONSE_INVALID");
   return verifyHomeServiceScannerAttestation({
     attestation,
     key: env.HOME_SERVICE_SCANNER_ATTESTATION_KEY,
-    expected: { organizationId, intentId, objectId, declaredMime, expectedSha256 },
+    expected: { organizationId, intentId, objectId, declaredMime, expectedSha256, sizeBytes: object.size },
     now
   });
 }
