@@ -34,6 +34,7 @@ EXPECTED = [
     "0027_home_services_canonical_workflow.sql",
     "0028_home_services_private_evidence.sql",
     "0029_home_services_scan_leases.sql",
+    "0030_home_services_consent_insert_guard.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -218,6 +219,8 @@ required_evidence_triggers = {
     "trg_home_service_evidence_scan_lease_guard",
     "trg_home_service_evidence_scan_lease_owner",
     "trg_home_service_evidence_scan_lease_audit",
+    "trg_home_service_evidence_consent_client_owner_insert",
+    "trg_home_service_evidence_consent_audit_insert",
 }
 assert required_evidence_triggers <= triggers, (
     f"Private evidence schema missing safety triggers: {sorted(required_evidence_triggers-triggers)}"
