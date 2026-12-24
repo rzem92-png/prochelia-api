@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { homeServicesProviderOperations } from "../src/index.js";
+import { homeServicesProviderOperations, homeServicesStatus } from "../src/index.js";
 
 function fixture(role, options={}) {
   const calls=[];
@@ -35,6 +35,16 @@ function req(path,body,org="org-a"){
  return new Request(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
 }
 
+test("Preview status never advertises provider matching, assignment or evidence while secure evidence is unavailable",async()=>{
+ const res=await homeServicesStatus(new Request("https://api.example.test/api/home-services/status"),{DB:{},APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"},resolve(manager));
+ const body=await res.json();
+ assert.equal(res.status,200);
+ assert.equal(body.enabled,true);
+ assert.equal(body.capabilities.requests,true);
+ assert.equal(body.capabilities.provider_matching,false);
+ assert.equal(body.capabilities.assignments,false);
+ assert.equal(body.capabilities.evidence,false);
+});
 test("eligible-provider directory stays closed until evidence provenance and private scanning are verified",async()=>{
  const fx=fixture("MANAGER",{eligibleProviders:[{provider_user_id:"provider-a",first_name:"Aline",last_name:"Martin"}]});
  const request=new Request("https://api.example.test/api/home-services/providers/eligible?organization_id=org-a&service_code=HOME_CLEAN");
@@ -178,6 +188,13 @@ test("client or assigned provider opens a tenant-scoped dispute and flags the re
  assert.equal(batch.statements[2].values[4],"DISPUTE_OPENED");
 });
 
+test("dispute description cannot reference an unverified evidence object",async()=>{
+ const fx=fixture("CLIENT",{request:{id:"req-a",client_user_id:"client-1",status:"COMPLETED",provider_user_id:"provider-1"}});
+ const res=await homeServicesProviderOperations(req("/api/home-services/requests/req-a/disputes",{category:"DAMAGE",description_object_key:"private/unscanned/object"}),fx.env,resolve({user:{id:"client-1"}}));
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+ assert.equal(fx.calls.some(x=>x.op==="batch"),false);
+});
 test("manager resolves a dispute through ordered human review states",async()=>{
  const fx=fixture("MANAGER",{dispute:{id:"dispute-a",request_id:"req-a",status:"INVESTIGATING"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/disputes/dispute-a/resolve",{status:"RESOLVED",resolution_object_key:"private/resolutions/opaque"}),fx.env,resolve(manager));
