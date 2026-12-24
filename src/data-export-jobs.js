@@ -8,7 +8,7 @@ const PROFILE_FIELDS = Object.freeze([
   "status", "created_at", "updated_at"
 ]);
 
-async function readBoundedJson(request, maxBytes) {
+export async function readBoundedJson(request, maxBytes) {
   const declared = Number(request.headers.get("content-length") || 0);
   if (declared > maxBytes) return { tooLarge: true };
   if (!request.body) return { body: null };
@@ -32,7 +32,7 @@ async function readBoundedJson(request, maxBytes) {
   catch { return { body: null, invalid: true }; }
 }
 
-function encryptionSecretFor(env, keyVersion) {
+export function encryptionSecretFor(env, keyVersion) {
   if (typeof env?.EXPORT_ENCRYPTION_KEYS_JSON === "string" && env.EXPORT_ENCRYPTION_KEYS_JSON.length) {
     try {
       const ring = JSON.parse(env.EXPORT_ENCRYPTION_KEYS_JSON);
