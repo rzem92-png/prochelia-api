@@ -16,6 +16,9 @@ test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /github\.event_name == 'workflow_dispatch'/);
+  assert.doesNotMatch(workflow, /^\\s*push:/m, "Preview deploy must never be push-triggered");
+  assert.doesNotMatch(workflow, /github\\.event\\.head_commit\\.message|DEPLOY_BELYBUZ_EVIDENCE_PREVIEW_ONLY/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
