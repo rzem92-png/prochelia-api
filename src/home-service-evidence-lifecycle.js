@@ -244,7 +244,7 @@ export async function scanAndPromoteHomeServiceEvidence({
     return failure("HOME_SERVICE_EVIDENCE_SCHEMA_NOT_READY");
   }
   if (!committed || committed.intent_status !== targetStatus || committed.object_status !== targetStatus ||
-      (clean && committed.scan_lease_token_hash !== null)) {
+      committed.scan_status !== targetScanStatus || committed.scan_lease_token_hash !== null) {
     return failure("HOME_SERVICE_EVIDENCE_PROMOTION_NOT_COMMITTED", 409);
   }
 
