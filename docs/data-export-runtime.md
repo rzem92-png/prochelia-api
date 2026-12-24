@@ -41,7 +41,7 @@ Body:
 {"format":"JSON","categories":["profile"]}
 ```
 
-The request body is streamed and limited to 4 KiB. A successful response is 202 and returns a random one-use download token once. The database stores only its SHA-256 hash. Idempotency keys are hashed before persistence; a canonical request fingerprint detects key reuse with a different payload.
+The request body must be `application/json`, is streamed and limited to 4 KiB. A successful response is 202 and returns a random one-use download token once. The database stores only its SHA-256 hash. Idempotency keys are hashed before persistence; a canonical request fingerprint detects key reuse with a different payload.
 
 If Queue publication fails after the durable job/outbox transaction, the job remains queued and the response reports `dispatch_pending`. Retrying the same idempotency key attempts to publish the pending outbox record again.
 
@@ -52,7 +52,7 @@ If Queue publication fails after the durable job/outbox transaction, the job rem
 - `POST /api/data-exports/jobs/{job_id}/token` — rotates the previous token and resets the one-use counter
 - `GET /api/data-exports/jobs/{job_id}/download` with `X-Export-Download-Token`
 
-A job identifier alone is never authorization. Each request rechecks the authenticated requester. Download tokens are hashed, expire after at most 15 minutes, and are consumed atomically only after the encrypted object and plaintext have passed integrity checks. Responses are private and `no-store`.
+A job identifier alone is never authorization. Each request rechecks the authenticated requester. Read/status/cancel/token/download operations require the storage bindings but do not depend on the Queue producer being available; creating a new job requires the producer. Download tokens are hashed, expire after at most 15 minutes, and are consumed atomically only after the encrypted object and plaintext have passed integrity checks. Responses are private and `no-store`.
 
 ## Queue and artifact lifecycle
 
