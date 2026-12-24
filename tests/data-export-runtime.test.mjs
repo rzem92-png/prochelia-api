@@ -382,6 +382,32 @@ test("personal export cannot be read or downloaded by another account", async ()
   assert.equal(response.status, 404);
 });
 
+test("read and cancel paths remain available when the Queue producer is temporarily absent", async () => {
+  const { env, state } = runtimeFixture();
+  delete env.EXPORT_QUEUE;
+  state.jobs.set("job-readable", {
+    id: "job-readable", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", categories_json: '["profile"]', status: "QUEUED",
+    rows_processed: 0, bytes_processed: 0, attempt_count: 0, created_at: "2026-12-24T00:00:00Z",
+    updated_at: "2026-12-24T00:00:00Z", expires_at: "2026-12-25T00:00:00Z", download_expires_at: null
+  });
+  const status = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-readable"), env, { user: { id: "user-a" } }
+  );
+  assert.equal(status.status, 200);
+  const cancel = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-readable/cancel", { method: "POST" }), env, { user: { id: "user-a" } }
+  );
+  assert.equal(cancel.status, 200);
+  assert.equal((await cancel.json()).job.status, "CANCELLED");
+  const create = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST", headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0003" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  assert.equal(create.status, 503);
+  assert.equal((await create.json()).error, "EXPORT_QUEUE_NOT_CONFIGURED");
+});
+
 test("unrelated routes are not captured by export handler", async () => {
   const response = await handleDataExportJobsRequest(
     new Request("https://worker.example/api/health"),
