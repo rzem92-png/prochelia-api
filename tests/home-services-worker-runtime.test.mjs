@@ -782,10 +782,11 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   // Retention planning is read-only and must exclude verified/consumed evidence,
   // active scanner leases, and objects already referenced by provider checks.
   const auditCountBeforePlan=Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events").get().n);
+  const retentionNow=Date.now()+16*60*1000;
   const plan=await planExpiredHomeServiceEvidencePurge({
     db:env.DB,organizationId:"org-a",
-    eligibleBefore:new Date(Date.now()).toISOString(),
-    now:Date.now(),limit:100
+    eligibleBefore:new Date(retentionNow).toISOString(),
+    now:retentionNow,limit:100
   });
   assert.equal(plan.ok,true,JSON.stringify(plan));
   assert.equal(plan.read_only,true);
