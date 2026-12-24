@@ -132,7 +132,7 @@ jobs:
             exit 1
           }
           safe_identity="${identity//"$CLOUDFLARE_API_TOKEN"/[REDACTED]}"
-          printf '%s\\n' "$safe_identity"
+          printf '%s\n' "$safe_identity"
           printf '%s' "$safe_identity" | grep -Fq "$EXPECTED_ACCOUNT_ID" || {
             echo "::error::Cloudflare account ID mismatch."
             exit 1
@@ -269,17 +269,17 @@ jobs:
           def verify_ddl(migration_path,tables,indexes,triggers):
               sql=pathlib.Path(migration_path).read_text()
               for name in tables:
-                  match=re.search(rf"CREATE TABLE IF NOT EXISTS\\s+{re.escape(name)}\\s*\\(.*?\\n\\);",sql,re.IGNORECASE|re.DOTALL)
+                  match=re.search(rf"CREATE TABLE IF NOT EXISTS\s+{re.escape(name)}\s*\(.*?\n\);",sql,re.IGNORECASE|re.DOTALL)
                   if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
                       print(f"::error::{name} differs from the reviewed table DDL in {migration_path}.")
                       raise SystemExit(1)
               for name in indexes:
-                  match=re.search(rf"CREATE\\s+(?:UNIQUE\\s+)?INDEX IF NOT EXISTS\\s+{re.escape(name)}\\b[^;]*;",sql,re.IGNORECASE|re.DOTALL)
+                  match=re.search(rf"CREATE\s+(?:UNIQUE\s+)?INDEX IF NOT EXISTS\s+{re.escape(name)}\b[^;]*;",sql,re.IGNORECASE|re.DOTALL)
                   if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
                       print(f"::error::{name} differs from the reviewed index DDL in {migration_path}.")
                       raise SystemExit(1)
               for name in triggers:
-                  match=re.search(rf"CREATE TRIGGER IF NOT EXISTS\\s+{re.escape(name)}\\b.*?END;",sql,re.IGNORECASE|re.DOTALL)
+                  match=re.search(rf"CREATE TRIGGER IF NOT EXISTS\s+{re.escape(name)}\b.*?END;",sql,re.IGNORECASE|re.DOTALL)
                   if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
                       print(f"::error::{name} differs from the reviewed trigger DDL in {migration_path}.")
                       raise SystemExit(1)
@@ -379,7 +379,7 @@ jobs:
           actual="$(sha256sum "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql" | cut -d ' ' -f 1)"
           test "$expected" = "$actual"
           rm -f "$plaintext" "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql"
-          printf 'database=%s\\ncreated_utc=%s\\nencrypted_file=prochelia-preview.sql.gpg\\nbucket=%s\\n' "$EXPECTED_DB_NAME" "$(date -u +%FT%TZ)" "$R2_BUCKET" > "$RUNNER_TEMP/prochelia-backup/README.txt"
+          printf 'database=%s\ncreated_utc=%s\nencrypted_file=prochelia-preview.sql.gpg\nbucket=%s\n' "$EXPECTED_DB_NAME" "$(date -u +%FT%TZ)" "$R2_BUCKET" > "$RUNNER_TEMP/prochelia-backup/README.txt"
 
       - name: Install AWS CLI for private R2 EU backup
         shell: bash
