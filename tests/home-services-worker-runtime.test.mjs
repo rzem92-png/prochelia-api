@@ -70,7 +70,7 @@ async function createDatabase() {
   database.exec("PRAGMA foreign_keys=ON");
   const directory=new URL("../migrations-preview-canonical/",import.meta.url);
   const files=(await readdir(directory)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort();
-  assert.equal(files.length,30,"canonical Preview migrations 0000–0029");
+  assert.equal(files.length,31,"canonical Preview migrations 0000–0030");
   for(const file of files) database.exec(await readFile(new URL(file,directory),"utf8"));
   return database;
 }
@@ -274,6 +274,16 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const dispute=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY"});
   assert.equal(dispute.response.status,201);
   const disputeId=dispute.payload.dispute.id;
+
+  const forgedConsentIntent=()=>{
+    database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,dispute_id,evidence_type,declared_mime,max_bytes,upload_token_hash,consent_required,consent_recorded_at,consent_recorded_by_user_id,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("intent-forged-consent","org-a",requestId,"DISPUTE_DESCRIPTION",disputeId,"DISPUTE_DESCRIPTION","application/pdf",1024,tokenHash(randomUUID()+randomUUID()),1,new Date().toISOString(),"manager-a","2099-01-01T00:00:00.000Z","manager-a");
+  };
+  assert.throws(forgedConsentIntent,/HOME_SERVICE_EVIDENCE_CLIENT_CONSENT_REQUIRED/);
+  database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,dispute_id,evidence_type,declared_mime,max_bytes,upload_token_hash,consent_required,consent_recorded_at,consent_recorded_by_user_id,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run("intent-valid-consent","org-a",requestId,"DISPUTE_DESCRIPTION",disputeId,"DISPUTE_DESCRIPTION","application/pdf",1024,tokenHash(randomUUID()+randomUUID()),1,new Date().toISOString(),"client-a","2099-01-01T00:00:00.000Z","manager-a");
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events WHERE organization_id='org-a' AND intent_id='intent-valid-consent' AND event_type='CONSENT_RECORDED'").get().n),1);
+
   for(const actor of ["clientA","managerA"]){
     const disputes=await call(actor,"org-a","/api/home-services/disputes");
     assert.equal(disputes.response.status,200,actor);
