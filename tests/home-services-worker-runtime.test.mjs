@@ -396,6 +396,8 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
   assert.equal(providerEvidenceInbox.response.status,200);
   assert.equal(providerEvidenceInbox.payload.items.length,1);
+  const unrelatedProviderInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(requestId));
+  assert.equal(unrelatedProviderInbox.response.status,404);
   const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
   assert.equal(deniedEvidenceInbox.response.status,403);
   const visitUploadToken=visitIntent.payload.upload_token;
