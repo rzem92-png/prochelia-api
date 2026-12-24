@@ -280,17 +280,30 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     max_bytes:1024
   },{},evidenceEnv);
   assert.equal(expiringIntent.response.status,201,JSON.stringify(expiringIntent.payload));
-  const originalPut=evidenceBucket.put;
-  evidenceBucket.put=async(key,value,options)=>{
-    const saved=await originalPut(key,value,options);
-    database.prepare("UPDATE home_service_evidence_intents SET expires_at=? WHERE organization_id=? AND id=?")
-      .run(new Date(Date.now()-1000).toISOString(),"org-a",expiringIntent.payload.intent.id);
-    return saved;
+  const originalExpiryBatch=evidenceEnv.DB.batch.bind(evidenceEnv.DB);
+  evidenceEnv.DB.batch=async statements=>{
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const inserted=statements[0].runSync();
+      database.exec("COMMIT");
+      return [inserted,{success:true,meta:{changes:0}}];
+    } catch(error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
   };
-  const expiredDuringUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+expiringIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
-    "content-type":"application/pdf","x-home-service-upload-token":expiringIntent.payload.upload_token
-  },evidenceEnv);
-  evidenceBucket.put=originalPut;
+  const realDateNow=Date.now;
+  let expiryClockCalls=0;
+  Date.now=()=>++expiryClockCalls<=2?realDateNow():realDateNow()+16*60*1000;
+  let expiredDuringUpload;
+  try {
+    expiredDuringUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+expiringIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+      "content-type":"application/pdf","x-home-service-upload-token":expiringIntent.payload.upload_token
+    },evidenceEnv);
+  } finally {
+    Date.now=realDateNow;
+    evidenceEnv.DB.batch=originalExpiryBatch;
+  }
   assert.equal(expiredDuringUpload.response.status,410,JSON.stringify(expiredDuringUpload.payload));
   assert.equal(expiredDuringUpload.payload.error,"EVIDENCE_INTENT_EXPIRED");
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",expiringIntent.payload.intent.id).status,"CREATED");
