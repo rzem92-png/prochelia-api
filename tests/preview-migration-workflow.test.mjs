@@ -184,6 +184,7 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_home_service_evidence_object_initial_state",
     "trg_home_service_evidence_object_transitions",
     "trg_home_service_evidence_object_scan_order",
+    "trg_home_service_evidence_object_scanner_attestation_guard",
     "trg_home_service_evidence_object_immutable_fields",
     "trg_home_service_evidence_intent_upload_guard",
     "trg_home_service_evidence_object_verification_guard",
