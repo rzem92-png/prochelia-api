@@ -15,6 +15,12 @@
         "database_name": "prochelia-preview-eu-2026-11-17",
         "database_id": "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
       }
+    ],
+    "r2_buckets": [
+      {
+        "binding": "HOME_SERVICE_EVIDENCE",
+        "bucket_name": "belybuz-home-services-evidence-preview-eu"
+      }
     ]
   },
   "observability": {
