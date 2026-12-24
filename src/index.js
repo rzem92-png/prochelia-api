@@ -1,5 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
-import { handleDataExportJobsRequest, processDataExportQueueMessage } from "./data-export-jobs.js";
+import { handleDataExportJobsRequest, processDataExportQueueMessage, purgeExpiredExportArtifacts } from "./data-export-jobs.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3449,6 +3449,7 @@ export default {
   async scheduled(event,env,ctx){
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
+      ctx.waitUntil(purgeExpiredExportArtifacts(env));
     }
   }
 };
