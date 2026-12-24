@@ -89,6 +89,7 @@ jobs:
             "0024_nullable_tenant_scope_columns.sql",
             "0025_payment_tenant_scope.sql",
             "0026_organization_resource_links.sql",
+            "0027_data_export_jobs.sql",
           ]
           actual = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
           assert actual == sorted(expected), (
@@ -203,9 +204,10 @@ jobs:
           registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
           remote=set(row["name"] for row in registry)
           local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
-          previous=local-{"0026_organization_resource_links.sql"}
-          if len(local) != 27:
-              print(f"::error::Expected exactly 27 canonical migrations; found {len(local)}.")
+          pre_resource=local-{"0026_organization_resource_links.sql","0027_data_export_jobs.sql"}
+          pre_export=local-{"0027_data_export_jobs.sql"}
+          if len(local) != 28:
+              print(f"::error::Expected exactly 28 canonical migrations; found {len(local)}.")
               raise SystemExit(1)
 
           def normalized(sql):
@@ -244,15 +246,34 @@ jobs:
               raise SystemExit(1)
 
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
+          export_tables={"data_export_jobs","data_export_outbox","data_export_audit_events"}
+          export_indexes={"idx_data_export_jobs_idempotency","idx_data_export_jobs_queue","idx_data_export_jobs_tenant","idx_data_export_jobs_subject","idx_data_export_jobs_expiry","idx_data_export_outbox_dispatch","idx_data_export_audit_job"}
+          export_triggers={"trg_data_export_outbox_transitions","trg_data_export_job_initial_state","trg_data_export_job_identity_immutable","trg_data_export_job_status_transitions","trg_data_export_job_audit_insert","trg_data_export_job_audit_status","trg_data_export_job_audit_redaction","trg_data_export_audit_no_update","trg_data_export_audit_no_delete"}
+          export_names=export_tables | export_indexes | export_triggers
+          export_present=export_names.intersection(by_name)
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 is empty; all 27 canonical migrations are pending.")
-          elif registry_present and remote == previous:
-              print("PASS: exact 26-entry pre-reconciliation registry; migration 0026 will preserve or create the reviewed resource-link schema.")
-          elif registry_present and remote == local:
+              print("PASS: new EU Preview D1 is empty; all 28 canonical migrations are pending.")
+          elif registry_present and remote == pre_resource:
+              if export_present:
+                  print("::error::Unregistered export schema objects exist before migration 0027; refusing migration.")
+                  raise SystemExit(1)
+              print("PASS: exact 26-entry pre-reconciliation registry; migrations 0026 and 0027 are pending.")
+          elif registry_present and remote == pre_export:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
-              print("PASS: exact 27-entry canonical registry and resource-link schema are already applied.")
+              if export_present:
+                  print("::error::Unregistered export schema objects exist before migration 0027; refusing migration.")
+                  raise SystemExit(1)
+              print("PASS: exact 27-entry registry and resource-link schema are applied; migration 0027 is pending.")
+          elif registry_present and remote == local:
+              if not table or any(name not in by_name for name in expected_indexes):
+                  print("::error::Canonical resource-link table/indexes are missing.")
+                  raise SystemExit(1)
+              if not export_tables.issubset(by_name) or not export_indexes.issubset(by_name) or not export_triggers.issubset(by_name):
+                  print("::error::Migration 0027 is recorded but the complete export schema is missing.")
+                  raise SystemExit(1)
+              print("PASS: exact 28-entry canonical registry, resource-link schema and export job schema are present.")
           else:
               print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
@@ -395,6 +416,7 @@ jobs:
               "0024_nullable_tenant_scope_columns.sql",
               "0025_payment_tenant_scope.sql",
               "0026_organization_resource_links.sql",
+              "0027_data_export_jobs.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"] == "table")
           expected_tables=sorted([
@@ -409,6 +431,9 @@ jobs:
               "supra_approval_votes",
               "supra_approval_events",
               "organization_resource_links",
+              "data_export_jobs",
+              "data_export_outbox",
+              "data_export_audit_events",
           ])
           actual_indexes=sorted(row["name"] for row in objects if row["type"] == "index")
           expected_triggers=sorted([
@@ -419,6 +444,15 @@ jobs:
               "trg_supra_approval_events_no_delete",
               "trg_supra_approval_status_transitions",
               "trg_supra_approval_status_evidence",
+              "trg_data_export_outbox_transitions",
+              "trg_data_export_job_initial_state",
+              "trg_data_export_job_identity_immutable",
+              "trg_data_export_job_status_transitions",
+              "trg_data_export_job_audit_insert",
+              "trg_data_export_job_audit_status",
+              "trg_data_export_job_audit_redaction",
+              "trg_data_export_audit_no_update",
+              "trg_data_export_audit_no_delete",
           ])
           actual_triggers=sorted(row["name"] for row in objects if row["type"] == "trigger")
           expected_indexes=sorted([
@@ -436,6 +470,13 @@ jobs:
               "idx_org_resource_links_org",
               "idx_org_resource_links_resource",
               "idx_organizations_status",
+              "idx_data_export_jobs_idempotency",
+              "idx_data_export_jobs_queue",
+              "idx_data_export_jobs_tenant",
+              "idx_data_export_jobs_subject",
+              "idx_data_export_jobs_expiry",
+              "idx_data_export_outbox_dispatch",
+              "idx_data_export_audit_job",
           ])
           if (actual_migrations != expected_migrations or
               actual_tables != expected_tables or
@@ -447,10 +488,10 @@ jobs:
               print("Indexes:", actual_indexes)
               print("Triggers:", actual_triggers)
               raise SystemExit(1)
-          print("PASS: eight required migrations, eleven verified tables, fourteen indexes and seven approval triggers are present on Preview D1.")
+          print("PASS: nine required migrations, fourteen verified tables, twenty-one indexes and sixteen approval/export triggers are present on Preview D1.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
-          echo "PASS: identity, rate-limit, Nexus audit/approval, tenant/payment and resource-link migrations 0016/0020/0021/0022/0023/0024/0025/0026 are present on Preview D1."
+          echo "PASS: identity, rate-limit, Nexus audit/approval, tenant/payment, resource-link and export-job migrations 0016/0020/0021/0022/0023/0024/0025/0026/0027 are present on Preview D1."
 
       - name: Verify exact reviewed Preview migration registry after apply
         shell: bash
