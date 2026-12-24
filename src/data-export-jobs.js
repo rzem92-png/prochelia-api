@@ -385,7 +385,7 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     try {
       await env.DB.prepare(
         "INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json) VALUES(?,?,'HUMAN','DOWNLOAD_COMPLETED',?)"
-      ).bind(crypto.randomUUID(), parsed.id, JSON.stringify({ format: job.format, bytes: decrypted.plaintext.length })).run();
+      ).bind(crypto.randomUUID(), parsed.id, JSON.stringify({ format: job.format, bytes: Number(manifest.plaintext_bytes || 0) })).run();
     } catch (_) {
       return reply({ ok: false, error: "EXPORT_AUDIT_UNAVAILABLE" }, 503);
     }
