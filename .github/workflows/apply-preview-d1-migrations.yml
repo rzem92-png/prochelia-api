@@ -200,7 +200,7 @@ jobs:
           fi
 
           python3 - "$objects_response" "$registry_response" <<'PY'
-          import json, pathlib, sys
+          import json, pathlib, re, sys
           objects=json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]
           registry=json.loads(pathlib.Path(sys.argv[2]).read_text())["result"][0]["results"]
           registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
@@ -236,6 +236,27 @@ jobs:
             "idx_organizations_status":"CREATE INDEX idx_organizations_status ON organizations(status, created_at)",
           }
           by_name={row["name"]:row for row in objects}
+          export_tables={"data_export_jobs","data_export_outbox","data_export_audit_events"}
+          export_indexes={"idx_data_export_jobs_idempotency","idx_data_export_jobs_queue","idx_data_export_jobs_tenant","idx_data_export_jobs_subject","idx_data_export_jobs_expiry","idx_data_export_outbox_dispatch","idx_data_export_audit_job"}
+          export_triggers={"trg_data_export_outbox_transitions","trg_data_export_job_initial_state","trg_data_export_job_identity_immutable","trg_data_export_job_status_transitions","trg_data_export_job_audit_insert","trg_data_export_job_audit_status","trg_data_export_job_audit_redaction","trg_data_export_audit_no_update","trg_data_export_audit_no_delete"}
+          export_names=export_tables | export_indexes | export_triggers
+          export_present=export_names.intersection(by_name)
+
+          def verify_export_schema():
+              if not export_tables.issubset(by_name) or not export_indexes.issubset(by_name) or not export_triggers.issubset(by_name):
+                  print("::error::Migration 0027 is recorded but the complete export schema is missing.")
+                  raise SystemExit(1)
+              export_sql=pathlib.Path("migrations-preview-canonical/0027_data_export_jobs.sql").read_text()
+              for name in export_tables:
+                  match=re.search(rf"CREATE TABLE IF NOT EXISTS\s+{re.escape(name)}\s*\(.*?\n\);",export_sql,re.IGNORECASE|re.DOTALL)
+                  if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
+                      print(f"::error::{name} exists with a schema different from the reviewed export migration.")
+                      raise SystemExit(1)
+              for name in export_indexes:
+                  match=re.search(rf"CREATE\s+(?:UNIQUE\s+)?INDEX IF NOT EXISTS\s+{re.escape(name)}\b[^;]*;",export_sql,re.IGNORECASE|re.DOTALL)
+                  if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
+                      print(f"::error::{name} exists with an index definition different from the reviewed export migration.")
+                      raise SystemExit(1)
           table=by_name.get("organization_resource_links")
           if table and normalized(table.get("sql")) != normalized(expected_table):
               print("::error::organization_resource_links exists with an unreviewed schema; refusing backup and migration.")
@@ -253,23 +274,32 @@ jobs:
           if not remote and not non_internal:
               print("PASS: new EU Preview D1 is empty; all 30 canonical migrations are pending.")
           elif registry_present and remote == pre_reconciliation:
+              if export_present:
+                  print("::error::Unregistered export schema objects exist before migration 0027; refusing migration.")
+                  raise SystemExit(1)
               print("PASS: exact 26-entry pre-reconciliation registry; migrations 0026-0029 are pending.")
           elif registry_present and remote == after_resource_links:
+              if export_present:
+                  print("::error::Unregistered export schema objects exist before migration 0027; refusing migration.")
+                  raise SystemExit(1)
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
               print("PASS: exact 27-entry registry and resource-link schema are applied; migrations 0027-0029 are pending.")
           elif registry_present and remote == after_export:
+              verify_export_schema()
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
               print("PASS: exact 28-entry registry including export schema; HOME SERVICES migrations 0028-0029 are pending.")
           elif registry_present and remote == after_home_services:
+              verify_export_schema()
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
               print("PASS: exact 29-entry registry including export and HOME SERVICES schema; private evidence migration 0029 is pending.")
           elif registry_present and remote == local:
+              verify_export_schema()
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Canonical resource-link table/indexes are missing.")
                   raise SystemExit(1)
