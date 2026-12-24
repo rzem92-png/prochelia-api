@@ -5,6 +5,7 @@ import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
+import { planExpiredHomeServiceEvidencePurge } from "../src/home-service-evidence-lifecycle.js";
 import { canonicalHomeServiceScannerAttestationPayload } from "../src/home-service-evidence-scanner.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -777,4 +778,27 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(events.REQUEST_SUBMITTED,3);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_provider_check_events WHERE organization_id='org-a'").get().n),4);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length,0);
+
+  // Retention planning is read-only and must exclude verified/consumed evidence,
+  // active scanner leases, and objects already referenced by provider checks.
+  const auditCountBeforePlan=Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events").get().n);
+  const plan=await planExpiredHomeServiceEvidencePurge({
+    db:env.DB,organizationId:"org-a",
+    eligibleBefore:new Date(Date.now()+1).toISOString(),
+    now:Date.now(),limit:100
+  });
+  assert.equal(plan.ok,true,JSON.stringify(plan));
+  assert.equal(plan.read_only,true);
+  assert.equal(plan.action,"R2_DELETE_ONLY_AFTER_ETAG_RECHECK_KEEP_D1_TOMBSTONE");
+  assert.ok(plan.candidates.some(item=>item.intent_id===expiringIntent.payload.intent.id));
+  assert.ok(plan.candidates.every(item=>item.object_status!=="VERIFIED"));
+  assert.ok(plan.candidates.every(item=>item.preserve_d1_object_and_audit_rows===true));
+  assert.ok(plan.candidates.every(item=>item.deletion_requires_fresh_head_match===true));
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events").get().n),auditCountBeforePlan);
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id='org-a' AND intent_id=?").get(expiringIntent.payload.intent.id).status,"QUARANTINED");
+  const invalidRetentionPlan=await planExpiredHomeServiceEvidencePurge({
+    db:env.DB,organizationId:"org-a",eligibleBefore:"not-a-date",now:Date.now()
+  });
+  assert.equal(invalidRetentionPlan.ok,false);
+  assert.equal(invalidRetentionPlan.status,400);
 });
