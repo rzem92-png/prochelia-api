@@ -1671,6 +1671,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
         !scope || scope.length>80 ||
         !checkedAt || !expiresAt || Number.isNaN(Date.parse(checkedAt)) ||
         Number.isNaN(Date.parse(expiresAt)) || Date.parse(checkedAt)>Date.now() || Date.parse(expiresAt)<Date.parse(checkedAt) ||
+        (outcome!=="PASS" && Boolean(evidenceKey)) ||
         (outcome==="PASS" && !evidenceKey)) {
       return json({ok:false,error:"INVALID_PROVIDER_CHECK",version:VERSION},400);
     }
