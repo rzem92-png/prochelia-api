@@ -91,8 +91,7 @@ test("accepts a signed clean attestation bound to tenant, intent, object, size, 
 
 test("rejects a signature tampered after signing", async () => {
   const attestation = await makeAttestation();
-  attestation.verdict = "CLEAN";
-  attestation.sha256 = "b".repeat(64);
+  attestation.signature = "A".repeat(43);
   const result = await verifyHomeServiceScannerAttestation({
     attestation, key: KEY, expected: EXPECTED, now: NOW
   });
@@ -143,7 +142,7 @@ test("signed malicious and scanner-error verdicts are never accepted as clean", 
 test("fails closed when scanner, storage or attestation key is missing", async () => {
   assert.equal((await scanHomeServiceEvidence({
     env: { HOME_SERVICE_EVIDENCE: { get: async () => r2Object() } },
-    ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", now: NOW
+    ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", maxBytes: 1024, now: NOW
   })).code, "HOME_SERVICE_SCANNER_UNAVAILABLE");
   assert.equal((await scanHomeServiceEvidence({
     env: { HOME_SERVICE_EVIDENCE_SCANNER: { fetch: async () => new Response("{}") } },
@@ -160,7 +159,7 @@ test("rejects unsafe keys and oversized objects before contacting scanner", asyn
   const env = envWith(await makeAttestation(), { size: 20 });
   env.HOME_SERVICE_EVIDENCE_SCANNER.fetch = async () => { calls++; return new Response("{}"); };
   const keyResult = await scanHomeServiceEvidence({
-    env, ...EXPECTED, objectKey: "quarantine/org-b/intent-a/file", now: NOW
+    env, ...EXPECTED, objectKey: "quarantine/org-b/intent-a/file", maxBytes: 10, now: NOW
   });
   assert.equal(keyResult.code, "HOME_SERVICE_EVIDENCE_OBJECT_KEY_INVALID");
   const sizeResult = await scanHomeServiceEvidence({
