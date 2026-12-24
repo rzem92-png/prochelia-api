@@ -1565,12 +1565,12 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (eligibleProvidersMatch) {
     if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
+    const serviceCode=String(url.searchParams.get("service_code")||"").trim();
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(serviceCode)) return json({ok:false,error:"SERVICE_CODE_REQUIRED",version:VERSION},400);
     // Qualification records currently reference object keys but are not backed by a
     // verified private-upload, malware-scan and provenance pipeline. Never expose
     // an eligible directory until that evidence chain is independently validated.
     return json({ok:false,error:"PROVIDER_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,read_enabled:false,write_enabled:false},503);
-    const serviceCode=String(url.searchParams.get("service_code")||"").trim();
-    if (!/^[A-Za-z0-9_-]{1,80}$/.test(serviceCode)) return json({ok:false,error:"SERVICE_CODE_REQUIRED",version:VERSION},400);
     try {
       const rows=await env.DB.prepare(
         "WITH required(check_type,scope_code) AS (VALUES ('IDENTITY','*'),('INSURANCE','*'),('RIGHT_TO_WORK','*'),('SKILL',?)) " +
