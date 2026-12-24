@@ -109,25 +109,15 @@ test("manager assignment is blocked when the provider lacks current PASS checks 
  assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
-test("only assigned provider can accept; database eligibility trigger remains final gate",async()=>{
- const fx=fixture("PROVIDER",{assignment:{id:"assignment-a",request_id:"req-a",status:"PROPOSED"}});
- const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/respond",{decision:"ACCEPT"}),fx.env,resolve(provider));
- const body=await res.json();
- assert.equal(res.status,200);assert.equal(body.status,"ACCEPTED");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,3);
- assert.match(batch.statements[0].sql,/status='ACCEPTED'/);
- assert.match(batch.statements[1].sql,/status='SCHEDULED'/);
- assert.equal(batch.statements[2].values[4],"PROVIDER_ASSIGNMENT_ACCEPTED");
-});
-
-test("assigned provider may decline without scheduling the request",async()=>{
- const fx=fixture("PROVIDER",{assignment:{id:"assignment-a",request_id:"req-a",status:"PROPOSED"}});
- const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/respond",{decision:"DECLINE"}),fx.env,resolve(provider));
- assert.equal(res.status,200);assert.equal((await res.json()).status,"DECLINED");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,2);
- assert.equal(batch.statements.some(x=>x.sql.includes("SET status='SCHEDULED'")),false);
+test("assignment accept and decline stay fail-closed while assignment capability is disabled",async()=>{
+ for (const decision of ["ACCEPT","DECLINE"]) {
+  const fx=fixture("PROVIDER",{assignment:{id:"assignment-a",request_id:"req-a",status:"PROPOSED"}});
+  const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/respond",{decision}),fx.env,resolve(provider));
+  assert.equal(res.status,503);
+  assert.equal((await res.json()).error,"HOME_SERVICES_ASSIGNMENTS_DISABLED");
+  assert.equal(fx.calls.some(x=>x.sql?.includes("FROM home_service_assignments WHERE")),false);
+  assert.equal(fx.calls.some(x=>x.op==="batch"||x.op==="run"),false);
+ }
 });
 
 test("manager cannot respond as provider and unauthenticated access never queries D1",async()=>{
@@ -139,32 +129,36 @@ test("manager cannot respond as provider and unauthenticated access never querie
  assert.equal(noAuth.status,401);assert.equal(anon.calls.length,0);
 });
 
-test("manager schedules a visit only for an accepted assignment and normalized future window",async()=>{
+test("manager visit scheduling stays fail-closed while assignment capability is disabled",async()=>{
  const fx=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",{scheduled_start_at:"2099-01-01T10:00:00+01:00",scheduled_end_at:"2099-01-01T11:00:00+01:00"}),fx.env,resolve(manager));
- const body=await res.json();
- assert.equal(res.status,201);assert.equal(body.visit.status,"SCHEDULED");
- assert.equal(body.visit.scheduled_start_at,"2099-01-01T09:00:00.000Z");
- assert.ok(fx.calls.some(x=>x.op==="batch"&&x.statements.some(s=>s.sql.includes("INSERT INTO home_service_visits"))));
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"HOME_SERVICES_ASSIGNMENTS_DISABLED");
+ assert.equal(fx.calls.some(x=>x.sql?.includes("FROM home_service_assignments WHERE")),false);
+ assert.equal(fx.calls.some(x=>x.op==="batch"||x.op==="run"),false);
 });
 
-test("visit scheduling rejects invalid windows and provider conflicts",async()=>{
- const invalid=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"}});
- const bad=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",{scheduled_start_at:"2099-01-01T11:00:00Z",scheduled_end_at:"2099-01-01T10:00:00Z"}),invalid.env,resolve(manager));
- assert.equal(bad.status,400);
- const conflict=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"},conflict:true});
- const occupied=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",{scheduled_start_at:"2099-01-01T10:00:00Z",scheduled_end_at:"2099-01-01T11:00:00Z"}),conflict.env,resolve(manager));
- assert.equal(occupied.status,409);assert.equal((await occupied.json()).error,"PROVIDER_SCHEDULE_CONFLICT");
+test("visit scheduling rejects all writes before reading assignment state while capability is disabled",async()=>{
+ for (const window of [
+  {scheduled_start_at:"2099-01-01T11:00:00Z",scheduled_end_at:"2099-01-01T10:00:00Z"},
+  {scheduled_start_at:"2099-01-01T10:00:00Z",scheduled_end_at:"2099-01-01T11:00:00Z"}
+ ]) {
+  const fx=fixture("MANAGER",{assignment:{id:"assignment-a",request_id:"req-a",provider_user_id:"provider-1",status:"ACCEPTED"},conflict:true});
+  const res=await homeServicesProviderOperations(req("/api/home-services/assignments/assignment-a/visits",window),fx.env,resolve(manager));
+  assert.equal(res.status,503);
+  assert.equal((await res.json()).error,"HOME_SERVICES_ASSIGNMENTS_DISABLED");
+  assert.equal(fx.calls.some(x=>x.sql?.includes("FROM home_service_assignments WHERE")),false);
+  assert.equal(fx.calls.some(x=>x.op==="batch"||x.op==="run"),false);
+ }
 });
 
-test("assigned provider advances visit and request lifecycle atomically",async()=>{
+test("visit status transitions stay fail-closed before reading visit state",async()=>{
  const fx=fixture("PROVIDER",{visit:{id:"visit-a",request_id:"req-a",status:"PROVIDER_ON_SITE",provider_user_id:"provider-1"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/status",{status:"IN_PROGRESS"}),fx.env,resolve(provider));
- assert.equal(res.status,200);assert.equal((await res.json()).status,"IN_PROGRESS");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,3);
- assert.match(batch.statements[0].sql,/UPDATE home_service_visits SET status/);
- assert.match(batch.statements[1].sql,/SET status='IN_PROGRESS'/);
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"HOME_SERVICES_ASSIGNMENTS_DISABLED");
+ assert.equal(fx.calls.some(x=>x.sql?.includes("SELECT v.id,v.request_id,v.status,a.provider_user_id")),false);
+ assert.equal(fx.calls.some(x=>x.op==="batch"||x.op==="run"),false);
 });
 
 test("client evidence requires recorded consent and stays bound to their visit",async()=>{
@@ -339,16 +333,13 @@ test("dispute inbox is tenant-scoped for managers, clients and assigned provider
 });
 
 
-test("NO_SHOW cancels the request so the client can open a formal dispute",async()=>{
+test("NO_SHOW visit transition stays disabled until assignments are enabled",async()=>{
  const fx=fixture("MANAGER",{visit:{id:"visit-a",request_id:"req-a",status:"SCHEDULED",provider_user_id:"provider-1"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/visits/visit-a/status",{status:"NO_SHOW"}),fx.env,resolve(manager));
- assert.equal(res.status,200);
- assert.equal((await res.json()).status,"NO_SHOW");
- const batch=fx.calls.find(x=>x.op==="batch");
- assert.equal(batch.statements.length,4);
- assert.match(batch.statements[2].sql,/UPDATE home_service_requests SET status/);
- assert.deepEqual(batch.statements[2].values,["CANCELLED","org-a","req-a"]);
- assert.equal(batch.statements[3].values[4],"VISIT_NO_SHOW");
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"HOME_SERVICES_ASSIGNMENTS_DISABLED");
+ assert.equal(fx.calls.some(x=>x.sql?.includes("SELECT v.id,v.request_id,v.status,a.provider_user_id")),false);
+ assert.equal(fx.calls.some(x=>x.op==="batch"||x.op==="run"),false);
 });
 
 test("assigned provider may open a dispute after the request was cancelled",async()=>{
