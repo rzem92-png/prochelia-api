@@ -1933,7 +1933,8 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
 }
 
 function isHomeServicesPreviewEnvironment(env) {
-  return String(env?.APP_ENV || "").toLowerCase() === "preview" || env?.BELYBUZ_ENVIRONMENT === "PREVIEW";
+  // APP_ENV is the canonical deployment identity. A secondary legacy flag must never override an explicit production/unknown environment.
+  return String(env?.APP_ENV || "").trim().toLowerCase() === "preview";
 }
 
 export async function homeServicesStatus(request, env, resolveSession = getSessionUser) {
