@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleV7Route } from "../src/v7-routes.js";
-import { directoryList } from "../src/index.js";
+import worker, { directoryList } from "../src/index.js";
 
 const post = (path, body) => new Request("https://example.test" + path, {
   method: "POST",
@@ -177,4 +177,16 @@ test("intervenant directory returns the deterministic tenant-scoped final-page c
   const query = fx.calls.find(call => call.sql.includes("FROM organization_resource_links l")).sql;
   assert.match(query, /JOIN intervenants i/);
   assert.match(query, /i\.tenant_id = l\.organization_id/);
+});
+
+
+test("malformed session cookies are treated as unauthenticated without querying D1", async () => {
+  const env = { DB: { prepare() { throw new Error("invalid cookies must not query D1"); } } };
+  for (const value of ["%ZZ", "%E0%A4%A"]) {
+    const response = await worker.fetch(new Request("https://api.example.test/api/auth/me", {
+      headers: { cookie: "theme=light; prochelia_session=" + value }
+    }), env);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  }
 });
