@@ -31,6 +31,9 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
+    "0027_home_services_canonical_workflow.sql",
+    "0028_home_services_private_evidence.sql",
+    "0029_home_services_scan_leases.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -192,8 +195,55 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships",
+    "home_service_requests", "home_service_quotes", "home_service_provider_checks",
+    "home_service_provider_check_events", "home_service_assignments", "home_service_visits",
+    "home_service_evidence", "home_service_disputes", "home_service_recurring_plans",
+    "home_service_events", "home_service_evidence_intents", "home_service_evidence_objects",
+    "home_service_evidence_audit_events",
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+triggers = {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")
+}
+required_evidence_triggers = {
+    "trg_home_service_provider_check_pass_requires_verified_evidence",
+    "trg_home_service_provider_check_consume_verified_evidence",
+    "trg_home_service_evidence_intent_transitions",
+    "trg_home_service_evidence_object_transitions",
+    "trg_home_service_evidence_object_scanner_attestation_guard",
+    "trg_home_service_evidence_object_verification_guard",
+    "trg_home_service_evidence_audit_no_update",
+    "trg_home_service_evidence_audit_no_delete",
+    "trg_home_service_evidence_scan_lease_guard",
+    "trg_home_service_evidence_scan_lease_owner",
+    "trg_home_service_evidence_scan_lease_audit",
+}
+assert required_evidence_triggers <= triggers, (
+    f"Private evidence schema missing safety triggers: {sorted(required_evidence_triggers-triggers)}"
+)
+
+scan_columns = {
+    row[1] for row in db.execute("PRAGMA table_info(home_service_evidence_objects)")
+}
+assert {"scan_lease_token_hash", "scan_lease_expires_at", "scan_attempt_count"} <= scan_columns
+
+lease_trigger_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_guard'"
+).fetchone()[0]
+assert "10 minutes" in lease_trigger_sql and "SCANNING" in lease_trigger_sql
+
+lease_owner_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_owner'"
+).fetchone()[0]
+assert "OLD.scan_lease_token_hash" in lease_owner_sql and "OLD.scan_attempt_count+1" in lease_owner_sql
+
+intent_table_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='home_service_evidence_intents'"
+).fetchone()[0]
+assert "evidence_type NOT IN ('BEFORE','AFTER','CLIENT_CONFIRMATION') OR consent_required=1" in intent_table_sql, (
+    "Visit evidence must require explicit consent at the database boundary."
+)
 
 
 
