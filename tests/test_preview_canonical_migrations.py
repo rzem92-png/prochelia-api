@@ -31,7 +31,9 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
-    "0027_home_services_canonical_workflow.sql",
+    "0027_data_export_jobs.sql",
+    "0028_home_services_canonical_workflow.sql",
+    "0029_home_services_private_evidence.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -366,6 +368,9 @@ assert legacy_preview_db.execute("SELECT status FROM organization_memberships WH
 legacy_preview_db.executescript((MIGRATIONS / "0024_nullable_tenant_scope_columns.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0025_payment_tenant_scope.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0026_organization_resource_links.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0027_data_export_jobs.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0028_home_services_canonical_workflow.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0029_home_services_private_evidence.sql").read_text(encoding="utf-8"))
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_resource_links").fetchone()[0] == 2
 assert {
     row[0] for row in legacy_preview_db.execute("SELECT name FROM sqlite_master WHERE type='index'")
@@ -419,6 +424,59 @@ db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-req-00
 db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='client-home-001' WHERE id='hs-quote-001'")
 assert db.execute("SELECT COUNT(*) FROM home_service_events WHERE request_id='hs-req-001' AND event_type='QUOTE_ACCEPTED'").fetchone()[0] == 1
 db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-req-001'")
+# A PASS qualification is append-only and may be inserted only after its exact
+# provider-check evidence intent and object have completed the verified scan lifecycle.
+verified_provider_evidence = {}
+for check_type, scope in [
+    ("SKILL", "HOME_CLEAN"),
+    ("INSURANCE", "*"),
+    ("IDENTITY", "*"),
+]:
+    intent_id = f"intent-provider-{check_type.lower()}"
+    object_id = f"object-provider-{check_type.lower()}"
+    object_key = f"quarantine/org-a/{intent_id}/opaque"
+    digest = ({"SKILL": "c", "INSURANCE": "d", "IDENTITY": "e"}[check_type]) * 64
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
+            evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,
+            expires_at,created_by_user_id)
+           VALUES (?,'org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',?,
+                   ?,'application/pdf',1024,?,?, '2099-01-01T00:00:00Z','user-a')""",
+        (intent_id, check_type, check_type, digest, check_type.lower().ljust(43, "x")[:43]),
+    )
+    db.execute(
+        """INSERT INTO home_service_evidence_objects
+           (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+           VALUES (?,'org-a',?,?,100,'application/pdf')""",
+        (object_id, intent_id, object_key),
+    )
+    db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id=?", (intent_id,))
+    db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id=?", (object_id,))
+    db.execute("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='user-a' WHERE id=?", (intent_id,))
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+               scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+               detected_mime='application/pdf',sha256=?
+           WHERE id=?""",
+        (digest, object_id),
+    )
+    db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id=?", (intent_id,))
+    verified_provider_evidence[check_type] = object_key
+
+try:
+    db.execute(
+        """INSERT INTO home_service_provider_checks
+           (id,organization_id,provider_user_id,check_type,scope_code,outcome,
+            evidence_object_key,checked_at,expires_at,reviewed_by_user_id)
+           VALUES ('check-unverified','org-a','provider-home-001','SKILL','HOME_CLEAN','PASS',
+                   'private/not-verified','2026-12-01T00:00:00Z','2099-12-01T00:00:00Z','user-a')"""
+    )
+    raise AssertionError("A provider PASS cannot reference an unverified evidence key.")
+except sqlite3.IntegrityError:
+    pass
+
 for check_type, scope, outcome in [
     ("SKILL", "HOME_CLEAN", "PASS"),
     ("INSURANCE", "*", "PASS"),
@@ -429,11 +487,27 @@ for check_type, scope, outcome in [
         """INSERT INTO home_service_provider_checks
            (id, organization_id, provider_user_id, check_type, scope_code, outcome,
             evidence_object_key, checked_at, expires_at, reviewed_by_user_id)
-           VALUES (?, 'org-a', 'provider-home-001', ?, ?, ?, 'private/opaque-proof',
+           VALUES (?, 'org-a', 'provider-home-001', ?, ?, ?, ?,
                    '2026-12-01T00:00:00Z', '2099-12-01T00:00:00Z', 'user-a')""",
-        (f"check-{check_type.lower()}", check_type, scope, outcome),
+        (f"check-{check_type.lower()}", check_type, scope, outcome,
+         verified_provider_evidence.get(check_type)),
     )
 assert db.execute("SELECT COUNT(*) FROM home_service_provider_check_events WHERE organization_id='org-a' AND provider_user_id='provider-home-001' AND event_type='PROVIDER_CHECK_RECORDED'").fetchone()[0] == 4
+for check_type in ("SKILL", "INSURANCE", "IDENTITY"):
+    intent_id = f"intent-provider-{check_type.lower()}"
+    assert db.execute("SELECT status FROM home_service_evidence_intents WHERE id=?", (intent_id,)).fetchone()[0] == "CONSUMED"
+try:
+    db.execute(
+        """INSERT INTO home_service_provider_checks
+           (id,organization_id,provider_user_id,check_type,scope_code,outcome,
+            evidence_object_key,checked_at,expires_at,reviewed_by_user_id)
+           VALUES ('check-skill-replay','org-a','provider-home-001','SKILL','HOME_CLEAN','PASS',
+                   ?,'2026-12-01T00:00:00Z','2099-12-01T00:00:00Z','user-a')""",
+        (verified_provider_evidence["SKILL"],),
+    )
+    raise AssertionError("A verified evidence intent must be consumed after its provider check is recorded.")
+except sqlite3.IntegrityError:
+    pass
 try:
     db.execute("UPDATE home_service_provider_check_events SET event_type='TAMPERED'")
     raise AssertionError("Provider-check audit events must be append-only.")
@@ -468,6 +542,198 @@ db.execute(
        VALUES ('hs-visit-001', 'org-a', 'hs-req-001', 'hs-assignment-001',
                '2099-01-01T10:00:00.000Z', '2099-01-01T11:00:00.000Z', 'SCHEDULED')"""
 )
+
+# A second request in the same tenant proves that resource binding is stricter than tenant binding.
+db.execute(
+    """INSERT INTO home_service_requests
+       (id, organization_id, client_user_id, service_code, idempotency_key)
+       VALUES ('hs-req-002', 'org-a', 'client-home-001', 'HOME_CLEAN', 'hs-idem-002')"""
+)
+# Secure evidence lifecycle: intent -> private quarantine -> scanner CLEAN -> verified.
+db.execute(
+    """INSERT INTO home_service_evidence_intents
+       (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+        max_bytes,expected_sha256,upload_token_hash,consent_required,expires_at,created_by_user_id)
+       VALUES ('intent-visit-before','org-a','hs-req-001','VISIT','hs-visit-001','BEFORE',
+               'image/jpeg',5242880,?, ?,1,'2099-01-01T00:00:00Z','client-home-001')""",
+    ("b" * 64,"a" * 43),
+)
+# Same-tenant resources must still belong to the exact request and provider check.
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-wrong-visit-request','org-a','hs-req-002','VISIT','hs-visit-001','BEFORE',
+                   'image/jpeg',1024,?,'2099-01-01T00:00:00Z','client-home-001')""",
+        ("f" * 43,),
+    )
+    raise AssertionError("A visit from another request in the same tenant must not be attached.")
+except sqlite3.IntegrityError:
+    pass
+
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
+            evidence_type,declared_mime,max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-non-provider-check','org-a','hs-req-001','PROVIDER_CHECK','client-home-001',
+                   'SKILL','SKILL','application/pdf',1024,?,'2099-01-01T00:00:00Z','user-a')""",
+        ("g" * 43,),
+    )
+    raise AssertionError("A client membership cannot submit provider qualification evidence.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-duplicate-token','org-a','hs-req-001','VISIT','hs-visit-001','BEFORE',
+                   'image/jpeg',1024,?,'2099-01-01T00:00:00Z','client-home-001')""",
+        ("a" * 43,),
+    )
+    raise AssertionError("Upload token hashes must be unique and replay resistant.")
+except sqlite3.IntegrityError:
+    pass
+# Expired intents, MIME substitution and size overruns cannot enter quarantine.
+for intent_id, token_hash, expires_at, max_bytes in [
+    ("intent-expired","c"*43,"2000-01-01T00:00:00Z",1024),
+    ("intent-size-limit","d"*43,"2099-01-01T00:00:00Z",1024),
+    ("intent-mime-limit","e"*43,"2099-01-01T00:00:00Z",1024),
+]:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES (?,'org-a','hs-req-001','VISIT','hs-visit-001','BEFORE','image/jpeg',?,?,?,'client-home-001')""",
+        (intent_id,max_bytes,token_hash,expires_at),
+    )
+for intent_id, object_id, key, size, mime in [
+    ("intent-expired","object-expired","quarantine/org-a/intent-expired/file",100,"image/jpeg"),
+    ("intent-size-limit","object-too-large","quarantine/org-a/intent-size-limit/file",1025,"image/jpeg"),
+    ("intent-mime-limit","object-wrong-mime","quarantine/org-a/intent-mime-limit/file",100,"image/png"),
+]:
+    try:
+        db.execute(
+            """INSERT INTO home_service_evidence_objects
+               (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+               VALUES (?,'org-a',?,?,?,?)""",
+            (object_id,intent_id,key,size,mime),
+        )
+        raise AssertionError(f"{intent_id} must not admit an invalid object.")
+    except sqlite3.IntegrityError:
+        pass
+
+try:
+    db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+    raise AssertionError("An upload intent cannot advance without a quarantined object.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """INSERT INTO home_service_evidence_objects
+       (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+       VALUES ('evidence-object-before','org-a','intent-visit-before',
+               'quarantine/org-a/intent-visit-before/opaque-random-key',1024,'image/jpeg')"""
+)
+try:
+    db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id='evidence-object-before'")
+    raise AssertionError("An object cannot enter scanning before its intent is marked UPLOADED.")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id='evidence-object-before'")
+try:
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+               scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+               detected_mime='image/jpeg',sha256=?
+           WHERE id='evidence-object-before'""",
+        ("b" * 64,),
+    )
+    raise AssertionError("An object cannot be VERIFIED before its intent enters SCANNING.")
+except sqlite3.IntegrityError:
+    pass
+db.execute("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+try:
+    db.execute("UPDATE home_service_evidence_objects SET status='VERIFIED' WHERE id='evidence-object-before'")
+    raise AssertionError("A quarantined file cannot be verified without a clean scanner result.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+               scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+               detected_mime='image/jpeg',sha256=?
+           WHERE id='evidence-object-before'""",
+        ("c" * 64,),
+    )
+    raise AssertionError("A checksum mismatch against the upload intent must block verification.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """UPDATE home_service_evidence_objects
+       SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+           scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+           detected_mime='image/jpeg',sha256=?
+       WHERE id='evidence-object-before'""",
+    ("b" * 64,),
+)
+try:
+    db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+    raise AssertionError("Consent-required evidence cannot be verified without recorded consent.")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    """UPDATE home_service_evidence_intents
+       SET consent_recorded_at=CURRENT_TIMESTAMP,consent_recorded_by_user_id='client-home-001',
+           updated_by_user_id='client-home-001'
+       WHERE id='intent-visit-before'"""
+)
+db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
+assert db.execute("SELECT status FROM home_service_evidence_intents WHERE id='intent-visit-before'").fetchone()[0] == "VERIFIED"
+assert db.execute("SELECT status,scan_status FROM home_service_evidence_objects WHERE id='evidence-object-before'").fetchone() == ("VERIFIED","CLEAN")
+# Consent must be immutable even when an attacker tries to null out either field.
+for statement, label in [
+    ("UPDATE home_service_evidence_intents SET consent_recorded_at=NULL WHERE id='intent-visit-before'",
+     "Recorded consent timestamp must not be nullified."),
+    ("UPDATE home_service_evidence_intents SET consent_recorded_by_user_id=NULL WHERE id='intent-visit-before'",
+     "Recorded consent actor must not be nullified."),
+    ("UPDATE home_service_evidence_intents SET consent_recorded_at='2099-01-02T00:00:00Z' WHERE id='intent-visit-before'",
+     "Recorded consent timestamp must not be replaced."),
+    ("UPDATE home_service_evidence_intents SET consent_recorded_by_user_id='user-a' WHERE id='intent-visit-before'",
+     "Recorded consent actor must not be replaced."),
+]:
+    try:
+        db.execute(statement)
+        raise AssertionError(label)
+    except sqlite3.IntegrityError:
+        pass
+try:
+    db.execute("UPDATE home_service_evidence_objects SET object_key='quarantine/org-b/forged/key' WHERE id='evidence-object-before'")
+    raise AssertionError("Object identity and tenant binding must be immutable.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE home_service_evidence_audit_events SET event_type='SCAN_REJECTED' WHERE intent_id='intent-visit-before'")
+    raise AssertionError("Evidence audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+audit_types={row[0] for row in db.execute("SELECT event_type FROM home_service_evidence_audit_events WHERE intent_id='intent-visit-before'")}
+assert {"INTENT_CREATED","OBJECT_QUARANTINED","SCAN_STARTED","SCAN_CLEAN","CONSENT_RECORDED","INTENT_STATE_CHANGED"} <= audit_types
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_objects
+           (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+           VALUES ('evidence-cross-tenant','org-b','intent-visit-before',
+                   'quarantine/org-b/intent-visit-before/forged',100,'image/jpeg')"""
+    )
+    raise AssertionError("Evidence object cannot cross tenant intent boundaries.")
+except sqlite3.IntegrityError:
+    pass
+print("PASS: private evidence intent, tenant binding, consent, quarantine, clean scan, immutable audit and verification guards.")
 try:
     db.execute(
         """INSERT INTO home_service_visits
@@ -515,12 +781,26 @@ except sqlite3.IntegrityError:
 assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-001'").fetchone()[0] == "COMPLETED"
 print("PASS: provider visit overlap and status-transition SQL guards.")
 
+# Private evidence lifecycle: a raw object key is not enough to become verified.
+# Reuse the tenant-bound request/provider fixtures and the accepted visit created below.
 # Dispute SQL lifecycle: one open/investigating dispute per request and no reopening.
 db.execute(
     """INSERT INTO home_service_disputes
        (id, organization_id, request_id, opened_by_user_id, category, status)
        VALUES ('hs-dispute-001', 'org-a', 'hs-req-001', 'user-a', 'QUALITY', 'OPEN')"""
 )
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,dispute_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-wrong-dispute-request','org-a','hs-req-002','DISPUTE_DESCRIPTION','hs-dispute-001',
+                   'DISPUTE_DESCRIPTION','application/pdf',1024,?,'2099-01-01T00:00:00Z','client-home-001')""",
+        ("i" * 43,),
+    )
+    raise AssertionError("A dispute from another request in the same tenant must not be attached.")
+except sqlite3.IntegrityError:
+    pass
 db.execute("UPDATE home_service_requests SET status='DISPUTED' WHERE id='hs-req-001'")
 try:
     db.execute(
