@@ -420,6 +420,59 @@ db.execute("UPDATE home_service_requests SET status='QUOTED' WHERE id='hs-req-00
 db.execute("UPDATE home_service_quotes SET status='ACCEPTED', accepted_by_user_id='client-home-001' WHERE id='hs-quote-001'")
 assert db.execute("SELECT COUNT(*) FROM home_service_events WHERE request_id='hs-req-001' AND event_type='QUOTE_ACCEPTED'").fetchone()[0] == 1
 db.execute("UPDATE home_service_requests SET status='ACCEPTED' WHERE id='hs-req-001'")
+# A PASS qualification is append-only and may be inserted only after its exact
+# provider-check evidence intent and object have completed the verified scan lifecycle.
+verified_provider_evidence = {}
+for check_type, scope in [
+    ("SKILL", "HOME_CLEAN"),
+    ("INSURANCE", "*"),
+    ("IDENTITY", "*"),
+]:
+    intent_id = f"intent-provider-{check_type.lower()}"
+    object_id = f"object-provider-{check_type.lower()}"
+    object_key = f"quarantine/org-a/{intent_id}/opaque"
+    digest = ({"SKILL": "c", "INSURANCE": "d", "IDENTITY": "e"}[check_type]) * 64
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
+            evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,
+            expires_at,created_by_user_id)
+           VALUES (?,'org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',?,
+                   ?,'application/pdf',1024,?,?, '2099-01-01T00:00:00Z','user-a')""",
+        (intent_id, check_type, check_type, digest, ("jkl" + check_type.lower())[:3].ljust(43, "x")),
+    )
+    db.execute(
+        """INSERT INTO home_service_evidence_objects
+           (id,organization_id,intent_id,object_key,byte_size,declared_mime)
+           VALUES (?,'org-a',?,?,100,'application/pdf')""",
+        (object_id, intent_id, object_key),
+    )
+    db.execute("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='user-a' WHERE id=?", (intent_id,))
+    db.execute("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id=?", (object_id,))
+    db.execute("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='user-a' WHERE id=?", (intent_id,))
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
+               scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,
+               detected_mime='application/pdf',sha256=?
+           WHERE id=?""",
+        (digest, object_id),
+    )
+    db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id=?", (intent_id,))
+    verified_provider_evidence[check_type] = object_key
+
+try:
+    db.execute(
+        """INSERT INTO home_service_provider_checks
+           (id,organization_id,provider_user_id,check_type,scope_code,outcome,
+            evidence_object_key,checked_at,expires_at,reviewed_by_user_id)
+           VALUES ('check-unverified','org-a','provider-home-001','SKILL','HOME_CLEAN','PASS',
+                   'private/not-verified','2026-12-01T00:00:00Z','2099-12-01T00:00:00Z','user-a')"""
+    )
+    raise AssertionError("A provider PASS cannot reference an unverified evidence key.")
+except sqlite3.IntegrityError:
+    pass
+
 for check_type, scope, outcome in [
     ("SKILL", "HOME_CLEAN", "PASS"),
     ("INSURANCE", "*", "PASS"),
@@ -430,9 +483,10 @@ for check_type, scope, outcome in [
         """INSERT INTO home_service_provider_checks
            (id, organization_id, provider_user_id, check_type, scope_code, outcome,
             evidence_object_key, checked_at, expires_at, reviewed_by_user_id)
-           VALUES (?, 'org-a', 'provider-home-001', ?, ?, ?, 'private/opaque-proof',
+           VALUES (?, 'org-a', 'provider-home-001', ?, ?, ?, ?,
                    '2026-12-01T00:00:00Z', '2099-12-01T00:00:00Z', 'user-a')""",
-        (f"check-{check_type.lower()}", check_type, scope, outcome),
+        (f"check-{check_type.lower()}", check_type, scope, outcome,
+         verified_provider_evidence.get(check_type)),
     )
 assert db.execute("SELECT COUNT(*) FROM home_service_provider_check_events WHERE organization_id='org-a' AND provider_user_id='provider-home-001' AND event_type='PROVIDER_CHECK_RECORDED'").fetchone()[0] == 4
 try:
@@ -499,24 +553,16 @@ try:
 except sqlite3.IntegrityError:
     pass
 
-db.execute(
-    """INSERT INTO home_service_evidence_intents
-       (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
-        provider_check_id,evidence_type,declared_mime,max_bytes,upload_token_hash,expires_at,created_by_user_id)
-       VALUES ('intent-provider-skill','org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',
-               'SKILL','check-skill','SKILL','application/pdf',1024,?,'2099-01-01T00:00:00Z','user-a')""",
-    ("g" * 43,),
-)
 try:
     db.execute(
         """INSERT INTO home_service_evidence_intents
            (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
-            provider_check_id,evidence_type,declared_mime,max_bytes,upload_token_hash,expires_at,created_by_user_id)
-           VALUES ('intent-wrong-provider-check','org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',
-                   'SKILL','check-insurance','SKILL','application/pdf',1024,?,'2099-01-01T00:00:00Z','user-a')""",
-        ("h" * 43,),
+            evidence_type,declared_mime,max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-non-provider-check','org-a','hs-req-001','PROVIDER_CHECK','client-home-001',
+                   'SKILL','SKILL','application/pdf',1024,?,'2099-01-01T00:00:00Z','user-a')""",
+        ("g" * 43,),
     )
-    raise AssertionError("Evidence must reference the exact provider check type and scope.")
+    raise AssertionError("A client membership cannot submit provider qualification evidence.")
 except sqlite3.IntegrityError:
     pass
 try:
