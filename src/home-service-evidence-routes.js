@@ -193,6 +193,11 @@ async function listEvidenceIntents(request,env,user,tenant) {
   const client=tenant.membership_role==="CLIENT"&&req.client_user_id===user.id;
   const provider=tenant.membership_role==="PROVIDER";
   if(!manager&&!client&&!provider) return json({ok:false,error:"EVIDENCE_LIST_ACCESS_DENIED"},403);
+  if(provider) {
+    const owned=await env.DB.prepare("SELECT 1 AS ok FROM home_service_evidence_intents WHERE organization_id=? AND request_id=? AND created_by_user_id=? LIMIT 1")
+      .bind(tenant.organization_id,requestId,user.id).first();
+    if(!owned) return json({ok:false,error:"EVIDENCE_LIST_NOT_FOUND"},404);
+  }
   const providerFilter=provider?"AND i.created_by_user_id=?":"";
   const bindings=provider
     ? [tenant.organization_id,requestId,user.id,limit+1,offset]
