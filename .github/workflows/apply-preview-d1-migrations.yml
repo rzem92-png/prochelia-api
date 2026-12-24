@@ -450,6 +450,7 @@ jobs:
               "trg_home_service_evidence_object_intent_guard",
               "trg_home_service_evidence_object_expiry_guard",
               "trg_home_service_evidence_object_initial_state",
+              "trg_home_service_evidence_object_scan_order",
               "trg_home_service_evidence_object_immutable_fields",
               "trg_home_service_evidence_object_transitions",
               "trg_home_service_evidence_object_verification_guard",
