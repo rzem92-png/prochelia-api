@@ -366,8 +366,8 @@ export async function purgeExpiredExportArtifacts(env, limit = 25) {
     if (Number(redacted?.meta?.changes || 0) === 1) {
       recordsRedacted += 1;
       await env.DB.prepare(
-        "INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json) VALUES(?,?,'SYSTEM','PURGE_COMPLETED','{\\"identifiers_redacted\\":true,\\"artifact_deleted\\":true}')"
-      ).bind(crypto.randomUUID(), job.id).run();
+        "INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json) VALUES(?,?,'SYSTEM','PURGE_COMPLETED',?)"
+      ).bind(crypto.randomUUID(), job.id, JSON.stringify({ identifiers_redacted: true, artifact_deleted: true })).run();
     }
   }
   return { ok: true, scanned: (expired.results || []).length, artifacts_deleted: artifactsDeleted, records_redacted: recordsRedacted };
@@ -387,16 +387,17 @@ export async function processDataExportQueueMessage(message, env) {
   const leaseToken = b64url(randomBytes(32));
   const leaseHash = await sha256Hex(leaseToken);
   const leaseUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  const claimNow = new Date().toISOString();
   const claimed = await env.DB.prepare(
-    "UPDATE data_export_jobs SET status='RUNNING',attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status IN ('QUEUED','RETRY_WAIT') OR (status='RUNNING' AND lease_expires_at<CURRENT_TIMESTAMP))"
-  ).bind(leaseHash, leaseUntil, jobId).run();
+    "UPDATE data_export_jobs SET status='RUNNING',attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status IN ('QUEUED','RETRY_WAIT') OR (status='RUNNING' AND lease_expires_at<?))"
+  ).bind(leaseHash, leaseUntil, jobId, claimNow).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs WHERE id=?").bind(jobId).first();
     if (current?.status === "CANCEL_REQUESTED" && (!current.lease_expires_at || current.lease_expires_at < new Date().toISOString())) {
       await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED'").bind(jobId).run();
       message.ack();
     } else if (current?.status === "RUNNING" && Number(current.attempt_count || 0) >= MAX_ATTEMPTS && current.lease_expires_at < new Date().toISOString()) {
-      await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_ATTEMPTS_EXHAUSTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND lease_expires_at<CURRENT_TIMESTAMP").bind(jobId).run();
+      await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_ATTEMPTS_EXHAUSTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND lease_expires_at<?").bind(jobId, new Date().toISOString()).run();
       message.ack();
     } else if (current && ["READY", "FAILED", "CANCELLED", "EXPIRED", "CANCEL_REQUESTED"].includes(current.status)) message.ack();
     else if (current?.status === "RUNNING") message.ack();
