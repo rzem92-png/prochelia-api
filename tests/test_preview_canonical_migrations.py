@@ -116,7 +116,7 @@ db.execute(
     """UPDATE data_export_jobs
        SET status='RUNNING', lease_token_hash=?, lease_expires_at='2026-12-24T14:05:00Z'
        WHERE id='export-job-a'""",
-    ("g" * 64,),
+    ("b" * 64,),
 )
 db.execute(
     """UPDATE data_export_jobs
