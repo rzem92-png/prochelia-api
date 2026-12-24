@@ -39,8 +39,8 @@ export async function planExpiredHomeServiceEvidencePurge({
          AND i.expires_at<=?
          AND i.status IN ('CREATED','UPLOADED','SCANNING','REJECTED','EXPIRED')
          AND o.status IN ('QUARANTINED','SCANNING','REJECTED')
-         AND (o.scan_lease_token_hash IS NULL OR o.scan_lease_expires_at IS NULL
-              OR julianday(o.scan_lease_expires_at)<=julianday(?))
+         AND (o.scan_lease_token_hash IS NULL OR (o.scan_lease_expires_at IS NOT NULL
+              AND julianday(o.scan_lease_expires_at)<=julianday(?)))
          AND NOT EXISTS (
            SELECT 1 FROM home_service_provider_checks pc
             WHERE pc.organization_id=o.organization_id
