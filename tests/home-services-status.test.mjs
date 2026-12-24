@@ -36,7 +36,7 @@ test("Home Services status opens only when both Preview gates are explicitly tru
   assert.equal(payload.enabled,true);
   assert.equal(payload.environment,"PREVIEW");
   assert.deepEqual(payload.capabilities,{
-    requests:true,provider_checks:true,quotes:true,assignments:true,visits:true,evidence:true,disputes:true,payments:false
+    requests:true,provider_checks:false,provider_matching:false,quotes:true,assignments:false,visits:true,evidence:false,disputes:true,payments:false
   });
   assert.equal(payload.safety.preview_only,true);
   assert.equal(payload.safety.human_review_required,true);
