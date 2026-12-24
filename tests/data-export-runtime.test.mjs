@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import {
   buildProfileDocument,
   decryptExportArtifact,
+  encryptionSecretFor,
   encryptExportArtifact,
   handleDataExportJobsRequest,
   normalizeExportRequest,
   processDataExportQueueMessage,
   purgeExpiredExportArtifacts,
+  readBoundedJson,
   sha256Hex
 } from "../src/data-export-jobs.js";
 
@@ -20,6 +22,33 @@ test("export request normalization is strict and fingerprints canonical intent",
   assert.equal((await normalizeExportRequest({ format: "JSON", categories: ["profile", "payments"] }, "idempotency-key-0001")).error, "EXPORT_CATEGORY_NOT_SUPPORTED");
   assert.equal((await normalizeExportRequest({ format: "JSON", categories: ["profile"], include_secrets: true }, "idempotency-key-0001")).error, "UNKNOWN_EXPORT_FIELD");
   assert.equal((await normalizeExportRequest({ format: "JSON", categories: ["profile"] }, "short")).error, "IDEMPOTENCY_KEY_REQUIRED");
+});
+
+test("streamed request body limit rejects oversized payloads before JSON parsing", async () => {
+  const request = new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(4097));
+        controller.close();
+      }
+    }),
+    duplex: "half"
+  });
+  const result = await readBoundedJson(request, 4096);
+  assert.equal(result.tooLarge, true);
+});
+
+test("encryption key resolver selects historical key versions without falling back incorrectly", () => {
+  const oldKey = "old-test-export-key-material-32-bytes-minimum";
+  const currentKey = "current-test-export-key-material-32-bytes";
+  const ring = { v1: oldKey, v2: currentKey };
+  assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify(ring) }, "v1"), oldKey);
+  assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify(ring) }, "v2"), currentKey);
+  assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify(ring) }, "v3"), null);
+  assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEY_VERSION: "v2", EXPORT_ENCRYPTION_KEY: currentKey }, "v2"), currentKey);
+  assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEY_VERSION: "v2", EXPORT_ENCRYPTION_KEY: currentKey }, "v1"), null);
 });
 
 test("profile projection excludes password and authentication secrets", () => {
