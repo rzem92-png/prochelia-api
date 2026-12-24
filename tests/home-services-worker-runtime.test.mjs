@@ -40,7 +40,7 @@ async function createDatabase() {
   database.exec("PRAGMA foreign_keys=ON");
   const directory=new URL("../migrations-preview-canonical/",import.meta.url);
   const files=(await readdir(directory)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort();
-  assert.equal(files.length,28,"canonical Preview migrations 0000–0027");
+  assert.equal(files.length,30,"canonical Preview migrations 0000–0029");
   for(const file of files) database.exec(await readFile(new URL(file,directory),"utf8"));
   return database;
 }
@@ -138,16 +138,33 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.deepEqual(acceptedQuoteRace.map(x=>x.response.status).sort(),[200,409]);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='QUOTE_ACCEPTED' AND json_extract(metadata_json,'$.quote_id')=?").get(quoteId).n),1);
 
-  // Legacy qualification references are seeded only to prove that even apparently
-  // current records cannot bypass the missing private-upload/provenance pipeline.
-  for(const [type,scope,outcome,key] of [
-    ["SKILL","HOME_CLEAN","PASS","private/checks/skill"],
-    ["INSURANCE","*","PASS","private/checks/insurance"],
-    ["IDENTITY","*","PASS","private/checks/identity"],
-    ["RIGHT_TO_WORK","*","NOT_APPLICABLE",null]
+  // Synthetic verified evidence fixtures satisfy the schema's PASS invariant.
+  // The actual API remains fail-closed because no production scanner is integrated.
+  for(const [type,scope,outcome] of [
+    ["SKILL","HOME_CLEAN","PASS"],
+    ["INSURANCE","*","PASS"],
+    ["IDENTITY","*","PASS"],
+    ["RIGHT_TO_WORK","*","NOT_APPLICABLE"]
   ]){
+    let evidenceKey=null;
+    if(outcome==="PASS"){
+      const intentId="intent-runtime-"+type.toLowerCase();
+      const objectId="object-runtime-"+type.toLowerCase();
+      evidenceKey="quarantine/org-a/"+intentId+"/verified";
+      const digest=({SKILL:"c",INSURANCE:"d",IDENTITY:"e"})[type].repeat(64);
+      database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a",type,type,"application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),"2099-01-01T00:00:00.000Z","manager-a");
+      database.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime) VALUES(?,?,?,?,?,?)")
+        .run(objectId,"org-a",intentId,evidenceKey,100,"application/pdf");
+      database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+      database.prepare("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id=?").run(objectId);
+      database.prepare("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+      database.prepare("UPDATE home_service_evidence_objects SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,detected_mime='application/pdf',sha256=? WHERE id=?")
+        .run(digest,objectId);
+      database.prepare("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+    }
     database.prepare("INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
-      .run("check-"+type,"org-a","provider-a",type,scope,outcome,key,"2026-01-01T00:00:00.000Z","2099-01-01T00:00:00.000Z","manager-a");
+      .run("check-"+type,"org-a","provider-a",type,scope,outcome,evidenceKey,"2026-01-01T00:00:00.000Z","2099-01-01T00:00:00.000Z","manager-a");
   }
   const providerPass=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
     check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PASS",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/new-skill"
