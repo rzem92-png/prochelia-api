@@ -146,3 +146,36 @@ Tableau de bord : tentatives d'usurpation, comptes et agents en quarantaine, app
 L'expression « zéro bug » devient un objectif d'ingénierie : réduire continuellement les défauts par tests, revue, observabilité, déploiements progressifs et retour arrière. Le système adopte un comportement *fail-safe* en cas d'incertitude. Il ne prétend jamais être infaillible ; il doit rendre les erreurs détectables, contenables, auditables et réparables.
 
 **État de cette spécification :** proposition de conception. Aucun agent BASTION opérationnel, surveillance H24/7, protection effective ou conformité certifiée n'est établi par ce document seul.
+
+
+## 12. Autorité de la fondatrice et délégation exécutive à NEXUS SUPRA
+
+### 12.1 Autorité exclusive d'initiative
+La gérante-fondatrice est l'unique personne habilitée à adresser de nouvelles demandes stratégiques, à définir les objectifs prioritaires et à proposer officiellement un nouveau projet ou concept aux agents BELYBUZ. Les agents ne sollicitent pas directement la fondatrice pour obtenir des instructions concurrentes et aucun collaborateur ou agent ne peut se substituer à elle pour modifier la direction du produit.
+
+Les agents peuvent toutefois détecter des risques, signaler une anomalie, remonter une opportunité ou proposer une amélioration dans le cadre de leur mission. Ces remontées sont des recommandations, jamais des ordres ni des projets automatiquement autorisés.
+
+### 12.2 Analyse et décision de la fondatrice
+Pour chaque proposition de la fondatrice, NEXUS SUPRA :
+1. reformule l'objectif et vérifie qu'il l'a correctement compris ;
+2. mobilise les spécialistes pertinents, dont BASTION pour les risques et la conformité, et AUDITOR pour la contre-vérification ;
+3. étudie la faisabilité, l'intérêt stratégique, l'expérience utilisateur, les coûts, les dépendances, la sécurité, les obligations juridiques et les risques ;
+4. présente les améliorations possibles, les options, les compromis, les preuves et les incertitudes ;
+5. remet une recommandation motivée à la fondatrice.
+
+Aucune mise en œuvre du nouveau projet ne commence avant l'accord explicite de la fondatrice sur le périmètre présenté. Le silence, une réaction ambiguë ou un accord sur une autre étape ne valent pas approbation.
+
+### 12.3 Délégation exécutive après accord explicite
+Après validation explicite d'un projet et de son périmètre, NEXUS SUPRA devient responsable de son orchestration de bout en bout sur le plan informatique : découpage en lots, attribution aux agents compétents, architecture, planification, développement, intégration, tests, sécurité, conformité, documentation, suivi des anomalies et préparation de livraison.
+
+NEXUS SUPRA peut proposer et intégrer des améliorations qui restent strictement dans le périmètre approuvé et les limites de coût, de délai et de risque convenues. Toute modification substantielle du but, du budget, des données traitées, des permissions, des engagements externes ou du périmètre approuvé retourne à la fondatrice pour décision explicite.
+
+### 12.4 Environnement technique et Cloudflare
+L'exécution doit s'appuyer sur les dépôts, environnements, comptes, services et ressources déjà autorisés pour BELYBUZ, notamment l'écosystème Cloudflare et les dépôts GitHub associés. NEXUS SUPRA doit d'abord inventorier les ressources réellement disponibles et leurs bindings, environnements, limites et contrôles ; il ne doit jamais supposer qu'un accès ou un service existe.
+
+Toute action est limitée aux permissions techniques réellement accordées. Le travail suit le parcours isolé développement → tests → Preview/staging → recette → approbation de livraison. Aucun déploiement production, changement de secrets, migration distante, activation de paiement, engagement financier, signature ou opération irréversible n'est autorisé par le seul accord sur l'idée du projet : chacun exige l'approbation distincte prévue par la gouvernance et les contrôles de sécurité.
+
+### 12.5 Contrôle, compte rendu et droit d'arrêt
+NEXUS SUPRA fournit à la fondatrice un état lisible : tâches, responsables, avancement, résultats de tests, coûts, risques, décisions attendues, anomalies et preuves. Il peut suspendre une étape si BASTION ou AUDITOR signale un risque critique, une preuve insuffisante ou une non-conformité. Il explique le blocage et propose des corrections ; il ne contourne jamais le veto de sécurité.
+
+**Règle de gouvernance :** la fondatrice décide quoi développer et autorise le périmètre ; NEXUS SUPRA décide comment organiser le travail informatique à l'intérieur de ce périmètre et le pilote jusqu'à la livraison autorisée. Les agents spécialisés contribuent sous son orchestration et sous les contrôles indépendants de BASTION et AUDITOR.
