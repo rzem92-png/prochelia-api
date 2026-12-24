@@ -50,7 +50,9 @@ BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_SCAN_LEASE_OWNED_OR_ATTEMPT_INVA
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_scan_lease_audit
 AFTER UPDATE OF scan_lease_token_hash,scan_lease_expires_at,scan_attempt_count ON home_service_evidence_objects
-WHEN NEW.scan_attempt_count>OLD.scan_attempt_count
+-- The first claim also changes status to SCANNING and is audited by migration 0028.
+-- This trigger records retry claims only, avoiding duplicate SCAN_STARTED events.
+WHEN NEW.scan_attempt_count>OLD.scan_attempt_count AND OLD.scan_attempt_count>0
 BEGIN
   INSERT INTO home_service_evidence_audit_events
     (id,organization_id,intent_id,object_id,actor_type,event_type,metadata_json)
