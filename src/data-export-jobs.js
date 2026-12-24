@@ -322,6 +322,11 @@ export async function handleDataExportJobsRequest(request, env, auth) {
       ).bind(userId, idempotencyHash).first();
       if (!raced) return reply({ ok: false, error: "EXPORT_JOB_CREATE_FAILED" }, 503);
       if (raced.request_fingerprint !== normalized.fingerprint) return reply({ ok: false, error: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST" }, 409);
+      if (["QUEUED", "RETRY_WAIT"].includes(raced.status)) {
+        try { await dispatchOutbox(env, raced.id); } catch (_) {
+          return reply({ ok: true, idempotent_replay: true, dispatch_pending: true, job: safeJob(raced) }, 202);
+        }
+      }
       return reply({ ok: true, idempotent_replay: true, job: safeJob(raced) }, 200);
     }
     let dispatchPending = false;
@@ -481,8 +486,8 @@ export async function processDataExportQueueMessage(message, env) {
   const recoverFinalization = prior?.status === "FINALIZING" && prior.lease_expires_at < claimNow;
   if (recoverFinalization && prior.artifact_key) await env.EXPORT_BUCKET.delete(prior.artifact_key);
   const claimed = await env.DB.prepare(
-    "UPDATE data_export_jobs SET status='RUNNING',artifact_key=NULL,attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status IN ('QUEUED','RETRY_WAIT') OR ((status IN ('RUNNING','FINALIZING')) AND lease_expires_at<?))"
-  ).bind(leaseHash, leaseUntil, jobId, claimNow).run();
+    "UPDATE data_export_jobs SET status='RUNNING',artifact_key=NULL,attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status='QUEUED' OR (status='RETRY_WAIT' AND (next_attempt_at IS NULL OR next_attempt_at<=?)) OR ((status IN ('RUNNING','FINALIZING')) AND lease_expires_at<?))"
+  ).bind(leaseHash, leaseUntil, jobId, claimNow, claimNow).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs WHERE id=?").bind(jobId).first();
     if (current?.status === "CANCEL_REQUESTED" && (!current.lease_expires_at || current.lease_expires_at < new Date().toISOString())) {
