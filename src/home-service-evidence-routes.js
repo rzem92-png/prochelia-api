@@ -140,7 +140,6 @@ async function createEvidenceIntent(request,env,user,tenant) {
     if(consentRequired&&client){consentAt=now;consentBy=user.id;}
   } else if(subject==="DISPUTE_DESCRIPTION"||subject==="DISPUTE_RESOLUTION") {
     disputeId=String(body?.dispute_id||"").trim();
-    evidenceType=== (subject==="DISPUTE_DESCRIPTION"?"DISPUTE_DESCRIPTION":"DISPUTE_RESOLUTION");
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(disputeId)||
        evidenceType!==(subject==="DISPUTE_DESCRIPTION"?"DISPUTE_DESCRIPTION":"DISPUTE_RESOLUTION")) {
       return json({ok:false,error:"INVALID_DISPUTE_EVIDENCE_INTENT"},400);
@@ -246,7 +245,10 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     const metadata=existingObject.customMetadata||{};
     if(metadata.organization_id!==tenant.organization_id||metadata.intent_id!==intent.id||
        metadata.upload_token_hash!==intent.upload_token_hash||metadata.declared_mime!==intent.declared_mime||
-       !SHA256_PATTERN.test(metadata.sha256||"")||!metadata.object_id) {
+       !SHA256_PATTERN.test(metadata.sha256||"")||!metadata.object_id||
+       !/^[A-Za-z0-9_-]{1,128}$/.test(metadata.object_id)||
+       !Number.isInteger(existingObject.size)||existingObject.size<1||existingObject.size>intent.max_bytes||
+       !existingObject.etag||(intent.expected_sha256&&intent.expected_sha256!==metadata.sha256)) {
       return json({ok:false,error:"QUARANTINE_OBJECT_CONFLICT"},409);
     }
     const reconciled=await commitQuarantinedObject(env,tenant,intent,{
@@ -284,7 +286,9 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
     const metadata=afterConflict?.customMetadata||{};
     if(!afterConflict||metadata.organization_id!==tenant.organization_id||
        metadata.intent_id!==intent.id||metadata.upload_token_hash!==intent.upload_token_hash||
-       metadata.sha256!==digest||!metadata.object_id) {
+       metadata.declared_mime!==intent.declared_mime||metadata.sha256!==digest||
+       !metadata.object_id||!Number.isInteger(afterConflict.size)||afterConflict.size!==body.bytes.byteLength||
+       !afterConflict.etag) {
       return json({ok:false,error:"QUARANTINE_OBJECT_CONFLICT"},409);
     }
     savedObject=afterConflict;
