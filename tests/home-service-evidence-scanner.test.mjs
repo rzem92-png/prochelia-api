@@ -185,7 +185,7 @@ test("calls the internal scanner binding with bounded metadata and accepts only 
   let seen;
   const env = envWith(attestation);
   env.HOME_SERVICE_EVIDENCE_SCANNER.fetch = async (url, init) => {
-    seen = { url, headers: Object.fromEntries(init.headers.entries()), bytes: await new Response(init.body).arrayBuffer() };
+    seen = { url, headers: init.headers, bytes: await new Response(init.body).arrayBuffer() };
     return new Response(JSON.stringify(attestation), { status: 200, headers: { "content-type": "application/json" } });
   };
   const result = await scanHomeServiceEvidence({
