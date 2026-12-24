@@ -1943,6 +1943,13 @@ export async function homeServicesStatus(request, env, resolveSession = getSessi
   if (!env?.DB) return json({ ok:false, error:"DATABASE_UNAVAILABLE", version:VERSION }, 503);
   const environment = isHomeServicesPreviewEnvironment(env) ? "PREVIEW" : "UNKNOWN";
   const enabled = environment === "PREVIEW" && env.BELYBUZ_HOME_SERVICES_ENABLED === "true";
+  const evidenceReady = enabled &&
+    typeof env.HOME_SERVICE_EVIDENCE?.put === "function" &&
+    typeof env.HOME_SERVICE_EVIDENCE?.head === "function" &&
+    typeof env.HOME_SERVICE_EVIDENCE?.get === "function" &&
+    typeof env.HOME_SERVICE_EVIDENCE_SCANNER?.fetch === "function" &&
+    typeof env.HOME_SERVICE_SCANNER_ATTESTATION_KEY === "string" &&
+    new TextEncoder().encode(env.HOME_SERVICE_SCANNER_ATTESTATION_KEY).byteLength >= 32;
   return json({
     ok:true,
     version:VERSION,
@@ -1955,7 +1962,7 @@ export async function homeServicesStatus(request, env, resolveSession = getSessi
       quotes:enabled,
       assignments:false,
       visits:enabled,
-      evidence:false,
+      evidence:evidenceReady,
       disputes:enabled,
       payments:false
     },
