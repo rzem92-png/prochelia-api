@@ -29,7 +29,7 @@ async function loadEvidenceRow(db, organizationId, intentId) {
     SELECT i.id AS intent_id,i.organization_id,i.status AS intent_status,i.expires_at,
            i.declared_mime,i.max_bytes,i.expected_sha256,
            o.id AS object_id,o.object_key,o.byte_size,o.declared_mime AS object_declared_mime,
-           o.etag,o.status AS object_status,o.scan_lease_token_hash,
+           o.etag,o.status AS object_status,o.scan_status,o.scan_lease_token_hash,
            o.scan_lease_expires_at,o.scan_attempt_count
       FROM home_service_evidence_intents i
       JOIN home_service_evidence_objects o
