@@ -3417,7 +3417,16 @@ async function handle(request,env){
     }
     if (url.pathname === '/api/data-exports/jobs' || url.pathname.startsWith('/api/data-exports/jobs/')) {
       const exportAuth = await getSessionUser(request,env);
-      return handleDataExportJobsRequest(request,env,exportAuth);
+      const exportResponse = await handleDataExportJobsRequest(request,env,exportAuth);
+      if (!exportResponse) return json({ok:false,error:'EXPORT_ROUTE_NOT_FOUND',version:VERSION},404);
+      const exportHeaders = new Headers(exportResponse.headers);
+      exportHeaders.set('x-content-type-options','nosniff');
+      exportHeaders.set('x-frame-options','DENY');
+      exportHeaders.set('referrer-policy','no-referrer');
+      exportHeaders.set('permissions-policy','geolocation=(),camera=(),microphone=()');
+      exportHeaders.set('cache-control','no-store, private');
+      if(request.url.startsWith('https://')) exportHeaders.set('strict-transport-security','max-age=31536000; includeSubDomains');
+      return new Response(exportResponse.body,{status:exportResponse.status,statusText:exportResponse.statusText,headers:exportHeaders});
     }
     const fw=await handleFinanceWorkspace(request,env); if(fw) return fw;
     const cr=await handleCommercialRecruitment(request,env); if(cr) return cr;
