@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_objects (
   scan_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (scan_status IN ('PENDING','CLEAN','MALICIOUS','ERROR')),
   scanner_name TEXT,
   scanner_version TEXT,
+  scanner_engine_version TEXT,
+  scanner_signature_version TEXT,
+  scanner_attestation_sha256 TEXT CHECK (scanner_attestation_sha256 IS NULL OR (length(scanner_attestation_sha256)=64 AND scanner_attestation_sha256 NOT GLOB '*[^0-9a-f]*')),
   scanned_at TEXT,
   status TEXT NOT NULL DEFAULT 'QUARANTINED' CHECK (status IN ('QUARANTINED','SCANNING','VERIFIED','REJECTED','DELETED')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -86,7 +89,9 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_objects (
     REFERENCES home_service_evidence_intents(organization_id,id) ON DELETE RESTRICT,
   CHECK (status<>'VERIFIED' OR (
     scan_status='CLEAN' AND scanned_at IS NOT NULL AND scanner_name IS NOT NULL
-    AND scanner_version IS NOT NULL AND sha256 IS NOT NULL AND detected_mime=declared_mime
+    AND scanner_version IS NOT NULL AND scanner_engine_version IS NOT NULL
+    AND scanner_signature_version IS NOT NULL AND scanner_attestation_sha256 IS NOT NULL
+    AND sha256 IS NOT NULL AND detected_mime=declared_mime
   ))
 );
 
@@ -322,7 +327,9 @@ CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_verification_guard
 BEFORE UPDATE OF status ON home_service_evidence_objects
 WHEN NEW.status='VERIFIED' AND (
   NEW.scan_status<>'CLEAN' OR NEW.scanned_at IS NULL OR NEW.scanner_name IS NULL
-  OR NEW.scanner_version IS NULL OR NEW.sha256 IS NULL OR NEW.detected_mime IS NULL
+  OR NEW.scanner_version IS NULL OR NEW.scanner_engine_version IS NULL
+  OR NEW.scanner_signature_version IS NULL OR NEW.scanner_attestation_sha256 IS NULL
+  OR NEW.sha256 IS NULL OR NEW.detected_mime IS NULL
   OR NEW.detected_mime<>NEW.declared_mime OR NEW.byte_size<1
   OR EXISTS (
     SELECT 1 FROM home_service_evidence_intents i
@@ -391,7 +398,10 @@ BEGIN
       WHEN NEW.status='DELETED' THEN 'OBJECT_DELETED'
       ELSE 'SCAN_STARTED'
     END,
-    json_object('status',NEW.status,'scan_status',NEW.scan_status,'scanner_name',NEW.scanner_name,'scanner_version',NEW.scanner_version)
+    json_object('status',NEW.status,'scan_status',NEW.scan_status,'scanner_name',NEW.scanner_name,
+      'scanner_version',NEW.scanner_version,'scanner_engine_version',NEW.scanner_engine_version,
+      'scanner_signature_version',NEW.scanner_signature_version,
+      'scanner_attestation_sha256',NEW.scanner_attestation_sha256)
   );
 END;
 
