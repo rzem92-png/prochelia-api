@@ -32,6 +32,7 @@ EXPECTED = [
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
     "0027_home_services_canonical_workflow.sql",
+    "0028_home_services_private_evidence.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -515,6 +516,8 @@ except sqlite3.IntegrityError:
 assert db.execute("SELECT status FROM home_service_visits WHERE id='hs-visit-001'").fetchone()[0] == "COMPLETED"
 print("PASS: provider visit overlap and status-transition SQL guards.")
 
+# Private evidence lifecycle: a raw object key is not enough to become verified.
+# Reuse the tenant-bound request/provider fixtures and the accepted visit created below.
 # Dispute SQL lifecycle: one open/investigating dispute per request and no reopening.
 db.execute(
     """INSERT INTO home_service_disputes
