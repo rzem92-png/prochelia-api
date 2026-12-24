@@ -13,7 +13,7 @@ import {
   sha256Hex
 } from "../src/data-export-jobs.js";
 function runtimeFixture({ queueFails = false } = {}) {
-  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, corruptReadback: false };
+  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, corruptReadback: false, reads: 0 };
   const DB = {
     prepare(sql) {
       const normalized = sql.replace(/\\s+/g, " ").trim();
@@ -184,6 +184,7 @@ function runtimeFixture({ queueFails = false } = {}) {
     EXPORT_BUCKET: {
       async put(key, bytes) { state.objects.set(key, new Uint8Array(bytes)); },
       async get(key) {
+        state.reads += 1;
         const bytes = state.objects.get(key);
         return bytes ? { async arrayBuffer() {
           const copy = bytes.slice();
@@ -352,6 +353,10 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   const downloadRequest = token => new Request("https://worker.example/api/data-exports/jobs/" + job.id + "/download", {
     headers: { "x-export-download-token": token }
   });
+  const readsBeforeInvalid = state.reads;
+  const invalid = await handleDataExportJobsRequest(downloadRequest("not-the-download-token"), env, { user: { id: "user-a" } });
+  assert.equal(invalid.status, 403);
+  assert.equal(state.reads, readsBeforeInvalid, "invalid token must be rejected before R2 access");
   const downloaded = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(downloaded.status, 200);
   const payload = JSON.parse(await downloaded.text());
