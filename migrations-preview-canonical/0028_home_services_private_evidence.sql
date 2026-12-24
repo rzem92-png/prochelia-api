@@ -242,6 +242,21 @@ WHEN NOT (
 )
 BEGIN SELECT RAISE(ABORT,'INVALID_HOME_SERVICE_EVIDENCE_OBJECT_TRANSITION'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_scan_order
+BEFORE UPDATE OF status ON home_service_evidence_objects
+WHEN
+  (NEW.status='SCANNING' AND NOT EXISTS (
+    SELECT 1 FROM home_service_evidence_intents i
+     WHERE i.organization_id=NEW.organization_id AND i.id=NEW.intent_id
+       AND i.status IN ('UPLOADED','SCANNING')
+  )) OR
+  (NEW.status='VERIFIED' AND NOT EXISTS (
+    SELECT 1 FROM home_service_evidence_intents i
+     WHERE i.organization_id=NEW.organization_id AND i.id=NEW.intent_id
+       AND i.status='SCANNING' AND julianday(i.expires_at)>julianday('now')
+  ))
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_SCAN_ORDER_INVALID'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_immutable_fields
 BEFORE UPDATE ON home_service_evidence_objects
 WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.intent_id<>OLD.intent_id
