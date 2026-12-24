@@ -226,7 +226,8 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
   assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId).status,"UPLOADED");
 
-  database.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,provider_user_id,status,accepted_at) VALUES('assignment-evidence-upload','org-a',?,'provider-a','ACCEPTED',CURRENT_TIMESTAMP)").run(requestId);
+  database.prepare("INSERT INTO home_service_assignments(id,organization_id,request_id,provider_user_id,status) VALUES('assignment-evidence-upload','org-a',?,'provider-a','PROPOSED')").run(requestId);
+  database.prepare("UPDATE home_service_assignments SET status='ACCEPTED',accepted_at=CURRENT_TIMESTAMP WHERE organization_id='org-a' AND id='assignment-evidence-upload' AND status='PROPOSED'").run();
   database.prepare("INSERT INTO home_service_visits(id,organization_id,request_id,assignment_id,scheduled_start_at,scheduled_end_at,status) VALUES('visit-evidence-upload','org-a',?,'assignment-evidence-upload','2099-01-10T09:00:00.000Z','2099-01-10T10:00:00.000Z','SCHEDULED')").run(requestId);
   const visitIntent=await call("providerA","org-a","/api/home-services/evidence-intents","POST",{
     subject_type:"VISIT",request_id:requestId,visit_id:"visit-evidence-upload",
