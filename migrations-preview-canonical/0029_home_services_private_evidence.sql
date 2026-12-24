@@ -333,6 +333,7 @@ WHEN OLD.status='VERIFIED' AND (
   OR NEW.scanner_name IS NOT OLD.scanner_name
   OR NEW.scanner_version IS NOT OLD.scanner_version
   OR NEW.scanned_at IS NOT OLD.scanned_at
+  OR NEW.scan_status IS NOT OLD.scan_status
 )
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_VERIFIED_METADATA_IMMUTABLE'); END;
 
