@@ -100,10 +100,15 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       .run("session-"+actor.id,actor.id,tokenHash(tokens[actor.id]),"2099-01-01T00:00:00.000Z");
   }
 
-  async function call(actorKey,org,path,method="GET",body,extra={}){
+  async function call(actorKey,org,path,method="GET",body,extra={},callEnv=env){
     const actor=actors[actorKey],headers=new Headers({cookie:"prochelia_session="+tokens[actor.id],"x-organization-id":org,...extra});
     if(body!==undefined) headers.set("content-type","application/json");
-    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}),env);
+    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}),callEnv);
+    return {response,payload:await response.json()};
+  }
+  async function callRaw(actorKey,org,path,method,body,extra={},callEnv=env){
+    const actor=actors[actorKey],headers=new Headers({cookie:"prochelia_session="+tokens[actor.id],"x-organization-id":org,...extra});
+    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body}),callEnv);
     return {response,payload:await response.json()};
   }
 
@@ -132,6 +137,86 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },{"Idempotency-Key":"runtime-request-a-0001"});
   assert.equal(createdA.response.status,201);
   const requestId=createdA.payload.request.id;
+
+  // Authenticated intent creation + private R2 upload. A simulated D1 failure after
+  // the conditional R2 PUT must be recoverable from private object metadata.
+  const evidenceObjects=new Map();
+  const evidenceBucket={
+    head:async key=>{
+      const item=evidenceObjects.get(key);
+      return item?{size:item.bytes.byteLength,etag:item.etag,customMetadata:item.customMetadata}:null;
+    },
+    put:async(key,value,options)=>{
+      if(options?.onlyIf?.etagDoesNotMatch==="*"&&evidenceObjects.has(key)) return null;
+      const bytes=value instanceof Uint8Array?new Uint8Array(value):new Uint8Array(await new Response(value).arrayBuffer());
+      const item={bytes,etag:"r2-etag-"+randomUUID(),customMetadata:options.customMetadata};
+      evidenceObjects.set(key,item);
+      return {size:bytes.byteLength,etag:item.etag,customMetadata:item.customMetadata};
+    },
+    get:async key=>{
+      const item=evidenceObjects.get(key);
+      if(!item)return null;
+      return {size:item.bytes.byteLength,etag:item.etag,body:new ReadableStream({start(controller){controller.enqueue(item.bytes);controller.close();}})};
+    }
+  };
+  const evidenceEnv={...env,HOME_SERVICE_EVIDENCE:evidenceBucket};
+  const uploadBytes=new TextEncoder().encode("private provider qualification evidence");
+  const uploadDigest=createHash("sha256").update(uploadBytes).digest("hex");
+  const intentCreated=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"SKILL",evidence_type:"SKILL",declared_mime:"application/pdf",
+    max_bytes:1024,expected_sha256:uploadDigest
+  },{},evidenceEnv);
+  assert.equal(intentCreated.response.status,201,JSON.stringify(intentCreated.payload));
+  const evidenceIntentId=intentCreated.payload.intent.id;
+  const uploadToken=intentCreated.payload.upload_token;
+  assert.match(uploadToken,/^[A-Za-z0-9_-]{43}$/);
+  const storedIntent=database.prepare("SELECT upload_token_hash,status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId);
+  assert.equal(storedIntent.upload_token_hash,tokenHash(uploadToken));
+  assert.notEqual(storedIntent.upload_token_hash,uploadToken);
+
+  const wrongToken=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":"A".repeat(43)
+  },evidenceEnv);
+  assert.equal(wrongToken.response.status,403);
+  const wrongMime=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"image/png","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(wrongMime.response.status,415);
+
+  const originalBatch=evidenceEnv.DB.batch.bind(evidenceEnv.DB);
+  let failMetadataCommit=true;
+  evidenceEnv.DB.batch=async statements=>{
+    if(failMetadataCommit){failMetadataCommit=false;throw new Error("simulated transient D1 batch failure");}
+    return originalBatch(statements);
+  };
+  const firstUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(firstUpload.response.status,503);
+  assert.equal(evidenceObjects.size,1,"private R2 object remains quarantined for reconciliation");
+  evidenceEnv.DB.batch=originalBatch;
+  const recoveredUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(recoveredUpload.response.status,200,JSON.stringify(recoveredUpload.payload));
+  assert.equal(recoveredUpload.payload.idempotent,true);
+  assert.equal("object_key" in recoveredUpload.payload,false);
+  const uploadedIntent=database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId);
+  const uploadedObject=database.prepare("SELECT status,sha256,etag FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",evidenceIntentId);
+  assert.equal(uploadedIntent.status,"UPLOADED");
+  assert.equal(uploadedObject.status,"QUARANTINED");
+  assert.equal(uploadedObject.sha256,uploadDigest);
+  assert.ok(uploadedObject.etag);
+  const uploadReplay=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":uploadToken
+  },evidenceEnv);
+  assert.equal(uploadReplay.response.status,200);
+  assert.equal(uploadReplay.payload.idempotent,true);
+  const scanWithoutBinding=await call("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/scan","POST",{}, {},evidenceEnv);
+  assert.equal(scanWithoutBinding.response.status,503);
+  assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",evidenceIntentId).status,"UPLOADED");
 
   const replay=await call("clientA","org-a","/api/home-services/requests","POST",{
     service_code:"HOME_CLEAN",urgency:"NORMAL",
