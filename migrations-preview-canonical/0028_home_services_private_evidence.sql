@@ -10,7 +10,6 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_intents (
   visit_id TEXT,
   provider_user_id TEXT,
   provider_check_type TEXT CHECK (provider_check_type IN ('SKILL','INSURANCE','IDENTITY','RIGHT_TO_WORK')),
-  provider_check_id TEXT,
   dispute_id TEXT,
   evidence_type TEXT NOT NULL CHECK (evidence_type IN (
     'BEFORE','AFTER','CLIENT_CONFIRMATION','PROVIDER_NOTE','OTHER',
@@ -38,8 +37,6 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_intents (
     REFERENCES home_service_visits(organization_id,id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id,provider_user_id)
     REFERENCES organization_memberships(organization_id,user_id) ON DELETE RESTRICT,
-  FOREIGN KEY (organization_id,provider_check_id)
-    REFERENCES home_service_provider_checks(organization_id,id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id,dispute_id)
     REFERENCES home_service_disputes(organization_id,id) ON DELETE RESTRICT,
   FOREIGN KEY (organization_id,created_by_user_id)
@@ -49,11 +46,11 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_intents (
   FOREIGN KEY (organization_id,consent_recorded_by_user_id)
     REFERENCES organization_memberships(organization_id,user_id) ON DELETE RESTRICT,
   CHECK (
-    (subject_type='VISIT' AND visit_id IS NOT NULL AND provider_user_id IS NULL AND provider_check_type IS NULL AND provider_check_id IS NULL AND dispute_id IS NULL
+    (subject_type='VISIT' AND visit_id IS NOT NULL AND provider_user_id IS NULL AND provider_check_type IS NULL AND dispute_id IS NULL
       AND evidence_type IN ('BEFORE','AFTER','CLIENT_CONFIRMATION','PROVIDER_NOTE','OTHER')) OR
-    (subject_type='PROVIDER_CHECK' AND visit_id IS NULL AND provider_user_id IS NOT NULL AND provider_check_type IS NOT NULL AND provider_check_id IS NOT NULL AND dispute_id IS NULL
+    (subject_type='PROVIDER_CHECK' AND visit_id IS NULL AND provider_user_id IS NOT NULL AND provider_check_type IS NOT NULL AND dispute_id IS NULL
       AND evidence_type=provider_check_type) OR
-    (subject_type IN ('DISPUTE_DESCRIPTION','DISPUTE_RESOLUTION') AND visit_id IS NULL AND provider_user_id IS NULL AND provider_check_type IS NULL AND provider_check_id IS NULL AND dispute_id IS NOT NULL
+    (subject_type IN ('DISPUTE_DESCRIPTION','DISPUTE_RESOLUTION') AND visit_id IS NULL AND provider_user_id IS NULL AND provider_check_type IS NULL AND dispute_id IS NOT NULL
       AND evidence_type=CASE subject_type WHEN 'DISPUTE_DESCRIPTION' THEN 'DISPUTE_DESCRIPTION' ELSE 'DISPUTE_RESOLUTION' END)
   ),
   CHECK ((consent_required=0 AND consent_recorded_at IS NULL AND consent_recorded_by_user_id IS NULL)
@@ -121,6 +118,27 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_audit_events (
 CREATE INDEX IF NOT EXISTS idx_home_service_evidence_audit_timeline
   ON home_service_evidence_audit_events(organization_id,intent_id,created_at);
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_provider_check_pass_requires_verified_evidence
+BEFORE INSERT ON home_service_provider_checks
+WHEN NEW.outcome='PASS' AND NOT EXISTS (
+  SELECT 1
+    FROM home_service_evidence_objects o
+    JOIN home_service_evidence_intents i
+      ON i.organization_id=o.organization_id AND i.id=o.intent_id
+    JOIN home_service_requests r
+      ON r.organization_id=i.organization_id AND r.id=i.request_id
+   WHERE o.organization_id=NEW.organization_id
+     AND o.object_key=NEW.evidence_object_key
+     AND o.status='VERIFIED' AND o.scan_status='CLEAN'
+     AND i.status='VERIFIED' AND i.subject_type='PROVIDER_CHECK'
+     AND i.provider_user_id=NEW.provider_user_id
+     AND i.provider_check_type=NEW.check_type
+     AND i.evidence_type=NEW.check_type
+     AND ((NEW.check_type='SKILL' AND NEW.scope_code=r.service_code)
+       OR (NEW.check_type<>'SKILL' AND NEW.scope_code='*'))
+)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_PROVIDER_CHECK_REQUIRES_VERIFIED_EVIDENCE'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_creator
 BEFORE INSERT ON home_service_evidence_intents
 WHEN NOT EXISTS (
@@ -142,13 +160,17 @@ WHEN
      WHERE v.organization_id=NEW.organization_id AND v.id=NEW.visit_id
        AND v.request_id=NEW.request_id
   )) OR
-  (NEW.subject_type='PROVIDER_CHECK' AND NOT EXISTS (
-    SELECT 1 FROM home_service_provider_checks c
-     JOIN home_service_requests r ON r.organization_id=NEW.organization_id AND r.id=NEW.request_id
-     WHERE c.organization_id=NEW.organization_id AND c.id=NEW.provider_check_id
-       AND c.provider_user_id=NEW.provider_user_id AND c.check_type=NEW.provider_check_type
-       AND ((c.check_type='SKILL' AND c.scope_code=r.service_code)
-         OR (c.check_type<>'SKILL' AND c.scope_code='*'))
+  (NEW.subject_type='PROVIDER_CHECK' AND (
+    NOT EXISTS (
+      SELECT 1 FROM organization_memberships p
+       WHERE p.organization_id=NEW.organization_id AND p.user_id=NEW.provider_user_id
+         AND p.role='PROVIDER' AND p.status='active'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM home_service_requests r
+       WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+         AND ((NEW.provider_check_type='SKILL' AND NEW.evidence_type='SKILL')
+           OR (NEW.provider_check_type<>'SKILL' AND NEW.evidence_type=NEW.provider_check_type))
+    )
   )) OR
   (NEW.subject_type IN ('DISPUTE_DESCRIPTION','DISPUTE_RESOLUTION') AND NOT EXISTS (
     SELECT 1 FROM home_service_disputes d
@@ -181,7 +203,6 @@ WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.request_i
   OR NEW.subject_type<>OLD.subject_type OR COALESCE(NEW.visit_id,'')<>COALESCE(OLD.visit_id,'')
   OR COALESCE(NEW.provider_user_id,'')<>COALESCE(OLD.provider_user_id,'')
   OR COALESCE(NEW.provider_check_type,'')<>COALESCE(OLD.provider_check_type,'')
-  OR COALESCE(NEW.provider_check_id,'')<>COALESCE(OLD.provider_check_id,'')
   OR COALESCE(NEW.dispute_id,'')<>COALESCE(OLD.dispute_id,'')
   OR NEW.evidence_type<>OLD.evidence_type OR NEW.declared_mime<>OLD.declared_mime
   OR NEW.max_bytes<>OLD.max_bytes OR COALESCE(NEW.expected_sha256,'')<>COALESCE(OLD.expected_sha256,'')
