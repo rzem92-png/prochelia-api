@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_intents (
   declared_mime TEXT NOT NULL CHECK (declared_mime IN ('image/jpeg','image/png','application/pdf')),
   max_bytes INTEGER NOT NULL CHECK (max_bytes BETWEEN 1 AND 10485760),
   expected_sha256 TEXT CHECK (expected_sha256 IS NULL OR (length(expected_sha256)=64 AND expected_sha256 NOT GLOB '*[^0-9a-f]*')),
-  upload_token_hash TEXT NOT NULL UNIQUE CHECK (length(upload_token_hash)=43),
+  upload_token_hash TEXT NOT NULL UNIQUE CHECK (length(upload_token_hash)=43 AND upload_token_hash NOT GLOB '*[^A-Za-z0-9_-]*'),
   consent_required INTEGER NOT NULL DEFAULT 0 CHECK (consent_required IN (0,1)),
   consent_recorded_at TEXT,
   consent_recorded_by_user_id TEXT,
@@ -175,6 +175,30 @@ WHEN NEW.status='VERIFIED' AND (
   ))
 )
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_VERIFICATION_REQUIREMENTS_MISSING'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_expiry_guard
+BEFORE UPDATE OF status ON home_service_evidence_intents
+WHEN NEW.status IN ('UPLOADED','SCANNING','VERIFIED') AND julianday(NEW.expires_at)<=julianday('now')
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_INTENT_EXPIRED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_intent_guard
+BEFORE INSERT ON home_service_evidence_objects
+WHEN NOT EXISTS (
+  SELECT 1 FROM home_service_evidence_intents i
+   WHERE i.organization_id=NEW.organization_id AND i.id=NEW.intent_id
+     AND i.status='CREATED' AND julianday(i.expires_at)>julianday('now')
+     AND NEW.byte_size<=i.max_bytes AND NEW.declared_mime=i.declared_mime
+)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_INTENT_INVALID_OR_EXPIRED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_expiry_guard
+BEFORE UPDATE OF status ON home_service_evidence_objects
+WHEN NEW.status IN ('SCANNING','VERIFIED') AND NOT EXISTS (
+  SELECT 1 FROM home_service_evidence_intents i
+   WHERE i.organization_id=NEW.organization_id AND i.id=NEW.intent_id
+     AND julianday(i.expires_at)>julianday('now')
+)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_INTENT_EXPIRED'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_initial_state
 BEFORE INSERT ON home_service_evidence_objects
