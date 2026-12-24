@@ -3,6 +3,73 @@ import { scanHomeServiceEvidence } from "./home-service-evidence-scanner.js";
 const MAX_SCAN_ATTEMPTS = 10;
 const SCAN_LEASE_MS = 2 * 60 * 1000;
 
+/**
+ * Read-only retention planner. It never deletes R2 data or changes D1 state.
+ * Callers must supply the approved retention cutoff; no legal retention period
+ * is inferred here. D1 audit/object rows are retained as tombstones because
+ * append-only audit events reference them with ON DELETE RESTRICT.
+ */
+export async function planExpiredHomeServiceEvidencePurge({
+  db,
+  organizationId,
+  eligibleBefore,
+  now = Date.now(),
+  limit = 50
+}) {
+  if (!db || typeof db.prepare !== "function") return failure("DATABASE_UNAVAILABLE");
+  if (typeof organizationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(organizationId)) {
+    return failure("HOME_SERVICE_EVIDENCE_RETENTION_ORGANIZATION_REQUIRED", 400);
+  }
+  const cutoff = Date.parse(eligibleBefore);
+  if (!Number.isFinite(cutoff) || cutoff > now) {
+    return failure("HOME_SERVICE_EVIDENCE_RETENTION_CUTOFF_INVALID", 400);
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return failure("HOME_SERVICE_EVIDENCE_RETENTION_LIMIT_INVALID", 400);
+  }
+  try {
+    const result = await db.prepare(`
+      SELECT i.id AS intent_id,i.status AS intent_status,i.expires_at,
+             o.id AS object_id,o.object_key,o.etag,o.byte_size,o.sha256,
+             o.status AS object_status,o.scan_lease_expires_at
+        FROM home_service_evidence_intents i
+        JOIN home_service_evidence_objects o
+          ON o.organization_id=i.organization_id AND o.intent_id=i.id
+       WHERE i.organization_id=?
+         AND i.expires_at<=?
+         AND i.status IN ('CREATED','UPLOADED','SCANNING','REJECTED','EXPIRED')
+         AND o.status IN ('QUARANTINED','SCANNING','REJECTED')
+         AND (o.scan_lease_token_hash IS NULL OR o.scan_lease_expires_at IS NULL
+              OR julianday(o.scan_lease_expires_at)<=julianday(?))
+         AND NOT EXISTS (
+           SELECT 1 FROM home_service_provider_checks pc
+            WHERE pc.organization_id=o.organization_id
+              AND pc.evidence_object_key=o.object_key
+         )
+       ORDER BY i.expires_at ASC,o.created_at ASC
+       LIMIT ?
+    `).bind(organizationId,new Date(cutoff).toISOString(),new Date(now).toISOString(),limit).all();
+    return {
+      ok: true,
+      read_only: true,
+      action: "R2_DELETE_ONLY_AFTER_ETAG_RECHECK_KEEP_D1_TOMBSTONE",
+      requires_approved_retention_policy: true,
+      candidates: (result.results || []).map(row => ({
+        ...row,
+        object_key: row.object_key,
+        expected_etag: row.etag,
+        expected_size: row.byte_size,
+        expected_sha256: row.sha256,
+        deletion_requires_fresh_head_match: true,
+        preserve_d1_object_and_audit_rows: true
+      }))
+    };
+  } catch {
+    return failure("HOME_SERVICE_EVIDENCE_RETENTION_PLAN_FAILED");
+  }
+}
+
+
 function failure(code, status = 503) {
   return { ok: false, code, status };
 }
