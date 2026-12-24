@@ -322,7 +322,7 @@ test("Preview post-migration verification inventories every HOME_SERVICES object
     assert.deepEqual(actual, [...expected[kind]].sort(), `migration 0027 ${kind} inventory changed`);
     for (const name of expected[kind]) assert.ok(workflow.includes(`"${name}"`), `missing post-migration ${kind} verification for ${name}`);
   }
-  assert.match(workflow, /PASS: nine required migrations, twenty-one verified tables, thirty-two indexes and forty-two triggers/);
+  assert.match(workflow, /PASS: twenty-eight required migrations, twenty-one verified tables, thirty-two indexes and forty-two triggers/);
 });
 
 
