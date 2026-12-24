@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_objects (
   id TEXT PRIMARY KEY NOT NULL,
   organization_id TEXT NOT NULL,
   intent_id TEXT NOT NULL,
-  object_key TEXT NOT NULL UNIQUE CHECK (object_key LIKE 'quarantine/' || organization_id || '/%'),
+  object_key TEXT NOT NULL UNIQUE CHECK (object_key LIKE 'quarantine/' || organization_id || '/' || intent_id || '/%'),
   byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 10485760),
   declared_mime TEXT NOT NULL CHECK (declared_mime IN ('image/jpeg','image/png','application/pdf')),
   detected_mime TEXT,
@@ -130,6 +130,14 @@ CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_initial_state
 BEFORE INSERT ON home_service_evidence_intents
 WHEN NEW.status<>'CREATED'
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_INTENT_MUST_START_CREATED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_consent_immutable
+BEFORE UPDATE ON home_service_evidence_intents
+WHEN OLD.consent_recorded_at IS NOT NULL AND (
+  NEW.consent_recorded_at<>OLD.consent_recorded_at
+  OR NEW.consent_recorded_by_user_id<>OLD.consent_recorded_by_user_id
+)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_CONSENT_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_transitions
 BEFORE UPDATE OF status ON home_service_evidence_intents
