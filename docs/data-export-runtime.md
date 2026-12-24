@@ -12,13 +12,13 @@ It does **not** yet export organization records, DATA_SUBJECT requests for anoth
 
 ## Runtime kill switch and required bindings
 
-All HTTP routes and the Queue consumer remain disabled unless `EXPORT_JOBS_ENABLED=true`. The HTTP create/status/cancel/download/token routes additionally require:
+All HTTP routes and the Queue consumer remain disabled unless `EXPORT_JOBS_ENABLED=true`. The HTTP routes require the feature flag and `DB`. Read/status and cancellation deliberately require only D1 so an operator or account owner can inspect or stop an existing job during a temporary R2/key outage. Creation and download additionally require:
 
-- `DB`: D1 binding containing migration `0027_data_export_jobs.sql`
-- `EXPORT_QUEUE`: Queue producer binding with `send()`
 - `EXPORT_BUCKET`: private R2 bucket binding with `put()`, `get()` and `delete()`
 - `EXPORT_ENCRYPTION_KEY`: current high-entropy secret (minimum 32 characters)
 - `EXPORT_ENCRYPTION_KEY_VERSION`: version identifier (1–40 safe characters); runtime rejects key material shorter than 32 characters before accepting jobs
+
+Creation additionally requires `EXPORT_QUEUE`, a Queue producer binding with `send()`. Token rotation for a READY job requires storage configuration; for QUEUED/RETRY_WAIT jobs it requires the Queue producer so dispatch can be retried. The Queue consumer and purge worker require D1, R2 and encryption configuration.
 
 The optional `EXPORT_ENCRYPTION_KEYS_JSON` is a secret JSON object mapping historical key versions to key material, for example `{"v1":"<secret>","v2":"<secret>"}`. Keep old versions available until every artifact encrypted with them has expired and been purged. Never put key material in source control, logs, comments, fixtures or client responses.
 
@@ -52,7 +52,7 @@ If Queue publication fails after the durable job/outbox transaction, the job rem
 - `POST /api/data-exports/jobs/{job_id}/token` — rotates the previous token and resets the one-use counter
 - `GET /api/data-exports/jobs/{job_id}/download` with `X-Export-Download-Token`
 
-A job identifier alone is never authorization. Each request rechecks the authenticated requester. Read/status/cancel/token/download operations require the storage bindings but do not depend on the Queue producer being available; creating a new job requires the producer. Download tokens are hashed, expire after at most 15 minutes, and are checked before R2 access; they are consumed atomically only after the encrypted object and plaintext have passed integrity checks. A minimal append-only `DOWNLOAD_COMPLETED` audit event must commit before the response body is served. Responses are private and `no-store`.
+A job identifier alone is never authorization. Each request rechecks the authenticated requester. Status and cancellation remain available with D1 alone, including when R2 or the encryption key is unavailable. Download is blocked closed unless storage is configured. Token rotation for a READY job also requires storage; for QUEUED/RETRY_WAIT it requires the Queue producer. Download tokens are hashed, expire after at most 15 minutes, and are checked before R2 access; they are consumed atomically only after the encrypted object and plaintext have passed integrity checks. A minimal append-only `DOWNLOAD_AUTHORIZED` audit event and one-use token consumption commit in the same D1 batch before the response body is served. Responses are private and `no-store`.
 
 ## Queue and artifact lifecycle
 
