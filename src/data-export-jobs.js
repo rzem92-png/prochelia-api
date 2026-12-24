@@ -497,6 +497,12 @@ export async function processDataExportQueueMessage(message, env) {
       httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" },
       customMetadata: { job_id: jobId, sha256: artifactSha, key_version: env.EXPORT_ENCRYPTION_KEY_VERSION }
     });
+    const storedObject = await env.EXPORT_BUCKET.get(artifactKey);
+    if (!storedObject) throw new Error("EXPORT_POST_UPLOAD_READBACK_MISSING");
+    const storedBytes = new Uint8Array(await storedObject.arrayBuffer());
+    if (storedBytes.byteLength !== encrypted.bytes.byteLength || await sha256Hex(storedBytes) !== artifactSha) {
+      throw new Error("EXPORT_POST_UPLOAD_INTEGRITY_FAILED");
+    }
     const afterPut = await env.DB.prepare("SELECT status,lease_token_hash FROM data_export_jobs WHERE id=?").bind(jobId).first();
     if (!afterPut || afterPut.lease_token_hash !== leaseHash) throw new Error("EXPORT_LEASE_LOST");
     if (afterPut.status === "CANCEL_REQUESTED") {
