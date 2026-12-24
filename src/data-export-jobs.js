@@ -141,7 +141,7 @@ export function buildProfileDocument(user, generatedAt = new Date().toISOString(
 }
 
 function parseJobPath(pathname) {
-  const match = pathname.match(/^\/api\/data-exports\/jobs\/([A-Za-z0-9_-]{1,80})(?:\/(cancel|download))?$/);
+  const match = pathname.match(/^\/api\/data-exports\/jobs\/([A-Za-z0-9_-]{1,80})(?:\/(cancel|download|token))?$/);
   return match ? { id: match[1], action: match[2] || "status" } : null;
 }
 
@@ -184,16 +184,17 @@ async function getOwnedJob(env, jobId, userId) {
 }
 
 async function dispatchOutbox(env, jobId) {
+  const now = new Date().toISOString();
   const outbox = await env.DB.prepare(
-    "SELECT id FROM data_export_outbox WHERE job_id=? AND event_type='EXPORT_REQUESTED' AND status='PENDING' LIMIT 1"
-  ).bind(jobId).first();
+    "SELECT id FROM data_export_outbox WHERE job_id=? AND event_type='EXPORT_REQUESTED' AND (status='PENDING' OR (status='LEASED' AND lease_expires_at<?)) LIMIT 1"
+  ).bind(jobId, now).first();
   if (!outbox?.id) return;
   const lease = b64url(randomBytes(32));
   const leaseHash = await sha256Hex(lease);
   const leaseUntil = new Date(Date.now() + 60_000).toISOString();
   const claimed = await env.DB.prepare(
-    "UPDATE data_export_outbox SET status='LEASED',lease_token_hash=?,lease_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'"
-  ).bind(leaseHash, leaseUntil, outbox.id).run();
+    "UPDATE data_export_outbox SET status='LEASED',lease_token_hash=?,lease_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (status='PENDING' OR (status='LEASED' AND lease_expires_at<?))"
+  ).bind(leaseHash, leaseUntil, outbox.id, now).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) return;
   try {
     await env.EXPORT_QUEUE.send({ type: "EXPORT_JOB", job_id: jobId });
@@ -412,6 +413,7 @@ export async function processDataExportQueueMessage(message, env) {
     const user = await env.DB.prepare(
       "SELECT id,role,email,first_name,last_name,phone,status,created_at,updated_at FROM users WHERE id=? LIMIT 1"
     ).bind(job.subject_user_id).first();
+    if (!user) throw new Error("EXPORT_SUBJECT_NOT_FOUND");
     const plaintext = buildProfileDocument(user);
     const cancelled = await env.DB.prepare("SELECT status FROM data_export_jobs WHERE id=?").bind(jobId).first();
     if (cancelled?.status === "CANCEL_REQUESTED") {
