@@ -238,11 +238,17 @@ async function recordEvidenceConsent(request,env,user,tenant,intentId) {
   let body;
   try{body=await request.json();}catch{return json({ok:false,error:"INVALID_JSON"},400);}
   if(body?.confirmed!==true) return json({ok:false,error:"CLIENT_CONSENT_CONFIRMATION_REQUIRED"},400);
-  const intent=await env.DB.prepare("SELECT i.id,i.request_id,i.status,i.consent_required,i.consent_recorded_at,r.client_user_id FROM home_service_evidence_intents i JOIN home_service_requests r ON r.organization_id=i.organization_id AND r.id=i.request_id WHERE i.organization_id=? AND i.id=?")
+  const intent=await env.DB.prepare("SELECT i.id,i.request_id,i.status,i.consent_required,i.consent_recorded_at,i.consent_recorded_by_user_id,r.client_user_id FROM home_service_evidence_intents i JOIN home_service_requests r ON r.organization_id=i.organization_id AND r.id=i.request_id WHERE i.organization_id=? AND i.id=?")
     .bind(tenant.organization_id,intentId).first();
   if(!intent) return json({ok:false,error:"EVIDENCE_INTENT_NOT_FOUND"},404);
   if(tenant.membership_role!=="CLIENT"||intent.client_user_id!==user.id) return json({ok:false,error:"CLIENT_EVIDENCE_CONSENT_OWNER_REQUIRED"},403);
-  if(intent.status!=="CREATED"||intent.consent_required!==1||intent.consent_recorded_at) return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
+  if(intent.status!=="CREATED"||intent.consent_required!==1) return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
+  if(intent.consent_recorded_at) {
+    if(intent.consent_recorded_by_user_id===user.id) {
+      return json({ok:true,intent_id:intentId,consent_recorded:true,idempotent:true});
+    }
+    return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
+  }
   try {
     const update = await env.DB.prepare("UPDATE home_service_evidence_intents SET consent_recorded_at=?,consent_recorded_by_user_id=?,updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND consent_recorded_at IS NULL")
       .bind(new Date().toISOString(),user.id,user.id,tenant.organization_id,intentId).run();
