@@ -9,6 +9,7 @@ function fixture(role, options={}) {
       const st={sql,values:[],bind(...values){this.values=values;return this;},
         async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships"))return {results:[{organization_id:"org-a",membership_role:role}]};if(sql.includes("FROM home_service_assignments a"))return {results:options.assignments||[]};if(sql.includes("FROM home_service_provider_checks"))return {results:options.providerChecks||[]};if(sql.includes("FROM home_service_disputes d"))return {results:options.disputes||[]};if(sql.includes("FROM home_service_visits v"))return {results:options.visits||[]};return {results:[]};},
         async first(){calls.push({op:"first",sql,values:this.values});
+          if(sql.includes("WITH required(check_type,scope_code)"))return options.providerChecksEligible?{eligible:1}:null;
           if(sql.includes("SELECT 1 AS allowed FROM organization_memberships"))return options.provider?{allowed:1}:null;
           if(sql.includes("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?"))return options.requestOwned?{allowed:1}:null;
           if(sql.includes("SELECT r.id,r.client_user_id,r.status"))return options.request||null;
@@ -57,7 +58,7 @@ test("provider check rejects invalid expiry and PASS without evidence before wri
 });
 
 test("manager proposes assignment only against an accepted request and quote",async()=>{
- const fx=fixture("MANAGER",{ready:true,provider:true});
+ const fx=fixture("MANAGER",{ready:true,provider:true,providerChecksEligible:true});
  const res=await homeServicesProviderOperations(req("/api/home-services/requests/req-a/assignments",{provider_user_id:"provider-1",quote_id:"quote-a"}),fx.env,resolve(manager));
  const body=await res.json();
  assert.equal(res.status,201);assert.equal(body.assignment.status,"PROPOSED");
@@ -65,6 +66,22 @@ test("manager proposes assignment only against an accepted request and quote",as
  assert.equal(batch.statements.length,2);
  assert.match(batch.statements[0].sql,/INSERT INTO home_service_assignments/);
  assert.equal(batch.statements[1].values[4],"PROVIDER_ASSIGNMENT_PROPOSED");
+});
+
+test("manager assignment is blocked when the provider lacks current PASS checks for identity, insurance, right to work and requested skill",async()=>{
+ const fx=fixture("MANAGER",{ready:true,provider:true,providerChecksEligible:false});
+ const res=await homeServicesProviderOperations(req("/api/home-services/requests/req-a/assignments",{provider_user_id:"provider-1",quote_id:"quote-a"}),fx.env,resolve(manager));
+ assert.equal(res.status,409);
+ assert.equal((await res.json()).error,"PROVIDER_CHECKS_NOT_CURRENT");
+ const eligibility=fx.calls.find(x=>x.op==="first"&&x.sql.includes("WITH required(check_type,scope_code)"));
+ assert.ok(eligibility);
+ assert.match(eligibility.sql,/'IDENTITY'/);
+ assert.match(eligibility.sql,/'INSURANCE'/);
+ assert.match(eligibility.sql,/'RIGHT_TO_WORK'/);
+ assert.match(eligibility.sql,/'SKILL'/);
+ assert.match(eligibility.sql,/c2\.id/);
+ assert.match(eligibility.sql,/julianday\(c\.expires_at\)>julianday\('now'\)/);
+ assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
 test("only assigned provider can accept; database eligibility trigger remains final gate",async()=>{
