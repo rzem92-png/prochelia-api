@@ -159,8 +159,12 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(inbox.payload.items[0].id,assignmentId);
   assert.equal(inbox.payload.items[0].provider_amount_minor,10000);
 
-  const acceptedAssignment=await call("providerA","org-a","/api/home-services/assignments/"+assignmentId+"/respond","POST",{decision:"ACCEPT"});
-  assert.equal(acceptedAssignment.response.status,200);
+  const acceptedAssignmentRace=await Promise.all([
+    call("providerA","org-a","/api/home-services/assignments/"+assignmentId+"/respond","POST",{decision:"ACCEPT"}),
+    call("providerA","org-a","/api/home-services/assignments/"+assignmentId+"/respond","POST",{decision:"ACCEPT"})
+  ]);
+  assert.deepEqual(acceptedAssignmentRace.map(x=>x.response.status).sort(),[200,409]);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='PROVIDER_ASSIGNMENT_ACCEPTED' AND json_extract(metadata_json,'$.assignment_id')=?").get(assignmentId).n),1);
   const clientAssignments=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/assignments");
   assert.equal(clientAssignments.response.status,200);
   assert.equal(clientAssignments.payload.items.length,1);
@@ -179,7 +183,13 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(tenantBVisits.response.status,200);
   assert.equal(tenantBVisits.payload.items.length,0);
 
-  for(const state of ["PROVIDER_ON_SITE","IN_PROGRESS","COMPLETED"]){
+  const onSiteRace=await Promise.all([
+    call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:"PROVIDER_ON_SITE"}),
+    call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:"PROVIDER_ON_SITE"})
+  ]);
+  assert.deepEqual(onSiteRace.map(x=>x.response.status).sort(),[200,409]);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='VISIT_PROVIDER_ON_SITE' AND json_extract(metadata_json,'$.visit_id')=?").get(visitId).n),1);
+  for(const state of ["IN_PROGRESS","COMPLETED"]){
     const transition=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:state});
     assert.equal(transition.response.status,200,state);
     assert.equal(transition.payload.status,state);
@@ -204,7 +214,13 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(tenantBDisputes.response.status,200);
   assert.equal(tenantBDisputes.payload.items.length,0);
 
-  for(const [state,key] of [["INVESTIGATING",undefined],["RESOLVED","private/disputes/resolution"],["CLOSED","private/disputes/closure"]]){
+  const investigatingRace=await Promise.all([
+    call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"INVESTIGATING"}),
+    call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"INVESTIGATING"})
+  ]);
+  assert.deepEqual(investigatingRace.map(x=>x.response.status).sort(),[200,409]);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='DISPUTE_INVESTIGATING' AND json_extract(metadata_json,'$.dispute_id')=?").get(disputeId).n),1);
+  for(const [state,key] of [["RESOLVED","private/disputes/resolution"],["CLOSED","private/disputes/closure"]]){
     const body={status:state};
     if(key) body.resolution_object_key=key;
     const transition=await call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",body);
