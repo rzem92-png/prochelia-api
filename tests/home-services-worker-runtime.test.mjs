@@ -431,6 +431,9 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(managerConsent.response.status,403);
   const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
+  const replayedClientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(replayedClientConsent.response.status,200,JSON.stringify(replayedClientConsent.payload));
+  assert.equal(replayedClientConsent.payload.idempotent,true);
   const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
     "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
   },evidenceEnv);
