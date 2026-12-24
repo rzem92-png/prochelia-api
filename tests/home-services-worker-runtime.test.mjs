@@ -784,7 +784,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const auditCountBeforePlan=Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_evidence_audit_events").get().n);
   const plan=await planExpiredHomeServiceEvidencePurge({
     db:env.DB,organizationId:"org-a",
-    eligibleBefore:new Date(Date.now()+1).toISOString(),
+    eligibleBefore:new Date(Date.now()).toISOString(),
     now:Date.now(),limit:100
   });
   assert.equal(plan.ok,true,JSON.stringify(plan));
