@@ -116,6 +116,15 @@ CREATE TABLE IF NOT EXISTS data_export_outbox (
 CREATE INDEX IF NOT EXISTS idx_data_export_outbox_dispatch
   ON data_export_outbox(status, available_at, created_at, id);
 
+CREATE TRIGGER IF NOT EXISTS trg_data_export_outbox_transitions
+BEFORE UPDATE OF status ON data_export_outbox
+WHEN NEW.status<>OLD.status AND NOT (
+  (OLD.status='PENDING' AND NEW.status IN ('LEASED','FAILED')) OR
+  (OLD.status='LEASED' AND NEW.status IN ('PUBLISHED','PENDING','FAILED')) OR
+  (OLD.status='FAILED' AND NEW.status='PENDING')
+)
+BEGIN SELECT RAISE(ABORT,'INVALID_DATA_EXPORT_OUTBOX_TRANSITION'); END;
+
 -- Audit metadata deliberately excludes names, email addresses, access tokens,
 -- raw filters, download tokens and artifact contents.
 CREATE TABLE IF NOT EXISTS data_export_audit_events (
@@ -194,6 +203,15 @@ BEGIN
       WHEN 'RUNNING' THEN 'CLAIMED'
       ELSE 'HEARTBEAT'
     END,json_object('from',OLD.status,'to',NEW.status));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_data_export_job_audit_redaction
+AFTER UPDATE OF redacted_at ON data_export_jobs
+WHEN OLD.redacted_at IS NULL AND NEW.redacted_at IS NOT NULL
+BEGIN
+  INSERT INTO data_export_audit_events(id,job_id,actor_type,event_type,metadata_json)
+  VALUES(lower(hex(randomblob(16))),NEW.id,'SYSTEM','IDENTITY_REDACTED',
+    json_object('redacted',true,'artifact_purged',NEW.purged_at IS NOT NULL));
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_data_export_audit_no_update
