@@ -686,6 +686,16 @@ try:
     raise AssertionError("Consent-required evidence cannot be verified without recorded consent.")
 except sqlite3.IntegrityError:
     pass
+# Only the active CLIENT who owns the request may record consent.
+try:
+    db.execute(
+        """UPDATE home_service_evidence_intents
+           SET consent_recorded_at=CURRENT_TIMESTAMP,consent_recorded_by_user_id='user-a'
+           WHERE id='intent-visit-before'"""
+    )
+    raise AssertionError("A manager/provider cannot manufacture client consent.")
+except sqlite3.IntegrityError:
+    pass
 db.execute(
     """UPDATE home_service_evidence_intents
        SET consent_recorded_at=CURRENT_TIMESTAMP,consent_recorded_by_user_id='client-home-001',
