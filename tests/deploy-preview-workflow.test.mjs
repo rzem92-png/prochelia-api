@@ -27,6 +27,8 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.doesNotMatch(workflow, /keep_vars|--keep-vars/);
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
+  assert.match(generator, /binding:\s*"HOME_SERVICE_EVIDENCE"/);
+  assert.match(generator, /belybuz-home-services-evidence-preview-eu/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
   assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
@@ -76,6 +78,10 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
     assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-locked");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
+    assert.equal(generated.r2_buckets[1].binding, "HOME_SERVICE_EVIDENCE");
+    assert.equal(generated.r2_buckets[1].bucket_name, "belybuz-home-services-evidence-preview-eu");
+    assert.equal(generated.r2_buckets[1].jurisdiction, "eu");
+    assert.notEqual(generated.r2_buckets[0].bucket_name, generated.r2_buckets[1].bucket_name);
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
     const enableScript = fileURLToPath(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url));
     const enableResult = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
