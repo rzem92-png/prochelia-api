@@ -167,6 +167,16 @@ test("Preview migration preflight reconciles the existing resource-link schema w
   assert.match(resourceLinksMigration, /CREATE INDEX IF NOT EXISTS idx_organizations_status/);
 });
 
+test("Preview preflight rejects unregistered export objects and verifies exact reviewed export DDL", () => {
+  assert.match(workflow, /export_tables=/);
+  assert.match(workflow, /export_indexes=/);
+  assert.match(workflow, /export_triggers=/);
+  assert.match(workflow, /Unregistered export schema objects exist before migration 0027/);
+  assert.match(workflow, /verify_export_schema\(\)/);
+  assert.match(workflow, /schema different from the reviewed export migration/);
+  assert.match(workflow, /index definition different from the reviewed export migration/);
+});
+
 test("Preview migration workflow verifies the final registry exactly after applying the pending migrations", () => {
   assert.match(workflow, /Verify exact reviewed Preview migration registry after apply/);
   assert.match(workflow, /expected=local/);

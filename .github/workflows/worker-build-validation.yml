@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "tests/data-export-runtime.test.mjs"
+      - "docs/data-export-runtime.md"
+      - "docs/data-export-catalogue-v1.md"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
@@ -46,6 +49,8 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/data-export-catalogue.js
+          node --experimental-default-type=module --check src/data-export-jobs.js
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
