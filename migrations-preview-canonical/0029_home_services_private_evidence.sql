@@ -307,6 +307,20 @@ WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.intent_id
   OR NEW.declared_mime<>OLD.declared_mime OR NEW.created_at<>OLD.created_at
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_IMMUTABLE_FIELDS'); END;
 
+-- Once a scanner attests an object as VERIFIED, its provenance and digest are immutable.
+-- This prevents post-verification replacement of the checksum or scanner identity.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_verified_metadata_immutable
+BEFORE UPDATE ON home_service_evidence_objects
+WHEN OLD.status='VERIFIED' AND (
+  NEW.sha256 IS NOT OLD.sha256
+  OR NEW.etag IS NOT OLD.etag
+  OR NEW.detected_mime IS NOT OLD.detected_mime
+  OR NEW.scanner_name IS NOT OLD.scanner_name
+  OR NEW.scanner_version IS NOT OLD.scanner_version
+  OR NEW.scanned_at IS NOT OLD.scanned_at
+)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_VERIFIED_METADATA_IMMUTABLE'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_upload_guard
 BEFORE UPDATE OF status ON home_service_evidence_intents
 WHEN (NEW.status='UPLOADED' AND NOT EXISTS (
