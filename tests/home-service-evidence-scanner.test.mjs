@@ -97,7 +97,7 @@ test("rejects a signature tampered after signing", async () => {
     attestation, key: KEY, expected: EXPECTED, now: NOW
   });
   assert.equal(result.ok, false);
-  assert.equal(result.code, "HOME_SERVICE_EVIDENCE_CHECKSUM_MISMATCH");
+  assert.equal(result.code, "HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
 });
 
 test("rejects another tenant, intent or object", async () => {
@@ -191,7 +191,7 @@ test("calls the internal scanner binding with bounded metadata and accepts only 
   const result = await scanHomeServiceEvidence({
     env, ...EXPECTED, objectKey: "quarantine/org-a/intent-a/object", maxBytes: 1024, now: NOW
   });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(seen.url, "https://evidence-scanner.internal/v1/scan");
   assert.equal(seen.headers["x-belybuz-organization-id"], EXPECTED.organizationId);
   assert.equal(seen.headers["x-belybuz-intent-id"], EXPECTED.intentId);
