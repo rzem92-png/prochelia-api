@@ -244,9 +244,20 @@ async function recordEvidenceConsent(request,env,user,tenant,intentId) {
   if(tenant.membership_role!=="CLIENT"||intent.client_user_id!==user.id) return json({ok:false,error:"CLIENT_EVIDENCE_CONSENT_OWNER_REQUIRED"},403);
   if(intent.status!=="CREATED"||intent.consent_required!==1||intent.consent_recorded_at) return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
   try {
-    await env.DB.prepare("UPDATE home_service_evidence_intents SET consent_recorded_at=?,consent_recorded_by_user_id=?,updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND consent_recorded_at IS NULL")
+    const update = await env.DB.prepare("UPDATE home_service_evidence_intents SET consent_recorded_at=?,consent_recorded_by_user_id=?,updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND consent_recorded_at IS NULL")
       .bind(new Date().toISOString(),user.id,user.id,tenant.organization_id,intentId).run();
-    return json({ok:true,intent_id:intentId,consent_recorded:true});
+    if (update?.meta?.changes === 1) {
+      return json({ok:true,intent_id:intentId,consent_recorded:true});
+    }
+    // A concurrent request may have won the conditional update. Only report
+    // idempotent success after a fresh read proves that this same client owns
+    // the recorded consent; unknown/zero-row writes are never treated as pass.
+    const current = await env.DB.prepare("SELECT consent_recorded_at,consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?")
+      .bind(tenant.organization_id,intentId).first();
+    if (current?.consent_recorded_at && current.consent_recorded_by_user_id === user.id) {
+      return json({ok:true,intent_id:intentId,consent_recorded:true,idempotent:true});
+    }
+    return json({ok:false,error:"EVIDENCE_CONSENT_CONFLICT"},409);
   } catch {
     return json({ok:false,error:"EVIDENCE_CONSENT_CONFLICT"},409);
   }
