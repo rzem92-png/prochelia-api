@@ -738,6 +738,8 @@ for statement, label in [
      "Verified scanner version must be immutable."),
     ("UPDATE home_service_evidence_objects SET scanned_at='2099-01-01T00:00:00Z' WHERE id='evidence-object-before'",
      "Verified scan timestamp must be immutable."),
+    ("UPDATE home_service_evidence_objects SET scan_status='MALICIOUS' WHERE id='evidence-object-before'",
+     "Verified scan verdict must be immutable."),
 ]:
     try:
         db.execute(statement)
