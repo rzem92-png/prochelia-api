@@ -220,6 +220,26 @@ test("rejects scanner HTTP errors, wrong content type and malformed/oversized re
   assert.equal(malformed.code, "HOME_SERVICE_SCANNER_RESPONSE_INVALID");
 });
 
+test("scanner deadline remains active while the response body is being streamed", async () => {
+  const env = {
+    HOME_SERVICE_EVIDENCE: { get: async () => r2Object() },
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY: KEY,
+    HOME_SERVICE_EVIDENCE_SCANNER: {
+      fetch: async (_url, init) => new Response(new ReadableStream({
+        start(controller) {
+          const abort = () => controller.error(new Error("aborted"));
+          if (init.signal.aborted) abort();
+          else init.signal.addEventListener("abort", abort, { once: true });
+        }
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+  };
+  const result = await scanHomeServiceEvidence({
+    env, ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", maxBytes: 1024, now: NOW, timeoutMs: 5
+  });
+  assert.equal(result.code, "HOME_SERVICE_SCANNER_TIMEOUT");
+});
+
 test("scanner timeouts fail closed", async () => {
   const env = {
     HOME_SERVICE_EVIDENCE: { get: async () => r2Object() },
