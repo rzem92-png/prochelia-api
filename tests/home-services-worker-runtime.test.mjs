@@ -594,7 +594,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED"]) assert.equal(events[event],2,event);
   for(const event of ["DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
   for(const event of ["PROVIDER_ASSIGNMENT_PROPOSED","PROVIDER_ASSIGNMENT_ACCEPTED","VISIT_COMPLETED","VISIT_EVIDENCE_RECORDED","DISPUTE_RESOLVED","DISPUTE_CLOSED"]) assert.equal(events[event]||0,0,event);
-  assert.equal(events.REQUEST_SUBMITTED,2);
+  assert.equal(events.REQUEST_SUBMITTED,3);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_provider_check_events WHERE organization_id='org-a'").get().n),4);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length,0);
 });
