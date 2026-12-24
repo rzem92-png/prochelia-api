@@ -294,7 +294,8 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   };
   const realDateNow=Date.now;
   let expiryClockCalls=0;
-  Date.now=()=>++expiryClockCalls<=2?realDateNow():realDateNow()+16*60*1000;
+  // Session validation consumes the first clock read; the two upload checks remain valid, then reconciliation sees expiry.
+  Date.now=()=>++expiryClockCalls<=3?realDateNow():realDateNow()+16*60*1000;
   let expiredDuringUpload;
   try {
     expiredDuringUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+expiringIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
