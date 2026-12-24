@@ -89,8 +89,9 @@ jobs:
             "0024_nullable_tenant_scope_columns.sql",
             "0025_payment_tenant_scope.sql",
             "0026_organization_resource_links.sql",
-            "0027_home_services_canonical_workflow.sql",
-            "0028_home_services_private_evidence.sql",
+            "0027_data_export_jobs.sql",
+            "0028_home_services_canonical_workflow.sql",
+            "0029_home_services_private_evidence.sql",
           ]
           actual = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
           assert actual == sorted(expected), (
@@ -205,11 +206,12 @@ jobs:
           registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
           remote=set(row["name"] for row in registry)
           local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
-          previous=local-{"0028_home_services_private_evidence.sql"}
-          before_home_services=local-{"0027_home_services_canonical_workflow.sql","0028_home_services_private_evidence.sql"}
-          pre_reconciliation=local-{"0026_organization_resource_links.sql","0027_home_services_canonical_workflow.sql","0028_home_services_private_evidence.sql"}
-          if len(local) != 29:
-              print(f"::error::Expected exactly 29 canonical migrations; found {len(local)}.")
+          after_home_services=local-{"0029_home_services_private_evidence.sql"}
+          after_export=local-{"0028_home_services_canonical_workflow.sql","0029_home_services_private_evidence.sql"}
+          after_resource_links=local-{"0027_data_export_jobs.sql","0028_home_services_canonical_workflow.sql","0029_home_services_private_evidence.sql"}
+          pre_reconciliation=local-{"0026_organization_resource_links.sql","0027_data_export_jobs.sql","0028_home_services_canonical_workflow.sql","0029_home_services_private_evidence.sql"}
+          if len(local) != 30:
+              print(f"::error::Expected exactly 30 canonical migrations; found {len(local)}.")
               raise SystemExit(1)
 
           def normalized(sql):
@@ -249,24 +251,29 @@ jobs:
 
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 is empty; all 29 canonical migrations are pending.")
+              print("PASS: new EU Preview D1 is empty; all 30 canonical migrations are pending.")
           elif registry_present and remote == pre_reconciliation:
-              print("PASS: exact 26-entry pre-reconciliation registry; migrations 0026 and 0027 are pending.")
-          elif registry_present and remote == before_home_services:
+              print("PASS: exact 26-entry pre-reconciliation registry; migrations 0026-0029 are pending.")
+          elif registry_present and remote == after_resource_links:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
-              print("PASS: exact 27-entry registry and resource-link schema are applied; migrations 0027 and 0028 are pending.")
-          elif registry_present and remote == previous:
+              print("PASS: exact 27-entry registry and resource-link schema are applied; migrations 0027-0029 are pending.")
+          elif registry_present and remote == after_export:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
-              print("PASS: exact 28-entry registry and resource-link + Home Services schema are applied; migration 0028 is pending.")
+              print("PASS: exact 28-entry registry including export schema; HOME SERVICES migrations 0028-0029 are pending.")
+          elif registry_present and remote == after_home_services:
+              if not table or any(name not in by_name for name in expected_indexes):
+                  print("::error::Migration 0026 is recorded but its table/indexes are missing.")
+                  raise SystemExit(1)
+              print("PASS: exact 29-entry registry including export and HOME SERVICES schema; private evidence migration 0029 is pending.")
           elif registry_present and remote == local:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Canonical resource-link table/indexes are missing.")
                   raise SystemExit(1)
-              print("PASS: exact 29-entry canonical registry and resource-link schema are already applied.")
+              print("PASS: exact 30-entry canonical registry and resource-link schema are already applied.")
           else:
               print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
@@ -409,8 +416,9 @@ jobs:
               "0024_nullable_tenant_scope_columns.sql",
               "0025_payment_tenant_scope.sql",
               "0026_organization_resource_links.sql",
-              "0027_home_services_canonical_workflow.sql",
-              "0028_home_services_private_evidence.sql",
+              "0027_data_export_jobs.sql",
+              "0028_home_services_canonical_workflow.sql",
+              "0029_home_services_private_evidence.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"] == "table")
           expected_tables=sorted([
@@ -425,6 +433,9 @@ jobs:
               "supra_approval_votes",
               "supra_approval_events",
               "organization_resource_links",
+              "data_export_jobs",
+              "data_export_outbox",
+              "data_export_audit_events",
               "home_service_evidence_intents",
               "home_service_evidence_objects",
               "home_service_evidence_audit_events",
@@ -438,6 +449,15 @@ jobs:
               "trg_supra_approval_events_no_delete",
               "trg_supra_approval_status_transitions",
               "trg_supra_approval_status_evidence",
+              "trg_data_export_outbox_transitions",
+              "trg_data_export_job_initial_state",
+              "trg_data_export_job_identity_immutable",
+              "trg_data_export_job_status_transitions",
+              "trg_data_export_job_audit_insert",
+              "trg_data_export_job_audit_status",
+              "trg_data_export_job_audit_redaction",
+              "trg_data_export_audit_no_update",
+              "trg_data_export_audit_no_delete",
               "trg_home_service_evidence_intent_creator",
               "trg_home_service_evidence_intent_resource_binding",
               "trg_home_service_provider_check_pass_requires_verified_evidence",
@@ -479,6 +499,13 @@ jobs:
               "idx_org_resource_links_org",
               "idx_org_resource_links_resource",
               "idx_organizations_status",
+              "idx_data_export_jobs_idempotency",
+              "idx_data_export_jobs_queue",
+              "idx_data_export_jobs_tenant",
+              "idx_data_export_jobs_subject",
+              "idx_data_export_jobs_expiry",
+              "idx_data_export_outbox_dispatch",
+              "idx_data_export_audit_job",
               "idx_home_service_evidence_intents_tenant_status",
               "idx_home_service_evidence_intents_request",
               "idx_home_service_evidence_objects_tenant_status",
@@ -494,7 +521,7 @@ jobs:
               print("Indexes:", actual_indexes)
               print("Triggers:", actual_triggers)
               raise SystemExit(1)
-          print("PASS: nine required migrations, fourteen verified tables, eighteen indexes and twenty-eight audit/state triggers are present on Preview D1.")
+          print("PASS: eleven required migrations, seventeen verified tables, twenty-five indexes and thirty-seven audit/state triggers are present on Preview D1.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
           echo "PASS: identity, rate-limit, Nexus audit/approval, tenant/payment, resource-link, Home Services and private evidence migrations are present on Preview D1."
