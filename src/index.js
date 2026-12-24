@@ -1874,6 +1874,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
         (descriptionKey && (descriptionKey.length>512 || /^https?:/i.test(descriptionKey) || descriptionKey.includes("..")))) {
       return json({ok:false,error:"INVALID_DISPUTE",version:VERSION},400);
     }
+    if (descriptionKey) return json({ok:false,error:"SECURE_EVIDENCE_PIPELINE_NOT_READY",version:VERSION,write_enabled:false},503);
     const requestId=disputeCreateMatch[1];
     const row=await env.DB.prepare("SELECT r.id,r.client_user_id,r.status,a.provider_user_id FROM home_service_requests r LEFT JOIN home_service_assignments a ON a.organization_id=r.organization_id AND a.request_id=r.id AND a.accepted_at IS NOT NULL WHERE r.organization_id=? AND r.id=? ORDER BY a.created_at DESC LIMIT 1")
       .bind(tenant.organization_id,requestId).first();
