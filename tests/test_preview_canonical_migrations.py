@@ -216,6 +216,7 @@ required_evidence_triggers = {
     "trg_home_service_evidence_audit_no_update",
     "trg_home_service_evidence_audit_no_delete",
     "trg_home_service_evidence_scan_lease_guard",
+    "trg_home_service_evidence_scan_lease_owner",
     "trg_home_service_evidence_scan_lease_audit",
 }
 assert required_evidence_triggers <= triggers, (
@@ -231,6 +232,11 @@ lease_trigger_sql = db.execute(
     "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_guard'"
 ).fetchone()[0]
 assert "10 minutes" in lease_trigger_sql and "SCANNING" in lease_trigger_sql
+
+lease_owner_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_owner'"
+).fetchone()[0]
+assert "OLD.scan_lease_token_hash" in lease_owner_sql and "OLD.scan_attempt_count+1" in lease_owner_sql
 
 intent_table_sql = db.execute(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name='home_service_evidence_intents'"
