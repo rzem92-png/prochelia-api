@@ -14,6 +14,8 @@ test("Home Services status requires an authenticated session", async () => {
 test("Home Services status fails closed without explicit Preview environment and feature flag", async () => {
   for (const env of [
     { DB:{}, BELYBUZ_HOME_SERVICES_ENABLED:"true" },
+    { DB:{}, APP_ENV:"production", BELYBUZ_ENVIRONMENT:"PREVIEW", BELYBUZ_HOME_SERVICES_ENABLED:"true" },
+    { DB:{}, BELYBUZ_ENVIRONMENT:"PREVIEW", BELYBUZ_HOME_SERVICES_ENABLED:"true" },
     { DB:{}, APP_ENV:"production", BELYBUZ_HOME_SERVICES_ENABLED:"true" },
     { DB:{}, APP_ENV:"preview", BELYBUZ_HOME_SERVICES_ENABLED:"false" }
   ]) {
