@@ -44,6 +44,10 @@ function runtimeFixture({ queueFails = false } = {}) {
             const j = state.jobs.get(v[0]);
             return j ? { status: j.status, lease_expires_at: j.lease_expires_at, artifact_key: j.artifact_key } : null;
           }
+          if (normalized.startsWith("SELECT status,attempt_count,lease_token_hash FROM data_export_jobs")) {
+            const j = state.jobs.get(v[0]);
+            return j ? { status: j.status, attempt_count: j.attempt_count, lease_token_hash: j.lease_token_hash } : null;
+          }
           if (normalized.startsWith("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs")) {
             const j = state.jobs.get(v[0]);
             return j ? { status: j.status, attempt_count: j.attempt_count, lease_expires_at: j.lease_expires_at } : null;
