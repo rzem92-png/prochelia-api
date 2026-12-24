@@ -439,6 +439,7 @@ jobs:
               "trg_supra_approval_status_transitions",
               "trg_supra_approval_status_evidence",
               "trg_home_service_evidence_intent_creator",
+              "trg_home_service_evidence_intent_resource_binding",
               "trg_home_service_evidence_intent_initial_state",
               "trg_home_service_evidence_intent_immutable_fields",
               "trg_home_service_evidence_consent_immutable",
