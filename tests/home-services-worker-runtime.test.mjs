@@ -1,0 +1,272 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { createHash, randomUUID, webcrypto } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.js";
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+class SQLiteD1Statement {
+  constructor(database, sql) { this.database=database; this.sql=sql; this.values=[]; }
+  bind(...values) { this.values=values; return this; }
+  async first() { return this.database.prepare(this.sql).get(...this.values) ?? null; }
+  async all() { return {results:this.database.prepare(this.sql).all(...this.values)}; }
+  runSync() {
+    const result=this.database.prepare(this.sql).run(...this.values);
+    return {success:true,meta:{changes:Number(result.changes),last_row_id:Number(result.lastInsertRowid||0)}};
+  }
+  async run() { return this.runSync(); }
+}
+class SQLiteD1 {
+  constructor(database) { this.database=database; }
+  prepare(sql) { return new SQLiteD1Statement(this.database,sql); }
+  async batch(statements) {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const results=statements.map(statement=>statement.runSync());
+      this.database.exec("COMMIT");
+      return results;
+    } catch(error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+const tokenHash=token=>createHash("sha256").update(token).digest("base64url");
+
+async function createDatabase() {
+  const database=new DatabaseSync(":memory:");
+  database.exec("PRAGMA foreign_keys=ON");
+  const directory=new URL("../migrations-preview-canonical/",import.meta.url);
+  const files=(await readdir(directory)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort();
+  assert.equal(files.length,30,"canonical Preview migrations 0000–0029");
+  for(const file of files) database.exec(await readFile(new URL(file,directory),"utf8"));
+  return database;
+}
+
+test("authenticated Worker Home Services journey uses SQLite constraints and isolates two organizations",async t=>{
+  const database=await createDatabase();
+  t.after(()=>database.close());
+  const env={DB:new SQLiteD1(database),APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"};
+  const actors={
+    managerA:{id:"manager-a",role:"gerante",email:"manager-a@example.invalid",org:"org-a",membership:"MANAGER"},
+    clientA:{id:"client-a",role:"client",email:"client-a@example.invalid",org:"org-a",membership:"CLIENT"},
+    providerA:{id:"provider-a",role:"intervenant",email:"provider-a@example.invalid",org:"org-a",membership:"PROVIDER"},
+    managerB:{id:"manager-b",role:"gerante",email:"manager-b@example.invalid",org:"org-b",membership:"MANAGER"},
+    clientB:{id:"client-b",role:"client",email:"client-b@example.invalid",org:"org-b",membership:"CLIENT"}
+  };
+  const tokens={};
+  for(const actor of Object.values(actors)){
+    database.prepare("INSERT INTO users(id,role,email,first_name,last_name,password_hash,status) VALUES(?,?,?,?,?,?, 'active')")
+      .run(actor.id,actor.role,actor.email,actor.id,"Test","TEST_ONLY_NOT_AUTHENTICATABLE");
+    tokens[actor.id]=randomUUID()+randomUUID();
+  }
+  database.prepare("INSERT INTO organizations(id,legal_name,display_name,country_code,status,created_by_user_id) VALUES('org-a','Org A SAS','Org A','FR','active','manager-a'),('org-b','Org B SAS','Org B','FR','active','manager-b')").run();
+  for(const actor of Object.values(actors)){
+    database.prepare("INSERT INTO organization_memberships(id,organization_id,user_id,role,status) VALUES(?,?,?,?,'active')")
+      .run("membership-"+actor.id,actor.org,actor.id,actor.membership);
+    database.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
+      .run("session-"+actor.id,actor.id,tokenHash(tokens[actor.id]),"2099-01-01T00:00:00.000Z");
+  }
+
+  async function call(actorKey,org,path,method="GET",body,extra={}){
+    const actor=actors[actorKey],headers=new Headers({cookie:"prochelia_session="+tokens[actor.id],"x-organization-id":org,...extra});
+    if(body!==undefined) headers.set("content-type","application/json");
+    const response=await worker.fetch(new Request("https://api.example.test"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}),env);
+    return {response,payload:await response.json()};
+  }
+
+  const status=await call("clientA","org-a","/api/home-services/status");
+  assert.equal(status.response.status,200);
+  assert.equal(status.payload.enabled,true);
+  assert.equal(status.payload.environment,"PREVIEW");
+  assert.equal(status.payload.capabilities.payments,false);
+
+  // The Preview feature flag must never override an explicit production environment.
+  const productionGuard=await worker.fetch(new Request("https://api.example.test/api/home-services/requests",{
+    method:"POST",
+    headers:{
+      cookie:"prochelia_session="+tokens["client-a"],
+      "x-organization-id":"org-a",
+      "content-type":"application/json"
+    },
+    body:JSON.stringify({service_code:"HOME_CLEAN",urgency:"NORMAL"})
+  }),{...env,APP_ENV:"production",BELYBUZ_HOME_SERVICES_ENABLED:"true"});
+  assert.equal(productionGuard.status,503);
+  assert.equal((await productionGuard.json()).error,"HOME_SERVICES_PREVIEW_ONLY");
+
+  const createdA=await call("clientA","org-a","/api/home-services/requests","POST",{
+    service_code:"HOME_CLEAN",urgency:"NORMAL",
+    requested_start_at:"2099-01-10T09:00:00.000Z",requested_end_at:"2099-01-10T12:00:00.000Z"
+  },{"Idempotency-Key":"runtime-request-a-0001"});
+  assert.equal(createdA.response.status,201);
+  const requestId=createdA.payload.request.id;
+
+  const replay=await call("clientA","org-a","/api/home-services/requests","POST",{
+    service_code:"HOME_CLEAN",urgency:"NORMAL",
+    requested_start_at:"2099-01-10T09:00:00.000Z",requested_end_at:"2099-01-10T12:00:00.000Z"
+  },{"Idempotency-Key":"runtime-request-a-0001"});
+  assert.equal(replay.response.status,200);
+  assert.equal(replay.payload.idempotent_replay,true);
+  assert.equal(replay.payload.request.id,requestId);
+
+  const concurrentBody={service_code:"HOME_CLEAN",urgency:"NORMAL"};
+  const concurrent=await Promise.all([
+    call("clientA","org-a","/api/home-services/requests","POST",concurrentBody,{"Idempotency-Key":"runtime-request-concurrent-0001"}),
+    call("clientA","org-a","/api/home-services/requests","POST",concurrentBody,{"Idempotency-Key":"runtime-request-concurrent-0001"})
+  ]);
+  assert.deepEqual(concurrent.map(x=>x.response.status).sort(),[200,201]);
+  assert.equal(concurrent[0].payload.request.id,concurrent[1].payload.request.id);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_requests WHERE organization_id='org-a' AND client_user_id='client-a' AND idempotency_key='runtime-request-concurrent-0001'").get().n),1);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND request_id=? AND event_type='REQUEST_SUBMITTED'").get(concurrent[0].payload.request.id).n),1);
+
+  const createdB=await call("clientB","org-b","/api/home-services/requests","POST",{service_code:"HOME_GARDEN",urgency:"LOW"},{"Idempotency-Key":"runtime-request-b-0001"});
+  assert.equal(createdB.response.status,201);
+  const requestBId=createdB.payload.request.id;
+  assert.notEqual(requestBId,requestId);
+
+  const forgedOrg=await call("clientA","org-b","/api/home-services/requests");
+  assert.equal(forgedOrg.response.status,403);
+  assert.equal(forgedOrg.payload.error,"ORGANIZATION_ACCESS_DENIED");
+  const forgedQuote=await call("clientB","org-b","/api/home-services/requests/"+requestId+"/quotes");
+  assert.equal(forgedQuote.response.status,403);
+  assert.equal(forgedQuote.payload.error,"REQUEST_ACCESS_DENIED");
+  const orgBRequests=await call("managerB","org-b","/api/home-services/requests");
+  assert.equal(orgBRequests.response.status,200);
+  assert.deepEqual(orgBRequests.payload.items.map(x=>x.id),[requestBId]);
+
+  const safety=await call("managerA","org-a","/api/home-services/requests/"+requestId+"/safety-review","POST",{outcome:"CLEARED"});
+  assert.equal(safety.response.status,200);
+  assert.equal(safety.payload.status,"QUALIFYING");
+  const quote=await call("managerA","org-a","/api/home-services/requests/"+requestId+"/quotes","POST",{
+    total_amount_minor:12500,provider_amount_minor:10000,platform_fee_minor:2500,valid_until:"2099-01-01T00:00:00.000Z"
+  });
+  assert.equal(quote.response.status,201);
+  const quoteId=quote.payload.quote.id;
+  const acceptedQuoteRace=await Promise.all([
+    call("clientA","org-a","/api/home-services/quotes/"+quoteId+"/accept","POST",{}),
+    call("clientA","org-a","/api/home-services/quotes/"+quoteId+"/accept","POST",{})
+  ]);
+  assert.deepEqual(acceptedQuoteRace.map(x=>x.response.status).sort(),[200,409]);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='QUOTE_ACCEPTED' AND json_extract(metadata_json,'$.quote_id')=?").get(quoteId).n),1);
+
+  // Synthetic verified evidence fixtures satisfy the schema's PASS invariant.
+  // The actual API remains fail-closed because no production scanner is integrated.
+  for(const [type,scope,outcome] of [
+    ["SKILL","HOME_CLEAN","PASS"],
+    ["INSURANCE","*","PASS"],
+    ["IDENTITY","*","PASS"],
+    ["RIGHT_TO_WORK","*","NOT_APPLICABLE"]
+  ]){
+    let evidenceKey=null;
+    if(outcome==="PASS"){
+      const intentId="intent-runtime-"+type.toLowerCase();
+      const objectId="object-runtime-"+type.toLowerCase();
+      evidenceKey="quarantine/org-a/"+intentId+"/verified";
+      const digest=({SKILL:"c",INSURANCE:"d",IDENTITY:"e"})[type].repeat(64);
+      database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a",type,type,"application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),"2099-01-01T00:00:00.000Z","manager-a");
+      database.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime) VALUES(?,?,?,?,?,?)")
+        .run(objectId,"org-a",intentId,evidenceKey,100,"application/pdf");
+      database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+      database.prepare("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id=?").run(objectId);
+      database.prepare("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+      const leaseOne=tokenHash(randomUUID()+randomUUID());
+      const leaseTwo=tokenHash(randomUUID()+randomUUID());
+      database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=?,scan_lease_expires_at=datetime('now','+5 minutes'),scan_attempt_count=1 WHERE id=?")
+        .run(leaseOne,objectId);
+      assert.throws(
+        ()=>database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=?,scan_lease_expires_at=datetime('now','+5 minutes'),scan_attempt_count=2 WHERE id=?").run(leaseTwo,objectId),
+        /HOME_SERVICE_EVIDENCE_SCAN_LEASE_OWNED_OR_ATTEMPT_INVALID/
+      );
+      database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=NULL,scan_lease_expires_at=NULL WHERE id=? AND scan_lease_token_hash=?")
+        .run(objectId,leaseOne);
+      database.prepare("UPDATE home_service_evidence_objects SET scan_lease_token_hash=?,scan_lease_expires_at=datetime('now','+5 minutes'),scan_attempt_count=2 WHERE id=?")
+        .run(leaseTwo,objectId);
+      database.prepare("UPDATE home_service_evidence_objects SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,detected_mime='application/pdf',sha256=?,scan_lease_token_hash=NULL,scan_lease_expires_at=NULL WHERE id=?")
+        .run(digest,objectId);
+      database.prepare("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+    }
+    database.prepare("INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run("check-"+type,"org-a","provider-a",type,scope,outcome,evidenceKey,"2026-01-01T00:00:00.000Z","2099-01-01T00:00:00.000Z","manager-a");
+  }
+  const providerPass=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
+    check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PASS",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/new-skill"
+  });
+  assert.equal(providerPass.response.status,503);
+  assert.equal(providerPass.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+
+  const forgedPendingEvidence=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
+    check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PENDING",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/not-verified"
+  });
+  assert.equal(forgedPendingEvidence.response.status,400);
+  assert.equal(forgedPendingEvidence.payload.error,"INVALID_PROVIDER_CHECK");
+
+  const providerHistory=await call("managerA","org-a","/api/home-services/providers/provider-a/checks");
+  assert.equal(providerHistory.response.status,200);
+  assert.equal(providerHistory.payload.items.length,4);
+  assert.equal(providerHistory.payload.items.every(x=>!("evidence_object_key" in x)),true);
+
+  const eligibleDirectory=await call("managerA","org-a","/api/home-services/providers/eligible?service_code=HOME_CLEAN");
+  assert.equal(eligibleDirectory.response.status,503);
+  assert.equal(eligibleDirectory.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+
+  const assignment=await call("managerA","org-a","/api/home-services/requests/"+requestId+"/assignments","POST",{provider_user_id:"provider-a",quote_id:quoteId});
+  assert.equal(assignment.response.status,503);
+  assert.equal(assignment.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_assignments WHERE organization_id='org-a'").get().n),0);
+
+  const inbox=await call("providerA","org-a","/api/home-services/providers/me/assignments");
+  assert.equal(inbox.response.status,200);
+  assert.equal(inbox.payload.items.length,0);
+  const clientAssignments=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/assignments");
+  assert.equal(clientAssignments.response.status,200);
+  assert.equal(clientAssignments.payload.items.length,0);
+
+  for(const actor of ["clientA","providerA","managerA"]){
+    const visits=await call(actor,"org-a","/api/home-services/visits");
+    assert.equal(visits.response.status,200,actor);
+    assert.equal(visits.payload.items.length,0,actor);
+  }
+  const tenantBVisits=await call("managerB","org-b","/api/home-services/visits");
+  assert.equal(tenantBVisits.response.status,200);
+  assert.equal(tenantBVisits.payload.items.length,0);
+
+  const fakeEvidence=await call("providerA","org-a","/api/home-services/visits/visit-not-created/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/fake"});
+  assert.equal(fakeEvidence.response.status,503);
+  assert.equal(fakeEvidence.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+
+  const fakeDisputeEvidence=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY",description_object_key:"private/disputes/unverified"});
+  assert.equal(fakeDisputeEvidence.response.status,503);
+  assert.equal(fakeDisputeEvidence.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+
+  const dispute=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY"});
+  assert.equal(dispute.response.status,201);
+  const disputeId=dispute.payload.dispute.id;
+  for(const actor of ["clientA","managerA"]){
+    const disputes=await call(actor,"org-a","/api/home-services/disputes");
+    assert.equal(disputes.response.status,200,actor);
+    assert.equal(disputes.payload.items.length,1,actor);
+  }
+  const providerDisputes=await call("providerA","org-a","/api/home-services/disputes");
+  assert.equal(providerDisputes.response.status,200);
+  assert.equal(providerDisputes.payload.items.length,0,"provider without accepted assignment cannot see client dispute");
+  const tenantBDisputes=await call("managerB","org-b","/api/home-services/disputes");
+  assert.equal(tenantBDisputes.response.status,200);
+  assert.equal(tenantBDisputes.payload.items.length,0);
+
+  const investigating=await call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"INVESTIGATING"});
+  assert.equal(investigating.response.status,200);
+  const finalResolution=await call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"RESOLVED",resolution_object_key:"private/disputes/unverified-resolution"});
+  assert.equal(finalResolution.response.status,503);
+  assert.equal(finalResolution.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+  assert.equal(database.prepare("SELECT status FROM home_service_disputes WHERE organization_id='org-a' AND id=?").get(disputeId).status,"INVESTIGATING");
+
+  const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
+  for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
+  for(const event of ["PROVIDER_ASSIGNMENT_PROPOSED","PROVIDER_ASSIGNMENT_ACCEPTED","VISIT_COMPLETED","VISIT_EVIDENCE_RECORDED","DISPUTE_RESOLVED","DISPUTE_CLOSED"]) assert.equal(events[event]||0,0,event);
+  assert.equal(events.REQUEST_SUBMITTED,2);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_provider_check_events WHERE organization_id='org-a'").get().n),4);
+  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length,0);
+});
