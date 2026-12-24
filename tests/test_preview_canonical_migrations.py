@@ -858,6 +858,22 @@ db.execute(
 db.execute("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='user-a' WHERE id='intent-visit-before'")
 assert db.execute("SELECT status FROM home_service_evidence_intents WHERE id='intent-visit-before'").fetchone()[0] == "VERIFIED"
 assert db.execute("SELECT status,scan_status FROM home_service_evidence_objects WHERE id='evidence-object-before'").fetchone() == ("VERIFIED","CLEAN")
+# Once verified, scanner provenance and integrity metadata are immutable.
+for statement, label in [
+    ("UPDATE home_service_evidence_objects SET sha256='" + ("c" * 64) + "' WHERE id='evidence-object-before'",
+     "Verified checksum must not be replaceable."),
+    ("UPDATE home_service_evidence_objects SET scanner_attestation_sha256='" + ("e" * 64) + "' WHERE id='evidence-object-before'",
+     "Scanner attestation digest must not be replaceable."),
+    ("UPDATE home_service_evidence_objects SET scanner_signature_version='forged-db' WHERE id='evidence-object-before'",
+     "Scanner signature database version must not be replaceable."),
+    ("UPDATE home_service_evidence_objects SET scan_status='MALICIOUS' WHERE id='evidence-object-before'",
+     "Verified CLEAN verdict must not be mutable."),
+]:
+    try:
+        db.execute(statement)
+        raise AssertionError(label)
+    except sqlite3.IntegrityError:
+        pass
 # Consent must be immutable even when an attacker tries to null out either field.
 for statement, label in [
     ("UPDATE home_service_evidence_intents SET consent_recorded_at=NULL WHERE id='intent-visit-before'",
