@@ -322,6 +322,27 @@ WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.intent_id
   OR (OLD.scanned_at IS NOT NULL AND COALESCE(NEW.scanned_at,'')<>OLD.scanned_at)
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_IMMUTABLE_FIELDS'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_scanner_attestation_guard
+BEFORE UPDATE OF scanner_name,scanner_version,scanner_engine_version,scanner_signature_version,
+  scanner_attestation_sha256,scanned_at,detected_mime,sha256,scan_status ON home_service_evidence_objects
+WHEN NOT (
+  OLD.status='SCANNING' AND (
+    (NEW.status='VERIFIED' AND NEW.scan_status='CLEAN') OR
+    (NEW.status='REJECTED' AND NEW.scan_status IN ('MALICIOUS','ERROR'))
+  )
+  AND NEW.scanned_at IS NOT NULL AND julianday(NEW.scanned_at) IS NOT NULL
+  AND length(trim(COALESCE(NEW.scanner_name,'')))>0
+  AND length(trim(COALESCE(NEW.scanner_version,'')))>0
+  AND length(trim(COALESCE(NEW.scanner_engine_version,'')))>0
+  AND length(trim(COALESCE(NEW.scanner_signature_version,'')))>0
+  AND length(COALESCE(NEW.scanner_attestation_sha256,''))=64
+  AND NEW.scanner_attestation_sha256 NOT GLOB '*[^0-9a-f]*'
+  AND length(COALESCE(NEW.sha256,''))=64
+  AND NEW.sha256 NOT GLOB '*[^0-9a-f]*'
+  AND NEW.detected_mime IS NOT NULL
+)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_SCANNER_ATTESTATION_REQUIRED'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_upload_guard
 BEFORE UPDATE OF status ON home_service_evidence_intents
 WHEN (NEW.status='UPLOADED' AND NOT EXISTS (
