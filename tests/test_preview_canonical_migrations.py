@@ -470,6 +470,12 @@ db.execute(
                '2099-01-01T10:00:00.000Z', '2099-01-01T11:00:00.000Z', 'SCHEDULED')"""
 )
 
+# A second request in the same tenant proves that resource binding is stricter than tenant binding.
+db.execute(
+    """INSERT INTO home_service_requests
+       (id, organization_id, client_user_id, service_code, idempotency_key)
+       VALUES ('hs-req-002', 'org-a', 'client-home-001', 'HOME_CLEAN', 'hs-idem-002')"""
+)
 # Secure evidence lifecycle: intent -> private quarantine -> scanner CLEAN -> verified.
 db.execute(
     """INSERT INTO home_service_evidence_intents
@@ -479,6 +485,40 @@ db.execute(
                'image/jpeg',5242880,?, ?,1,'2099-01-01T00:00:00Z','client-home-001')""",
     ("b" * 64,"a" * 43),
 )
+# Same-tenant resources must still belong to the exact request and provider check.
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,visit_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-wrong-visit-request','org-a','hs-req-002','VISIT','hs-visit-001','BEFORE',
+                   'image/jpeg',1024,?,'2099-01-01T00:00:00Z','client-home-001')""",
+        ("f" * 43,),
+    )
+    raise AssertionError("A visit from another request in the same tenant must not be attached.")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    """INSERT INTO home_service_evidence_intents
+       (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
+        provider_check_id,evidence_type,declared_mime,max_bytes,upload_token_hash,expires_at,created_by_user_id)
+       VALUES ('intent-provider-skill','org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',
+               'SKILL','check-skill','SKILL','application/pdf',1024,?,'2099-01-01T00:00:00Z','user-a')""",
+    ("g" * 43,),
+)
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,
+            provider_check_id,evidence_type,declared_mime,max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-wrong-provider-check','org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',
+                   'SKILL','check-insurance','SKILL','application/pdf',1024,?,'2099-01-01T00:00:00Z','user-a')""",
+        ("h" * 43,),
+    )
+    raise AssertionError("Evidence must reference the exact provider check type and scope.")
+except sqlite3.IntegrityError:
+    pass
 try:
     db.execute(
         """INSERT INTO home_service_evidence_intents
@@ -667,6 +707,18 @@ db.execute(
        (id, organization_id, request_id, opened_by_user_id, category, status)
        VALUES ('hs-dispute-001', 'org-a', 'hs-req-001', 'user-a', 'QUALITY', 'OPEN')"""
 )
+try:
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id,organization_id,request_id,subject_type,dispute_id,evidence_type,declared_mime,
+            max_bytes,upload_token_hash,expires_at,created_by_user_id)
+           VALUES ('intent-wrong-dispute-request','org-a','hs-req-002','DISPUTE_DESCRIPTION','hs-dispute-001',
+                   'DISPUTE_DESCRIPTION','application/pdf',1024,?,'2099-01-01T00:00:00Z','client-home-001')""",
+        ("i" * 43,),
+    )
+    raise AssertionError("A dispute from another request in the same tenant must not be attached.")
+except sqlite3.IntegrityError:
+    pass
 db.execute("UPDATE home_service_requests SET status='DISPUTED' WHERE id='hs-req-001'")
 try:
     db.execute(
