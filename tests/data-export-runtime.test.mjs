@@ -118,6 +118,13 @@ function runtimeFixture({ queueFails = false } = {}) {
               lease_token_hash: null, lease_expires_at: null, completed_at: new Date().toISOString() });
             return { meta: { changes: 1 } };
           }
+          if (normalized.startsWith("UPDATE data_export_jobs SET download_token_hash=")) {
+            const [tokenHash, expiry, id, requester] = v;
+            const j = state.jobs.get(id);
+            if (!j || j.requester_user_id !== requester || !["QUEUED", "RUNNING", "RETRY_WAIT", "FINALIZING", "READY"].includes(j.status)) return { meta: { changes: 0 } };
+            Object.assign(j, { download_token_hash: tokenHash, download_expires_at: expiry, download_count: 0 });
+            return { meta: { changes: 1 } };
+          }
           if (normalized.startsWith("UPDATE data_export_jobs SET download_count=download_count+1")) {
             const [id, requester, tokenHash, expiry] = v;
             const j = state.jobs.get(id);
