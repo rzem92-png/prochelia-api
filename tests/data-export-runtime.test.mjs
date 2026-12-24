@@ -13,7 +13,7 @@ import {
   sha256Hex
 } from "../src/data-export-jobs.js";
 function runtimeFixture({ queueFails = false } = {}) {
-  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails };
+  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [], queueFails, corruptReadback: false };
   const DB = {
     prepare(sql) {
       const normalized = sql.replace(/\\s+/g, " ").trim();
@@ -185,7 +185,11 @@ function runtimeFixture({ queueFails = false } = {}) {
       async put(key, bytes) { state.objects.set(key, new Uint8Array(bytes)); },
       async get(key) {
         const bytes = state.objects.get(key);
-        return bytes ? { async arrayBuffer() { return bytes.slice().buffer; } } : null;
+        return bytes ? { async arrayBuffer() {
+          const copy = bytes.slice();
+          if (state.corruptReadback && copy.length) copy[0] ^= 0xff;
+          return copy.buffer;
+        } } : null;
       },
       async delete(key) { state.objects.delete(key); }
     }
@@ -435,6 +439,34 @@ test("outbox dispatch stops after ten failures instead of retrying forever", asy
   assert.equal((await third.json()).dispatch_pending, true);
   assert.equal(outbox.attempt_count, 10);
   assert.equal(state.sent.length, 0);
+});
+
+test("R2 post-upload read-back mismatch prevents READY and removes the candidate", async () => {
+  const { env, state } = runtimeFixture();
+  state.users.set("user-a", {
+    id: "user-a", role: "CLIENT", email: "a@example.invalid", first_name: "Test", last_name: "A",
+    phone: "000", status: "active", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z"
+  });
+  const create = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0005" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  assert.equal(create.status, 202);
+  const created = await create.json();
+  state.corruptReadback = true;
+  let retried = false;
+  const result = await processDataExportQueueMessage({
+    body: state.sent[0],
+    ack() { throw new Error("corrupt artifact must not be acknowledged as complete"); },
+    retry() { retried = true; }
+  }, env);
+  assert.equal(result.ok, false);
+  assert.equal(retried, true);
+  const job = state.jobs.get(created.job.id);
+  assert.equal(job.status, "RETRY_WAIT");
+  assert.equal(job.artifact_key, null);
+  assert.equal(state.objects.size, 0);
 });
 
 test("personal export cannot be read or downloaded by another account", async () => {
