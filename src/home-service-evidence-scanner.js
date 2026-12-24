@@ -227,9 +227,8 @@ export async function scanHomeServiceEvidence({
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort("scanner timeout"), timeoutMs);
-  let response;
   try {
-    response = await env.HOME_SERVICE_EVIDENCE_SCANNER.fetch("https://evidence-scanner.internal/v1/scan", {
+    const response = await env.HOME_SERVICE_EVIDENCE_SCANNER.fetch("https://evidence-scanner.internal/v1/scan", {
       method: "POST",
       headers: {
         "content-type": "application/octet-stream",
@@ -243,21 +242,24 @@ export async function scanHomeServiceEvidence({
       body: object.body,
       signal: controller.signal
     });
+    if (!response?.ok) return failure("HOME_SERVICE_SCANNER_HTTP_FAILURE");
+    if (!(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+      return failure("HOME_SERVICE_SCANNER_RESPONSE_INVALID");
+    }
+    // Keep the deadline active until the complete bounded response body has
+    // been consumed and authenticated, not merely until response headers arrive.
+    const attestation = await readBoundedJson(response);
+    if (controller.signal.aborted) return failure("HOME_SERVICE_SCANNER_TIMEOUT");
+    if (!attestation) return failure("HOME_SERVICE_SCANNER_RESPONSE_INVALID");
+    return await verifyHomeServiceScannerAttestation({
+      attestation,
+      key: env.HOME_SERVICE_SCANNER_ATTESTATION_KEY,
+      expected: { organizationId, intentId, objectId, declaredMime, expectedSha256, sizeBytes: object.size },
+      now
+    });
   } catch {
     return failure(controller.signal.aborted ? "HOME_SERVICE_SCANNER_TIMEOUT" : "HOME_SERVICE_SCANNER_UNAVAILABLE");
   } finally {
     clearTimeout(timer);
   }
-  if (!response?.ok) return failure("HOME_SERVICE_SCANNER_HTTP_FAILURE");
-  if (!(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
-    return failure("HOME_SERVICE_SCANNER_RESPONSE_INVALID");
-  }
-  const attestation = await readBoundedJson(response);
-  if (!attestation) return failure("HOME_SERVICE_SCANNER_RESPONSE_INVALID");
-  return verifyHomeServiceScannerAttestation({
-    attestation,
-    key: env.HOME_SERVICE_SCANNER_ATTESTATION_KEY,
-    expected: { organizationId, intentId, objectId, declaredMime, expectedSha256, sizeBytes: object.size },
-    now
-  });
 }
