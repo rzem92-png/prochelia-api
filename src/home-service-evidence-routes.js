@@ -175,6 +175,60 @@ async function createEvidenceIntent(request,env,user,tenant) {
   return json({ok:true,intent:{id,subject_type:subject,evidence_type:evidenceType,status:"CREATED",expires_at:expiresAt,consent_required:Boolean(consentRequired),consent_recorded:Boolean(consentAt)},upload_token:token},201);
 }
 
+async function listEvidenceIntents(request,env,user,tenant) {
+  const url=new URL(request.url);
+  const requestId=String(url.searchParams.get("request_id")||"").trim();
+  const limitRaw=url.searchParams.get("limit");
+  const offsetRaw=url.searchParams.get("offset")||"0";
+  const limit=limitRaw===null?50:Number(limitRaw);
+  const offset=Number(offsetRaw);
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(requestId)||
+     !Number.isInteger(limit)||limit<1||limit>100||
+     !Number.isSafeInteger(offset)||offset<0) {
+    return json({ok:false,error:"INVALID_EVIDENCE_LIST_QUERY"},400);
+  }
+  const req=await requestRow(env.DB,tenant.organization_id,requestId);
+  if(!req) return json({ok:false,error:"REQUEST_NOT_FOUND"},404);
+  const manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+  const client=tenant.membership_role==="CLIENT"&&req.client_user_id===user.id;
+  const provider=tenant.membership_role==="PROVIDER";
+  if(!manager&&!client&&!provider) return json({ok:false,error:"EVIDENCE_LIST_ACCESS_DENIED"},403);
+  const providerFilter=provider?"AND i.created_by_user_id=?":"";
+  const bindings=provider
+    ? [tenant.organization_id,requestId,user.id,limit+1,offset]
+    : [tenant.organization_id,requestId,limit+1,offset];
+  try {
+    const result=await env.DB.prepare(`
+      SELECT i.id,i.subject_type,i.evidence_type,i.status,i.consent_required,
+             i.consent_recorded_at,i.expires_at,i.created_at,
+             o.status AS object_status,o.scan_status
+        FROM home_service_evidence_intents i
+        LEFT JOIN home_service_evidence_objects o
+          ON o.organization_id=i.organization_id AND o.intent_id=i.id
+       WHERE i.organization_id=? AND i.request_id=? ${providerFilter}
+       ORDER BY i.created_at DESC,i.id DESC
+       LIMIT ? OFFSET ?
+    `).bind(...bindings).all();
+    const rows=result.results||[];
+    const hasMore=rows.length>limit;
+    return json({
+      ok:true,request_id:requestId,
+      scope:{tenant_scoped:true,visibility:manager?"ORGANIZATION":client?"OWN_REQUEST":"OWN_CREATED_EVIDENCE"},
+      items:rows.slice(0,limit).map(row=>({
+        intent_id:row.id,subject_type:row.subject_type,evidence_type:row.evidence_type,
+        status:row.status,consent_required:Boolean(row.consent_required),
+        consent_recorded:Boolean(row.consent_recorded_at),
+        consent_recorded_at:row.consent_recorded_at,
+        expires_at:row.expires_at,created_at:row.created_at,
+        object_status:row.object_status||null,scan_status:row.scan_status||null
+      })),
+      pagination:{limit,offset,returned:Math.min(rows.length,limit),has_more:hasMore,next_offset:hasMore?offset+limit:null}
+    });
+  } catch {
+    return json({ok:false,error:"EVIDENCE_LIST_UNAVAILABLE"},503);
+  }
+}
+
 async function recordEvidenceConsent(request,env,user,tenant,intentId) {
   let body;
   try{body=await request.json();}catch{return json({ok:false,error:"INVALID_JSON"},400);}
@@ -308,20 +362,24 @@ async function uploadEvidence(request,env,user,tenant,intentId) {
 
 export async function homeServicesEvidenceRoutes(request,env,resolveSession) {
   const url=new URL(request.url);
-  const createMatch=url.pathname==="/api/home-services/evidence-intents";
+  const method=request.method.toUpperCase();
+  const evidenceIntentsPath=url.pathname==="/api/home-services/evidence-intents";
+  const createMatch=evidenceIntentsPath&&method==="POST";
+  const listMatch=evidenceIntentsPath&&method==="GET";
   const consentMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/consent$/);
   const uploadMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/upload$/);
   const scanMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/scan$/);
-  if(!createMatch&&!consentMatch&&!uploadMatch&&!scanMatch) return json({ok:false,error:"NOT_FOUND"},404);
+  if(!evidenceIntentsPath&&!consentMatch&&!uploadMatch&&!scanMatch) return json({ok:false,error:"NOT_FOUND"},404);
   const auth=await resolveSession(request,env).catch(()=>null);
   if(!auth?.user?.id) return json({ok:false,error:"UNAUTHENTICATED"},401);
   if(!env?.DB) return json({ok:false,error:"DATABASE_UNAVAILABLE"},503);
   const resolved=await resolveTenant(request,env,auth.user);
   if(resolved.error) return json({ok:false,error:resolved.error},resolved.status);
   const tenant=resolved.tenant;
-  if(createMatch) {
-    if(request.method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED"},405,{allow:"POST"});
-    return createEvidenceIntent(request,env,auth.user,tenant);
+  if(evidenceIntentsPath) {
+    if(createMatch) return createEvidenceIntent(request,env,auth.user,tenant);
+    if(listMatch) return listEvidenceIntents(request,env,auth.user,tenant);
+    return json({ok:false,error:"METHOD_NOT_ALLOWED"},405,{allow:"GET, POST"});
   }
   if(consentMatch) {
     if(request.method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED"},405,{allow:"POST"});
