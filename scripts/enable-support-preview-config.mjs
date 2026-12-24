@@ -9,9 +9,12 @@ if (config.name !== "prochelia-api-preview" ||
     config.d1_databases?.length !== 1 ||
     config.d1_databases[0].database_id !== expectedPreviewId ||
     config.d1_databases.some(db => db.database_id === expectedProductionId) ||
-    config.r2_buckets?.length !== 1 ||
+    config.r2_buckets?.length !== 2 ||
     config.r2_buckets[0].bucket_name !== "prochelia-preview-backups-eu-locked" ||
     config.r2_buckets[0].jurisdiction !== "eu" ||
+    config.r2_buckets[1].binding !== "HOME_SERVICE_EVIDENCE" ||
+    config.r2_buckets[1].bucket_name !== "belybuz-home-services-evidence-preview-eu" ||
+    config.r2_buckets[1].jurisdiction !== "eu" ||
     config.vars?.APP_ENV !== "preview") {
   throw new Error("Refusing to enable support outside the isolated EU Preview Worker.");
 }
