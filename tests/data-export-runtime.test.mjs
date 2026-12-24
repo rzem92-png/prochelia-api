@@ -372,7 +372,7 @@ test("expired queued export is failed and acknowledged without reading profile o
   const { env, state } = runtimeFixture();
   state.jobs.set("job-expired", {
     id: "job-expired", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
-    subject_user_id: "user-a", format: "JSON", categories_json: '["profile"]', status: "QUEUED",
+    subject_user_id: "user-a", schema_version: 1, format: "JSON", categories_json: '["profile"]', status: "QUEUED",
     rows_processed: 0, bytes_processed: 0, attempt_count: 0, artifact_key: null,
     created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
     expires_at: "2026-01-02T00:00:00Z", purge_after: "2026-02-01T00:00:00Z",
@@ -489,7 +489,7 @@ test("expired FINALIZING lease recovers and removes the previous orphan candidat
   state.objects.set(oldKey, new Uint8Array([1, 2, 3]));
   state.jobs.set("job-recovery", {
     id: "job-recovery", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
-    subject_user_id: "user-a", format: "JSON", categories_json: '["profile"]', status: "FINALIZING",
+    subject_user_id: "user-a", schema_version: 1, format: "JSON", categories_json: '["profile"]', status: "FINALIZING",
     rows_processed: 0, bytes_processed: 0, attempt_count: 1, artifact_key: oldKey,
     created_at: "2026-12-24T00:00:00Z", updated_at: "2026-12-24T00:00:00Z",
     expires_at: "2026-12-25T00:00:00Z", purge_after: "2027-01-25T00:00:00Z",
