@@ -445,6 +445,9 @@ jobs:
               "trg_home_service_evidence_intent_transitions",
               "trg_home_service_evidence_intent_upload_guard",
               "trg_home_service_evidence_intent_verification_guard",
+              "trg_home_service_evidence_intent_expiry_guard",
+              "trg_home_service_evidence_object_intent_guard",
+              "trg_home_service_evidence_object_expiry_guard",
               "trg_home_service_evidence_object_initial_state",
               "trg_home_service_evidence_object_immutable_fields",
               "trg_home_service_evidence_object_transitions",
@@ -488,7 +491,7 @@ jobs:
               print("Indexes:", actual_indexes)
               print("Triggers:", actual_triggers)
               raise SystemExit(1)
-          print("PASS: nine required migrations, fourteen verified tables, eighteen indexes and twenty-five audit/state triggers are present on Preview D1.")
+          print("PASS: nine required migrations, fourteen verified tables, eighteen indexes and twenty-eight audit/state triggers are present on Preview D1.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
           echo "PASS: identity, rate-limit, Nexus audit/approval, tenant/payment, resource-link, Home Services and private evidence migrations are present on Preview D1."
