@@ -15,10 +15,10 @@ const runtimeSmoke = await readFile(new URL("../.github/workflows/smoke-belybuz-
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
-  assert.match(workflow, /github\\.ref == 'refs\\/heads\\/main'/);
-  assert.match(workflow, /github\\.event_name == 'workflow_dispatch'/);
-  assert.doesNotMatch(workflow, /^\\s*push:/m);
-  assert.doesNotMatch(workflow, /github\\.event\\.head_commit\\.message|DEPLOY_BELYBUZ_EVIDENCE_PREVIEW_ONLY/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /github\.event_name == 'workflow_dispatch'/);
+  assert.doesNotMatch(workflow, /^\s*push:/m);
+  assert.doesNotMatch(workflow, /github\.event\.head_commit\.message|DEPLOY_BELYBUZ_EVIDENCE_PREVIEW_ONLY/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
@@ -106,13 +106,13 @@ test("Preview deployment config generator emits only isolated EU Preview binding
 
 test("BELYBUZ support Preview deployment is manual and requires exact confirmation on main", () => {
   assert.match(supportWorkflow, /workflow_dispatch:/);
-  assert.match(supportWorkflow, /github\\.event_name == 'workflow_dispatch'/);
-  assert.match(supportWorkflow, /github\\.ref == 'refs\\/heads\\/main'/);
-  assert.doesNotMatch(supportWorkflow, /^\\s*push:/m);
-  assert.doesNotMatch(supportWorkflow, /github\\.event\\.head_commit\\.message|BELYBUZ_SUPPORT_PREVIEW_ONLY:/);
+  assert.match(supportWorkflow, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(supportWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.doesNotMatch(supportWorkflow, /^\s*push:/m);
+  assert.doesNotMatch(supportWorkflow, /github\.event\.head_commit\.message|BELYBUZ_SUPPORT_PREVIEW_ONLY:/);
   assert.match(supportWorkflow, /DEPLOY_BELYBUZ_SUPPORT_PREVIEW_ONLY/);
   assert.match(supportWorkflow, /prochelia-api-preview/);
-  assert.match(supportWorkflow, /wrangler@4 deploy --config wrangler\\.preview\\.generated\\.json/);
+  assert.match(supportWorkflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
   assert.match(supportWorkflow, /--dry-run/);
   assert.doesNotMatch(supportWorkflow, /d1 migrations apply|wrangler deploy --env production/i);
   assert.match(supportConfig, /SUPPORT_WORKSPACE_ENABLED = "true"/);
