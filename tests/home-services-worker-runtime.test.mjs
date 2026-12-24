@@ -242,6 +242,37 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },evidenceEnv);
   assert.equal(uploadReplay.response.status,200);
   assert.equal(uploadReplay.payload.idempotent,true);
+
+  // A D1 batch may commit the quarantine-object INSERT while the conditional
+  // intent UPDATE affects zero rows. The route must verify and reconcile state.
+  const partialIntent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"INSURANCE",evidence_type:"INSURANCE",declared_mime:"application/pdf",
+    max_bytes:1024
+  },{},evidenceEnv);
+  assert.equal(partialIntent.response.status,201,JSON.stringify(partialIntent.payload));
+  const partialBatchToken=partialIntent.payload.upload_token;
+  const normalBatch=evidenceEnv.DB.batch.bind(evidenceEnv.DB);
+  evidenceEnv.DB.batch=async statements=>{
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const inserted=statements[0].runSync();
+      database.exec("COMMIT");
+      return [inserted,{success:true,meta:{changes:0}}];
+    } catch(error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  };
+  const partialBatchUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+partialIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
+    "content-type":"application/pdf","x-home-service-upload-token":partialBatchToken
+  },evidenceEnv);
+  assert.equal(partialBatchUpload.response.status,200,JSON.stringify(partialBatchUpload.payload));
+  assert.equal(partialBatchUpload.payload.idempotent,true);
+  evidenceEnv.DB.batch=normalBatch;
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",partialIntent.payload.intent.id).status,"UPLOADED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",partialIntent.payload.intent.id).status,"QUARANTINED");
+
   const scanWithoutBinding=await call("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/scan","POST",{}, {},evidenceEnv);
   assert.equal(scanWithoutBinding.response.status,503);
   assert.equal(scanWithoutBinding.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
