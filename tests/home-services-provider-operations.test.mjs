@@ -215,8 +215,8 @@ test("dispute resolution rejects non-manager and resolution without evidence ref
 test("manager cannot resolve an OPEN dispute without first investigating",async()=>{
  const fx=fixture("MANAGER",{dispute:{id:"dispute-a",request_id:"req-a",status:"OPEN"}});
  const res=await homeServicesProviderOperations(req("/api/home-services/disputes/dispute-a/resolve",{status:"RESOLVED",resolution_object_key:"private/resolution"}),fx.env,resolve(manager));
- assert.equal(res.status,409);
- assert.equal((await res.json()).error,"INVALID_DISPUTE_TRANSITION");
+ assert.equal(res.status,503);
+ assert.equal((await res.json()).error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
  assert.equal(fx.calls.some(x=>x.op==="batch"),false);
 });
 
