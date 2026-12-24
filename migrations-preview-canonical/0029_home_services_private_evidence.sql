@@ -208,6 +208,21 @@ WHEN
   ))
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_RESOURCE_REQUEST_MISMATCH'); END;
 
+-- Consent for a request's evidence must be recorded by the client who owns that request.
+-- An arbitrary active manager/provider must not be able to manufacture client consent.
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_consent_client_owner
+BEFORE UPDATE OF consent_recorded_at,consent_recorded_by_user_id ON home_service_evidence_intents
+WHEN OLD.consent_recorded_at IS NULL AND NEW.consent_recorded_at IS NOT NULL
+ AND NOT EXISTS (
+   SELECT 1 FROM home_service_requests r
+   JOIN organization_memberships m
+     ON m.organization_id=r.organization_id AND m.user_id=NEW.consent_recorded_by_user_id
+   WHERE r.organization_id=NEW.organization_id AND r.id=NEW.request_id
+     AND r.client_user_id=NEW.consent_recorded_by_user_id
+     AND m.role='CLIENT' AND m.status='active'
+ )
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_CLIENT_CONSENT_REQUIRED'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_consent_immutable
 BEFORE UPDATE ON home_service_evidence_intents
 WHEN OLD.consent_recorded_at IS NOT NULL AND (
