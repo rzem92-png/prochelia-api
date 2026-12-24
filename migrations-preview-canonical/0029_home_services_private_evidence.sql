@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_objects (
   scanner_version TEXT,
   scanner_engine_version TEXT,
   scanner_signature_version TEXT,
+  scanner_signature_updated_at TEXT,
   scanner_attestation_sha256 TEXT CHECK (scanner_attestation_sha256 IS NULL OR (length(scanner_attestation_sha256)=64 AND scanner_attestation_sha256 NOT GLOB '*[^0-9a-f]*')),
   scanned_at TEXT,
   status TEXT NOT NULL DEFAULT 'QUARANTINED' CHECK (status IN ('QUARANTINED','SCANNING','VERIFIED','REJECTED','DELETED')),
@@ -90,7 +91,8 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_objects (
   CHECK (status<>'VERIFIED' OR (
     scan_status='CLEAN' AND scanned_at IS NOT NULL AND scanner_name IS NOT NULL
     AND scanner_version IS NOT NULL AND scanner_engine_version IS NOT NULL
-    AND scanner_signature_version IS NOT NULL AND scanner_attestation_sha256 IS NOT NULL
+    AND scanner_signature_version IS NOT NULL AND scanner_signature_updated_at IS NOT NULL
+    AND scanner_attestation_sha256 IS NOT NULL
     AND sha256 IS NOT NULL AND detected_mime=declared_mime
   ))
 );
@@ -318,6 +320,7 @@ WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.intent_id
   OR (OLD.scanner_version IS NOT NULL AND COALESCE(NEW.scanner_version,'')<>OLD.scanner_version)
   OR (OLD.scanner_engine_version IS NOT NULL AND COALESCE(NEW.scanner_engine_version,'')<>OLD.scanner_engine_version)
   OR (OLD.scanner_signature_version IS NOT NULL AND COALESCE(NEW.scanner_signature_version,'')<>OLD.scanner_signature_version)
+  OR (OLD.scanner_signature_updated_at IS NOT NULL AND COALESCE(NEW.scanner_signature_updated_at,'')<>OLD.scanner_signature_updated_at)
   OR (OLD.scanner_attestation_sha256 IS NOT NULL AND COALESCE(NEW.scanner_attestation_sha256,'')<>OLD.scanner_attestation_sha256)
   OR (OLD.scanned_at IS NOT NULL AND COALESCE(NEW.scanned_at,'')<>OLD.scanned_at)
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_IMMUTABLE_FIELDS'); END;
@@ -359,7 +362,8 @@ BEFORE UPDATE OF status ON home_service_evidence_objects
 WHEN NEW.status='VERIFIED' AND (
   NEW.scan_status<>'CLEAN' OR NEW.scanned_at IS NULL OR NEW.scanner_name IS NULL
   OR NEW.scanner_version IS NULL OR NEW.scanner_engine_version IS NULL
-  OR NEW.scanner_signature_version IS NULL OR NEW.scanner_attestation_sha256 IS NULL
+  OR NEW.scanner_signature_version IS NULL OR NEW.scanner_signature_updated_at IS NULL
+  OR julianday(NEW.scanner_signature_updated_at) IS NULL OR NEW.scanner_attestation_sha256 IS NULL
   OR NEW.sha256 IS NULL OR NEW.detected_mime IS NULL
   OR NEW.detected_mime<>NEW.declared_mime OR NEW.byte_size<1
   OR EXISTS (
@@ -432,6 +436,7 @@ BEGIN
     json_object('status',NEW.status,'scan_status',NEW.scan_status,'scanner_name',NEW.scanner_name,
       'scanner_version',NEW.scanner_version,'scanner_engine_version',NEW.scanner_engine_version,
       'scanner_signature_version',NEW.scanner_signature_version,
+      'scanner_signature_updated_at',NEW.scanner_signature_updated_at,
       'scanner_attestation_sha256',NEW.scanner_attestation_sha256)
   );
 END;
