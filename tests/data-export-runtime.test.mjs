@@ -446,6 +446,26 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   assert.equal(JSON.parse(downloadAudit.metadata_json).bytes, JSON.parse(job.manifest_json).plaintext_bytes);
   const replay = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(replay.status, 403);
+
+  const secondCreate = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0007" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  const secondJob = (await secondCreate.json()).job;
+  await processDataExportQueueMessage({
+    body: state.sent[1],
+    ack() {},
+    retry() { throw new Error("unexpected retry for second export"); }
+  }, env);
+  const secondTokenResponse = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs/" + secondJob.id + "/token", { method: "POST" }), env, { user: { id: "user-a" } });
+  const secondToken = (await secondTokenResponse.json()).download_token;
+  state.auditFails = true;
+  const auditFailure = await handleDataExportJobsRequest(downloadRequest(secondToken).url === undefined
+    ? downloadRequest(secondToken)
+    : new Request("https://worker.example/api/data-exports/jobs/" + secondJob.id + "/download", { headers: { "x-export-download-token": secondToken } }), env, { user: { id: "user-a" } });
+  assert.equal(auditFailure.status, 503);
+  assert.equal(state.jobs.get(secondJob.id).download_count, 0, "audit failure must roll back one-use token consumption");
 });
 
 test("expired FINALIZING lease recovers and removes the previous orphan candidate", async () => {
