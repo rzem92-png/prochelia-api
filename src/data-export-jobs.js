@@ -8,6 +8,41 @@ const PROFILE_FIELDS = Object.freeze([
   "status", "created_at", "updated_at"
 ]);
 
+async function readBoundedJson(request, maxBytes) {
+  const declared = Number(request.headers.get("content-length") || 0);
+  if (declared > maxBytes) return { tooLarge: true };
+  if (!request.body) return { body: null };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return { tooLarge: true };
+    }
+    chunks.push(part.value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return { body: JSON.parse(new TextDecoder().decode(bytes)) }; }
+  catch { return { body: null, invalid: true }; }
+}
+
+function encryptionSecretFor(env, keyVersion) {
+  if (typeof env?.EXPORT_ENCRYPTION_KEYS_JSON === "string" && env.EXPORT_ENCRYPTION_KEYS_JSON.length) {
+    try {
+      const ring = JSON.parse(env.EXPORT_ENCRYPTION_KEYS_JSON);
+      const key = ring?.[keyVersion];
+      return typeof key === "string" && key.length >= 32 ? key : null;
+    } catch { return null; }
+  }
+  return keyVersion === env?.EXPORT_ENCRYPTION_KEY_VERSION ? env.EXPORT_ENCRYPTION_KEY : null;
+}
+
 function reply(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -220,10 +255,10 @@ export async function handleDataExportJobsRequest(request, env, auth) {
   const userId = String(auth.user.id);
 
   if (isCreate) {
-    const rawBody = await request.text().catch(() => "");
-    if (new TextEncoder().encode(rawBody).byteLength > 4096) return reply({ ok: false, error: "EXPORT_REQUEST_TOO_LARGE" }, 413);
-    let body = null;
-    try { body = JSON.parse(rawBody); } catch { return reply({ ok: false, error: "INVALID_EXPORT_REQUEST" }, 400); }
+    const parsedBody = await readBoundedJson(request, 4096);
+    if (parsedBody.tooLarge) return reply({ ok: false, error: "EXPORT_REQUEST_TOO_LARGE" }, 413);
+    if (parsedBody.invalid) return reply({ ok: false, error: "INVALID_EXPORT_REQUEST" }, 400);
+    const body = parsedBody.body;
     const idempotencyKey = request.headers.get("idempotency-key") || "";
     const normalized = await normalizeExportRequest(body, idempotencyKey);
     if (normalized.error) return reply({ ok: false, error: normalized.error }, 400);
@@ -317,7 +352,9 @@ export async function handleDataExportJobsRequest(request, env, auth) {
     if (!object) return reply({ ok: false, error: "EXPORT_ARTIFACT_MISSING" }, 503);
     const encryptedBytes = new Uint8Array(await object.arrayBuffer());
     if (await sha256Hex(encryptedBytes) !== job.artifact_sha256) return reply({ ok: false, error: "EXPORT_ARTIFACT_INTEGRITY_FAILED" }, 503);
-    const decrypted = await decryptExportArtifact(encryptedBytes, env.EXPORT_ENCRYPTION_KEY);
+    const decryptionSecret = encryptionSecretFor(env, job.encryption_key_version);
+    if (!decryptionSecret) return reply({ ok: false, error: "EXPORT_KEY_VERSION_UNAVAILABLE" }, 503);
+    const decrypted = await decryptExportArtifact(encryptedBytes, decryptionSecret);
     const manifest = JSON.parse(job.manifest_json || "{}");
     if (decrypted.key_version !== job.encryption_key_version || await sha256Hex(decrypted.plaintext) !== manifest.plaintext_sha256) {
       return reply({ ok: false, error: "EXPORT_PLAINTEXT_INTEGRITY_FAILED" }, 503);
