@@ -432,8 +432,11 @@ export async function processDataExportQueueMessage(message, env) {
   const leaseHash = await sha256Hex(leaseToken);
   const leaseUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
   const claimNow = new Date().toISOString();
+  const prior = await env.DB.prepare("SELECT status,lease_expires_at,artifact_key FROM data_export_jobs WHERE id=?").bind(jobId).first();
+  const recoverFinalization = prior?.status === "FINALIZING" && prior.lease_expires_at < claimNow;
+  if (recoverFinalization && prior.artifact_key) await env.EXPORT_BUCKET.delete(prior.artifact_key);
   const claimed = await env.DB.prepare(
-    "UPDATE data_export_jobs SET status='RUNNING',attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status IN ('QUEUED','RETRY_WAIT') OR (status='RUNNING' AND lease_expires_at<?))"
+    "UPDATE data_export_jobs SET status='RUNNING',artifact_key=NULL,attempt_count=MIN(attempt_count+1,5),lease_token_hash=?,lease_expires_at=?,heartbeat_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND attempt_count<5 AND (status IN ('QUEUED','RETRY_WAIT') OR ((status IN ('RUNNING','FINALIZING')) AND lease_expires_at<?))"
   ).bind(leaseHash, leaseUntil, jobId, claimNow).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs WHERE id=?").bind(jobId).first();
@@ -471,7 +474,11 @@ export async function processDataExportQueueMessage(message, env) {
       "UPDATE data_export_jobs SET status='FINALIZING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token_hash=? AND status='RUNNING'"
     ).bind(jobId, leaseHash).run();
     const encrypted = await encryptExportArtifact(plaintext, env.EXPORT_ENCRYPTION_KEY, env.EXPORT_ENCRYPTION_KEY_VERSION);
-    artifactKey = "personal-exports/" + jobId + "/" + crypto.randomUUID() + ".enc";
+    artifactKey = "personal-exports/" + jobId + "/" + leaseHash + ".enc";
+    const artifactKeyStored = await env.DB.prepare(
+      "UPDATE data_export_jobs SET artifact_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='FINALIZING' AND lease_token_hash=?"
+    ).bind(artifactKey, jobId, leaseHash).run();
+    if (Number(artifactKeyStored?.meta?.changes || 0) !== 1) throw new Error("EXPORT_LEASE_LOST");
     const artifactSha = await sha256Hex(encrypted.bytes);
     const manifest = {
       schema: "belybuz.export-manifest",
@@ -494,7 +501,7 @@ export async function processDataExportQueueMessage(message, env) {
     if (!afterPut || afterPut.lease_token_hash !== leaseHash) throw new Error("EXPORT_LEASE_LOST");
     if (afterPut.status === "CANCEL_REQUESTED") {
       await env.EXPORT_BUCKET.delete(artifactKey);
-      await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED' AND lease_token_hash=?").bind(jobId, leaseHash).run();
+      await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',artifact_key=NULL,lease_token_hash=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED' AND lease_token_hash=?").bind(jobId, leaseHash).run();
       message.ack();
       return { ok: true, cancelled: true };
     }
@@ -510,15 +517,15 @@ export async function processDataExportQueueMessage(message, env) {
     const latest = await env.DB.prepare("SELECT status,attempt_count,lease_token_hash FROM data_export_jobs WHERE id=?").bind(jobId).first();
     if (latest?.lease_token_hash === leaseHash) {
       if (latest.status === "CANCEL_REQUESTED") {
-        await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED' AND lease_token_hash=?").bind(jobId, leaseHash).run();
+        await env.DB.prepare("UPDATE data_export_jobs SET status='CANCELLED',artifact_key=NULL,lease_token_hash=NULL,lease_expires_at=NULL,error_code='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCEL_REQUESTED' AND lease_token_hash=?").bind(jobId, leaseHash).run();
         message.ack();
         return { ok: false, error: "CANCELLED" };
       }
       if (Number(latest.attempt_count || 0) >= MAX_ATTEMPTS) {
-        await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_PROCESSING_FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('RUNNING','FINALIZING') AND lease_token_hash=?").bind(jobId, leaseHash).run();
+        await env.DB.prepare("UPDATE data_export_jobs SET status='FAILED',artifact_key=NULL,lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_PROCESSING_FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('RUNNING','FINALIZING') AND lease_token_hash=?").bind(jobId, leaseHash).run();
         message.ack();
       } else {
-        await env.DB.prepare("UPDATE data_export_jobs SET status='RETRY_WAIT',next_attempt_at=?,lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_TEMPORARY_FAILURE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('RUNNING','FINALIZING') AND lease_token_hash=?").bind(new Date(Date.now() + 30_000).toISOString(), jobId, leaseHash).run();
+        await env.DB.prepare("UPDATE data_export_jobs SET status='RETRY_WAIT',artifact_key=NULL,next_attempt_at=?,lease_token_hash=NULL,lease_expires_at=NULL,error_code='EXPORT_TEMPORARY_FAILURE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('RUNNING','FINALIZING') AND lease_token_hash=?").bind(new Date(Date.now() + 30_000).toISOString(), jobId, leaseHash).run();
         message.retry({ delaySeconds: 30 });
       }
     } else {
