@@ -167,6 +167,13 @@ function runtimeFixture({ queueFails = false } = {}) {
             j.download_count += 1;
             return { meta: { changes: 1 } };
           }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='FAILED'")) {
+            const [id, leaseHash] = v;
+            const j = state.jobs.get(id);
+            if (!j || !["RUNNING", "FINALIZING"].includes(j.status) || j.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            Object.assign(j, { status: "FAILED", artifact_key: null, lease_token_hash: null, lease_expires_at: null, error_code: "EXPORT_JOB_EXPIRED" });
+            return { meta: { changes: 1 } };
+          }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='CANCELLED'")) {
             const id = v[0];
             const j = state.jobs.get(id);
@@ -316,6 +323,40 @@ test("token recovery route is recognized but remains disabled until bindings are
   );
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "EXPORT_RUNTIME_NOT_CONFIGURED");
+});
+
+test("runtime rejects weak encryption configuration before accepting a job", async () => {
+  const { env } = runtimeFixture();
+  env.EXPORT_ENCRYPTION_KEY = "too-short";
+  const response = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0006" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "EXPORT_RUNTIME_NOT_CONFIGURED");
+});
+
+test("expired queued export is failed and acknowledged without reading profile or writing R2", async () => {
+  const { env, state } = runtimeFixture();
+  state.jobs.set("job-expired", {
+    id: "job-expired", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", format: "JSON", categories_json: '["profile"]', status: "QUEUED",
+    rows_processed: 0, bytes_processed: 0, attempt_count: 0, artifact_key: null,
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+    expires_at: "2026-01-02T00:00:00Z", purge_after: "2026-02-01T00:00:00Z",
+    lease_token_hash: null, lease_expires_at: null
+  });
+  let acked = false;
+  const result = await processDataExportQueueMessage({
+    body: { type: "EXPORT_JOB", job_id: "job-expired" },
+    ack() { acked = true; },
+    retry() { throw new Error("expired job must not be retried"); }
+  }, env);
+  assert.equal(result.error, "EXPORT_JOB_EXPIRED");
+  assert.equal(acked, true);
+  assert.equal(state.jobs.get("job-expired").status, "FAILED");
+  assert.equal(state.objects.size, 0);
 });
 
 test("retention worker is a no-op while export runtime is disabled", async () => {
