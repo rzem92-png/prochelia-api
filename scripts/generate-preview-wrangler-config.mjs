@@ -20,6 +20,7 @@ const preview = {
   workers_dev: true,
   vars: {
     APP_ENV: "preview",
+    SUPPORT_WORKSPACE_ENABLED: "true",
     CORS_ORIGIN: [
       "https://83a36d32.prochelia.pages.dev",
       "https://c3ceec86.prochelia.pages.dev",
