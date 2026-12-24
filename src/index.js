@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { handleDataExportJobsRequest, processDataExportQueueMessage, purgeExpiredExportArtifacts } from "./data-export-jobs.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -4039,6 +4040,19 @@ async function handle(request,env){
       const v7Response = await handleV7Route(request, env, url.pathname, v7Auth);
       if (v7Response) return v7Response;
     }
+    if (url.pathname === '/api/data-exports/jobs' || url.pathname.startsWith('/api/data-exports/jobs/')) {
+      const exportAuth = await getSessionUser(request,env);
+      const exportResponse = await handleDataExportJobsRequest(request,env,exportAuth);
+      if (!exportResponse) return json({ok:false,error:'EXPORT_ROUTE_NOT_FOUND',version:VERSION},404);
+      const exportHeaders = new Headers(exportResponse.headers);
+      exportHeaders.set('x-content-type-options','nosniff');
+      exportHeaders.set('x-frame-options','DENY');
+      exportHeaders.set('referrer-policy','no-referrer');
+      exportHeaders.set('permissions-policy','geolocation=(),camera=(),microphone=()');
+      exportHeaders.set('cache-control','no-store, private');
+      if(request.url.startsWith('https://')) exportHeaders.set('strict-transport-security','max-age=31536000; includeSubDomains');
+      return new Response(exportResponse.body,{status:exportResponse.status,statusText:exportResponse.statusText,headers:exportHeaders});
+    }
     const fw=await handleFinanceWorkspace(request,env); if(fw) return fw;
     const cr=await handleCommercialRecruitment(request,env); if(cr) return cr;
     if(url.pathname==='/api/system/final-audit' && request.method==='GET') return finalProductionAudit(request,env);
@@ -4061,9 +4075,15 @@ async function handle(request,env){
 
 export default {
   fetch(request,env){ return handle(request,env); },
+  async queue(batch,env){
+    for (const message of (batch?.messages || [])) {
+      await processDataExportQueueMessage(message,env);
+    }
+  },
   async scheduled(event,env,ctx){
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
+      ctx.waitUntil(purgeExpiredExportArtifacts(env));
     }
   }
 };
@@ -4605,6 +4625,7 @@ async function strictProductionAudit(request,env){
 }
 
 const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
+  ['GET /api/finance/export', 'TENANT_SCOPED_FINANCE_EXPORT_NOT_READY'],
   ['GET /api/clients', 'TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY'],
   ['GET /api/intervenants', 'TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY'],
   ['POST /api/cases', 'TENANT_SCOPED_CASE_CREATE_NOT_READY'],
