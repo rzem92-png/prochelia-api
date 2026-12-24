@@ -16,6 +16,9 @@ test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /security\/home-services-private-evidence-foundation-20261224/);
+  assert.match(workflow, /DEPLOY_BELYBUZ_EVIDENCE_PREVIEW_ONLY/);
+  assert.match(workflow, /github\.event\.head_commit\.message/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
@@ -36,6 +39,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /jurisdiction:\s*"eu"/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /prochelia-preview-backups-eu-locked/);
+  assert.match(workflow, /belybuz-home-services-evidence-preview-eu/);
   assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-v2/);
   assert.match(workflow, /r2\/buckets\/prochelia-preview-backups-eu-locked\/lock/);
   assert.match(workflow, /preview-d1\//);
