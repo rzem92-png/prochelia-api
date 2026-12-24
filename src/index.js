@@ -3952,7 +3952,7 @@ async function financeDashboard(request,env) {
   }});
 }
 
-function financeExportDate(value, endOfDay = false) {
+export function financeExportDate(value, endOfDay = false) {
   if (value === null || value === undefined || value === "") return null;
   const raw = String(value).trim();
   // Accept a calendar date or an explicit ISO-8601 timestamp only.
@@ -3967,7 +3967,7 @@ function financeExportDate(value, endOfDay = false) {
   return parsed.toISOString();
 }
 
-function financeCsvCell(value) {
+export function financeCsvCell(value) {
   let text = String(value ?? "");
   // Prevent spreadsheet formula execution after whitespace/control prefixes.
   if (/^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
