@@ -25,5 +25,6 @@ test("CSV cells neutralize spreadsheet formulas after leading whitespace", () =>
 test("CSV cells escape quotes and preserve ordinary values", () => {
   assert.equal(financeCsvCell('Client "A"; dossier'), '"Client ""A""; dossier"');
   assert.equal(financeCsvCell("Montant normal"), '"Montant normal"');
+  assert.equal(financeCsvCell(-12.5), '"-12.5"');
   assert.equal(financeCsvCell(null), '""');
 });
