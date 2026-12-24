@@ -134,6 +134,14 @@ function runtimeFixture({ queueFails = false } = {}) {
             j.artifact_key = key;
             return { meta: { changes: 1 } };
           }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='RETRY_WAIT'")) {
+            const [nextAttempt, id, leaseHash] = v;
+            const j = state.jobs.get(id);
+            if (!j || !["RUNNING", "FINALIZING"].includes(j.status) || j.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            Object.assign(j, { status: "RETRY_WAIT", artifact_key: null, next_attempt_at: nextAttempt,
+              lease_token_hash: null, lease_expires_at: null, error_code: "EXPORT_TEMPORARY_FAILURE" });
+            return { meta: { changes: 1 } };
+          }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='READY'")) {
             const [key, bytes, sha, manifest, keyVersion, downloadExpires, id, leaseHash] = v;
             const j = state.jobs.get(id);
