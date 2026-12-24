@@ -29,6 +29,8 @@ The API sends a streaming `POST https://evidence-scanner.internal/v1/scan` over 
 
 The API checks the R2 key prefix `quarantine/{organizationId}/{intentId}/`, the R2 object size, and the maximum before sending the stream.
 
+Upload capabilities must be single-use and scoped to one server-generated random key. The quarantine write must be create-only (no overwrite); clients never choose the key and never receive bucket credentials or a public object URL. Record the R2 ETag when the object is quarantined. The integration must re-check the object's ETag and size after scanning and before the D1 promotion transaction; any mismatch rejects the scan. No code path may replace bytes at a quarantined key.
+
 ## Signed response
 
 The scanner returns JSON with:
