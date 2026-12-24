@@ -620,7 +620,7 @@ for check_type, scope in [
     db.execute(
         """UPDATE home_service_evidence_objects
            SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
-               scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
+               scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
                detected_mime='application/pdf',sha256=?
            WHERE id=?""",
         (digest, object_id),
@@ -810,7 +810,7 @@ try:
     db.execute(
         """UPDATE home_service_evidence_objects
            SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
-               scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
+               scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
                detected_mime='image/jpeg',sha256=?
            WHERE id='evidence-object-before'""",
         ("b" * 64,),
@@ -828,7 +828,7 @@ try:
     db.execute(
         """UPDATE home_service_evidence_objects
            SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
-               scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
+               scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
                detected_mime='image/jpeg',sha256=?
            WHERE id='evidence-object-before'""",
         ("c" * 64,),
@@ -839,7 +839,7 @@ except sqlite3.IntegrityError:
 db.execute(
     """UPDATE home_service_evidence_objects
        SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',
-           scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
+           scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_signature_updated_at=CURRENT_TIMESTAMP,scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,
            detected_mime='image/jpeg',sha256=?
        WHERE id='evidence-object-before'""",
     ("b" * 64,),
