@@ -31,8 +31,9 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
-    "0027_home_services_canonical_workflow.sql",
-    "0028_home_services_private_evidence.sql",
+    "0027_data_export_jobs.sql",
+    "0028_home_services_canonical_workflow.sql",
+    "0029_home_services_private_evidence.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -367,6 +368,9 @@ assert legacy_preview_db.execute("SELECT status FROM organization_memberships WH
 legacy_preview_db.executescript((MIGRATIONS / "0024_nullable_tenant_scope_columns.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0025_payment_tenant_scope.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0026_organization_resource_links.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0027_data_export_jobs.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0028_home_services_canonical_workflow.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0029_home_services_private_evidence.sql").read_text(encoding="utf-8"))
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_resource_links").fetchone()[0] == 2
 assert {
     row[0] for row in legacy_preview_db.execute("SELECT name FROM sqlite_master WHERE type='index'")
