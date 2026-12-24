@@ -47,6 +47,7 @@ test("manager eligible-provider directory is tenant and service scoped and expos
  const read=fx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM organization_memberships m JOIN users u"));
  assert.deepEqual(read.values,["HOME_CLEAN","org-a"]);
  assert.match(read.sql,/home_service_provider_checks/);
+ assert.match(read.sql,/c\.reviewed_by_user_id IS NOT NULL/);
  assert.match(read.sql,/julianday\(c\.expires_at\)>julianday\('now'\)/);
  assert.doesNotMatch(JSON.stringify(body),/email|phone|evidence_object_key|private\//i);
 });
