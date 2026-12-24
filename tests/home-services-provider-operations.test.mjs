@@ -7,7 +7,7 @@ function fixture(role, options={}) {
   const DB={
     prepare(sql) {
       const st={sql,values:[],bind(...values){this.values=values;return this;},
-        async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships"))return {results:[{organization_id:"org-a",membership_role:role}]};if(sql.includes("FROM home_service_assignments a"))return {results:options.assignments||[]};if(sql.includes("FROM home_service_provider_checks"))return {results:options.providerChecks||[]};if(sql.includes("FROM home_service_disputes d"))return {results:options.disputes||[]};if(sql.includes("FROM home_service_visits v"))return {results:options.visits||[]};return {results:[]};},
+        async all(){calls.push({op:"all",sql,values:this.values});if(sql.includes("FROM organization_memberships m JOIN users u"))return {results:options.eligibleProviders||[]};if(sql.includes("FROM organization_memberships"))return {results:[{organization_id:"org-a",membership_role:role}]};if(sql.includes("FROM home_service_assignments a"))return {results:options.assignments||[]};if(sql.includes("FROM home_service_provider_checks"))return {results:options.providerChecks||[]};if(sql.includes("FROM home_service_disputes d"))return {results:options.disputes||[]};if(sql.includes("FROM home_service_visits v"))return {results:options.visits||[]};return {results:[]};},
         async first(){calls.push({op:"first",sql,values:this.values});
           if(sql.includes("WITH required(check_type,scope_code)"))return options.providerChecksEligible?{eligible:1}:null;
           if(sql.includes("SELECT 1 AS allowed FROM organization_memberships"))return options.provider?{allowed:1}:null;
@@ -35,6 +35,32 @@ function req(path,body,org="org-a"){
  return new Request(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
 }
 
+test("manager eligible-provider directory is tenant and service scoped and exposes only display-safe fields",async()=>{
+ const fx=fixture("MANAGER",{eligibleProviders:[{provider_user_id:"provider-a",first_name:"Aline",last_name:"Martin"}]});
+ const request=new Request("https://api.example.test/api/home-services/providers/eligible?organization_id=org-a&service_code=HOME_CLEAN");
+ const res=await homeServicesProviderOperations(request,fx.env,resolve(manager));
+ const body=await res.json();
+ assert.equal(res.status,200);
+ assert.equal(body.scope.tenant_scoped,true);
+ assert.equal(body.scope.service_code,"HOME_CLEAN");
+ assert.deepEqual(body.items,[{provider_user_id:"provider-a",display_name:"Aline Martin"}]);
+ const read=fx.calls.find(x=>x.op==="all"&&x.sql.includes("FROM organization_memberships m JOIN users u"));
+ assert.deepEqual(read.values,["HOME_CLEAN","org-a"]);
+ assert.match(read.sql,/home_service_provider_checks/);
+ assert.match(read.sql,/julianday\(c\.expires_at\)>julianday\('now'\)/);
+ assert.doesNotMatch(JSON.stringify(body),/email|phone|evidence_object_key|private\//i);
+});
+test("eligible-provider directory rejects clients, missing service codes and non-GET methods",async()=>{
+ const client=fixture("CLIENT");
+ const denied=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/providers/eligible?organization_id=org-a&service_code=HOME_CLEAN"),client.env,resolve({user:{id:"client-1"}}));
+ assert.equal(denied.status,403);
+ const managerFx=fixture("MANAGER");
+ const missing=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/providers/eligible?organization_id=org-a"),managerFx.env,resolve(manager));
+ assert.equal(missing.status,400);
+ const wrongMethod=await homeServicesProviderOperations(new Request("https://api.example.test/api/home-services/providers/eligible?organization_id=org-a&service_code=HOME_CLEAN",{method:"POST"}),managerFx.env,resolve(manager));
+ assert.equal(wrongMethod.status,405);
+});
+ 
 test("manager records append-only verified provider check with tenant and reviewer binding",async()=>{
  const fx=fixture("MANAGER",{provider:true});
  const res=await homeServicesProviderOperations(req("/api/home-services/providers/provider-1/checks",{check_type:"INSURANCE",outcome:"PASS",checked_at:"2026-12-01T00:00:00Z",expires_at:"2027-12-01T00:00:00Z",evidence_object_key:"private/insurance/opaque"}),fx.env,resolve(manager));
