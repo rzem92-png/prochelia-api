@@ -1,3 +1,4 @@
+// Keep V7, Worker and migration acceptance workflows tied to this runtime contract.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
