@@ -40,6 +40,10 @@ function runtimeFixture({ queueFails = false } = {}) {
             const j = state.jobs.get(v[0]);
             return j && j.lease_token_hash === v[1] && j.status === "RUNNING" ? j : null;
           }
+          if (normalized.startsWith("SELECT status,lease_expires_at,artifact_key FROM data_export_jobs")) {
+            const j = state.jobs.get(v[0]);
+            return j ? { status: j.status, lease_expires_at: j.lease_expires_at, artifact_key: j.artifact_key } : null;
+          }
           if (normalized.startsWith("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs")) {
             const j = state.jobs.get(v[0]);
             return j ? { status: j.status, attempt_count: j.attempt_count, lease_expires_at: j.lease_expires_at } : null;
@@ -103,8 +107,8 @@ function runtimeFixture({ queueFails = false } = {}) {
           if (normalized.startsWith("UPDATE data_export_jobs SET status='RUNNING'")) {
             const [leaseHash, leaseUntil, id, now] = v;
             const j = state.jobs.get(id);
-            if (!j || j.attempt_count >= 5 || !(["QUEUED", "RETRY_WAIT"].includes(j.status) || (j.status === "RUNNING" && j.lease_expires_at < now))) return { meta: { changes: 0 } };
-            Object.assign(j, { status: "RUNNING", attempt_count: j.attempt_count + 1, lease_token_hash: leaseHash, lease_expires_at: leaseUntil });
+            if (!j || j.attempt_count >= 5 || !(["QUEUED", "RETRY_WAIT"].includes(j.status) || (["RUNNING", "FINALIZING"].includes(j.status) && j.lease_expires_at < now))) return { meta: { changes: 0 } };
+            Object.assign(j, { status: "RUNNING", artifact_key: null, attempt_count: j.attempt_count + 1, lease_token_hash: leaseHash, lease_expires_at: leaseUntil });
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='FINALIZING'")) {
@@ -112,6 +116,13 @@ function runtimeFixture({ queueFails = false } = {}) {
             const j = state.jobs.get(id);
             if (!j || j.status !== "RUNNING" || j.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
             j.status = "FINALIZING";
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET artifact_key=")) {
+            const [key, id, leaseHash] = v;
+            const j = state.jobs.get(id);
+            if (!j || j.status !== "FINALIZING" || j.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            j.artifact_key = key;
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("UPDATE data_export_jobs SET status='READY'")) {
@@ -344,6 +355,38 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   assert.equal(Object.hasOwn(payload.categories.profile, "password_hash"), false);
   const replay = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
   assert.equal(replay.status, 403);
+});
+
+test("expired FINALIZING lease recovers and removes the previous orphan candidate", async () => {
+  const { env, state } = runtimeFixture();
+  state.users.set("user-a", {
+    id: "user-a", role: "CLIENT", email: "a@example.invalid", first_name: "Test", last_name: "A",
+    phone: "000", status: "active", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z"
+  });
+  const oldKey = "personal-exports/job-recovery/old-attempt.enc";
+  state.objects.set(oldKey, new Uint8Array([1, 2, 3]));
+  state.jobs.set("job-recovery", {
+    id: "job-recovery", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", format: "JSON", categories_json: '["profile"]', status: "FINALIZING",
+    rows_processed: 0, bytes_processed: 0, attempt_count: 1, artifact_key: oldKey,
+    created_at: "2026-12-24T00:00:00Z", updated_at: "2026-12-24T00:00:00Z",
+    expires_at: "2026-12-25T00:00:00Z", purge_after: "2027-01-25T00:00:00Z",
+    lease_token_hash: "old-lease-hash", lease_expires_at: "2020-01-01T00:00:00Z",
+    download_token_hash: "download-token-hash", download_count: 0, max_downloads: 1
+  });
+  let acked = false;
+  const result = await processDataExportQueueMessage({
+    body: { type: "EXPORT_JOB", job_id: "job-recovery" },
+    ack() { acked = true; },
+    retry() { throw new Error("unexpected retry"); }
+  }, env);
+  assert.equal(result.ok, true);
+  assert.equal(acked, true);
+  const job = state.jobs.get("job-recovery");
+  assert.equal(job.status, "READY");
+  assert.notEqual(job.artifact_key, oldKey);
+  assert.equal(state.objects.has(oldKey), false);
+  assert.equal(state.objects.has(job.artifact_key), true);
 });
 
 test("Queue dispatch failure leaves a recoverable outbox and idempotent retry", async () => {
