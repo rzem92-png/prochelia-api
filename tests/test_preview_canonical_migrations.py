@@ -65,7 +65,8 @@ export_indexes = {row[0] for row in db.execute(
     "SELECT name FROM sqlite_master WHERE type='index'"
 )}
 assert {
-    "idx_data_export_jobs_queue", "idx_data_export_jobs_tenant",
+    "idx_data_export_jobs_idempotency", "idx_data_export_jobs_queue",
+    "idx_data_export_jobs_tenant",
     "idx_data_export_jobs_subject", "idx_data_export_jobs_expiry",
     "idx_data_export_outbox_dispatch", "idx_data_export_audit_job",
 } <= export_indexes
