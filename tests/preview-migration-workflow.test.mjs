@@ -89,7 +89,7 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
     "trg_supra_approval_status_evidence",
     "data_export_jobs", "data_export_outbox", "data_export_audit_events",
-    "idx_data_export_jobs_queue", "idx_data_export_jobs_tenant",
+    "idx_data_export_jobs_idempotency", "idx_data_export_jobs_queue", "idx_data_export_jobs_tenant",
     "idx_data_export_jobs_subject", "idx_data_export_jobs_expiry",
     "idx_data_export_outbox_dispatch", "idx_data_export_audit_job",
     "trg_data_export_outbox_transitions", "trg_data_export_job_initial_state",
