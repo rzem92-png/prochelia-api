@@ -198,7 +198,7 @@ jobs:
           fi
 
           python3 - "$objects_response" "$registry_response" <<'PY'
-          import json, pathlib, sys
+          import json, pathlib, re, sys
           objects=json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]
           registry=json.loads(pathlib.Path(sys.argv[2]).read_text())["result"][0]["results"]
           registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
@@ -273,7 +273,18 @@ jobs:
               if not export_tables.issubset(by_name) or not export_indexes.issubset(by_name) or not export_triggers.issubset(by_name):
                   print("::error::Migration 0027 is recorded but the complete export schema is missing.")
                   raise SystemExit(1)
-              print("PASS: exact 28-entry canonical registry, resource-link schema and export job schema are present.")
+              export_sql=pathlib.Path("migrations-preview-canonical/0027_data_export_jobs.sql").read_text()
+              for name in export_tables:
+                  match=re.search(rf"CREATE TABLE IF NOT EXISTS\\s+{re.escape(name)}\\s*\\(.*?\\n\\);",export_sql,re.IGNORECASE|re.DOTALL)
+                  if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
+                      print(f"::error::{name} exists with a schema different from the reviewed export migration.")
+                      raise SystemExit(1)
+              for name in export_indexes:
+                  match=re.search(rf"CREATE\\s+(?:UNIQUE\\s+)?INDEX IF NOT EXISTS\\s+{re.escape(name)}\\b[^;]*;",export_sql,re.IGNORECASE|re.DOTALL)
+                  if not match or normalized(by_name[name].get("sql")) != normalized(match.group(0)):
+                      print(f"::error::{name} exists with an index definition different from the reviewed export migration.")
+                      raise SystemExit(1)
+              print("PASS: exact 28-entry canonical registry, resource-link schema and exact export table/index definitions are present.")
           else:
               print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
