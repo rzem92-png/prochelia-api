@@ -55,6 +55,147 @@ assert {
 } >= {"idx_org_resource_links_org", "idx_org_resource_links_resource", "idx_organizations_status"}
 
 
+# Durable export schema: tenant scope is enforced by runtime authorization,
+# while the schema deliberately avoids restrictive user/org FKs so verified
+# erasure can redact identities and purge artifacts without FK deadlocks.
+export_tables = {row[0] for row in db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table'"
+)}
+assert {"data_export_jobs", "data_export_outbox", "data_export_audit_events"} <= export_tables
+assert db.execute('PRAGMA foreign_key_list("data_export_jobs")').fetchall() == []
+assert db.execute('PRAGMA foreign_key_list("data_export_audit_events")').fetchall() == []
+export_indexes = {row[0] for row in db.execute(
+    "SELECT name FROM sqlite_master WHERE type='index'"
+)}
+assert {
+    "idx_data_export_jobs_idempotency", "idx_data_export_jobs_queue",
+    "idx_data_export_jobs_tenant",
+    "idx_data_export_jobs_subject", "idx_data_export_jobs_expiry",
+    "idx_data_export_outbox_dispatch", "idx_data_export_audit_job",
+} <= export_indexes
+export_triggers = {row[0] for row in db.execute(
+    "SELECT name FROM sqlite_master WHERE type='trigger'"
+)}
+assert {
+    "trg_data_export_outbox_transitions", "trg_data_export_job_initial_state",
+    "trg_data_export_job_identity_immutable", "trg_data_export_job_status_transitions",
+    "trg_data_export_job_audit_insert", "trg_data_export_job_audit_status",
+    "trg_data_export_job_audit_redaction", "trg_data_export_audit_no_update",
+    "trg_data_export_audit_no_delete",
+} <= export_triggers
+
+fingerprint = "a" * 64
+db.execute(
+    """INSERT INTO data_export_jobs
+       (id, requester_user_id, scope_type, subject_user_id, idempotency_key,
+        request_fingerprint, format, categories_json, expires_at, purge_after)
+       VALUES (?, ?, 'PERSONAL', ?, ?, ?, 'JSON', '["profile"]',
+               '2027-01-01T00:00:00Z', '2027-01-31T00:00:00Z')""",
+    ("export-job-a", "user-a", "user-a", "idempotency-key-0001", fingerprint),
+)
+assert db.execute(
+    "SELECT status FROM data_export_jobs WHERE id='export-job-a'"
+).fetchone()[0] == "QUEUED"
+assert db.execute(
+    "SELECT status FROM data_export_outbox WHERE job_id='export-job-a'"
+).fetchone()[0] == "PENDING", "Job and dispatch intent must be committed together."
+assert db.execute(
+    "SELECT event_type FROM data_export_audit_events WHERE job_id='export-job-a'"
+).fetchone()[0] == "REQUESTED"
+
+try:
+    db.execute(
+        """INSERT INTO data_export_jobs
+           (id, requester_user_id, scope_type, subject_user_id, idempotency_key,
+            request_fingerprint, format, categories_json, expires_at, purge_after)
+           VALUES ('export-job-replay', 'user-a', 'PERSONAL', 'user-a',
+                   'idempotency-key-0001', ?, 'JSON', '["profile"]',
+                   '2027-01-01T00:00:00Z', '2027-01-31T00:00:00Z')""",
+        ("b" * 64,),
+    )
+    raise AssertionError("Idempotency key reuse with a different request fingerprint was accepted.")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='RUNNING', lease_token_hash=?, lease_expires_at='2026-12-24T14:00:00Z'
+       WHERE id='export-job-a'""",
+    ("c" * 64,),
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='FINALIZING'
+       WHERE id='export-job-a'"""
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='RUNNING', lease_token_hash=?, lease_expires_at='2026-12-24T14:05:00Z'
+       WHERE id='export-job-a'""",
+    ("b" * 64,),
+)
+db.execute(
+    """UPDATE data_export_jobs
+       SET status='FINALIZING'
+       WHERE id='export-job-a'"""
+)
+db.execute(
+    """UPDATE data_export_jobs SET
+       status='READY', artifact_key='exports/export-job-a.enc', artifact_bytes=128,
+       artifact_sha256=?, manifest_json='{}', encryption_key_version='export-kek-v1',
+       download_token_hash=?, download_expires_at='2026-12-24T14:30:00Z'
+       WHERE id='export-job-a'""",
+    ("d" * 64, "e" * 64),
+)
+db.execute("UPDATE data_export_jobs SET status='EXPIRED' WHERE id='export-job-a'")
+db.execute(
+    """UPDATE data_export_jobs SET
+       requester_user_id=NULL, subject_user_id=NULL, filters_json='{}', cursor_json=NULL,
+       artifact_key=NULL, artifact_bytes=NULL, artifact_sha256=NULL, manifest_json=NULL,
+       encryption_key_version=NULL, download_token_hash=NULL, download_expires_at=NULL,
+       purged_at=CURRENT_TIMESTAMP, redacted_at=CURRENT_TIMESTAMP
+       WHERE id='export-job-a'"""
+)
+assert db.execute(
+    "SELECT COUNT(*) FROM data_export_audit_events WHERE job_id='export-job-a' AND event_type='IDENTITY_REDACTED'"
+).fetchone()[0] == 1
+assert db.execute(
+    "SELECT COUNT(*) FROM data_export_audit_events WHERE job_id='export-job-a'"
+).fetchone()[0] >= 5
+
+try:
+    db.execute("UPDATE data_export_audit_events SET metadata_json='{}' WHERE job_id='export-job-a'")
+    raise AssertionError("Append-only export audit event was mutable.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM data_export_audit_events WHERE job_id='export-job-a'")
+    raise AssertionError("Append-only export audit event was deletable.")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    """UPDATE data_export_outbox SET
+       status='LEASED', lease_token_hash=?, lease_expires_at='2026-12-24T14:00:00Z'
+       WHERE job_id='export-job-a'""",
+    ("f" * 64,),
+)
+db.execute(
+    """UPDATE data_export_outbox SET
+       status='PUBLISHED', published_at=CURRENT_TIMESTAMP
+       WHERE job_id='export-job-a'"""
+)
+try:
+    db.execute(
+        """UPDATE data_export_outbox SET status='PENDING', published_at=NULL
+           WHERE job_id='export-job-a'"""
+    )
+    raise AssertionError("Published outbox event was allowed to transition backwards.")
+except sqlite3.IntegrityError:
+    pass
+
+
+
 TENANT_SCOPED_TABLES = [
     "clients", "intervenants", "missions", "paiements", "disponibilites",
     "tarifs",
