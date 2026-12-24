@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { handleDataExportJobsRequest, processDataExportQueueMessage } from "./data-export-jobs.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -3414,6 +3415,10 @@ async function handle(request,env){
       const v7Response = await handleV7Route(request, env, url.pathname, v7Auth);
       if (v7Response) return v7Response;
     }
+    if (url.pathname === '/api/data-exports/jobs' || url.pathname.startsWith('/api/data-exports/jobs/')) {
+      const exportAuth = await getSessionUser(request,env);
+      return handleDataExportJobsRequest(request,env,exportAuth);
+    }
     const fw=await handleFinanceWorkspace(request,env); if(fw) return fw;
     const cr=await handleCommercialRecruitment(request,env); if(cr) return cr;
     if(url.pathname==='/api/system/final-audit' && request.method==='GET') return finalProductionAudit(request,env);
@@ -3436,6 +3441,11 @@ async function handle(request,env){
 
 export default {
   fetch(request,env){ return handle(request,env); },
+  async queue(batch,env){
+    for (const message of (batch?.messages || [])) {
+      await processDataExportQueueMessage(message,env);
+    }
+  },
   async scheduled(event,env,ctx){
     if(event?.cron && (event.cron==='0 3 * * *' || event.cron==='0 3 * * 0')){
       ctx.waitUntil(runNationalBackup(env,'AUTOMATIC'));
