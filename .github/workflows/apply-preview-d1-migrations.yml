@@ -412,7 +412,18 @@ jobs:
           actual="$(sha256sum "$RUNNER_TEMP/prochelia-backup/roundtrip.sql" | cut -d ' ' -f 1)"
           expected="$(cat "$RUNNER_TEMP/prochelia-backup/manifest.sha256")"
           test "$actual" = "$expected" || { echo "::error::R2 round-trip checksum mismatch."; exit 1; }
-          echo "PASS: encrypted Preview backup uploaded to and restored from private R2 EU bucket."
+          # Restore the downloaded, decrypted object into a fresh SQLite database.
+          # This validates the actual R2 round-trip artifact, not only the local source export.
+          sqlite3 "$RUNNER_TEMP/prochelia-backup/roundtrip-restore.sqlite" < "$RUNNER_TEMP/prochelia-backup/roundtrip.sql"
+          roundtrip_integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-backup/roundtrip-restore.sqlite" 'PRAGMA integrity_check;')"
+          test "$roundtrip_integrity" = "ok" || {
+            echo "::error::R2 round-trip SQLite restore integrity_check failed: $roundtrip_integrity"
+            exit 1
+          }
+          roundtrip_objects="$(sqlite3 "$RUNNER_TEMP/prochelia-backup/roundtrip-restore.sqlite" "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','index','trigger') AND name NOT LIKE 'sqlite_%';")"
+          test "$roundtrip_objects" -gt 0 || { echo "::error::R2 round-trip SQLite restore contains no schema objects."; exit 1; }
+          echo "PASS: encrypted Preview backup downloaded, decrypted and restored into a fresh SQLite database; integrity_check=ok."
+
 
       - name: Publish encrypted backup before any schema write
         uses: actions/upload-artifact@v4
