@@ -239,8 +239,13 @@ WHEN NEW.status='VERIFIED' AND (
   NEW.scan_status<>'CLEAN' OR NEW.scanned_at IS NULL OR NEW.scanner_name IS NULL
   OR NEW.scanner_version IS NULL OR NEW.sha256 IS NULL OR NEW.detected_mime IS NULL
   OR NEW.detected_mime<>NEW.declared_mime OR NEW.byte_size<1
+  OR EXISTS (
+    SELECT 1 FROM home_service_evidence_intents i
+     WHERE i.organization_id=NEW.organization_id AND i.id=NEW.intent_id
+       AND i.expected_sha256 IS NOT NULL AND i.expected_sha256<>NEW.sha256
+  )
 )
-BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_NOT_CLEAN'); END;
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_NOT_CLEAN_OR_CHECKSUM_MISMATCH'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_audit_insert
 AFTER INSERT ON home_service_evidence_intents
