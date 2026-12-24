@@ -1,5 +1,6 @@
 // Keep V7, Worker and migration acceptance workflows tied to this runtime contract.
 import test from "node:test";
+import { EXPORT_CATALOGUE, EXPORT_CATALOGUE_VERSION, resolveExportPlan } from "../src/data-export-catalogue.js";
 import assert from "node:assert/strict";
 import {
   buildProfileDocument,
@@ -238,6 +239,16 @@ function runtimeFixture({ queueFails = false } = {}) {
   return { env, state };
 }
 
+
+test("versioned export catalogue is immutable and denies unreviewed scopes, formats and categories", () => {
+  assert.equal(EXPORT_CATALOGUE_VERSION, 1);
+  assert.equal(EXPORT_CATALOGUE.version, 1);
+  assert.deepEqual(resolveExportPlan({ scope: "PERSONAL", format: "JSON", categories: ["profile"] }).value.categories, ["profile"]);
+  assert.equal(resolveExportPlan({ scope: "ORGANIZATION", format: "JSON", categories: ["profile"] }).error, "EXPORT_SCOPE_NOT_SUPPORTED");
+  assert.equal(resolveExportPlan({ scope: "PERSONAL", format: "ZIP", categories: ["profile"] }).error, "EXPORT_FORMAT_NOT_SUPPORTED");
+  assert.equal(resolveExportPlan({ scope: "PERSONAL", format: "JSON", categories: ["missions"] }).error, "EXPORT_CATEGORY_NOT_SUPPORTED");
+  assert.equal(Object.isFrozen(EXPORT_CATALOGUE.scopes.PERSONAL.categories.profile.fields), true);
+});
 
 test("export request normalization is strict and fingerprints canonical intent", async () => {
   const a = await normalizeExportRequest({ format: "json", categories: ["profile"] }, "idempotency-key-0001");
