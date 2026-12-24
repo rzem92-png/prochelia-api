@@ -151,7 +151,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       const intentId="intent-runtime-"+type.toLowerCase();
       const objectId="object-runtime-"+type.toLowerCase();
       evidenceKey="quarantine/org-a/"+intentId+"/verified";
-      const digest=type.toLowerCase().padEnd(64,"a").slice(0,64);
+      const digest=({SKILL:"c",INSURANCE:"d",IDENTITY:"e"})[type].repeat(64);
       database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a",type,type,"application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),"2099-01-01T00:00:00.000Z","manager-a");
       database.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime) VALUES(?,?,?,?,?,?)")
