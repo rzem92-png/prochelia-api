@@ -383,6 +383,21 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
   assert.equal(visitIntent.payload.intent.consent_required,true);
   assert.equal(visitIntent.payload.intent.consent_recorded,false);
+  const clientEvidenceInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(clientEvidenceInbox.response.status,200,JSON.stringify(clientEvidenceInbox.payload));
+  assert.equal(clientEvidenceInbox.payload.items.length,1);
+  assert.equal(clientEvidenceInbox.payload.items[0].intent_id,visitIntent.payload.intent.id);
+  assert.equal(clientEvidenceInbox.payload.items[0].consent_required,true);
+  assert.equal(clientEvidenceInbox.payload.items[0].consent_recorded,false);
+  assert.equal("upload_token" in clientEvidenceInbox.payload.items[0],false);
+  assert.equal("object_key" in clientEvidenceInbox.payload.items[0],false);
+  const managerEvidenceInbox=await call("managerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(managerEvidenceInbox.response.status,200);
+  const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(providerEvidenceInbox.response.status,200);
+  assert.equal(providerEvidenceInbox.payload.items.length,1);
+  const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  assert.equal(deniedEvidenceInbox.response.status,403);
   const visitUploadToken=visitIntent.payload.upload_token;
   const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
     "content-type":"application/pdf","x-home-service-upload-token":visitUploadToken
