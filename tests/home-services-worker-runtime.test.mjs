@@ -131,8 +131,12 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   });
   assert.equal(quote.response.status,201);
   const quoteId=quote.payload.quote.id;
-  const acceptedQuote=await call("clientA","org-a","/api/home-services/quotes/"+quoteId+"/accept","POST",{});
-  assert.equal(acceptedQuote.response.status,200);
+  const acceptedQuoteRace=await Promise.all([
+    call("clientA","org-a","/api/home-services/quotes/"+quoteId+"/accept","POST",{}),
+    call("clientA","org-a","/api/home-services/quotes/"+quoteId+"/accept","POST",{})
+  ]);
+  assert.deepEqual(acceptedQuoteRace.map(x=>x.response.status).sort(),[200,409]);
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='QUOTE_ACCEPTED' AND json_extract(metadata_json,'$.quote_id')=?").get(quoteId).n),1);
 
   for(const [type,scope,outcome,key] of [
     ["SKILL","HOME_CLEAN","PASS","private/checks/skill"],
@@ -190,9 +194,12 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.deepEqual(onSiteRace.map(x=>x.response.status).sort(),[200,409]);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='VISIT_PROVIDER_ON_SITE' AND json_extract(metadata_json,'$.visit_id')=?").get(visitId).n),1);
   for(const state of ["IN_PROGRESS","COMPLETED"]){
-    const transition=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:state});
-    assert.equal(transition.response.status,200,state);
-    assert.equal(transition.payload.status,state);
+    const transitionRace=await Promise.all([
+      call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:state}),
+      call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:state})
+    ]);
+    assert.deepEqual(transitionRace.map(x=>x.response.status).sort(),[200,409],state);
+    assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type=? AND json_extract(metadata_json,'$.visit_id')=?").get("VISIT_"+state,visitId).n),1,state);
   }
   const providerEvidence=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/provider-note"});
   assert.equal(providerEvidence.response.status,200);
@@ -223,8 +230,12 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   for(const [state,key] of [["RESOLVED","private/disputes/resolution"],["CLOSED","private/disputes/closure"]]){
     const body={status:state};
     if(key) body.resolution_object_key=key;
-    const transition=await call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",body);
-    assert.equal(transition.response.status,200,state);
+    const transitionRace=await Promise.all([
+      call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",body),
+      call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",body)
+    ]);
+    assert.deepEqual(transitionRace.map(x=>x.response.status).sort(),[200,409],state);
+    assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type=? AND json_extract(metadata_json,'$.dispute_id')=?").get("DISPUTE_"+state,disputeId).n),1,state);
   }
 
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
