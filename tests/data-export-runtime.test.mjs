@@ -70,7 +70,7 @@ function runtimeFixture({ queueFails = false } = {}) {
           const v = this.values;
           if (normalized.startsWith("INSERT INTO data_export_audit_events")) {
             if (state.auditFails) throw new Error("audit unavailable");
-            state.audit.push({ id: v[0], job_id: v[1], event_type: normalized.includes("'DOWNLOAD_COMPLETED'") ? "DOWNLOAD_COMPLETED" : "PURGE_COMPLETED", metadata_json: v[2] });
+            state.audit.push({ id: v[0], job_id: v[1], event_type: normalized.includes("'DOWNLOAD_AUTHORIZED'") ? "DOWNLOAD_AUTHORIZED" : "PURGE_COMPLETED", metadata_json: v[2] });
             return { meta: { changes: 1 } };
           }
           if (normalized.startsWith("INSERT INTO data_export_jobs")) {
@@ -193,6 +193,21 @@ function runtimeFixture({ queueFails = false } = {}) {
         async all() { return { results: [] }; }
       };
       return statement;
+    },
+    async batch(statements) {
+      const jobsBefore = new Map([...state.jobs].map(([key, value]) => [key, structuredClone(value)]));
+      const outboxBefore = new Map([...state.outbox].map(([key, value]) => [key, structuredClone(value)]));
+      const auditBefore = structuredClone(state.audit);
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        return results;
+      } catch (error) {
+        state.jobs = jobsBefore;
+        state.outbox = outboxBefore;
+        state.audit = auditBefore;
+        throw error;
+      }
     }
   };
   const env = {
@@ -426,7 +441,7 @@ test("personal export create → Queue worker → encrypted R2 → one-use downl
   const payload = JSON.parse(await downloaded.text());
   assert.equal(payload.categories.profile.email, "a@example.invalid");
   assert.equal(Object.hasOwn(payload.categories.profile, "password_hash"), false);
-  const downloadAudit = state.audit.find(event => event.event_type === "DOWNLOAD_COMPLETED" && event.job_id === job.id);
+  const downloadAudit = state.audit.find(event => event.event_type === "DOWNLOAD_AUTHORIZED" && event.job_id === job.id);
   assert.ok(downloadAudit);
   assert.equal(JSON.parse(downloadAudit.metadata_json).bytes, JSON.parse(job.manifest_json).plaintext_bytes);
   const replay = await handleDataExportJobsRequest(downloadRequest(rotatedToken), env, { user: { id: "user-a" } });
