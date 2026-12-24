@@ -34,6 +34,20 @@ WHEN
   OR NEW.scan_attempt_count>10
 BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_SCAN_LEASE_INVALID'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_scan_lease_owner
+BEFORE UPDATE OF scan_lease_token_hash,scan_lease_expires_at,scan_attempt_count ON home_service_evidence_objects
+WHEN
+  (NEW.scan_lease_token_hash IS NOT OLD.scan_lease_token_hash
+    AND NEW.scan_lease_token_hash IS NOT NULL
+    AND OLD.scan_lease_token_hash IS NOT NULL
+    AND julianday(OLD.scan_lease_expires_at)>julianday('now'))
+  OR (NEW.scan_lease_token_hash IS NOT OLD.scan_lease_token_hash
+    AND NEW.scan_lease_token_hash IS NOT NULL
+    AND NEW.scan_attempt_count<>OLD.scan_attempt_count+1)
+  OR (NEW.scan_lease_token_hash IS OLD.scan_lease_token_hash
+    AND NEW.scan_attempt_count<>OLD.scan_attempt_count)
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_SCAN_LEASE_OWNED_OR_ATTEMPT_INVALID'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_scan_lease_audit
 AFTER UPDATE OF scan_lease_token_hash,scan_lease_expires_at,scan_attempt_count ON home_service_evidence_objects
 WHEN NEW.scan_attempt_count>OLD.scan_attempt_count
