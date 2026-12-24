@@ -24,6 +24,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(generator, /preview\.name === production\.name/);
   assert.match(generator, /APP_ENV:\s*"preview"/);
+  assert.match(generator, /SUPPORT_WORKSPACE_ENABLED:\s*"true"/);
   assert.doesNotMatch(workflow, /keep_vars|--keep-vars/);
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
@@ -75,6 +76,7 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     const generated = JSON.parse(await readFile(join(directory, "wrangler.preview.generated.json"), "utf8"));
     assert.equal(generated.name, "prochelia-api-preview");
     assert.equal(generated.vars.APP_ENV, "preview");
+    assert.equal(generated.vars.SUPPORT_WORKSPACE_ENABLED, "true");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
     assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-locked");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");
