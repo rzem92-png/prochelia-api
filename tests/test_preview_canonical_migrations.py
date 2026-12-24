@@ -202,6 +202,23 @@ required = {
 }
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
 
+triggers = {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")
+}
+required_evidence_triggers = {
+    "trg_home_service_provider_check_pass_requires_verified_evidence",
+    "trg_home_service_provider_check_consume_verified_evidence",
+    "trg_home_service_evidence_intent_transitions",
+    "trg_home_service_evidence_object_transitions",
+    "trg_home_service_evidence_object_scanner_attestation_guard",
+    "trg_home_service_evidence_object_verification_guard",
+    "trg_home_service_evidence_audit_no_update",
+    "trg_home_service_evidence_audit_no_delete",
+}
+assert required_evidence_triggers <= triggers, (
+    f"Private evidence schema missing safety triggers: {sorted(required_evidence_triggers-triggers)}"
+)
+
 
 
 # Synthetic two-tenant isolation exercise on this disposable in-memory SQLite DB.
