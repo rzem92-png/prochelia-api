@@ -132,7 +132,7 @@ test("authenticated organization selector returns only active management members
   assert.deepEqual(query.values, ["manager-1"]);
   assert.match(query.sql, /m\.status='active'/);
   assert.match(query.sql, /o\.status='active'/);
-  assert.match(query.sql, /m\.role IN \('OWNER','MANAGER','FINANCE'\)/);
+  assert.match(query.sql, /m\.role IN \('OWNER','ADMIN','MANAGER','FINANCE','CLIENT','MEMBER','ENTREPRISE','PROVIDER'\)/);
 });
 
 test("organization selector never returns memberships for an unauthenticated request", async () => {
