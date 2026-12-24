@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS home_service_evidence_objects (
   id TEXT PRIMARY KEY NOT NULL,
   organization_id TEXT NOT NULL,
   intent_id TEXT NOT NULL,
-  object_key TEXT NOT NULL UNIQUE,
+  object_key TEXT NOT NULL UNIQUE CHECK (object_key LIKE 'quarantine/' || organization_id || '/%'),
   byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 10485760),
   declared_mime TEXT NOT NULL CHECK (declared_mime IN ('image/jpeg','image/png','application/pdf')),
   detected_mime TEXT,
@@ -141,6 +141,20 @@ WHEN NOT (
 )
 BEGIN SELECT RAISE(ABORT,'INVALID_HOME_SERVICE_EVIDENCE_INTENT_TRANSITION'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_immutable_fields
+BEFORE UPDATE ON home_service_evidence_intents
+WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.request_id<>OLD.request_id
+  OR NEW.subject_type<>OLD.subject_type OR COALESCE(NEW.visit_id,'')<>COALESCE(OLD.visit_id,'')
+  OR COALESCE(NEW.provider_user_id,'')<>COALESCE(OLD.provider_user_id,'')
+  OR COALESCE(NEW.provider_check_type,'')<>COALESCE(OLD.provider_check_type,'')
+  OR COALESCE(NEW.dispute_id,'')<>COALESCE(OLD.dispute_id,'')
+  OR NEW.evidence_type<>OLD.evidence_type OR NEW.declared_mime<>OLD.declared_mime
+  OR NEW.max_bytes<>OLD.max_bytes OR COALESCE(NEW.expected_sha256,'')<>COALESCE(OLD.expected_sha256,'')
+  OR NEW.upload_token_hash<>OLD.upload_token_hash OR NEW.consent_required<>OLD.consent_required
+  OR NEW.expires_at<>OLD.expires_at OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_INTENT_IMMUTABLE_FIELDS'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_verification_guard
 BEFORE UPDATE OF status ON home_service_evidence_intents
 WHEN NEW.status='VERIFIED' AND (
@@ -168,6 +182,24 @@ WHEN NOT (
   (OLD.status='REJECTED' AND NEW.status='DELETED')
 )
 BEGIN SELECT RAISE(ABORT,'INVALID_HOME_SERVICE_EVIDENCE_OBJECT_TRANSITION'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_immutable_fields
+BEFORE UPDATE ON home_service_evidence_objects
+WHEN NEW.id<>OLD.id OR NEW.organization_id<>OLD.organization_id OR NEW.intent_id<>OLD.intent_id
+  OR NEW.object_key<>OLD.object_key OR NEW.byte_size<>OLD.byte_size
+  OR NEW.declared_mime<>OLD.declared_mime OR NEW.created_at<>OLD.created_at
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_IMMUTABLE_FIELDS'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_intent_upload_guard
+BEFORE UPDATE OF status ON home_service_evidence_intents
+WHEN (NEW.status='UPLOADED' AND NOT EXISTS (
+  SELECT 1 FROM home_service_evidence_objects o
+   WHERE o.organization_id=NEW.organization_id AND o.intent_id=NEW.id AND o.status='QUARANTINED'
+)) OR (NEW.status='SCANNING' AND NOT EXISTS (
+  SELECT 1 FROM home_service_evidence_objects o
+   WHERE o.organization_id=NEW.organization_id AND o.intent_id=NEW.id AND o.status='SCANNING'
+))
+BEGIN SELECT RAISE(ABORT,'HOME_SERVICE_EVIDENCE_OBJECT_STATE_REQUIRED'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_home_service_evidence_object_verification_guard
 BEFORE UPDATE OF status ON home_service_evidence_objects
