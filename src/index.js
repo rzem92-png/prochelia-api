@@ -3992,7 +3992,8 @@ async function financeExport(request,env) {
   const payments=(rows.payments||[]).filter(x=>inPeriod(x.created_at));
   // financeRowsForUser currently reads at most 5,000 rows per source. Never
   // silently issue an apparently complete export from a capped source.
-  if((rows.payments||[]).length>=5000) return json({ok:false,error:'EXPORT_REQUIRES_ASYNC_JOB',version:VERSION,limit:5000,complete_export:false},413);
+  if((rows.payments||[]).length>=5000 || (rows.ledger||[]).length>=5000) return json({ok:false,error:'EXPORT_REQUIRES_ASYNC_JOB',version:VERSION,limit:5000,complete_export:false},413);
+  if((rows.payments||[]).some(x=>!financeExportDate(x.created_at)) || (rows.ledger||[]).some(x=>!financeExportDate(x.created_at))) return json({ok:false,error:'EXPORT_SOURCE_DATA_INVALID',version:VERSION,complete_export:false},503);
   const ledger=(rows.ledger||[]).filter(x=>inPeriod(x.created_at));
   const data=payments.map(x=>({
     id:x.id, mission_id:x.mission_id, type:x.type, status:x.status, date:x.created_at,
