@@ -36,10 +36,17 @@ export function encryptionSecretFor(env, keyVersion) {
     try {
       const ring = JSON.parse(env.EXPORT_ENCRYPTION_KEYS_JSON);
       const key = ring?.[keyVersion];
-      return typeof key === "string" && key.length >= 32 ? key : null;
+      if (typeof key === "string" && key.length >= 32) return key;
+      if (keyVersion === env?.EXPORT_ENCRYPTION_KEY_VERSION
+          && typeof env?.EXPORT_ENCRYPTION_KEY === "string"
+          && env.EXPORT_ENCRYPTION_KEY.length >= 32) return env.EXPORT_ENCRYPTION_KEY;
+      return null;
     } catch { return null; }
   }
-  return keyVersion === env?.EXPORT_ENCRYPTION_KEY_VERSION ? env.EXPORT_ENCRYPTION_KEY : null;
+  return keyVersion === env?.EXPORT_ENCRYPTION_KEY_VERSION
+    && typeof env?.EXPORT_ENCRYPTION_KEY === "string"
+    && env.EXPORT_ENCRYPTION_KEY.length >= 32
+    ? env.EXPORT_ENCRYPTION_KEY : null;
 }
 
 function reply(body, status = 200, headers = {}) {
