@@ -18,7 +18,7 @@ All HTTP routes and the Queue consumer remain disabled unless `EXPORT_JOBS_ENABL
 - `EXPORT_QUEUE`: Queue producer binding with `send()`
 - `EXPORT_BUCKET`: private R2 bucket binding with `put()`, `get()` and `delete()`
 - `EXPORT_ENCRYPTION_KEY`: current high-entropy secret (minimum 32 characters)
-- `EXPORT_ENCRYPTION_KEY_VERSION`: version identifier
+- `EXPORT_ENCRYPTION_KEY_VERSION`: version identifier (1–40 safe characters); runtime rejects key material shorter than 32 characters before accepting jobs
 
 The optional `EXPORT_ENCRYPTION_KEYS_JSON` is a secret JSON object mapping historical key versions to key material, for example `{"v1":"<secret>","v2":"<secret>"}`. Keep old versions available until every artifact encrypted with them has expired and been purged. Never put key material in source control, logs, comments, fixtures or client responses.
 
@@ -52,13 +52,13 @@ If Queue publication fails after the durable job/outbox transaction, the job rem
 - `POST /api/data-exports/jobs/{job_id}/token` — rotates the previous token and resets the one-use counter
 - `GET /api/data-exports/jobs/{job_id}/download` with `X-Export-Download-Token`
 
-A job identifier alone is never authorization. Each request rechecks the authenticated requester. Read/status/cancel/token/download operations require the storage bindings but do not depend on the Queue producer being available; creating a new job requires the producer. Download tokens are hashed, expire after at most 15 minutes, and are consumed atomically only after the encrypted object and plaintext have passed integrity checks. Responses are private and `no-store`.
+A job identifier alone is never authorization. Each request rechecks the authenticated requester. Read/status/cancel/token/download operations require the storage bindings but do not depend on the Queue producer being available; creating a new job requires the producer. Download tokens are hashed, expire after at most 15 minutes, and are checked before R2 access; they are consumed atomically only after the encrypted object and plaintext have passed integrity checks. A minimal append-only `DOWNLOAD_COMPLETED` audit event must commit before the response body is served. Responses are private and `no-store`.
 
 ## Queue and artifact lifecycle
 
 1. D1 inserts the job; schema triggers append a minimal audit event and create the outbox row in the same database transaction.
 2. The dispatcher claims the outbox row with a short lease and publishes `{type:"EXPORT_JOB",job_id}`. Publication is at-least-once; the consumer claims the job with a lease and bounded attempts.
-3. The consumer currently projects only the allowlisted basic user profile columns. Authentication hashes, session tokens and reset credentials are never selected.
+3. Expired queued jobs are failed and acknowledged without reading user data or writing R2. The consumer currently projects only the allowlisted basic user profile columns. Authentication hashes, session tokens and reset credentials are never selected.
 4. A random data-encryption key encrypts the export with AES-256-GCM. That data key is wrapped with the configured key-encryption key. The encrypted object and manifest include SHA-256 digests; immediately after R2 upload the Worker reads the object back and recalculates both stored byte length and SHA-256 before allowing READY. Download independently recalculates the encrypted digest, unwraps/decrypts, then verifies the plaintext digest.
 5. The R2 key is private and opaque. No public object URL is created.
 6. Cancellation is cooperative and checked before/after artifact storage. Retries are bounded; terminal failures are explicit.
