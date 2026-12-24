@@ -258,6 +258,11 @@ test("encryption key resolver selects historical key versions without falling ba
   assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify(ring) }, "v1"), oldKey);
   assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify(ring) }, "v2"), currentKey);
   assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify(ring) }, "v3"), null);
+  assert.equal(encryptionSecretFor({
+    EXPORT_ENCRYPTION_KEYS_JSON: JSON.stringify({ v1: oldKey }),
+    EXPORT_ENCRYPTION_KEY_VERSION: "v2",
+    EXPORT_ENCRYPTION_KEY: currentKey
+  }, "v2"), currentKey);
   assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEY_VERSION: "v2", EXPORT_ENCRYPTION_KEY: currentKey }, "v2"), currentKey);
   assert.equal(encryptionSecretFor({ EXPORT_ENCRYPTION_KEY_VERSION: "v2", EXPORT_ENCRYPTION_KEY: currentKey }, "v1"), null);
 });
