@@ -1677,6 +1677,21 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     const provider=await env.DB.prepare("SELECT 1 AS allowed FROM organization_memberships WHERE organization_id=? AND user_id=? AND role='PROVIDER' AND status='active'")
       .bind(tenant.organization_id,providerId).first();
     if (!provider) return json({ok:false,error:"ACTIVE_PROVIDER_REQUIRED",version:VERSION},403);
+    // Require the latest manager-reviewed check to be PASS and unexpired for every mandatory control.
+    // The skill check is scoped to the requested service; all other controls use the canonical "*" scope.
+    const providerChecks=await env.DB.prepare(
+      "WITH required(check_type,scope_code) AS (VALUES ('IDENTITY','*'),('INSURANCE','*'),('RIGHT_TO_WORK','*'),('SKILL',(SELECT service_code FROM home_service_requests WHERE organization_id=? AND id=?))) " +
+      "SELECT 1 AS eligible WHERE NOT EXISTS (" +
+      "SELECT 1 FROM required req WHERE NOT EXISTS (" +
+      "SELECT 1 FROM home_service_provider_checks c WHERE c.organization_id=? AND c.provider_user_id=? " +
+      "AND c.check_type=req.check_type AND c.scope_code=req.scope_code " +
+      "AND c.id=(SELECT c2.id FROM home_service_provider_checks c2 WHERE c2.organization_id=c.organization_id " +
+      "AND c2.provider_user_id=c.provider_user_id AND c2.check_type=c.check_type AND c2.scope_code=c.scope_code " +
+      "ORDER BY COALESCE(c2.checked_at,c2.created_at) DESC,c2.created_at DESC,c2.id DESC LIMIT 1) " +
+      "AND c.outcome='PASS' AND julianday(c.checked_at)<=julianday('now') AND julianday(c.expires_at)>julianday('now')" +
+      "))"
+    ).bind(tenant.organization_id,requestId,tenant.organization_id,providerId).first();
+    if (!providerChecks) return json({ok:false,error:"PROVIDER_CHECKS_NOT_CURRENT",version:VERSION},409);
     const id=crypto.randomUUID();
     try {
       await env.DB.batch([
