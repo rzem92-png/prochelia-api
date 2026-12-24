@@ -201,7 +201,7 @@ test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 28/);
+  assert.match(workflow, /len\(local\) != 30/);
   assert.match(workflow, /remote == local/);
   assert.match(workflow, /remote == pre_resource/);
   assert.match(workflow, /remote == pre_export/);
