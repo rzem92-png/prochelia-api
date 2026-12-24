@@ -293,6 +293,113 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(finalResolution.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
   assert.equal(database.prepare("SELECT status FROM home_service_disputes WHERE organization_id='org-a' AND id=?").get(disputeId).status,"INVESTIGATING");
 
+  // Exercise the real scan orchestrator against this disposable SQLite D1 adapter
+  // and a private in-memory R2/scanner contract. This is not hosted D1/R2/ClamAV E2E.
+  const scanObjects=new Map();
+  const scanBucket={
+    head:async key=>{const item=scanObjects.get(key);return item?{etag:item.etag,size:item.bytes.byteLength}:null;},
+    get:async key=>{
+      const item=scanObjects.get(key);
+      if(!item)return null;
+      return {
+        etag:item.etag,size:item.bytes.byteLength,
+        body:new ReadableStream({start(controller){controller.enqueue(item.bytes);controller.close();}})
+      };
+    }
+  };
+  async function seedScanIntent(label){
+    const intentId="intent-scan-"+label,objectId="object-scan-"+label;
+    const bytes=new TextEncoder().encode("safe-evidence-"+label);
+    const digest=createHash("sha256").update(bytes).digest("hex");
+    const objectKey="quarantine/org-a/"+intentId+"/"+objectId;
+    const etag="immutable-etag-"+label;
+    database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a","SKILL","SKILL","application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),"2099-01-01T00:00:00.000Z","manager-a");
+    database.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime,etag) VALUES(?,?,?,?,?,?,?)")
+      .run(objectId,"org-a",intentId,objectKey,bytes.byteLength,"application/pdf",etag);
+    database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
+    scanObjects.set(objectKey,{bytes,etag});
+    return {intentId,objectId,objectKey,bytes,digest};
+  }
+  function scannerEnv(fetch){
+    return {
+      DB:env.DB,
+      HOME_SERVICE_EVIDENCE:scanBucket,
+      HOME_SERVICE_EVIDENCE_SCANNER:{fetch},
+      HOME_SERVICE_SCANNER_ATTESTATION_KEY:SCANNER_TEST_KEY
+    };
+  }
+  const cleanFixture=await seedScanIntent("clean");
+  let cleanScannerCalls=0;
+  const cleanEnv=scannerEnv(async(_url,init)=>{
+    cleanScannerCalls++;
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:cleanFixture.intentId,objectId:cleanFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const cleanScan=await scanAndPromoteHomeServiceEvidence({env:cleanEnv,organizationId:"org-a",intentId:cleanFixture.intentId});
+  assert.equal(cleanScan.ok,true,JSON.stringify(cleanScan));
+  assert.equal(cleanScan.status,"VERIFIED");
+  assert.equal(cleanScannerCalls,1);
+  const cleanRow=database.prepare("SELECT i.status AS intent_status,o.status AS object_status,o.scan_status,o.scan_attempt_count,o.scan_lease_token_hash,o.etag FROM home_service_evidence_intents i JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?").get("org-a",cleanFixture.intentId);
+  assert.equal(cleanRow.intent_status,"VERIFIED");
+  assert.equal(cleanRow.object_status,"VERIFIED");
+  assert.equal(cleanRow.scan_status,"CLEAN");
+  assert.equal(cleanRow.scan_attempt_count,1);
+  assert.equal(cleanRow.scan_lease_token_hash,null);
+  assert.equal(cleanRow.etag,"immutable-etag-clean");
+  const cleanReplay=await scanAndPromoteHomeServiceEvidence({env:cleanEnv,organizationId:"org-a",intentId:cleanFixture.intentId});
+  assert.equal(cleanReplay.ok,true);
+  assert.equal(cleanReplay.idempotent,true);
+
+  const retryFixture=await seedScanIntent("retry");
+  let retryScannerCalls=0;
+  const retryEnv=scannerEnv(async(_url,init)=>{
+    retryScannerCalls++;
+    if(retryScannerCalls===1) throw new Error("simulated scanner transport interruption");
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:retryFixture.intentId,objectId:retryFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const interrupted=await scanAndPromoteHomeServiceEvidence({env:retryEnv,organizationId:"org-a",intentId:retryFixture.intentId});
+  assert.equal(interrupted.ok,false);
+  assert.equal(interrupted.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
+  const retryState=database.prepare("SELECT status,scan_attempt_count,scan_lease_token_hash FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",retryFixture.objectId);
+  assert.equal(retryState.status,"SCANNING");
+  assert.equal(retryState.scan_attempt_count,1);
+  assert.equal(retryState.scan_lease_token_hash,null);
+  const retried=await scanAndPromoteHomeServiceEvidence({env:retryEnv,organizationId:"org-a",intentId:retryFixture.intentId});
+  assert.equal(retried.ok,true,JSON.stringify(retried));
+  assert.equal(retryScannerCalls,2);
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",retryFixture.intentId).status,"VERIFIED");
+  assert.equal(database.prepare("SELECT scan_attempt_count FROM home_service_evidence_objects WHERE organization_id=? AND id=?").get("org-a",retryFixture.objectId).scan_attempt_count,2);
+
+  const raceFixture=await seedScanIntent("race");
+  let raceScannerCalls=0;
+  const raceEnv=scannerEnv(async(_url,init)=>{
+    raceScannerCalls++;
+    await new Promise(resolve=>setTimeout(resolve,30));
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:raceFixture.intentId,objectId:raceFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const raceResults=await Promise.all([
+    scanAndPromoteHomeServiceEvidence({env:raceEnv,organizationId:"org-a",intentId:raceFixture.intentId}),
+    scanAndPromoteHomeServiceEvidence({env:raceEnv,organizationId:"org-a",intentId:raceFixture.intentId})
+  ]);
+  assert.equal(raceScannerCalls,1,"only the lease owner may call the scanner");
+  assert.equal(raceResults.filter(x=>x.ok).length,1);
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",raceFixture.intentId).status,"VERIFIED");
+
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
   for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
   for(const event of ["PROVIDER_ASSIGNMENT_PROPOSED","PROVIDER_ASSIGNMENT_ACCEPTED","VISIT_COMPLETED","VISIT_EVIDENCE_RECORDED","DISPUTE_RESOLVED","DISPUTE_CLOSED"]) assert.equal(events[event]||0,0,event);
