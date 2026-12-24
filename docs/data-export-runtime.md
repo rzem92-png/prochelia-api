@@ -70,7 +70,8 @@ The scheduled hook runs only when a corresponding Cron trigger is configured and
 
 - Apply migration only to a disposable/isolated D1 copy after schema comparison and explicit approval.
 - Test real Worker + D1 with two independent authenticated accounts and prove A cannot inspect, cancel, rotate tokens for, or download B's job.
-- Test Queue redelivery, concurrent claims, expired leases, max attempts, outbox recovery, cancellation races and dead-letter handling.
+- Configure and test the Queue consumer retry policy and a dedicated dead-letter Queue (DLQ); no Queue binding, retry policy or DLQ is configured by this PR. Align platform redelivery limits with the application attempt cap and prove redrive/reconciliation.
+- Test Queue redelivery, concurrent claims, expired RUNNING/FINALIZING leases, max attempts, outbox recovery, cancellation races and dead-letter handling.
 - Test private R2 upload/download, envelope key rotation, wrong-key failure, encrypted and plaintext tampering, missing objects and orphan cleanup.
 - Test expiry, purge, identity redaction, audit append-only behavior and restoration.
 - Extend the versioned export catalogue only after each table's ownership, tenant filter, allowed columns and retention policy have been independently reviewed.
