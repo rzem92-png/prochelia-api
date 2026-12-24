@@ -73,11 +73,13 @@ The D1 evidence object stores only the SHA-256 digest of the HMAC signature in `
 
 1. Intent `CREATED` → `UPLOADED` only after a quarantined R2 object exists.
 2. Object `QUARANTINED` → `SCANNING`; intent `UPLOADED` → `SCANNING`.
-3. API verifies the signed response.
-4. Only a signed CLEAN attestation with matching tenant/intent/object/size/hash/MIME may set object `VERIFIED` and intent `VERIFIED`.
-5. Signed MALICIOUS or ERROR verdicts produce a rejected object/intent and an audit event. Invalid signature, timeout, scanner absence, HTTP error, truncated response, or malformed response are fail-closed and must never produce VERIFIED.
-6. A verified provider-check intent is consumed exactly once when its append-only provider-check record is inserted.
-7. Only after these steps may downstream business workflows reference the evidence object.
+3. Scanner execution is protected by a single-owner lease. Only a SHA-256/base64url hash of a random lease token is stored; the raw token stays in Worker memory. The lease expires within ten minutes and increments a bounded attempt counter. A competing caller cannot acquire a live lease.
+4. A timeout, worker crash or unavailable scanner releases the lease but leaves the object and intent in `SCANNING`; a later retry can acquire a new lease. Ten attempts is the hard automatic retry ceiling; exhausted records require human review.
+5. API verifies the signed response.
+6. Only a signed CLEAN attestation with matching tenant/intent/object/size/hash/MIME may set object `VERIFIED` and intent `VERIFIED`.
+7. Signed MALICIOUS or ERROR verdicts produce a rejected object/intent and an audit event. Invalid signature, timeout, scanner absence, HTTP error, truncated response, or malformed response are fail-closed and must never produce VERIFIED.
+8. A verified provider-check intent is consumed exactly once when its append-only provider-check record is inserted.
+9. Only after these steps may downstream business workflows reference the evidence object.
 
 The SQL migration requires scanner provenance for VERIFIED objects and makes checksum, scan verdict, scanner identity, engine/signature versions, timestamp and attestation digest immutable after verification/rejection.
 
