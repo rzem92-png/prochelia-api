@@ -117,6 +117,27 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(status.payload.enabled,true);
   assert.equal(status.payload.environment,"PREVIEW");
   assert.equal(status.payload.capabilities.payments,false);
+  assert.equal(status.payload.capabilities.evidence,false);
+
+  const evidenceReadyStatus=await worker.fetch(new Request("https://api.example.test/api/home-services/status",{
+    headers:{cookie:"prochelia_session="+tokens["client-a"],"x-organization-id":"org-a"}
+  }),{
+    ...env,
+    HOME_SERVICE_EVIDENCE:{put:async()=>null,head:async()=>null,get:async()=>null},
+    HOME_SERVICE_EVIDENCE_SCANNER:{fetch:async()=>new Response("{}")},
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY:"test-attestation-key-at-least-32-bytes-long"
+  });
+  assert.equal(evidenceReadyStatus.status,200);
+  assert.equal((await evidenceReadyStatus.json()).capabilities.evidence,true);
+
+  const missingScannerStatus=await worker.fetch(new Request("https://api.example.test/api/home-services/status",{
+    headers:{cookie:"prochelia_session="+tokens["client-a"],"x-organization-id":"org-a"}
+  }),{
+    ...env,
+    HOME_SERVICE_EVIDENCE:{put:async()=>null,head:async()=>null,get:async()=>null},
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY:"test-attestation-key-at-least-32-bytes-long"
+  });
+  assert.equal((await missingScannerStatus.json()).capabilities.evidence,false);
 
   // The Preview feature flag must never override an explicit production environment.
   const productionGuard=await worker.fetch(new Request("https://api.example.test/api/home-services/requests",{
