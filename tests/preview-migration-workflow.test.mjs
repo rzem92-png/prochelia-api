@@ -158,7 +158,7 @@ test("Preview migration preflight reconciles the existing resource-link schema w
   const backup = workflow.indexOf("Export only Preview D1 before migration");
   const migration = workflow.indexOf("Apply migrations to Preview D1 only");
   assert.ok(guard >= 0 && backup > guard && migration > backup);
-  assert.match(workflow, /remote == previous/);
+  assert.match(workflow, /remote == after_resource_links/);
   assert.match(workflow, /organization_resource_links exists with an unreviewed schema/);
   assert.match(workflow, /idx_org_resource_links_org/);
   assert.match(workflow, /idx_org_resource_links_resource/);
