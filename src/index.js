@@ -3967,7 +3967,7 @@ async function strictProductionAudit(request,env){
     {code:'TENANT_ISOLATION',status:'NOT_VERIFIED'},
     {code:'SECURITY_LEGAL_REVIEW',status:'NOT_VERIFIED'},
     {code:'LOAD_RECOVERY',status:'NOT_VERIFIED'},
-    {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'}
+    {code:'HUMAN_RELEASE_APPROVAL',status:'NOT_GRANTED'},
     {code:'PRIVATE_EVIDENCE_PIPELINE',status:'NOT_VERIFIED'}
   ];
   checks.push(...releaseEvidence);
