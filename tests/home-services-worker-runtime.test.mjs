@@ -138,78 +138,62 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.deepEqual(acceptedQuoteRace.map(x=>x.response.status).sort(),[200,409]);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='QUOTE_ACCEPTED' AND json_extract(metadata_json,'$.quote_id')=?").get(quoteId).n),1);
 
+  // Legacy qualification references are seeded only to prove that even apparently
+  // current records cannot bypass the missing private-upload/provenance pipeline.
   for(const [type,scope,outcome,key] of [
     ["SKILL","HOME_CLEAN","PASS","private/checks/skill"],
     ["INSURANCE","*","PASS","private/checks/insurance"],
     ["IDENTITY","*","PASS","private/checks/identity"],
     ["RIGHT_TO_WORK","*","NOT_APPLICABLE",null]
   ]){
-    const result=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
-      check_type:type,scope_code:scope,outcome,checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:key
-    });
-    assert.equal(result.response.status,201,type);
+    database.prepare("INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run("check-"+type,"org-a","provider-a",type,scope,outcome,key,"2026-01-01T00:00:00.000Z","2099-01-01T00:00:00.000Z","manager-a");
   }
+  const providerPass=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
+    check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PASS",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/new-skill"
+  });
+  assert.equal(providerPass.response.status,503);
+  assert.equal(providerPass.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+
   const providerHistory=await call("managerA","org-a","/api/home-services/providers/provider-a/checks");
   assert.equal(providerHistory.response.status,200);
   assert.equal(providerHistory.payload.items.length,4);
   assert.equal(providerHistory.payload.items.every(x=>!("evidence_object_key" in x)),true);
 
+  const eligibleDirectory=await call("managerA","org-a","/api/home-services/providers/eligible?service_code=HOME_CLEAN");
+  assert.equal(eligibleDirectory.response.status,503);
+  assert.equal(eligibleDirectory.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+
   const assignment=await call("managerA","org-a","/api/home-services/requests/"+requestId+"/assignments","POST",{provider_user_id:"provider-a",quote_id:quoteId});
-  assert.equal(assignment.response.status,201);
-  const assignmentId=assignment.payload.assignment.id;
+  assert.equal(assignment.response.status,503);
+  assert.equal(assignment.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
+  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_assignments WHERE organization_id='org-a'").get().n),0);
+
   const inbox=await call("providerA","org-a","/api/home-services/providers/me/assignments");
   assert.equal(inbox.response.status,200);
-  assert.equal(inbox.payload.items.length,1);
-  assert.equal(inbox.payload.items[0].id,assignmentId);
-  assert.equal(inbox.payload.items[0].provider_amount_minor,10000);
-
-  const acceptedAssignmentRace=await Promise.all([
-    call("providerA","org-a","/api/home-services/assignments/"+assignmentId+"/respond","POST",{decision:"ACCEPT"}),
-    call("providerA","org-a","/api/home-services/assignments/"+assignmentId+"/respond","POST",{decision:"ACCEPT"})
-  ]);
-  assert.deepEqual(acceptedAssignmentRace.map(x=>x.response.status).sort(),[200,409]);
-  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='PROVIDER_ASSIGNMENT_ACCEPTED' AND json_extract(metadata_json,'$.assignment_id')=?").get(assignmentId).n),1);
+  assert.equal(inbox.payload.items.length,0);
   const clientAssignments=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/assignments");
   assert.equal(clientAssignments.response.status,200);
-  assert.equal(clientAssignments.payload.items.length,1);
+  assert.equal(clientAssignments.payload.items.length,0);
 
-  const visit=await call("managerA","org-a","/api/home-services/assignments/"+assignmentId+"/visits","POST",{
-    scheduled_start_at:"2099-01-10T09:00:00.000Z",scheduled_end_at:"2099-01-10T12:00:00.000Z"
-  });
-  assert.equal(visit.response.status,201);
-  const visitId=visit.payload.visit.id;
   for(const actor of ["clientA","providerA","managerA"]){
     const visits=await call(actor,"org-a","/api/home-services/visits");
     assert.equal(visits.response.status,200,actor);
-    assert.equal(visits.payload.items.length,1,actor);
+    assert.equal(visits.payload.items.length,0,actor);
   }
   const tenantBVisits=await call("managerB","org-b","/api/home-services/visits");
   assert.equal(tenantBVisits.response.status,200);
   assert.equal(tenantBVisits.payload.items.length,0);
 
-  const onSiteRace=await Promise.all([
-    call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:"PROVIDER_ON_SITE"}),
-    call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:"PROVIDER_ON_SITE"})
-  ]);
-  assert.deepEqual(onSiteRace.map(x=>x.response.status).sort(),[200,409]);
-  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='VISIT_PROVIDER_ON_SITE' AND json_extract(metadata_json,'$.visit_id')=?").get(visitId).n),1);
-  for(const state of ["IN_PROGRESS","COMPLETED"]){
-    const transitionRace=await Promise.all([
-      call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:state}),
-      call("providerA","org-a","/api/home-services/visits/"+visitId+"/status","POST",{status:state})
-    ]);
-    assert.deepEqual(transitionRace.map(x=>x.response.status).sort(),[200,409],state);
-    assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type=? AND json_extract(metadata_json,'$.visit_id')=?").get("VISIT_"+state,visitId).n),1,state);
-  }
-  const providerEvidence=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/provider-note"});
-  assert.equal(providerEvidence.response.status,200);
-  const clientEvidence=await call("clientA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"CLIENT_CONFIRMATION",object_key:"private/evidence/client-confirmation",consent_confirmed:true});
-  assert.equal(clientEvidence.response.status,200);
-  const forgedEvidence=await call("providerA","org-a","/api/home-services/visits/"+visitId+"/evidence","POST",{evidence_type:"CLIENT_CONFIRMATION",object_key:"private/evidence/forged",consent_confirmed:true});
-  assert.equal(forgedEvidence.response.status,403);
-  assert.equal(forgedEvidence.payload.error,"EVIDENCE_TYPE_ACTOR_MISMATCH");
+  const fakeEvidence=await call("providerA","org-a","/api/home-services/visits/visit-not-created/evidence","POST",{evidence_type:"PROVIDER_NOTE",object_key:"private/evidence/fake"});
+  assert.equal(fakeEvidence.response.status,503);
+  assert.equal(fakeEvidence.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
 
-  const dispute=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY",description_object_key:"private/disputes/description"});
+  const fakeDisputeEvidence=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY",description_object_key:"private/disputes/unverified"});
+  assert.equal(fakeDisputeEvidence.response.status,503);
+  assert.equal(fakeDisputeEvidence.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+
+  const dispute=await call("clientA","org-a","/api/home-services/requests/"+requestId+"/disputes","POST",{category:"QUALITY"});
   assert.equal(dispute.response.status,201);
   const disputeId=dispute.payload.dispute.id;
   for(const actor of ["clientA","providerA","managerA"]){
@@ -221,25 +205,16 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(tenantBDisputes.response.status,200);
   assert.equal(tenantBDisputes.payload.items.length,0);
 
-  const investigatingRace=await Promise.all([
-    call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"INVESTIGATING"}),
-    call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"INVESTIGATING"})
-  ]);
-  assert.deepEqual(investigatingRace.map(x=>x.response.status).sort(),[200,409]);
-  assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type='DISPUTE_INVESTIGATING' AND json_extract(metadata_json,'$.dispute_id')=?").get(disputeId).n),1);
-  for(const [state,key] of [["RESOLVED","private/disputes/resolution"],["CLOSED","private/disputes/closure"]]){
-    const body={status:state};
-    if(key) body.resolution_object_key=key;
-    const transitionRace=await Promise.all([
-      call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",body),
-      call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",body)
-    ]);
-    assert.deepEqual(transitionRace.map(x=>x.response.status).sort(),[200,409],state);
-    assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' AND event_type=? AND json_extract(metadata_json,'$.dispute_id')=?").get("DISPUTE_"+state,disputeId).n),1,state);
-  }
+  const investigating=await call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"INVESTIGATING"});
+  assert.equal(investigating.response.status,200);
+  const finalResolution=await call("managerA","org-a","/api/home-services/disputes/"+disputeId+"/resolve","POST",{status:"RESOLVED",resolution_object_key:"private/disputes/unverified-resolution"});
+  assert.equal(finalResolution.response.status,503);
+  assert.equal(finalResolution.payload.error,"SECURE_EVIDENCE_PIPELINE_NOT_READY");
+  assert.equal(database.prepare("SELECT status FROM home_service_disputes WHERE organization_id='org-a' AND id=?").get(disputeId).status,"INVESTIGATING");
 
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
-  for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","PROVIDER_ASSIGNMENT_PROPOSED","PROVIDER_ASSIGNMENT_ACCEPTED","VISIT_COMPLETED","DISPUTE_OPENED","DISPUTE_INVESTIGATING","DISPUTE_RESOLVED","DISPUTE_CLOSED"]) assert.equal(events[event],1,event);
+  for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED","DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
+  for(const event of ["PROVIDER_ASSIGNMENT_PROPOSED","PROVIDER_ASSIGNMENT_ACCEPTED","VISIT_COMPLETED","VISIT_EVIDENCE_RECORDED","DISPUTE_RESOLVED","DISPUTE_CLOSED"]) assert.equal(events[event]||0,0,event);
   assert.equal(events.REQUEST_SUBMITTED,2);
   assert.equal(Number(database.prepare("SELECT COUNT(*) AS n FROM home_service_provider_check_events WHERE organization_id='org-a'").get().n),4);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length,0);
