@@ -26,7 +26,7 @@ function runtimeFixture({ queueFails = false } = {}) {
             return [...state.jobs.values()].find(j => j.requester_user_id === v[0] && j.scope_type === "PERSONAL" && j.tenant_id === null && j.idempotency_key === v[1]) || null;
           }
           if (normalized.startsWith("SELECT id FROM data_export_outbox")) {
-            return [...state.outbox.values()].find(o => o.job_id === v[0] && o.event_type === "EXPORT_REQUESTED" && (o.status === "PENDING" || (o.status === "LEASED" && o.lease_expires_at < v[1]))) || null;
+            return [...state.outbox.values()].find(o => o.job_id === v[0] && o.event_type === "EXPORT_REQUESTED" && o.attempt_count < 10 && (o.status === "PENDING" || (o.status === "LEASED" && o.lease_expires_at < v[1]))) || null;
           }
           if (normalized.startsWith("SELECT status FROM data_export_outbox")) {
             const o = [...state.outbox.values()].find(item => item.job_id === v[0] && item.event_type === "EXPORT_REQUESTED");
