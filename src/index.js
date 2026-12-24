@@ -3968,6 +3968,7 @@ export function financeExportDate(value, endOfDay = false) {
 }
 
 export function financeCsvCell(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return '"' + String(value) + '"';
   let text = String(value ?? "");
   // Prevent spreadsheet formula execution after whitespace/control prefixes.
   if (/^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
