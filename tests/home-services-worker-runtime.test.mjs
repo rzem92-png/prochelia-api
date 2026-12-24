@@ -172,6 +172,12 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(providerPass.response.status,503);
   assert.equal(providerPass.payload.error,"PROVIDER_EVIDENCE_PIPELINE_NOT_READY");
 
+  const forgedPendingEvidence=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
+    check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PENDING",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/not-verified"
+  });
+  assert.equal(forgedPendingEvidence.response.status,400);
+  assert.equal(forgedPendingEvidence.payload.error,"INVALID_PROVIDER_CHECK");
+
   const providerHistory=await call("managerA","org-a","/api/home-services/providers/provider-a/checks");
   assert.equal(providerHistory.response.status,200);
   assert.equal(providerHistory.payload.items.length,4);
