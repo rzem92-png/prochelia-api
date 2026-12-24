@@ -439,7 +439,7 @@ for check_type, scope in [
             expires_at,created_by_user_id)
            VALUES (?,'org-a','hs-req-001','PROVIDER_CHECK','provider-home-001',?,
                    ?,'application/pdf',1024,?,?, '2099-01-01T00:00:00Z','user-a')""",
-        (intent_id, check_type, check_type, digest, ("jkl" + check_type.lower())[:3].ljust(43, "x")),
+        (intent_id, check_type, check_type, digest, check_type.lower().ljust(43, "x")[:43]),
     )
     db.execute(
         """INSERT INTO home_service_evidence_objects
