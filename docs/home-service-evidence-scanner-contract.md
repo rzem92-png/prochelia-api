@@ -83,6 +83,10 @@ The D1 evidence object stores only the SHA-256 digest of the HMAC signature in `
 
 The SQL migration requires scanner provenance for VERIFIED objects and makes checksum, scan verdict, scanner identity, engine/signature versions, timestamp and attestation digest immutable after verification/rejection.
 
+## Consent integrity at intent creation
+
+Migration `0030_home_services_consent_insert_guard.sql` closes the initial-insert gap: when consent fields are supplied with an intent, D1 verifies that the consent actor is the active CLIENT membership who owns the linked request. A separate append-only `CONSENT_RECORDED` audit event is written for consent captured at creation. The existing update-time owner check remains in force. A manager/provider cannot manufacture client consent by inserting an intent on the client's behalf.
+
 ## API orchestration helper
 
 The API-side `scanAndPromoteHomeServiceEvidence` helper is a server-only orchestration primitive, not an upload endpoint:
