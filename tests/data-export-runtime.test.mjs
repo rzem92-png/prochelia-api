@@ -12,6 +12,164 @@ import {
   readBoundedJson,
   sha256Hex
 } from "../src/data-export-jobs.js";
+function runtimeFixture({ queueFails = false } = {}) {
+  const state = { jobs: new Map(), outbox: new Map(), users: new Map(), objects: new Map(), sent: [] };
+  const DB = {
+    prepare(sql) {
+      const normalized = sql.replace(/\\s+/g, " ").trim();
+      const statement = {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          const v = this.values;
+          if (normalized.startsWith("SELECT * FROM data_export_jobs WHERE requester_user_id=")) {
+            return [...state.jobs.values()].find(j => j.requester_user_id === v[0] && j.scope_type === "PERSONAL" && j.tenant_id === null && j.idempotency_key === v[1]) || null;
+          }
+          if (normalized.startsWith("SELECT id FROM data_export_outbox")) {
+            return [...state.outbox.values()].find(o => o.job_id === v[0] && o.event_type === "EXPORT_REQUESTED" && (o.status === "PENDING" || (o.status === "LEASED" && o.lease_expires_at < v[1]))) || null;
+          }
+          if (normalized.startsWith("SELECT * FROM data_export_jobs WHERE id=? AND requester_user_id=?")) {
+            const j = state.jobs.get(v[0]);
+            return j && j.requester_user_id === v[1] && j.scope_type === "PERSONAL" ? j : null;
+          }
+          if (normalized.startsWith("SELECT * FROM data_export_jobs WHERE id=? AND lease_token_hash=?")) {
+            const j = state.jobs.get(v[0]);
+            return j && j.lease_token_hash === v[1] && j.status === "RUNNING" ? j : null;
+          }
+          if (normalized.startsWith("SELECT status,attempt_count,lease_expires_at FROM data_export_jobs")) {
+            const j = state.jobs.get(v[0]);
+            return j ? { status: j.status, attempt_count: j.attempt_count, lease_expires_at: j.lease_expires_at } : null;
+          }
+          if (normalized.startsWith("SELECT status,lease_token_hash FROM data_export_jobs")) {
+            const j = state.jobs.get(v[0]);
+            return j ? { status: j.status, lease_token_hash: j.lease_token_hash } : null;
+          }
+          if (normalized.startsWith("SELECT status FROM data_export_jobs")) {
+            const j = state.jobs.get(v[0]);
+            return j ? { status: j.status } : null;
+          }
+          if (normalized.startsWith("SELECT id,role,email,first_name,last_name,phone,status,created_at,updated_at FROM users")) {
+            return state.users.get(v[0]) || null;
+          }
+          throw new Error("UNIMPLEMENTED_FAKE_D1_FIRST: " + normalized);
+        },
+        async run() {
+          const v = this.values;
+          if (normalized.startsWith("INSERT INTO data_export_jobs")) {
+            const [id, requester, subject, idempotency, fingerprint, schemaVersion, categories, tokenHash, expiresAt, purgeAfter] = v;
+            if ([...state.jobs.values()].some(j => j.requester_user_id === requester && j.scope_type === "PERSONAL" && j.tenant_id === null && j.idempotency_key === idempotency)) {
+              throw new Error("UNIQUE_IDEMPOTENCY_CONFLICT");
+            }
+            state.jobs.set(id, {
+              id, requester_user_id: requester, tenant_id: null, scope_type: "PERSONAL", subject_user_id: subject,
+              idempotency_key: idempotency, request_fingerprint: fingerprint, schema_version: schemaVersion,
+              format: "JSON", categories_json: categories, filters_json: "{}", status: "QUEUED",
+              rows_processed: 0, bytes_processed: 0, attempt_count: 0, artifact_key: null, artifact_bytes: null,
+              artifact_sha256: null, manifest_json: null, encryption_key_version: null,
+              download_token_hash: tokenHash, download_expires_at: null, download_count: 0, max_downloads: 1,
+              expires_at: expiresAt, purge_after: purgeAfter, created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(), completed_at: null, lease_token_hash: null, lease_expires_at: null
+            });
+            const outboxId = "outbox-" + id;
+            state.outbox.set(outboxId, { id: outboxId, job_id: id, event_type: "EXPORT_REQUESTED", status: "PENDING", attempt_count: 0 });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_outbox SET status='LEASED'")) {
+            const [leaseHash, leaseUntil, id, now] = v;
+            const o = state.outbox.get(id);
+            if (!o || !(o.status === "PENDING" || (o.status === "LEASED" && o.lease_expires_at < now))) return { meta: { changes: 0 } };
+            Object.assign(o, { status: "LEASED", lease_token_hash: leaseHash, lease_expires_at: leaseUntil });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_outbox SET status='PUBLISHED'")) {
+            const [id, leaseHash] = v;
+            const o = state.outbox.get(id);
+            if (!o || o.status !== "LEASED" || o.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            Object.assign(o, { status: "PUBLISHED", published_at: new Date().toISOString(), lease_token_hash: null, lease_expires_at: null });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_outbox SET status='PENDING'")) {
+            const [id, leaseHash] = v.slice(-2);
+            const o = state.outbox.get(id);
+            if (!o || o.status !== "LEASED" || o.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            Object.assign(o, { status: "PENDING", attempt_count: o.attempt_count + 1, lease_token_hash: null, lease_expires_at: null });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='RUNNING'")) {
+            const [leaseHash, leaseUntil, id, now] = v;
+            const j = state.jobs.get(id);
+            if (!j || j.attempt_count >= 5 || !(["QUEUED", "RETRY_WAIT"].includes(j.status) || (j.status === "RUNNING" && j.lease_expires_at < now))) return { meta: { changes: 0 } };
+            Object.assign(j, { status: "RUNNING", attempt_count: j.attempt_count + 1, lease_token_hash: leaseHash, lease_expires_at: leaseUntil });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='FINALIZING'")) {
+            const [id, leaseHash] = v;
+            const j = state.jobs.get(id);
+            if (!j || j.status !== "RUNNING" || j.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            j.status = "FINALIZING";
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='READY'")) {
+            const [key, bytes, sha, manifest, keyVersion, downloadExpires, id, leaseHash] = v;
+            const j = state.jobs.get(id);
+            if (!j || j.status !== "FINALIZING" || j.lease_token_hash !== leaseHash) return { meta: { changes: 0 } };
+            Object.assign(j, { status: "READY", artifact_key: key, artifact_bytes: bytes, artifact_sha256: sha,
+              manifest_json: manifest, encryption_key_version: keyVersion, download_expires_at: downloadExpires,
+              lease_token_hash: null, lease_expires_at: null, completed_at: new Date().toISOString() });
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET download_count=download_count+1")) {
+            const [id, requester, tokenHash, expiry] = v;
+            const j = state.jobs.get(id);
+            if (!j || j.requester_user_id !== requester || j.status !== "READY" || j.download_token_hash !== tokenHash ||
+                j.download_expires_at <= expiry || j.download_count >= j.max_downloads) return { meta: { changes: 0 } };
+            j.download_count += 1;
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='CANCELLED'")) {
+            const id = v[0];
+            const j = state.jobs.get(id);
+            if (!j || !["QUEUED", "RETRY_WAIT", "CANCEL_REQUESTED"].includes(j.status)) return { meta: { changes: 0 } };
+            j.status = "CANCELLED";
+            return { meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE data_export_jobs SET status='CANCEL_REQUESTED'")) {
+            const id = v[0];
+            const j = state.jobs.get(id);
+            if (!j || !["RUNNING", "FINALIZING"].includes(j.status)) return { meta: { changes: 0 } };
+            j.status = "CANCEL_REQUESTED";
+            return { meta: { changes: 1 } };
+          }
+          throw new Error("UNIMPLEMENTED_FAKE_D1_RUN: " + normalized);
+        },
+        async all() { return { results: [] }; }
+      };
+      return statement;
+    }
+  };
+  const env = {
+    DB,
+    EXPORT_JOBS_ENABLED: "true",
+    EXPORT_ENCRYPTION_KEY: "test-only-export-key-material-32-bytes-minimum",
+    EXPORT_ENCRYPTION_KEY_VERSION: "test-kek-v1",
+    EXPORT_QUEUE: {
+      async send(message) {
+        if (queueFails) throw new Error("queue down");
+        state.sent.push(message);
+      }
+    },
+    EXPORT_BUCKET: {
+      async put(key, bytes) { state.objects.set(key, new Uint8Array(bytes)); },
+      async get(key) {
+        const bytes = state.objects.get(key);
+        return bytes ? { async arrayBuffer() { return bytes.slice().buffer; } } : null;
+      },
+      async delete(key) { state.objects.delete(key); }
+    }
+  };
+  return { env, state };
+}
+
 
 test("export request normalization is strict and fingerprints canonical intent", async () => {
   const a = await normalizeExportRequest({ format: "json", categories: ["profile"] }, "idempotency-key-0001");
@@ -123,6 +281,70 @@ test("retention worker is a no-op while export runtime is disabled", async () =>
 test("SHA-256 helper emits a lowercase 64-character digest", async () => {
   const digest = await sha256Hex("BELYBUZ");
   assert.match(digest, /^[0-9a-f]{64}$/);
+});
+
+test("personal export create → Queue worker → encrypted R2 → one-use download is connected", async () => {
+  const { env, state } = runtimeFixture();
+  state.users.set("user-a", {
+    id: "user-a", role: "CLIENT", email: "a@example.invalid", first_name: "Test", last_name: "A",
+    phone: "000", status: "active", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
+    password_hash: "never-export"
+  });
+  const create = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "idempotency-key-0001" },
+    body: JSON.stringify({ format: "JSON", categories: ["profile"] })
+  }), env, { user: { id: "user-a" } });
+  assert.equal(create.status, 202);
+  const created = await create.json();
+  assert.equal(created.job.status, "QUEUED");
+  assert.equal(typeof created.download_token, "string");
+  assert.equal(state.sent.length, 1);
+  assert.equal([...state.outbox.values()][0].status, "PUBLISHED");
+
+  const messageState = { acked: false, retried: false };
+  const processed = await processDataExportQueueMessage({
+    body: state.sent[0],
+    ack() { messageState.acked = true; },
+    retry() { messageState.retried = true; }
+  }, env);
+  assert.equal(processed.ok, true);
+  assert.equal(messageState.acked, true);
+  assert.equal(messageState.retried, false);
+  const job = state.jobs.get(created.job.id);
+  assert.equal(job.status, "READY");
+  assert.equal(state.objects.has(job.artifact_key), true);
+
+  const status = await handleDataExportJobsRequest(new Request("https://worker.example/api/data-exports/jobs/" + job.id), env, { user: { id: "user-a" } });
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).job.status, "READY");
+
+  const downloadRequest = () => new Request("https://worker.example/api/data-exports/jobs/" + job.id + "/download", {
+    headers: { "x-export-download-token": created.download_token }
+  });
+  const downloaded = await handleDataExportJobsRequest(downloadRequest(), env, { user: { id: "user-a" } });
+  assert.equal(downloaded.status, 200);
+  const payload = JSON.parse(await downloaded.text());
+  assert.equal(payload.categories.profile.email, "a@example.invalid");
+  assert.equal(Object.hasOwn(payload.categories.profile, "password_hash"), false);
+  const replay = await handleDataExportJobsRequest(downloadRequest(), env, { user: { id: "user-a" } });
+  assert.equal(replay.status, 403);
+});
+
+test("personal export cannot be read or downloaded by another account", async () => {
+  const { env, state } = runtimeFixture();
+  state.jobs.set("job-private", {
+    id: "job-private", requester_user_id: "user-a", tenant_id: null, scope_type: "PERSONAL",
+    subject_user_id: "user-a", categories_json: '["profile"]', status: "QUEUED",
+    rows_processed: 0, bytes_processed: 0, attempt_count: 0, created_at: "2026-12-24T00:00:00Z",
+    updated_at: "2026-12-24T00:00:00Z", expires_at: "2026-12-25T00:00:00Z", download_expires_at: null
+  });
+  const response = await handleDataExportJobsRequest(
+    new Request("https://worker.example/api/data-exports/jobs/job-private"),
+    env,
+    { user: { id: "user-b" } }
+  );
+  assert.equal(response.status, 404);
 });
 
 test("unrelated routes are not captured by export handler", async () => {
