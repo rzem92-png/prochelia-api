@@ -159,7 +159,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
       database.prepare("UPDATE home_service_evidence_objects SET status='SCANNING' WHERE id=?").run(objectId);
       database.prepare("UPDATE home_service_evidence_intents SET status='SCANNING',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
-      database.prepare("UPDATE home_service_evidence_objects SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',scanner_version='test-1',scanned_at=CURRENT_TIMESTAMP,detected_mime='application/pdf',sha256=? WHERE id=?")
+      database.prepare("UPDATE home_service_evidence_objects SET status='VERIFIED',scan_status='CLEAN',scanner_name='test-scanner',scanner_version='test-1',scanner_engine_version='test-engine-1',scanner_signature_version='test-signatures-1',scanner_attestation_sha256='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',scanned_at=CURRENT_TIMESTAMP,detected_mime='application/pdf',sha256=? WHERE id=?")
         .run(digest,objectId);
       database.prepare("UPDATE home_service_evidence_intents SET status='VERIFIED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
     }
