@@ -1742,6 +1742,9 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
 
   if (respondMatch) {
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    // The public capability matrix keeps assignments disabled until the
+    // evidence pipeline and assignment lifecycle have passed end-to-end review.
+    return json({ok:false,error:"ASSIGNMENTS_CAPABILITY_DISABLED",version:VERSION,read_enabled:false,write_enabled:false},503);
     if (tenant.membership_role!=="PROVIDER") return json({ok:false,error:"PROVIDER_RESPONSE_REQUIRED",version:VERSION},403);
     let body; try { body=await request.json(); } catch { return json({ok:false,error:"INVALID_JSON",version:VERSION},400); }
     const decision=String(body?.decision||"").toUpperCase();
