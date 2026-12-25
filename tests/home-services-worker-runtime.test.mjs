@@ -539,14 +539,14 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(clientEvidenceInbox.payload.items[0].consent_recorded,false);
   assert.equal("upload_token" in clientEvidenceInbox.payload.items[0],false);
   assert.equal("object_key" in clientEvidenceInbox.payload.items[0],false);
-  const managerEvidenceInbox=await call("managerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId,"GET",undefined,{},evidenceEnv);;
+  const managerEvidenceInbox=await call("managerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(managerEvidenceInbox.response.status,200);
-  const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId,"GET",undefined,{},evidenceEnv);;
+  const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(providerEvidenceInbox.response.status,200);
   assert.equal(providerEvidenceInbox.payload.items.length,1);
-  const unrelatedProviderInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(requestId,"GET",undefined,{},evidenceEnv);;
+  const unrelatedProviderInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(requestId),"GET",undefined,{},evidenceEnv);
   assert.equal(unrelatedProviderInbox.response.status,404);
-  const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId,"GET",undefined,{},evidenceEnv);;
+  const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(deniedEvidenceInbox.response.status,403);
   const visitUploadToken=visitIntent.payload.upload_token;
   const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
