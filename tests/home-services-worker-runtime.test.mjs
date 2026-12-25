@@ -936,3 +936,19 @@ test("scanner attestation verifier rejects forged, stale, cross-tenant and malfo
   });
   assert.equal(unsupportedProtocol.code,"HOME_SERVICE_SCANNER_PROTOCOL_UNSUPPORTED");
 });
+
+test("Home Services operational list endpoints expose bounded offset pagination",async()=>{
+  const source=await readFile(new URL("../src/index.js",import.meta.url),"utf8");
+  const operations=source.slice(source.indexOf("export async function homeServicesProviderOperations"));
+  assert.match(operations,/pageSize=limitRaw===null\?50:Number\(limitRaw\)/);
+  assert.match(operations,/pageSize>100/);
+  assert.match(operations,/!Number\.isSafeInteger\(pageOffset\)\|\|pageOffset<0/);
+  assert.match(operations,/has_more:hasMore,next_offset:hasMore\?pageOffset\+pageSize:null/);
+  for(const [name,sql] of [
+    ["provider assignments",/ORDER BY a\.proposed_at DESC,a\.id DESC LIMIT \? OFFSET \?/],
+    ["disputes",/ORDER BY d\.created_at DESC,d\.id DESC LIMIT \? OFFSET \?/],
+    ["visits",/ORDER BY v\.scheduled_start_at DESC,v\.id DESC LIMIT \? OFFSET \?/],
+    ["provider checks",/ORDER BY check_type,scope_code,COALESCE\(checked_at,created_at\) DESC,created_at DESC,id DESC LIMIT \? OFFSET \?/]
+  ]) assert.match(operations,sql,name+" must use a stable bounded page query");
+  assert.match(operations,/LIMIT \? OFFSET \"\)\.bind\(\.\.\.values,pageSize\+1,pageOffset\)/);
+});
