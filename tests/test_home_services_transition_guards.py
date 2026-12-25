@@ -45,6 +45,32 @@ def build_db():
     return db
 
 
+def prepare_issued_quote(db):
+    db.execute(
+        """UPDATE home_service_requests
+           SET safety_review_status='CLEARED', safety_reviewed_by_user_id='hs-owner',
+               status='QUALIFYING'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='SUBMITTED'"""
+    )
+    db.execute(
+        """INSERT INTO home_service_quotes
+           (id, organization_id, request_id, version, total_amount_minor,
+            provider_amount_minor, platform_fee_minor, status, valid_until,
+            reviewed_by_user_id)
+           VALUES ('hs-quote-race', 'hs-org', 'hs-request', 1, 1000, 900, 100,
+                   'DRAFT', '2099-01-01T00:00:00Z', 'hs-owner')"""
+    )
+    db.execute(
+        """UPDATE home_service_quotes SET status='ISSUED'
+           WHERE organization_id='hs-org' AND id='hs-quote-race' AND status='DRAFT'"""
+    )
+    db.execute(
+        """UPDATE home_service_requests SET status='QUOTED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='QUALIFYING'"""
+    )
+
+
+
 def prepare_disputable_request(db):
     # Drive a synthetic request through the canonical quote prerequisites.
     db.execute(
@@ -193,3 +219,33 @@ def test_duplicate_dispute_transition_event_is_rejected():
     assert db.execute(
         "SELECT COUNT(*) FROM home_service_events WHERE event_type='DISPUTE_OPENED'"
     ).fetchone()[0] == 1
+
+
+def test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read():
+    db = build_db()
+    prepare_issued_quote(db)
+    # This represents another serialized request changing the parent after
+    # the handler's preflight SELECT but before its D1 batch begins.
+    db.execute(
+        """UPDATE home_service_requests SET status='CANCELLED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='QUOTED'"""
+    )
+    db.commit()
+    try:
+        db.execute(
+            """UPDATE home_service_quotes
+               SET status='ACCEPTED', accepted_by_user_id='hs-client'
+               WHERE organization_id='hs-org' AND id='hs-quote-race' AND status='ISSUED'"""
+        )
+        raise AssertionError("Quote acceptance must reject a parent request no longer in QUOTED state.")
+    except sqlite3.IntegrityError:
+        pass
+    assert db.execute(
+        "SELECT status FROM home_service_quotes WHERE id='hs-quote-race'"
+    ).fetchone()[0] == "ISSUED"
+    assert db.execute(
+        "SELECT status FROM home_service_requests WHERE id='hs-request'"
+    ).fetchone()[0] == "CANCELLED"
+    assert db.execute(
+        "SELECT COUNT(*) FROM home_service_events WHERE event_type='QUOTE_ACCEPTED'"
+    ).fetchone()[0] == 0
