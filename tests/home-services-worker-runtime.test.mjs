@@ -71,7 +71,7 @@ async function createDatabase() {
   database.exec("PRAGMA foreign_keys=ON");
   const directory=new URL("../migrations-preview-canonical/",import.meta.url);
   const files=(await readdir(directory)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort();
-  assert.equal(files.length,31,"canonical Preview migrations 0000–0030");
+  assert.equal(files.length,32,"canonical Preview migrations 0000–0031");
   for(const file of files) database.exec(await readFile(new URL(file,directory),"utf8"));
   return database;
 }
