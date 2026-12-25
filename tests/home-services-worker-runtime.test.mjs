@@ -706,6 +706,16 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const scanMethodGuard=await call("managerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","GET",undefined,{},scanRouteEnv);
   assert.equal(scanMethodGuard.response.status,405);
 
+  const missingScannerFixture=await seedScanIntent("route-missing-scanner");
+  const noScannerEnv={...scanRouteEnv};
+  delete noScannerEnv.HOME_SERVICE_EVIDENCE_SCANNER;
+  const unavailableScan=await call("managerA","org-a","/api/home-services/evidence-intents/"+missingScannerFixture.intentId+"/scan","POST",{}, {},noScannerEnv);
+  assert.equal(unavailableScan.response.status,503,JSON.stringify(unavailableScan.payload));
+  assert.equal(unavailableScan.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",missingScannerFixture.intentId).status,"UPLOADED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",missingScannerFixture.intentId).status,"QUARANTINED");
+
+
 
   const retryFixture=await seedScanIntent("retry");
   let retryScannerCalls=0;
