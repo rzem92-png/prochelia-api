@@ -257,6 +257,124 @@ def test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read():
     ).fetchone()[0] == 0
 
 
+def prepare_scheduled_visit(db):
+    prepare_disputable_request(db)
+    checks = [
+        ("hs-check-skill", "SKILL", "HOME_CLEAN", "PASS"),
+        ("hs-check-insurance", "INSURANCE", "*", "PASS"),
+        ("hs-check-identity", "IDENTITY", "*", "PASS"),
+        ("hs-check-right-to-work", "RIGHT_TO_WORK", "*", "NOT_APPLICABLE"),
+    ]
+    for check_id, check_type, scope_code, outcome in checks:
+        db.execute(
+            """INSERT INTO home_service_provider_checks
+               (id, organization_id, provider_user_id, check_type, scope_code,
+                outcome, checked_at, expires_at, reviewed_by_user_id)
+               VALUES (?, 'hs-org', 'hs-provider', ?, ?, ?, CURRENT_TIMESTAMP,
+                       '2099-12-31', 'hs-owner')""",
+            (check_id, check_type, scope_code, outcome),
+        )
+    db.execute(
+        """INSERT INTO home_service_assignments
+           (id, organization_id, request_id, quote_id, provider_user_id, status)
+           VALUES ('hs-assignment', 'hs-org', 'hs-request', 'hs-quote',
+                   'hs-provider', 'PROPOSED')"""
+    )
+    db.execute(
+        """UPDATE home_service_assignments
+           SET status='ACCEPTED', accepted_at=CURRENT_TIMESTAMP
+           WHERE organization_id='hs-org' AND id='hs-assignment'
+             AND status='PROPOSED'"""
+    )
+    db.execute(
+        """UPDATE home_service_requests SET status='SCHEDULED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='ACCEPTED'"""
+    )
+    db.execute(
+        """INSERT INTO home_service_visits
+           (id, organization_id, request_id, assignment_id,
+            scheduled_start_at, scheduled_end_at, status)
+           VALUES ('hs-visit', 'hs-org', 'hs-request', 'hs-assignment',
+                   '2099-01-01T10:00:00Z', '2099-01-01T11:00:00Z', 'SCHEDULED')"""
+    )
+    db.commit()
+
+
+def insert_visit_event(db, event_type):
+    db.execute(
+        """INSERT INTO home_service_events
+           (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+           VALUES (?, 'hs-org', 'hs-request', 'hs-provider', ?, ?)""",
+        (f"event-{event_type.lower()}", event_type, '{"visit_id":"hs-visit"}'),
+    )
+
+
+def test_visit_transition_guard_rejects_skipping_provider_on_site():
+    db = build_db()
+    prepare_scheduled_visit(db)
+    try:
+        db.execute(
+            """UPDATE home_service_visits SET status='IN_PROGRESS'
+               WHERE organization_id='hs-org' AND id='hs-visit' AND status='SCHEDULED'"""
+        )
+        raise AssertionError("A visit must not skip SCHEDULED -> PROVIDER_ON_SITE.")
+    except sqlite3.IntegrityError:
+        pass
+    assert db.execute(
+        "SELECT status FROM home_service_visits WHERE id='hs-visit'"
+    ).fetchone()[0] == "SCHEDULED"
+    assert db.execute(
+        "SELECT status FROM home_service_requests WHERE id='hs-request'"
+    ).fetchone()[0] == "SCHEDULED"
+
+
+def test_visit_completion_requires_canonical_visit_and_parent_states():
+    db = build_db()
+    prepare_scheduled_visit(db)
+
+    changed = db.execute(
+        """UPDATE home_service_visits SET status='PROVIDER_ON_SITE'
+           WHERE organization_id='hs-org' AND id='hs-visit' AND status='SCHEDULED'"""
+    ).rowcount
+    assert changed == 1
+    insert_visit_event(db, "VISIT_PROVIDER_ON_SITE")
+
+    changed = db.execute(
+        """UPDATE home_service_visits SET status='IN_PROGRESS', started_at=CURRENT_TIMESTAMP
+           WHERE organization_id='hs-org' AND id='hs-visit' AND status='PROVIDER_ON_SITE'"""
+    ).rowcount
+    assert changed == 1
+    changed = db.execute(
+        """UPDATE home_service_requests SET status='IN_PROGRESS'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='SCHEDULED'"""
+    ).rowcount
+    assert changed == 1
+    insert_visit_event(db, "VISIT_IN_PROGRESS")
+
+    changed = db.execute(
+        """UPDATE home_service_visits SET status='COMPLETED', completed_at=CURRENT_TIMESTAMP
+           WHERE organization_id='hs-org' AND id='hs-visit' AND status='IN_PROGRESS'"""
+    ).rowcount
+    assert changed == 1
+    changed = db.execute(
+        """UPDATE home_service_requests SET status='COMPLETED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='IN_PROGRESS'"""
+    ).rowcount
+    assert changed == 1
+    insert_visit_event(db, "VISIT_COMPLETED")
+
+    assert db.execute(
+        "SELECT status FROM home_service_visits WHERE id='hs-visit'"
+    ).fetchone()[0] == "COMPLETED"
+    assert db.execute(
+        "SELECT status FROM home_service_requests WHERE id='hs-request'"
+    ).fetchone()[0] == "COMPLETED"
+    assert db.execute(
+        "SELECT COUNT(*) FROM home_service_events WHERE event_type IN "
+        "('VISIT_PROVIDER_ON_SITE','VISIT_IN_PROGRESS','VISIT_COMPLETED')"
+    ).fetchone()[0] == 3
+
+
 if __name__ == "__main__":
     # This file is also invoked directly by migration-sql-tests.yml.
     # Explicitly execute every regression so a green workflow cannot result
@@ -266,6 +384,8 @@ if __name__ == "__main__":
         test_dispute_investigating_event_rejects_zero_row_dispute_transition,
         test_duplicate_dispute_transition_event_is_rejected,
         test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read,
+        test_visit_transition_guard_rejects_skipping_provider_on_site,
+        test_visit_completion_requires_canonical_visit_and_parent_states,
     ]
     for test in tests:
         test()
