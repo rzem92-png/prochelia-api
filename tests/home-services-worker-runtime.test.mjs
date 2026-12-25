@@ -706,6 +706,23 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const scanMethodGuard=await call("managerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","GET",undefined,{},scanRouteEnv);
   assert.equal(scanMethodGuard.response.status,405);
 
+  const rejectedRouteFixture=await seedScanIntent("route-malicious");
+  const rejectedRouteEnv=scannerEnv(async(_url,init)=>{
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:rejectedRouteFixture.intentId,objectId:rejectedRouteFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf",verdict:"MALICIOUS"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const rejectedRoute=await call("managerA","org-a","/api/home-services/evidence-intents/"+rejectedRouteFixture.intentId+"/scan","POST",{}, {},{...rejectedRouteEnv,APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"});
+  assert.equal(rejectedRoute.response.status,422,JSON.stringify(rejectedRoute.payload));
+  assert.equal(rejectedRoute.payload.ok,false);
+  assert.equal(rejectedRoute.payload.status,"REJECTED");
+  assert.equal(rejectedRoute.payload.code,"HOME_SERVICE_EVIDENCE_MALICIOUS");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",rejectedRouteFixture.intentId).status,"REJECTED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",rejectedRouteFixture.intentId).status,"REJECTED");
+
   const missingScannerFixture=await seedScanIntent("route-missing-scanner");
   const noScannerEnv={...scanRouteEnv};
   delete noScannerEnv.HOME_SERVICE_EVIDENCE_SCANNER;
