@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import worker, { homeServicesProviderOperations } from "../src/index.js";
+import worker, { homeServicesProviderOperations, homeServicesQuotes } from "../src/index.js";
 import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
 import { planExpiredHomeServiceEvidencePurge } from "../src/home-service-evidence-lifecycle.js";
 import { canonicalHomeServiceScannerAttestationPayload, verifyHomeServiceScannerAttestation } from "../src/home-service-evidence-scanner.js";
@@ -997,6 +997,49 @@ test("Home Services operational list handlers return complete bounded pages and 
     assert.deepEqual(last.payload.items.map(x=>x.id),["row-4"],path);
     assert.deepEqual(last.payload.pagination,{limit:2,offset:4,returned:1,has_more:false,next_offset:null},path);
     const invalid=await invoke(path,role,101,0);
+    assert.equal(invalid.response.status,400,path);
+    assert.equal(invalid.payload.error,"INVALID_PAGINATION",path);
+  }
+});
+
+
+test("Home Services request-assignment and quote histories use bounded pagination",async()=>{
+  const rows=Array.from({length:5},(_,i)=>({id:"history-"+i}));
+  async function fakeDb(role){
+    return {
+      prepare(sql){
+        const statement={values:[],bind(...values){this.values=values;return this;},
+          async all(){
+            if(sql.includes("FROM organization_memberships m JOIN organizations o")) return {results:[{organization_id:"org-a",membership_role:role}]};
+            const pageLimit=this.values.at(-2),pageOffset=this.values.at(-1);
+            return {results:rows.slice(pageOffset,pageOffset+pageLimit)};
+          },
+          async first(){return {allowed:1};}
+        };
+        return statement;
+      }
+    };
+  }
+  for(const [path,invoke] of [
+    ["/api/home-services/requests/request-a/assignments",(request,db)=>homeServicesProviderOperations(request,{DB:db},async()=>({user:{id:"manager-a"}}))],
+    ["/api/home-services/requests/request-a/quotes",(request,db)=>homeServicesQuotes(request,{DB:db},async()=>({user:{id:"manager-a"}}))]
+  ]){
+    const call=async(offset,limit=2)=>{
+      const db=await fakeDb("MANAGER");
+      const request=new Request("https://api.example.test"+path+"?limit="+limit+"&offset="+offset,{headers:{"x-organization-id":"org-a"}});
+      const response=await invoke(request,db);
+      return {response,payload:await response.json()};
+    };
+    const first=await call(0);
+    assert.equal(first.response.status,200,path);
+    assert.deepEqual(first.payload.items.map(x=>x.id),["history-0","history-1"],path);
+    assert.equal(first.payload.pagination.next_offset,2,path);
+    const middle=await call(2);
+    assert.deepEqual(middle.payload.items.map(x=>x.id),["history-2","history-3"],path);
+    const last=await call(4);
+    assert.deepEqual(last.payload.items.map(x=>x.id),["history-4"],path);
+    assert.equal(last.payload.pagination.has_more,false,path);
+    const invalid=await call(0,101);
     assert.equal(invalid.response.status,400,path);
     assert.equal(invalid.payload.error,"INVALID_PAGINATION",path);
   }
