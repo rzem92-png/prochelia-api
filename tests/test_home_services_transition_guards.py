@@ -156,10 +156,11 @@ def test_dispute_investigating_event_rejects_zero_row_dispute_transition():
            (id, organization_id, request_id, opened_by_user_id, category, status)
            VALUES ('hs-dispute', 'hs-org', 'hs-request', 'hs-client', 'QUALITY', 'OPEN')"""
     )
-    db.execute(
+    changed = db.execute(
         """UPDATE home_service_requests SET status='DISPUTED'
-           WHERE organization_id='hs-org' AND id='hs-request' AND status='SUBMITTED'"""
-    )
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='ACCEPTED'"""
+    ).rowcount
+    assert changed == 1, "The canonical parent transition must move ACCEPTED -> DISPUTED."
     db.execute(
         """INSERT INTO home_service_events
            (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
@@ -201,10 +202,11 @@ def test_duplicate_dispute_transition_event_is_rejected():
            (id, organization_id, request_id, opened_by_user_id, category, status)
            VALUES ('hs-dispute', 'hs-org', 'hs-request', 'hs-client', 'QUALITY', 'OPEN')"""
     )
-    db.execute(
+    changed = db.execute(
         """UPDATE home_service_requests SET status='DISPUTED'
-           WHERE organization_id='hs-org' AND id='hs-request' AND status='SUBMITTED'"""
-    )
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='ACCEPTED'"""
+    ).rowcount
+    assert changed == 1, "The canonical parent transition must move ACCEPTED -> DISPUTED."
     event = """INSERT INTO home_service_events
         (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
         VALUES (?, 'hs-org', 'hs-request', 'hs-client', 'DISPUTE_OPENED',
@@ -249,3 +251,19 @@ def test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read():
     assert db.execute(
         "SELECT COUNT(*) FROM home_service_events WHERE event_type='QUOTE_ACCEPTED'"
     ).fetchone()[0] == 0
+
+
+if __name__ == "__main__":
+    # This file is also invoked directly by migration-sql-tests.yml.
+    # Explicitly execute every regression so a green workflow cannot result
+    # from merely importing/defining test functions.
+    tests = [
+        test_dispute_event_rejects_zero_row_parent_transition_and_rolls_back,
+        test_dispute_investigating_event_rejects_zero_row_dispute_transition,
+        test_duplicate_dispute_transition_event_is_rejected,
+        test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read,
+    ]
+    for test in tests:
+        test()
+        print(f"PASS: {test.__name__}")
+    print(f"PASS: {len(tests)} Home Services transition guard regressions")
