@@ -880,8 +880,9 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   // Expiry can occur after a scanner lease is acquired but before the
   // signed verdict is promoted. The database guard must roll back promotion;
   // the lease is released and a later retry reports the expired intent.
+  const scanStartedAt=Date.now();
   const expiringScanFixture=await seedScanIntent(
-    "expires-during-scan",new Date(Date.now()+3000).toISOString()
+    "expires-during-scan",new Date(scanStartedAt+3000).toISOString()
   );
   let expiringScanCalls=0;
   const expiringScanEnv=scannerEnv(async(_url,init)=>{
@@ -890,13 +891,13 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     await new Promise(resolve=>setTimeout(resolve,3500));
     const attestation=await signedScannerAttestation({
       organizationId:"org-a",intentId:expiringScanFixture.intentId,objectId:expiringScanFixture.objectId,
-      bytes:scannedBytes,mime:"application/pdf"
+      bytes:scannedBytes,mime:"application/pdf",now:scanStartedAt
     });
     return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
   });
   const expiringScan=await scanAndPromoteHomeServiceEvidence({
     env:expiringScanEnv,organizationId:"org-a",intentId:expiringScanFixture.intentId,
-    now:Date.now()-60_000
+    now:scanStartedAt
   });
   assert.equal(expiringScan.ok,false);
   assert.equal(expiringScan.code,"HOME_SERVICE_EVIDENCE_PROMOTION_FAILED");
