@@ -89,6 +89,11 @@ jobs:
             "0024_nullable_tenant_scope_columns.sql",
             "0025_payment_tenant_scope.sql",
             "0026_organization_resource_links.sql",
+            "0027_home_services_canonical_workflow.sql",
+            "0028_home_services_private_evidence.sql",
+            "0029_home_services_scan_leases.sql",
+            "0030_home_services_consent_insert_guard.sql",
+            "0031_data_export_jobs.sql",
           ]
           actual = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
           assert actual == sorted(expected), (
@@ -203,9 +208,9 @@ jobs:
           registry_present=any(row["type"]=="table" and row["name"]=="d1_migrations" for row in objects)
           remote=set(row["name"] for row in registry)
           local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
-          previous=local-{"0026_organization_resource_links.sql"}
-          if len(local) != 27:
-              print(f"::error::Expected exactly 27 canonical migrations; found {len(local)}.")
+          previous={p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql") if p.name <= "0025_payment_tenant_scope.sql"}
+          if len(local) != 32:
+              print(f"::error::Expected exactly 32 canonical migrations; found {len(local)}.")
               raise SystemExit(1)
 
           def normalized(sql):
@@ -245,14 +250,14 @@ jobs:
 
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 is empty; all 27 canonical migrations are pending.")
+              print("PASS: new EU Preview D1 is empty; all 32 canonical migrations are pending.")
           elif registry_present and remote == previous:
-              print("PASS: exact 26-entry pre-reconciliation registry; migration 0026 will preserve or create the reviewed resource-link schema.")
+              print("PASS: exact 26-entry pre-0026 registry; migrations 0026–0031 are pending, and 0026 will preserve or create the reviewed resource-link schema.")
           elif registry_present and remote == local:
               if not table or any(name not in by_name for name in expected_indexes):
                   print("::error::Migration 0026 is recorded but its table/indexes are missing.")
                   raise SystemExit(1)
-              print("PASS: exact 27-entry canonical registry and resource-link schema are already applied.")
+              print("PASS: exact 32-entry canonical registry and reviewed resource-link schema are already applied.")
           else:
               print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
@@ -367,7 +372,7 @@ jobs:
 
           # Keep each SELECT below Cloudflare D1's compound-SELECT term limit.
           jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY name",params:[]}' > "$migrations_payload"
-          jq -n '{sql:"SELECT type, name FROM sqlite_master WHERE (type = '"'"'table'"'"' AND name IN ('"'"'identity_verifications'"'"','"'"'trusted_devices'"'"','"'"'mission_security'"'"','"'"'mission_security_attempts'"'"','"'"'security_audit'"'"','"'"'auth_login_rate_limits'"'"','"'"'supra_audit_events'"'"','"'"'supra_approval_requests'"'"','"'"'supra_approval_votes'"'"','"'"'supra_approval_events'"'"','"'"'organization_resource_links'"'"','"'"'idx_organizations_status'"'"')) OR (type = '"'"'index'"'"' AND name IN ('"'"'idx_identity_verifications_user'"'"','"'"'idx_mission_security_intervenant'"'"','"'"'idx_security_attempts_security'"'"','"'"'idx_security_audit_mission'"'"','"'"'idx_auth_login_rate_limits_window'"'"','"'"'idx_supra_audit_events_created_at'"'"','"'"'idx_supra_audit_events_actor'"'"','"'"'idx_supra_approval_requests_status_expiry'"'"','"'"'idx_supra_approval_requests_tenant_resource'"'"','"'"'idx_supra_approval_votes_request'"'"','"'"'idx_supra_approval_events_request'"'"','"'"'idx_org_resource_links_org'"'"','"'"'idx_org_resource_links_resource'"'"')) OR (type = '"'"'trigger'"'"' AND name IN ('"'"'trg_supra_approval_requests_immutable'"'"','"'"'trg_supra_approval_votes_no_update'"'"','"'"'trg_supra_approval_votes_no_delete'"'"','"'"'trg_supra_approval_events_no_update'"'"','"'"'trg_supra_approval_events_no_delete'"'"','"'"'trg_supra_approval_status_transitions'"'"','"'"'trg_supra_approval_status_evidence'"'"')) ORDER BY type, name",params:[]}' > "$objects_payload"
+          jq -n --arg sql "SELECT type, name FROM sqlite_master WHERE (type = 'table' AND name IN ('identity_verifications','trusted_devices','mission_security','mission_security_attempts','security_audit','auth_login_rate_limits','supra_audit_events','supra_approval_requests','supra_approval_votes','supra_approval_events','organization_resource_links','home_service_requests','home_service_quotes','home_service_provider_checks','home_service_provider_check_events','home_service_assignments','home_service_visits','home_service_evidence','home_service_disputes','home_service_recurring_plans','home_service_events','home_service_evidence_intents','home_service_evidence_objects','home_service_evidence_audit_events','data_export_jobs','data_export_outbox','data_export_audit_events')) OR (type = 'index' AND name IN ('idx_identity_verifications_user','idx_mission_security_intervenant','idx_security_attempts_security','idx_security_audit_mission','idx_auth_login_rate_limits_window','idx_supra_audit_events_created_at','idx_supra_audit_events_actor','idx_supra_approval_requests_status_expiry','idx_supra_approval_requests_tenant_resource','idx_supra_approval_votes_request','idx_supra_approval_events_request','idx_org_resource_links_org','idx_org_resource_links_resource','idx_organizations_status','idx_home_service_requests_tenant_status','idx_home_service_requests_client','idx_home_service_quotes_request','idx_home_service_provider_checks_latest','idx_home_service_provider_check_events_provider','idx_home_service_assignments_request','uq_home_service_assignment_active_request','idx_home_service_visits_schedule','idx_home_service_evidence_visit','idx_home_service_disputes_status','uq_home_service_dispute_open_request','idx_home_service_recurring_due','idx_home_service_events_request','uq_home_service_event_quote_transition','uq_home_service_event_assignment_transition','uq_home_service_event_visit_transition','uq_home_service_event_visit_evidence','uq_home_service_event_dispute_transition','idx_home_service_evidence_intents_tenant_status','idx_home_service_evidence_intents_request','idx_home_service_evidence_objects_tenant_status','idx_home_service_evidence_audit_timeline','idx_home_service_evidence_scan_lease','idx_data_export_jobs_idempotency','idx_data_export_jobs_queue','idx_data_export_jobs_tenant','idx_data_export_jobs_subject','idx_data_export_jobs_expiry','idx_data_export_outbox_dispatch','idx_data_export_audit_job')) OR (type = 'trigger' AND name IN ('trg_supra_approval_requests_immutable','trg_supra_approval_votes_no_update','trg_supra_approval_votes_no_delete','trg_supra_approval_events_no_update','trg_supra_approval_events_no_delete','trg_supra_approval_status_transitions','trg_supra_approval_status_evidence','trg_home_service_request_status_transitions','trg_home_service_quote_initial_state','trg_home_service_quote_acceptance','trg_home_service_quote_status_transitions','trg_home_service_quote_issue_requires_ready_request','trg_home_service_provider_check_roles','trg_home_service_provider_checks_no_update','trg_home_service_provider_checks_no_delete','trg_home_service_provider_check_audit','trg_home_service_provider_check_events_no_update','trg_home_service_provider_check_events_no_delete','trg_home_service_assignment_status_transitions','trg_home_service_assignment_initial_state','trg_home_service_assignment_eligibility','trg_home_service_visit_assignment','trg_home_service_visit_no_provider_overlap','trg_home_service_visit_status_transitions','trg_home_service_evidence_active_actor','trg_home_service_evidence_type_actor','trg_home_service_evidence_no_update','trg_home_service_evidence_no_delete','trg_home_service_dispute_status_transitions','trg_home_service_dispute_active_actor','trg_home_service_request_client_role','trg_home_service_recurring_client_role','trg_home_service_safety_review','trg_home_service_request_initial_state','trg_home_service_request_no_delete','trg_home_service_event_active_actor','trg_home_service_events_no_update','trg_home_service_events_no_delete','trg_home_service_safety_review_audit','trg_home_service_quote_audit','trg_home_service_request_transition_dependencies','trg_home_service_event_transition_state','trg_home_service_provider_check_pass_requires_verified_evidence','trg_home_service_provider_check_consume_verified_evidence','trg_home_service_evidence_intent_creator','trg_home_service_evidence_intent_initial_state','trg_home_service_evidence_intent_resource_binding','trg_home_service_evidence_consent_client_owner','trg_home_service_evidence_consent_immutable','trg_home_service_evidence_intent_transitions','trg_home_service_evidence_intent_immutable_fields','trg_home_service_evidence_intent_verification_guard','trg_home_service_evidence_intent_expiry_guard','trg_home_service_evidence_object_intent_guard','trg_home_service_evidence_object_expiry_guard','trg_home_service_evidence_object_initial_state','trg_home_service_evidence_object_transitions','trg_home_service_evidence_object_scan_order','trg_home_service_evidence_object_immutable_fields','trg_home_service_evidence_object_scanner_attestation_guard','trg_home_service_evidence_intent_upload_guard','trg_home_service_evidence_object_verification_guard','trg_home_service_evidence_intent_audit_insert','trg_home_service_evidence_intent_audit_status','trg_home_service_evidence_intent_audit_consent','trg_home_service_evidence_object_audit_insert','trg_home_service_evidence_object_audit_update','trg_home_service_evidence_audit_no_update','trg_home_service_evidence_audit_no_delete','trg_home_service_evidence_scan_lease_guard','trg_home_service_evidence_scan_lease_owner','trg_home_service_evidence_scan_lease_audit','trg_home_service_evidence_consent_client_owner_insert','trg_home_service_evidence_consent_audit_insert','trg_data_export_outbox_transitions','trg_data_export_job_initial_state','trg_data_export_job_identity_immutable','trg_data_export_job_status_transitions','trg_data_export_job_audit_insert','trg_data_export_job_audit_status','trg_data_export_job_audit_redaction','trg_data_export_audit_no_update','trg_data_export_audit_no_delete')) ORDER BY type, name" '{sql:$sql,params:[]}' > "$objects_payload"
 
           for spec in "migrations:$migrations_payload:$migrations_response" "objects:$objects_payload:$objects_response"; do
             IFS=: read -r label request response <<< "$spec"
@@ -387,7 +392,26 @@ jobs:
           objects=json.loads(pathlib.Path(sys.argv[2]).read_text())["result"][0]["results"]
           actual_migrations=sorted(row["name"] for row in migrations)
           expected_migrations=sorted([
+              "0000_auth_foundation.sql",
+              "0001_core_business_schema.sql",
+              "0002_server_pricing.sql",
+              "0003_route_address_provenance.sql",
+              "0004_atomic_wallet_ledger.sql",
+              "0005_security_rate_limits.sql",
+              "0006_copilot_schema.sql",
+              "0007_trust_passport_schema.sql",
+              "0008_commercial_recruitment_schema.sql",
+              "0009_finance_workspace_schema.sql",
+              "0010_strategic_schema.sql",
+              "0011_final_hardening_schema.sql",
+              "0012_national_continuity_schema.sql",
+              "0013_master_complement_schema.sql",
+              "0014_operational_schema.sql",
+              "0015_production_security_events.sql",
               "0016_security_identity_schema.sql",
+              "0017_document_security_scans.sql",
+              "0018_consolidated_business_schema.sql",
+              "0019_backup_verifications.sql",
               "0020_auth_login_rate_limits.sql",
               "0021_supra_audit_events.sql",
               "0022_supra_persisted_approvals.sql",
@@ -395,6 +419,11 @@ jobs:
               "0024_nullable_tenant_scope_columns.sql",
               "0025_payment_tenant_scope.sql",
               "0026_organization_resource_links.sql",
+              "0027_home_services_canonical_workflow.sql",
+              "0028_home_services_private_evidence.sql",
+              "0029_home_services_scan_leases.sql",
+              "0030_home_services_consent_insert_guard.sql",
+              "0031_data_export_jobs.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"] == "table")
           expected_tables=sorted([
@@ -409,6 +438,22 @@ jobs:
               "supra_approval_votes",
               "supra_approval_events",
               "organization_resource_links",
+              "home_service_requests",
+              "home_service_quotes",
+              "home_service_provider_checks",
+              "home_service_provider_check_events",
+              "home_service_assignments",
+              "home_service_visits",
+              "home_service_evidence",
+              "home_service_disputes",
+              "home_service_recurring_plans",
+              "home_service_events",
+              "home_service_evidence_intents",
+              "home_service_evidence_objects",
+              "home_service_evidence_audit_events",
+              "data_export_jobs",
+              "data_export_outbox",
+              "data_export_audit_events",
           ])
           actual_indexes=sorted(row["name"] for row in objects if row["type"] == "index")
           expected_triggers=sorted([
@@ -419,6 +464,82 @@ jobs:
               "trg_supra_approval_events_no_delete",
               "trg_supra_approval_status_transitions",
               "trg_supra_approval_status_evidence",
+              "trg_home_service_request_status_transitions",
+              "trg_home_service_quote_initial_state",
+              "trg_home_service_quote_acceptance",
+              "trg_home_service_quote_status_transitions",
+              "trg_home_service_quote_issue_requires_ready_request",
+              "trg_home_service_provider_check_roles",
+              "trg_home_service_provider_checks_no_update",
+              "trg_home_service_provider_checks_no_delete",
+              "trg_home_service_provider_check_audit",
+              "trg_home_service_provider_check_events_no_update",
+              "trg_home_service_provider_check_events_no_delete",
+              "trg_home_service_assignment_status_transitions",
+              "trg_home_service_assignment_initial_state",
+              "trg_home_service_assignment_eligibility",
+              "trg_home_service_visit_assignment",
+              "trg_home_service_visit_no_provider_overlap",
+              "trg_home_service_visit_status_transitions",
+              "trg_home_service_evidence_active_actor",
+              "trg_home_service_evidence_type_actor",
+              "trg_home_service_evidence_no_update",
+              "trg_home_service_evidence_no_delete",
+              "trg_home_service_dispute_status_transitions",
+              "trg_home_service_dispute_active_actor",
+              "trg_home_service_request_client_role",
+              "trg_home_service_recurring_client_role",
+              "trg_home_service_safety_review",
+              "trg_home_service_request_initial_state",
+              "trg_home_service_request_no_delete",
+              "trg_home_service_event_active_actor",
+              "trg_home_service_events_no_update",
+              "trg_home_service_events_no_delete",
+              "trg_home_service_safety_review_audit",
+              "trg_home_service_quote_audit",
+              "trg_home_service_request_transition_dependencies",
+              "trg_home_service_event_transition_state",
+              "trg_home_service_provider_check_pass_requires_verified_evidence",
+              "trg_home_service_provider_check_consume_verified_evidence",
+              "trg_home_service_evidence_intent_creator",
+              "trg_home_service_evidence_intent_initial_state",
+              "trg_home_service_evidence_intent_resource_binding",
+              "trg_home_service_evidence_consent_client_owner",
+              "trg_home_service_evidence_consent_immutable",
+              "trg_home_service_evidence_intent_transitions",
+              "trg_home_service_evidence_intent_immutable_fields",
+              "trg_home_service_evidence_intent_verification_guard",
+              "trg_home_service_evidence_intent_expiry_guard",
+              "trg_home_service_evidence_object_intent_guard",
+              "trg_home_service_evidence_object_expiry_guard",
+              "trg_home_service_evidence_object_initial_state",
+              "trg_home_service_evidence_object_transitions",
+              "trg_home_service_evidence_object_scan_order",
+              "trg_home_service_evidence_object_immutable_fields",
+              "trg_home_service_evidence_object_scanner_attestation_guard",
+              "trg_home_service_evidence_intent_upload_guard",
+              "trg_home_service_evidence_object_verification_guard",
+              "trg_home_service_evidence_intent_audit_insert",
+              "trg_home_service_evidence_intent_audit_status",
+              "trg_home_service_evidence_intent_audit_consent",
+              "trg_home_service_evidence_object_audit_insert",
+              "trg_home_service_evidence_object_audit_update",
+              "trg_home_service_evidence_audit_no_update",
+              "trg_home_service_evidence_audit_no_delete",
+              "trg_home_service_evidence_scan_lease_guard",
+              "trg_home_service_evidence_scan_lease_owner",
+              "trg_home_service_evidence_scan_lease_audit",
+              "trg_home_service_evidence_consent_client_owner_insert",
+              "trg_home_service_evidence_consent_audit_insert",
+              "trg_data_export_outbox_transitions",
+              "trg_data_export_job_initial_state",
+              "trg_data_export_job_identity_immutable",
+              "trg_data_export_job_status_transitions",
+              "trg_data_export_job_audit_insert",
+              "trg_data_export_job_audit_status",
+              "trg_data_export_job_audit_redaction",
+              "trg_data_export_audit_no_update",
+              "trg_data_export_audit_no_delete",
           ])
           actual_triggers=sorted(row["name"] for row in objects if row["type"] == "trigger")
           expected_indexes=sorted([
@@ -436,6 +557,36 @@ jobs:
               "idx_org_resource_links_org",
               "idx_org_resource_links_resource",
               "idx_organizations_status",
+              "idx_home_service_requests_tenant_status",
+              "idx_home_service_requests_client",
+              "idx_home_service_quotes_request",
+              "idx_home_service_provider_checks_latest",
+              "idx_home_service_provider_check_events_provider",
+              "idx_home_service_assignments_request",
+              "uq_home_service_assignment_active_request",
+              "idx_home_service_visits_schedule",
+              "idx_home_service_evidence_visit",
+              "idx_home_service_disputes_status",
+              "uq_home_service_dispute_open_request",
+              "idx_home_service_recurring_due",
+              "idx_home_service_events_request",
+              "uq_home_service_event_quote_transition",
+              "uq_home_service_event_assignment_transition",
+              "uq_home_service_event_visit_transition",
+              "uq_home_service_event_visit_evidence",
+              "uq_home_service_event_dispute_transition",
+              "idx_home_service_evidence_intents_tenant_status",
+              "idx_home_service_evidence_intents_request",
+              "idx_home_service_evidence_objects_tenant_status",
+              "idx_home_service_evidence_audit_timeline",
+              "idx_home_service_evidence_scan_lease",
+              "idx_data_export_jobs_idempotency",
+              "idx_data_export_jobs_queue",
+              "idx_data_export_jobs_tenant",
+              "idx_data_export_jobs_subject",
+              "idx_data_export_jobs_expiry",
+              "idx_data_export_outbox_dispatch",
+              "idx_data_export_audit_job",
           ])
           if (actual_migrations != expected_migrations or
               actual_tables != expected_tables or
@@ -447,10 +598,10 @@ jobs:
               print("Indexes:", actual_indexes)
               print("Triggers:", actual_triggers)
               raise SystemExit(1)
-          print("PASS: eight required migrations, eleven verified tables, fourteen indexes and seven approval triggers are present on Preview D1.")
+          print("PASS: 32 canonical migrations, 27 required tables, 44 indexes and 83 integrity triggers are present on Preview D1.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
-          echo "PASS: identity, rate-limit, Nexus audit/approval, tenant/payment and resource-link migrations 0016/0020/0021/0022/0023/0024/0025/0026 are present on Preview D1."
+          echo "PASS: canonical migrations 0000–0031, Home Services private evidence, consent guards, scan leases and Data Export schema are present on Preview D1."
 
       - name: Verify exact reviewed Preview migration registry after apply
         shell: bash

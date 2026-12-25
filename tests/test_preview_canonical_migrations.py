@@ -35,6 +35,7 @@ EXPECTED = [
     "0028_home_services_private_evidence.sql",
     "0029_home_services_scan_leases.sql",
     "0030_home_services_consent_insert_guard.sql",
+    "0031_data_export_jobs.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -201,8 +202,64 @@ required = {
     "home_service_evidence", "home_service_disputes", "home_service_recurring_plans",
     "home_service_events", "home_service_evidence_intents", "home_service_evidence_objects",
     "home_service_evidence_audit_events",
+    "data_export_jobs", "data_export_outbox", "data_export_audit_events",
 }
+
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Export schema is intentionally inert: migration creates durable state only;
+# no queue consumer, object storage, route, or download is activated here.
+export_columns = {row[1]: row for row in db.execute('PRAGMA table_info("data_export_jobs")')}
+assert {"id","requester_user_id","tenant_id","scope_type","idempotency_key","request_fingerprint","status","artifact_key","artifact_sha256","download_token_hash","expires_at","purge_after"} <= set(export_columns)
+export_indexes = {row[1] for row in db.execute('PRAGMA index_list("data_export_jobs")')}
+assert {"idx_data_export_jobs_idempotency","idx_data_export_jobs_queue","idx_data_export_jobs_tenant","idx_data_export_jobs_subject","idx_data_export_jobs_expiry"} <= export_indexes
+export_triggers = {
+    row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_data_export_%'"
+    )
+}
+assert {
+    "trg_data_export_outbox_transitions",
+    "trg_data_export_job_initial_state",
+    "trg_data_export_job_identity_immutable",
+    "trg_data_export_job_status_transitions",
+    "trg_data_export_job_audit_insert",
+    "trg_data_export_job_audit_status",
+    "trg_data_export_job_audit_redaction",
+    "trg_data_export_audit_no_update",
+    "trg_data_export_audit_no_delete",
+} <= export_triggers
+
+# Minimal synthetic personal export request verifies the atomic outbox/audit
+# creation, uniqueness and append-only audit boundary. No real user data exists.
+db.execute("""
+INSERT INTO data_export_jobs
+(id, requester_user_id, scope_type, subject_user_id, idempotency_key,
+ request_fingerprint, format, categories_json, expires_at, purge_after)
+VALUES ('export-test-1','synthetic-user','PERSONAL','synthetic-user',
+        'synthetic-idempotency-key-001',lower(hex(randomblob(32))),
+        'JSON','["profile"]','2027-01-01T00:00:00Z','2027-02-01T00:00:00Z')
+""")
+assert db.execute("SELECT COUNT(*) FROM data_export_outbox WHERE job_id='export-test-1' AND event_type='EXPORT_REQUESTED'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM data_export_audit_events WHERE job_id='export-test-1' AND event_type='REQUESTED'").fetchone()[0] == 1
+try:
+    db.execute("""
+    INSERT INTO data_export_jobs
+    (id, requester_user_id, scope_type, subject_user_id, idempotency_key,
+     request_fingerprint, format, categories_json, expires_at, purge_after)
+    VALUES ('export-test-2','synthetic-user','PERSONAL','synthetic-user',
+            'synthetic-idempotency-key-001',lower(hex(randomblob(32))),
+            'JSON','["profile"]','2027-01-01T00:00:00Z','2027-02-01T00:00:00Z')
+    """)
+    raise AssertionError("Export idempotency uniqueness must reject a duplicate request.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE data_export_audit_events SET metadata_json='{}' WHERE job_id='export-test-1'")
+    raise AssertionError("Export audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+
 
 triggers = {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")
