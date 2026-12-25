@@ -1710,7 +1710,6 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (assignmentMatch) {
     const requestId=assignmentMatch[1];
     if (method==="GET") {
-      if (!pageValidForList) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
       if (!manager) {
         if (tenant.membership_role!=="CLIENT") return json({ok:false,error:"ASSIGNMENT_LIST_FORBIDDEN",version:VERSION},403);
         const owned=await env.DB.prepare("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?")
