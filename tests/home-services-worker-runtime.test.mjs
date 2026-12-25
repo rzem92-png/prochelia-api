@@ -950,5 +950,5 @@ test("Home Services operational list endpoints expose bounded offset pagination"
     ["visits",/ORDER BY v\.scheduled_start_at DESC,v\.id DESC LIMIT \? OFFSET \?/],
     ["provider checks",/ORDER BY check_type,scope_code,COALESCE\(checked_at,created_at\) DESC,created_at DESC,id DESC LIMIT \? OFFSET \?/]
   ]) assert.match(operations,sql,name+" must use a stable bounded page query");
-  assert.match(operations,/LIMIT \? OFFSET \"\)\.bind\(\.\.\.values,pageSize\+1,pageOffset\)/);
+  assert.match(operations,/\\.bind\\(\\.\\.\\.values,pageSize\\+1,pageOffset\\)\\.all\\(\\)/);
 });
