@@ -228,6 +228,31 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     if(failMetadataCommit){failMetadataCommit=false;throw new Error("simulated transient D1 batch failure");}
     return originalBatch(statements);
   };
+  // Enforce the actual streamed byte limit and reject a false Content-Length
+  // before any private R2 object is created or D1 intent state is advanced.
+  const boundedIntent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"RIGHT_TO_WORK",evidence_type:"RIGHT_TO_WORK",declared_mime:"application/pdf",
+    max_bytes:8
+  },{},evidenceEnv);
+  assert.equal(boundedIntent.response.status,201,JSON.stringify(boundedIntent.payload));
+  const boundedIntentId=boundedIntent.payload.intent.id;
+  const boundedUploadPath="/api/home-services/evidence-intents/"+boundedIntentId+"/upload";
+  const tooLargeUpload=await callRaw("managerA","org-a",boundedUploadPath,"PUT",new TextEncoder().encode("123456789"),{
+    "content-type":"application/pdf","x-home-service-upload-token":boundedIntent.payload.upload_token
+  },evidenceEnv);
+  assert.equal(tooLargeUpload.response.status,413,JSON.stringify(tooLargeUpload.payload));
+  assert.equal(tooLargeUpload.payload.error,"EVIDENCE_TOO_LARGE");
+  const mismatchedLengthUpload=await callRaw("managerA","org-a",boundedUploadPath,"PUT",new TextEncoder().encode("1234"),{
+    "content-type":"application/pdf","content-length":"5",
+    "x-home-service-upload-token":boundedIntent.payload.upload_token
+  },evidenceEnv);
+  assert.equal(mismatchedLengthUpload.response.status,400,JSON.stringify(mismatchedLengthUpload.payload));
+  assert.equal(mismatchedLengthUpload.payload.error,"EVIDENCE_CONTENT_LENGTH_MISMATCH");
+  const boundedIntentState=database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",boundedIntentId);
+  assert.equal(boundedIntentState.status,"CREATED");
+  assert.equal(evidenceObjects.has("quarantine/org-a/"+boundedIntentId+"/"+boundedIntentId),false);
+
   const firstUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
     "content-type":"application/pdf","x-home-service-upload-token":uploadToken
   },evidenceEnv);
