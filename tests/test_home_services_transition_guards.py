@@ -480,6 +480,74 @@ def test_visit_cancellation_and_no_show_require_matching_parent_and_assignment_s
         ).fetchone()[0] == 1
 
 
+def test_dispute_successful_lifecycle_and_duplicate_events():
+    db = build_db()
+    prepare_disputable_request(db)
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id, organization_id, request_id, opened_by_user_id, category, status)
+           VALUES ('hs-dispute-lifecycle', 'hs-org', 'hs-request', 'hs-client', 'QUALITY', 'OPEN')"""
+    )
+    changed = db.execute(
+        """UPDATE home_service_requests SET status='DISPUTED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='ACCEPTED'"""
+    ).rowcount
+    assert changed == 1
+    db.execute(
+        """INSERT INTO home_service_events
+           (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+           VALUES ('hs-dispute-opened-lifecycle', 'hs-org', 'hs-request', 'hs-client',
+                   'DISPUTE_OPENED', '{"dispute_id":"hs-dispute-lifecycle"}')"""
+    )
+
+    transitions = [
+        ("OPEN", "INVESTIGATING", "DISPUTE_INVESTIGATING"),
+        ("INVESTIGATING", "RESOLVED", "DISPUTE_RESOLVED"),
+        ("RESOLVED", "CLOSED", "DISPUTE_CLOSED"),
+    ]
+    for old_status, new_status, event_type in transitions:
+        changed = db.execute(
+            """UPDATE home_service_disputes SET status=?
+               WHERE organization_id='hs-org' AND id='hs-dispute-lifecycle' AND status=?""",
+            (new_status, old_status),
+        ).rowcount
+        assert changed == 1
+        db.execute(
+            """INSERT INTO home_service_events
+               (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+               VALUES (?, 'hs-org', 'hs-request', 'hs-owner', ?, ?)""",
+            (f"event-{event_type.lower()}", event_type,
+             '{"dispute_id":"hs-dispute-lifecycle"}'),
+        )
+        try:
+            db.execute(
+                """INSERT INTO home_service_events
+                   (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+                   VALUES (?, 'hs-org', 'hs-request', 'hs-owner', ?, ?)""",
+                (f"duplicate-{event_type.lower()}", event_type,
+                 '{"dispute_id":"hs-dispute-lifecycle"}'),
+            )
+            raise AssertionError(f"Duplicate {event_type} event must be rejected.")
+        except sqlite3.IntegrityError:
+            pass
+        assert db.execute(
+            "SELECT COUNT(*) FROM home_service_events WHERE event_type=?",
+            (event_type,),
+        ).fetchone()[0] == 1
+
+    assert db.execute(
+        "SELECT status FROM home_service_disputes WHERE id='hs-dispute-lifecycle'"
+    ).fetchone()[0] == "CLOSED"
+    assert db.execute(
+        "SELECT status FROM home_service_requests WHERE id='hs-request'"
+    ).fetchone()[0] == "DISPUTED"
+    assert db.execute(
+        """SELECT COUNT(*) FROM home_service_events
+           WHERE event_type IN ('DISPUTE_OPENED','DISPUTE_INVESTIGATING',
+                                'DISPUTE_RESOLVED','DISPUTE_CLOSED')"""
+    ).fetchone()[0] == 4
+
+
 if __name__ == "__main__":
     # This file is also invoked directly by migration-sql-tests.yml.
     # Explicitly execute every regression so a green workflow cannot result
@@ -492,6 +560,7 @@ if __name__ == "__main__":
         test_visit_transition_guard_rejects_skipping_provider_on_site,
         test_visit_completion_requires_canonical_visit_and_parent_states,
         test_visit_cancellation_and_no_show_require_matching_parent_and_assignment_states,
+        test_dispute_successful_lifecycle_and_duplicate_events,
     ]
     for test in tests:
         test()
