@@ -42,6 +42,8 @@ def build_db():
            (id, organization_id, client_user_id, service_code, status, idempotency_key)
            VALUES ('hs-request', 'hs-org', 'hs-client', 'HOME_CLEAN', 'SUBMITTED', 'hs-idem-1')"""
     )
+    # Finalize fixture setup so each test can open its own explicit transaction.
+    db.commit()
     return db
 
 
