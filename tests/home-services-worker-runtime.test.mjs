@@ -189,7 +189,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       return {size:item.bytes.byteLength,etag:item.etag,body:new ReadableStream({start(controller){controller.enqueue(item.bytes);controller.close();}})};
     }
   };
-  const evidenceEnv={...env,HOME_SERVICE_EVIDENCE:evidenceBucket};
+  const evidenceEnv={...env,HOME_SERVICE_EVIDENCE:evidenceBucket,HOME_SERVICE_CONSENT_REFERENCE_KEY:"test-only-consent-reference-key-32-bytes-minimum"};
   const uploadBytes=new TextEncoder().encode("private provider qualification evidence");
   const uploadDigest=createHash("sha256").update(uploadBytes).digest("hex");
   const intentCreated=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
