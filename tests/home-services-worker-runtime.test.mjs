@@ -487,6 +487,26 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     database.prepare("INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
       .run("check-"+type,"org-a","provider-a",type,scope,outcome,evidenceKey,"2026-01-01T00:00:00.000Z","2099-01-01T00:00:00.000Z","manager-a");
   }
+  // A verified evidence object is a single-use qualification source.
+  // The provider-check insert consumes its intent; replaying the same object
+  // for another PASS check must be rejected by the canonical D1 trigger.
+  const consumedProviderEvidence=database.prepare(
+    "SELECT i.status,c.id,c.evidence_object_key FROM home_service_provider_checks c JOIN home_service_evidence_objects o ON o.organization_id=c.organization_id AND o.object_key=c.evidence_object_key JOIN home_service_evidence_intents i ON i.organization_id=o.organization_id AND i.id=o.intent_id WHERE c.organization_id='org-a' AND c.provider_user_id='provider-a' AND c.outcome='PASS' ORDER BY c.id"
+  ).all();
+  assert.equal(consumedProviderEvidence.length,3);
+  assert.equal(consumedProviderEvidence.every(row=>row.status==="CONSUMED"),true);
+  const consumedSkillEvidence=consumedProviderEvidence.find(row=>row.id==="check-SKILL");
+  assert.ok(consumedSkillEvidence?.evidence_object_key);
+  const checksBeforeEvidenceReplay=Number(database.prepare(
+    "SELECT COUNT(*) AS n FROM home_service_provider_checks WHERE organization_id='org-a' AND provider_user_id='provider-a'"
+  ).get().n);
+  assert.throws(()=>database.prepare(
+    "INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES('check-skill-evidence-replay','org-a','provider-a','SKILL','HOME_CLEAN','PASS',?,'2026-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z','manager-a')"
+  ).run(consumedSkillEvidence.evidence_object_key),/HOME_SERVICE_PROVIDER_CHECK_REQUIRES_VERIFIED_EVIDENCE/);
+  assert.equal(Number(database.prepare(
+    "SELECT COUNT(*) AS n FROM home_service_provider_checks WHERE organization_id='org-a' AND provider_user_id='provider-a'"
+  ).get().n),checksBeforeEvidenceReplay);
+
   const providerPass=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
     check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PASS",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/new-skill"
   });
