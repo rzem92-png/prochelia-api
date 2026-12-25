@@ -1449,6 +1449,15 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
   if (!memberships.length) return json({ok:false,error:requestedId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length > 1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
   const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+  const limitRaw=url.searchParams.get("limit");
+  const offsetRaw=url.searchParams.get("offset")||"0";
+  const pageSize=limitRaw===null?50:Number(limitRaw);
+  const pageOffset=Number(offsetRaw);
+  if (!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
+  const pagedResult=(rows)=>{
+    const fetched=rows.results||[],hasMore=fetched.length>pageSize,items=fetched.slice(0,pageSize);
+    return {items,pagination:{limit:pageSize,offset:pageOffset,returned:items.length,has_more:hasMore,next_offset:hasMore?pageOffset+pageSize:null}};
+  };
 
   if (match && match[2] === "safety-review") {
     if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
@@ -1598,9 +1607,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     const allowedStatuses=new Set(["PROPOSED","ACCEPTED","DECLINED","CANCELLED","REPLACED"]);
     if (status && !allowedStatuses.has(status)) return json({ok:false,error:"INVALID_ASSIGNMENT_STATUS_FILTER",version:VERSION},400);
     const rows=await env.DB.prepare(
-      "SELECT a.id,a.request_id,a.quote_id,a.status,a.proposed_at,a.accepted_at,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,q.provider_amount_minor,q.currency FROM home_service_assignments a JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id LEFT JOIN home_service_quotes q ON q.organization_id=a.organization_id AND q.id=a.quote_id WHERE a.organization_id=? AND a.provider_user_id=? "+(status?"AND a.status=? ":"")+"ORDER BY a.proposed_at DESC,a.id DESC LIMIT 100"
-    ).bind(...(status?[tenant.organization_id,auth.user.id,status]:[tenant.organization_id,auth.user.id])).all();
-    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:"OWN_PROVIDER_ASSIGNMENTS"},items:rows.results||[]});
+      "SELECT a.id,a.request_id,a.quote_id,a.status,a.proposed_at,a.accepted_at,r.service_code,r.urgency,r.requested_start_at,r.requested_end_at,q.provider_amount_minor,q.currency FROM home_service_assignments a JOIN home_service_requests r ON r.organization_id=a.organization_id AND r.id=a.request_id LEFT JOIN home_service_quotes q ON q.organization_id=a.organization_id AND q.id=a.quote_id WHERE a.organization_id=? AND a.provider_user_id=? "+(status?"AND a.status=? ":"")+"ORDER BY a.proposed_at DESC,a.id DESC LIMIT ? OFFSET ?"
+    ).bind(...(status?[tenant.organization_id,auth.user.id,status,pageSize+1,pageOffset]:[tenant.organization_id,auth.user.id,pageSize+1,pageOffset])).all();
+    const page=pagedResult(rows);
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:"OWN_PROVIDER_ASSIGNMENTS"},...page});
   }
 
   if (disputesListMatch) {
@@ -1617,9 +1627,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     } else return json({ok:false,error:"DISPUTE_LIST_FORBIDDEN",version:VERSION},403);
     if (status) { visibilitySql+=" AND d.status=?"; values.push(status); }
     const rows=await env.DB.prepare(
-      "SELECT d.id,d.request_id,d.category,d.status,d.created_at,d.updated_at,r.service_code FROM home_service_disputes d JOIN home_service_requests r ON r.organization_id=d.organization_id AND r.id=d.request_id WHERE d.organization_id=?"+visibilitySql+" ORDER BY d.created_at DESC,d.id DESC LIMIT 100"
-    ).bind(...values).all();
-    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_DISPUTES":"OWN_PROVIDER_DISPUTES"},items:rows.results||[]});
+      "SELECT d.id,d.request_id,d.category,d.status,d.created_at,d.updated_at,r.service_code FROM home_service_disputes d JOIN home_service_requests r ON r.organization_id=d.organization_id AND r.id=d.request_id WHERE d.organization_id=?"+visibilitySql+" ORDER BY d.created_at DESC,d.id DESC LIMIT ? OFFSET ?"
+    ).bind(...values,pageSize+1,pageOffset).all();
+    const page=pagedResult(rows);
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_DISPUTES":"OWN_PROVIDER_DISPUTES"},...page});
   }
 
   if (visitsListMatch) {
@@ -1634,9 +1645,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
     else return json({ok:false,error:"VISIT_LIST_FORBIDDEN",version:VERSION},403);
     if (status) { visibilitySql+=" AND v.status=?"; values.push(status); }
     const rows=await env.DB.prepare(
-      "SELECT v.id,v.request_id,v.assignment_id,v.scheduled_start_at,v.scheduled_end_at,v.status,v.started_at,v.completed_at,r.service_code FROM home_service_visits v JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=?"+visibilitySql+" ORDER BY v.scheduled_start_at DESC,v.id DESC LIMIT 100"
-    ).bind(...values).all();
-    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_VISITS":"OWN_PROVIDER_VISITS"},items:rows.results||[]});
+      "SELECT v.id,v.request_id,v.assignment_id,v.scheduled_start_at,v.scheduled_end_at,v.status,v.started_at,v.completed_at,r.service_code FROM home_service_visits v JOIN home_service_requests r ON r.organization_id=v.organization_id AND r.id=v.request_id JOIN home_service_assignments a ON a.organization_id=v.organization_id AND a.id=v.assignment_id WHERE v.organization_id=?"+visibilitySql+" ORDER BY v.scheduled_start_at DESC,v.id DESC LIMIT ? OFFSET ?"
+    ).bind(...values,pageSize+1,pageOffset).all();
+    const page=pagedResult(rows);
+    return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:manager?"ORGANIZATION":tenant.membership_role==="CLIENT"?"OWN_CLIENT_VISITS":"OWN_PROVIDER_VISITS"},...page});
   }
 
   if (checkMatch) {
@@ -1650,9 +1662,10 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
         if (!provider) return json({ok:false,error:"PROVIDER_NOT_FOUND",version:VERSION},404);
       }
       const rows=await env.DB.prepare(
-        "SELECT id,check_type,scope_code,outcome,checked_at,expires_at,created_at,CASE WHEN evidence_object_key IS NOT NULL THEN 1 ELSE 0 END AS evidence_present FROM home_service_provider_checks WHERE organization_id=? AND provider_user_id=? ORDER BY check_type,scope_code,COALESCE(checked_at,created_at) DESC,created_at DESC,id DESC LIMIT 100"
-      ).bind(tenant.organization_id,providerId).all();
-      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:self?"OWN_PROVIDER_CHECKS":"ORGANIZATION_PROVIDER_CHECKS"},items:rows.results||[]});
+        "SELECT id,check_type,scope_code,outcome,checked_at,expires_at,created_at,CASE WHEN evidence_object_key IS NOT NULL THEN 1 ELSE 0 END AS evidence_present FROM home_service_provider_checks WHERE organization_id=? AND provider_user_id=? ORDER BY check_type,scope_code,COALESCE(checked_at,created_at) DESC,created_at DESC,id DESC LIMIT ? OFFSET ?"
+      ).bind(tenant.organization_id,providerId,pageSize+1,pageOffset).all();
+      const page=pagedResult(rows);
+      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id,visibility:self?"OWN_PROVIDER_CHECKS":"ORGANIZATION_PROVIDER_CHECKS"},...page});
     }
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
