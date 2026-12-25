@@ -45,8 +45,47 @@ def build_db():
     return db
 
 
+def prepare_disputable_request(db):
+    # Drive a synthetic request through the canonical quote prerequisites.
+    db.execute(
+        """UPDATE home_service_requests SET status='QUALIFYING'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='SUBMITTED'"""
+    )
+    db.execute(
+        """UPDATE home_service_requests
+           SET safety_review_status='CLEARED', safety_reviewed_by_user_id='hs-owner'
+           WHERE organization_id='hs-org' AND id='hs-request'"""
+    )
+    db.execute(
+        """INSERT INTO home_service_quotes
+           (id, organization_id, request_id, version, total_amount_minor,
+            provider_amount_minor, platform_fee_minor, status)
+           VALUES ('hs-quote', 'hs-org', 'hs-request', 1, 1000, 900, 100, 'DRAFT')"""
+    )
+    db.execute(
+        """UPDATE home_service_quotes
+           SET status='ISSUED', reviewed_by_user_id='hs-owner'
+           WHERE organization_id='hs-org' AND id='hs-quote' AND status='DRAFT'"""
+    )
+    db.execute(
+        """UPDATE home_service_requests SET status='QUOTED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='QUALIFYING'"""
+    )
+    db.execute(
+        """UPDATE home_service_quotes
+           SET status='ACCEPTED', accepted_by_user_id='hs-client'
+           WHERE organization_id='hs-org' AND id='hs-quote' AND status='ISSUED'"""
+    )
+    db.execute(
+        """UPDATE home_service_requests SET status='ACCEPTED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='QUOTED'"""
+    )
+
+
+
 def test_dispute_event_rejects_zero_row_parent_transition_and_rolls_back():
     db = build_db()
+    prepare_disputable_request(db)
     db.execute("BEGIN")
     try:
         db.execute(
@@ -84,6 +123,7 @@ def test_dispute_event_rejects_zero_row_parent_transition_and_rolls_back():
 
 def test_dispute_investigating_event_rejects_zero_row_dispute_transition():
     db = build_db()
+    prepare_disputable_request(db)
     db.execute("BEGIN")
     db.execute(
         """INSERT INTO home_service_disputes
@@ -128,6 +168,7 @@ def test_dispute_investigating_event_rejects_zero_row_dispute_transition():
 
 def test_duplicate_dispute_transition_event_is_rejected():
     db = build_db()
+    prepare_disputable_request(db)
     db.execute("BEGIN")
     db.execute(
         """INSERT INTO home_service_disputes
