@@ -108,6 +108,8 @@ def prepare_disputable_request(db):
         """UPDATE home_service_requests SET status='ACCEPTED'
            WHERE organization_id='hs-org' AND id='hs-request' AND status='QUOTED'"""
     )
+    # Commit the canonical precondition fixture before each test starts a transaction.
+    db.commit()
 
 
 
