@@ -448,7 +448,8 @@ export async function homeServicesEvidenceRoutes(request,env,resolveSession) {
     if(!intent) return json({ok:false,error:"EVIDENCE_INTENT_NOT_FOUND"},404);
     if(!manager&&intent.created_by_user_id!==auth.user.id) return json({ok:false,error:"EVIDENCE_SCAN_ACCESS_DENIED"},403);
     const result=await scanAndPromoteHomeServiceEvidence({env,organizationId:tenant.organization_id,intentId:scanMatch[1]});
-    return json({ok:result.ok,...result},result.status|| (result.ok?200:503));
+    const httpStatus=typeof result.status==="number"?result.status:(result.ok?200:503);
+    return json({ok:result.ok,...result},httpStatus);
   }
   return json({ok:false,error:"NOT_FOUND"},404);
 }
