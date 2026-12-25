@@ -690,6 +690,23 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(cleanReplay.ok,true);
   assert.equal(cleanReplay.idempotent,true);
 
+  // Exercise the authenticated HTTP scan route, not only the internal helper.
+  const scanRouteEnv={...cleanEnv,APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"};
+  const managerScanReplay=await call("managerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(managerScanReplay.response.status,200,JSON.stringify(managerScanReplay.payload));
+  assert.equal(managerScanReplay.payload.status,"VERIFIED");
+  assert.equal(managerScanReplay.payload.idempotent,true);
+  const providerCannotScanAnotherActorIntent=await call("providerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(providerCannotScanAnotherActorIntent.response.status,403);
+  assert.equal(providerCannotScanAnotherActorIntent.payload.error,"EVIDENCE_SCAN_ACCESS_DENIED");
+  const clientCannotScanAnotherActorIntent=await call("clientA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(clientCannotScanAnotherActorIntent.response.status,403);
+  const otherTenantCannotDiscoverScanIntent=await call("managerB","org-b","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(otherTenantCannotDiscoverScanIntent.response.status,404);
+  const scanMethodGuard=await call("managerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","GET",undefined,{},scanRouteEnv);
+  assert.equal(scanMethodGuard.response.status,405);
+
+
   const retryFixture=await seedScanIntent("retry");
   let retryScannerCalls=0;
   const retryEnv=scannerEnv(async(_url,init)=>{
