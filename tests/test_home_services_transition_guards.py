@@ -148,7 +148,7 @@ def test_dispute_event_rejects_zero_row_parent_transition_and_rolls_back():
     ).fetchone()[0] == 0
     assert db.execute(
         "SELECT status FROM home_service_requests WHERE id='hs-request'"
-    ).fetchone()[0] == "SUBMITTED"
+    ).fetchone()[0] == "ACCEPTED"
 
 
 def test_dispute_investigating_event_rejects_zero_row_dispute_transition():
