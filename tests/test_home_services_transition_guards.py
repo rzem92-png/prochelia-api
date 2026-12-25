@@ -257,6 +257,68 @@ def test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read():
     ).fetchone()[0] == 0
 
 
+def insert_verified_provider_check_evidence(db, check_id, check_type):
+    """Create a synthetic, in-memory-only verified evidence chain for a fixture.
+
+    Scanner identity/attestation values below are TEST DATA. This does not call,
+    emulate, or provide evidence of a deployed malware scanner.
+    """
+    intent_id = f"hs-intent-{check_id}"
+    object_id = f"hs-object-{check_id}"
+    object_key = f"quarantine/hs-org/{intent_id}/fixture.pdf"
+    db.execute(
+        """INSERT INTO home_service_evidence_intents
+           (id, organization_id, request_id, subject_type, provider_user_id,
+            provider_check_type, evidence_type, declared_mime, max_bytes,
+            upload_token_hash, expires_at, created_by_user_id)
+           VALUES (?, 'hs-org', 'hs-request', 'PROVIDER_CHECK', 'hs-provider',
+                   ?, ?, 'application/pdf', 1024, ?, '2099-12-31T23:59:59Z',
+                   'hs-owner')""",
+        (intent_id, check_type, check_type, ("x" * 43)[:43-len(check_id)] + check_id),
+    )
+    db.execute(
+        """INSERT INTO home_service_evidence_objects
+           (id, organization_id, intent_id, object_key, byte_size, declared_mime)
+           VALUES (?, 'hs-org', ?, ?, 128, 'application/pdf')""",
+        (object_id, intent_id, object_key),
+    )
+    db.execute(
+        """UPDATE home_service_evidence_intents
+           SET status='UPLOADED', updated_by_user_id='hs-owner'
+           WHERE organization_id='hs-org' AND id=? AND status='CREATED'""",
+        (intent_id,),
+    )
+    db.execute(
+        """UPDATE home_service_evidence_objects SET status='SCANNING'
+           WHERE organization_id='hs-org' AND id=? AND status='QUARANTINED'""",
+        (object_id,),
+    )
+    db.execute(
+        """UPDATE home_service_evidence_intents
+           SET status='SCANNING', updated_by_user_id='hs-owner'
+           WHERE organization_id='hs-org' AND id=? AND status='UPLOADED'""",
+        (intent_id,),
+    )
+    db.execute(
+        """UPDATE home_service_evidence_objects
+           SET status='VERIFIED', scan_status='CLEAN', scanned_at=CURRENT_TIMESTAMP,
+               scanner_name='fixture-only', scanner_version='0-test',
+               scanner_engine_version='0-test', scanner_signature_version='0-test',
+               scanner_signature_updated_at=CURRENT_TIMESTAMP,
+               scanner_attestation_sha256=lower(hex(randomblob(32))),
+               sha256=lower(hex(randomblob(32))), detected_mime='application/pdf'
+           WHERE organization_id='hs-org' AND id=? AND status='SCANNING'""",
+        (object_id,),
+    )
+    db.execute(
+        """UPDATE home_service_evidence_intents
+           SET status='VERIFIED', updated_by_user_id='hs-owner'
+           WHERE organization_id='hs-org' AND id=? AND status='SCANNING'""",
+        (intent_id,),
+    )
+    return object_key
+
+
 def prepare_scheduled_visit(db):
     prepare_disputable_request(db)
     checks = [
@@ -266,13 +328,16 @@ def prepare_scheduled_visit(db):
         ("hs-check-right-to-work", "RIGHT_TO_WORK", "*", "NOT_APPLICABLE"),
     ]
     for check_id, check_type, scope_code, outcome in checks:
+        evidence_object_key = insert_verified_provider_check_evidence(
+            db, check_id, check_type
+        )
         db.execute(
             """INSERT INTO home_service_provider_checks
                (id, organization_id, provider_user_id, check_type, scope_code,
-                outcome, checked_at, expires_at, reviewed_by_user_id)
-               VALUES (?, 'hs-org', 'hs-provider', ?, ?, ?, CURRENT_TIMESTAMP,
+                outcome, evidence_object_key, checked_at, expires_at, reviewed_by_user_id)
+               VALUES (?, 'hs-org', 'hs-provider', ?, ?, ?, ?, CURRENT_TIMESTAMP,
                        '2099-12-31', 'hs-owner')""",
-            (check_id, check_type, scope_code, outcome),
+            (check_id, check_type, scope_code, outcome, evidence_object_key),
         )
     db.execute(
         """INSERT INTO home_service_assignments
