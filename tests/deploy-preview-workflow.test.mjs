@@ -89,6 +89,9 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(enableResult.status, 0, enableResult.stderr || enableResult.stdout);
     const enabled = JSON.parse(await readFile(join(directory, "wrangler.preview.generated.json"), "utf8"));
     assert.equal(enabled.vars.SUPPORT_WORKSPACE_ENABLED, "true");
+    assert.equal(enabled.vars.BELYBUZ_HOME_SERVICES_ENABLED, "false");
+    assert.equal(enabled.r2_buckets.length, 2);
+    assert.ok(enabled.r2_buckets.some(bucket => bucket.binding === "HOME_SERVICE_EVIDENCE" && bucket.bucket_name === "belybuz-home-services-evidence-preview-eu" && bucket.jurisdiction === "eu"));
     enabled.d1_databases[0].database_id = "04f52830-ef5a-4f17-a640-42bbc2381bba";
     await writeFile(join(directory, "wrangler.preview.generated.json"), JSON.stringify(enabled));
     const rejected = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
@@ -115,6 +118,8 @@ test("BELYBUZ support Preview deployment is pinned to one feature branch and exa
   assert.match(supportConfig, /e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(supportConfig, /04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(supportConfig, /prochelia-preview-backups-eu-locked/);
+  assert.match(supportConfig, /belybuz-home-services-evidence-preview-eu/);
+  assert.match(supportConfig, /BELYBUZ_HOME_SERVICES_ENABLED !== "false"/);
   assert.match(supportConfig, /jurisdiction !== "eu"/);
 });
 
