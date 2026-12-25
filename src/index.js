@@ -1566,7 +1566,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const offsetRaw=url.searchParams.get("offset")||"0";
   const pageSize=limitRaw===null?50:Number(limitRaw);
   const pageOffset=Number(offsetRaw);
-  if (!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
+  if (method==="GET"&&(providerAssignmentsMatch||visitsListMatch||disputesListMatch||checkMatch)&&(!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0)) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
   const pagedResult=(rows)=>{
     const fetched=rows.results||[],hasMore=fetched.length>pageSize,items=fetched.slice(0,pageSize);
     return {items,pagination:{limit:pageSize,offset:pageOffset,returned:items.length,has_more:hasMore,next_offset:hasMore?pageOffset+pageSize:null}};
