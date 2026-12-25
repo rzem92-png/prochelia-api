@@ -228,6 +228,7 @@ assert {
     "trg_data_export_job_audit_redaction",
     "trg_data_export_audit_no_update",
     "trg_data_export_audit_no_delete",
+    "trg_data_export_job_no_delete",
 } <= export_triggers
 
 # Minimal synthetic personal export request verifies the atomic outbox/audit
@@ -257,6 +258,11 @@ except sqlite3.IntegrityError:
 try:
     db.execute("UPDATE data_export_audit_events SET metadata_json='{}' WHERE job_id='export-test-1'")
     raise AssertionError("Export audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM data_export_jobs WHERE id='export-test-1'")
+    raise AssertionError("Export jobs must remain as tombstones so audit/outbox references stay valid.")
 except sqlite3.IntegrityError:
     pass
 
