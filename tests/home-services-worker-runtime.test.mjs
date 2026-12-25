@@ -228,6 +228,31 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     if(failMetadataCommit){failMetadataCommit=false;throw new Error("simulated transient D1 batch failure");}
     return originalBatch(statements);
   };
+  // Enforce the actual streamed byte limit and reject a false Content-Length
+  // before any private R2 object is created or D1 intent state is advanced.
+  const boundedIntent=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
+    subject_type:"PROVIDER_CHECK",request_id:requestId,provider_user_id:"provider-a",
+    provider_check_type:"RIGHT_TO_WORK",evidence_type:"RIGHT_TO_WORK",declared_mime:"application/pdf",
+    max_bytes:8
+  },{},evidenceEnv);
+  assert.equal(boundedIntent.response.status,201,JSON.stringify(boundedIntent.payload));
+  const boundedIntentId=boundedIntent.payload.intent.id;
+  const boundedUploadPath="/api/home-services/evidence-intents/"+boundedIntentId+"/upload";
+  const tooLargeUpload=await callRaw("managerA","org-a",boundedUploadPath,"PUT",new TextEncoder().encode("123456789"),{
+    "content-type":"application/pdf","x-home-service-upload-token":boundedIntent.payload.upload_token
+  },evidenceEnv);
+  assert.equal(tooLargeUpload.response.status,413,JSON.stringify(tooLargeUpload.payload));
+  assert.equal(tooLargeUpload.payload.error,"EVIDENCE_TOO_LARGE");
+  const mismatchedLengthUpload=await callRaw("managerA","org-a",boundedUploadPath,"PUT",new TextEncoder().encode("1234"),{
+    "content-type":"application/pdf","content-length":"5",
+    "x-home-service-upload-token":boundedIntent.payload.upload_token
+  },evidenceEnv);
+  assert.equal(mismatchedLengthUpload.response.status,400,JSON.stringify(mismatchedLengthUpload.payload));
+  assert.equal(mismatchedLengthUpload.payload.error,"EVIDENCE_CONTENT_LENGTH_MISMATCH");
+  const boundedIntentState=database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",boundedIntentId);
+  assert.equal(boundedIntentState.status,"CREATED");
+  assert.equal(evidenceObjects.has("quarantine/org-a/"+boundedIntentId+"/"+boundedIntentId),false);
+
   const firstUpload=await callRaw("managerA","org-a","/api/home-services/evidence-intents/"+evidenceIntentId+"/upload","PUT",uploadBytes,{
     "content-type":"application/pdf","x-home-service-upload-token":uploadToken
   },evidenceEnv);
@@ -462,6 +487,26 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
     database.prepare("INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
       .run("check-"+type,"org-a","provider-a",type,scope,outcome,evidenceKey,"2026-01-01T00:00:00.000Z","2099-01-01T00:00:00.000Z","manager-a");
   }
+  // A verified evidence object is a single-use qualification source.
+  // The provider-check insert consumes its intent; replaying the same object
+  // for another PASS check must be rejected by the canonical D1 trigger.
+  const consumedProviderEvidence=database.prepare(
+    "SELECT i.status,c.id,c.evidence_object_key FROM home_service_provider_checks c JOIN home_service_evidence_objects o ON o.organization_id=c.organization_id AND o.object_key=c.evidence_object_key JOIN home_service_evidence_intents i ON i.organization_id=o.organization_id AND i.id=o.intent_id WHERE c.organization_id='org-a' AND c.provider_user_id='provider-a' AND c.outcome='PASS' ORDER BY c.id"
+  ).all();
+  assert.equal(consumedProviderEvidence.length,3);
+  assert.equal(consumedProviderEvidence.every(row=>row.status==="CONSUMED"),true);
+  const consumedSkillEvidence=consumedProviderEvidence.find(row=>row.id==="check-SKILL");
+  assert.ok(consumedSkillEvidence?.evidence_object_key);
+  const checksBeforeEvidenceReplay=Number(database.prepare(
+    "SELECT COUNT(*) AS n FROM home_service_provider_checks WHERE organization_id='org-a' AND provider_user_id='provider-a'"
+  ).get().n);
+  assert.throws(()=>database.prepare(
+    "INSERT INTO home_service_provider_checks(id,organization_id,provider_user_id,check_type,scope_code,outcome,evidence_object_key,checked_at,expires_at,reviewed_by_user_id) VALUES('check-skill-evidence-replay','org-a','provider-a','SKILL','HOME_CLEAN','PASS',?,'2026-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z','manager-a')"
+  ).run(consumedSkillEvidence.evidence_object_key),/HOME_SERVICE_PROVIDER_CHECK_REQUIRES_VERIFIED_EVIDENCE/);
+  assert.equal(Number(database.prepare(
+    "SELECT COUNT(*) AS n FROM home_service_provider_checks WHERE organization_id='org-a' AND provider_user_id='provider-a'"
+  ).get().n),checksBeforeEvidenceReplay);
+
   const providerPass=await call("managerA","org-a","/api/home-services/providers/provider-a/checks","POST",{
     check_type:"SKILL",scope_code:"HOME_CLEAN",outcome:"PASS",checked_at:"2026-01-01T00:00:00.000Z",expires_at:"2099-01-01T00:00:00.000Z",evidence_object_key:"private/checks/new-skill"
   });
@@ -651,14 +696,14 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       };
     }
   };
-  async function seedScanIntent(label){
+  async function seedScanIntent(label,expiresAt="2099-01-01T00:00:00.000Z"){
     const intentId="intent-scan-"+label,objectId="object-scan-"+label;
     const bytes=new TextEncoder().encode("safe-evidence-"+label);
     const digest=createHash("sha256").update(bytes).digest("hex");
     const objectKey="quarantine/org-a/"+intentId+"/"+objectId;
     const etag="immutable-etag-"+label;
     database.prepare("INSERT INTO home_service_evidence_intents(id,organization_id,request_id,subject_type,provider_user_id,provider_check_type,evidence_type,declared_mime,max_bytes,expected_sha256,upload_token_hash,expires_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a","SKILL","SKILL","application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),"2099-01-01T00:00:00.000Z","manager-a");
+      .run(intentId,"org-a",requestId,"PROVIDER_CHECK","provider-a","SKILL","SKILL","application/pdf",1024,digest,tokenHash(randomUUID()+randomUUID()),expiresAt,"manager-a");
     database.prepare("INSERT INTO home_service_evidence_objects(id,organization_id,intent_id,object_key,byte_size,declared_mime,etag) VALUES(?,?,?,?,?,?,?)")
       .run(objectId,"org-a",intentId,objectKey,bytes.byteLength,"application/pdf",etag);
     database.prepare("UPDATE home_service_evidence_intents SET status='UPLOADED',updated_by_user_id='manager-a' WHERE id=?").run(intentId);
@@ -832,6 +877,43 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(changedState.status,"SCANNING");
   assert.equal(changedState.scan_lease_token_hash,null);
 
+  // Expiry can occur after a scanner lease is acquired but before the
+  // signed verdict is promoted. The database guard must roll back promotion;
+  // the lease is released and a later retry reports the expired intent.
+  const scanStartedAt=Date.now();
+  const expiringScanFixture=await seedScanIntent(
+    "expires-during-scan",new Date(scanStartedAt+3000).toISOString()
+  );
+  let expiringScanCalls=0;
+  const expiringScanEnv=scannerEnv(async(_url,init)=>{
+    expiringScanCalls++;
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    await new Promise(resolve=>setTimeout(resolve,3500));
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:expiringScanFixture.intentId,objectId:expiringScanFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf",now:scanStartedAt
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const expiringScan=await scanAndPromoteHomeServiceEvidence({
+    env:expiringScanEnv,organizationId:"org-a",intentId:expiringScanFixture.intentId,
+    now:scanStartedAt
+  });
+  assert.equal(expiringScan.ok,false);
+  assert.equal(expiringScan.code,"HOME_SERVICE_EVIDENCE_PROMOTION_FAILED");
+  assert.equal(expiringScanCalls,1);
+  const expiredScanState=database.prepare(
+    "SELECT i.status AS intent_status,o.status AS object_status,o.scan_lease_token_hash FROM home_service_evidence_intents i JOIN home_service_evidence_objects o ON o.organization_id=i.organization_id AND o.intent_id=i.id WHERE i.organization_id=? AND i.id=?"
+  ).get("org-a",expiringScanFixture.intentId);
+  assert.equal(expiredScanState.intent_status,"SCANNING");
+  assert.equal(expiredScanState.object_status,"SCANNING");
+  assert.equal(expiredScanState.scan_lease_token_hash,null);
+  const expiredScanRetry=await scanAndPromoteHomeServiceEvidence({
+    env:expiringScanEnv,organizationId:"org-a",intentId:expiringScanFixture.intentId
+  });
+  assert.equal(expiredScanRetry.code,"HOME_SERVICE_EVIDENCE_INTENT_EXPIRED");
+  assert.equal(expiringScanCalls,1,"expired intent must never be scanned again");
+
   const events=Object.fromEntries(database.prepare("SELECT event_type,COUNT(*) AS n FROM home_service_events WHERE organization_id='org-a' GROUP BY event_type").all().map(row=>[row.event_type,Number(row.n)]));
   for(const event of ["SAFETY_REVIEW_CLEARED","QUOTE_ISSUED","QUOTE_ACCEPTED"]) assert.equal(events[event],2,event);
   for(const event of ["DISPUTE_OPENED","DISPUTE_INVESTIGATING"]) assert.equal(events[event],1,event);
@@ -853,6 +935,8 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(plan.read_only,true);
   assert.equal(plan.action,"R2_DELETE_ONLY_AFTER_ETAG_RECHECK_KEEP_D1_TOMBSTONE");
   assert.ok(plan.candidates.some(item=>item.intent_id===expiringIntent.payload.intent.id));
+  assert.ok(plan.candidates.some(item=>item.intent_id===expiringScanFixture.intentId),
+    "expired in-flight scan with released lease remains eligible for read-only retention planning");
   assert.ok(plan.candidates.every(item=>item.object_status!=="VERIFIED"));
   assert.ok(plan.candidates.every(item=>item.preserve_d1_object_and_audit_rows===true));
   assert.ok(plan.candidates.every(item=>item.deletion_requires_fresh_head_match===true));
