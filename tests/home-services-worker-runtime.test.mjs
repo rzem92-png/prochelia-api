@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../src/index.js";
+import worker, { homeServicesProviderOperations } from "../src/index.js";
 import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
 import { planExpiredHomeServiceEvidencePurge } from "../src/home-service-evidence-lifecycle.js";
 import { canonicalHomeServiceScannerAttestationPayload, verifyHomeServiceScannerAttestation } from "../src/home-service-evidence-scanner.js";
@@ -951,4 +951,53 @@ test("Home Services operational list endpoints expose bounded offset pagination"
     ["provider checks",/ORDER BY check_type,scope_code,COALESCE\(checked_at,created_at\) DESC,created_at DESC,id DESC LIMIT \? OFFSET \?/]
   ]) assert.match(operations,sql,name+" must use a stable bounded page query");
   assert.ok(operations.includes(".bind(...values,pageSize+1,pageOffset).all()"));
+});
+
+
+test("Home Services operational list handlers return complete bounded pages and reject invalid limits",async()=>{
+  const rows=Array.from({length:5},(_,i)=>({id:"row-"+i}));
+  async function invoke(path,role,limit=2,offset=0){
+    let calls=0;
+    const db={
+      prepare(sql){
+        const statement={values:[],bind(...values){this.values=values;return this;},
+          async all(){
+            calls++;
+            if(sql.includes("FROM organization_memberships m JOIN organizations o")){
+              return {results:[{organization_id:"org-a",membership_role:role}]};
+            }
+            const pageLimit=this.values.at(-2),pageOffset=this.values.at(-1);
+            return {results:rows.slice(pageOffset,pageOffset+pageLimit)};
+          },
+          async first(){return {allowed:1};}
+        };
+        return statement;
+      }
+    };
+    const request=new Request("https://api.example.test"+path+"?limit="+limit+"&offset="+offset,{
+      headers:{"x-organization-id":"org-a"}
+    });
+    const response=await homeServicesProviderOperations(request,{DB:db},async()=>({user:{id:role==="PROVIDER"?"provider-a":"manager-a"}}));
+    return {response,payload:await response.json(),calls};
+  }
+  for(const [path,role] of [
+    ["/api/home-services/providers/me/assignments","PROVIDER"],
+    ["/api/home-services/visits","MANAGER"],
+    ["/api/home-services/disputes","MANAGER"],
+    ["/api/home-services/providers/provider-a/checks","MANAGER"]
+  ]){
+    const first=await invoke(path,role,2,0);
+    assert.equal(first.response.status,200,path);
+    assert.deepEqual(first.payload.items.map(x=>x.id),["row-0","row-1"],path);
+    assert.deepEqual(first.payload.pagination,{limit:2,offset:0,returned:2,has_more:true,next_offset:2},path);
+    const second=await invoke(path,role,2,2);
+    assert.deepEqual(second.payload.items.map(x=>x.id),["row-2","row-3"],path);
+    assert.equal(second.payload.pagination.has_more,true,path);
+    const last=await invoke(path,role,2,4);
+    assert.deepEqual(last.payload.items.map(x=>x.id),["row-4"],path);
+    assert.deepEqual(last.payload.pagination,{limit:2,offset:4,returned:1,has_more:false,next_offset:null},path);
+    const invalid=await invoke(path,role,101,0);
+    assert.equal(invalid.response.status,400,path);
+    assert.equal(invalid.payload.error,"INVALID_PAGINATION",path);
+  }
 });
