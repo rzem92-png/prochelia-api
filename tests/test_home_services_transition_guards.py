@@ -440,6 +440,46 @@ def test_visit_completion_requires_canonical_visit_and_parent_states():
     ).fetchone()[0] == 3
 
 
+def test_visit_cancellation_and_no_show_require_matching_parent_and_assignment_states():
+    scenarios = [
+        ("CANCELLED", "VISIT_CANCELLED"),
+        ("NO_SHOW", "VISIT_NO_SHOW"),
+    ]
+    for visit_status, event_type in scenarios:
+        db = build_db()
+        prepare_scheduled_visit(db)
+        changed = db.execute(
+            """UPDATE home_service_visits SET status=?
+               WHERE organization_id='hs-org' AND id='hs-visit' AND status='SCHEDULED'""",
+            (visit_status,),
+        ).rowcount
+        assert changed == 1
+        changed = db.execute(
+            """UPDATE home_service_assignments SET status='CANCELLED'
+               WHERE organization_id='hs-org' AND id='hs-assignment' AND status='ACCEPTED'"""
+        ).rowcount
+        assert changed == 1
+        changed = db.execute(
+            """UPDATE home_service_requests SET status='CANCELLED'
+               WHERE organization_id='hs-org' AND id='hs-request' AND status='SCHEDULED'"""
+        ).rowcount
+        assert changed == 1
+        insert_visit_event(db, event_type)
+        assert db.execute(
+            "SELECT status FROM home_service_visits WHERE id='hs-visit'"
+        ).fetchone()[0] == visit_status
+        assert db.execute(
+            "SELECT status FROM home_service_assignments WHERE id='hs-assignment'"
+        ).fetchone()[0] == "CANCELLED"
+        assert db.execute(
+            "SELECT status FROM home_service_requests WHERE id='hs-request'"
+        ).fetchone()[0] == "CANCELLED"
+        assert db.execute(
+            "SELECT COUNT(*) FROM home_service_events WHERE event_type=?",
+            (event_type,),
+        ).fetchone()[0] == 1
+
+
 if __name__ == "__main__":
     # This file is also invoked directly by migration-sql-tests.yml.
     # Explicitly execute every regression so a green workflow cannot result
@@ -451,6 +491,7 @@ if __name__ == "__main__":
         test_quote_acceptance_guard_rejects_stale_parent_after_preflight_read,
         test_visit_transition_guard_rejects_skipping_provider_on_site,
         test_visit_completion_requires_canonical_visit_and_parent_states,
+        test_visit_cancellation_and_no_show_require_matching_parent_and_assignment_states,
     ]
     for test in tests:
         test()
