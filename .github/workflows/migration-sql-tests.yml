@@ -8,6 +8,7 @@ on:
       - "migrations-preview-canonical/**"
       - "tests/test_migrations_sqlite.py"
       - "tests/test_preview_canonical_migrations.py"
+      - "tests/test_home_services_transition_guards.py"
       - "scripts/prepare-d1-restore.py"
       - "tests/test_prepare_d1_restore.py"
       - ".github/workflows/preview-directory-e2e-acceptance.yml"
@@ -57,4 +58,5 @@ jobs:
         run: |
           python3 tests/test_migrations_sqlite.py
           python3 tests/test_preview_canonical_migrations.py
+          python3 tests/test_home_services_transition_guards.py
           python3 tests/test_prepare_d1_restore.py
