@@ -1449,6 +1449,13 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
   if (!memberships.length) return json({ok:false,error:requestedId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length > 1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
   const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+  const limitRaw=url.searchParams.get("limit"),offsetRaw=url.searchParams.get("offset")||"0";
+  const pageSize=limitRaw===null?50:Number(limitRaw),pageOffset=Number(offsetRaw);
+  const pageValid=Number.isInteger(pageSize)&&pageSize>=1&&pageSize<=100&&Number.isSafeInteger(pageOffset)&&pageOffset>=0;
+  const makePage=(rows)=>{
+    const fetched=rows.results||[],hasMore=fetched.length>pageSize,items=fetched.slice(0,pageSize);
+    return {items,pagination:{limit:pageSize,offset:pageOffset,returned:items.length,has_more:hasMore,next_offset:hasMore?pageOffset+pageSize:null}};
+  };
 
   if (match && match[2] === "safety-review") {
     if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
@@ -1475,8 +1482,9 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
         const owned=await env.DB.prepare("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?").bind(tenant.organization_id,requestId,auth.user.id).first();
         if (!owned) return json({ok:false,error:"REQUEST_ACCESS_DENIED",version:VERSION},403);
       }
-      const rows=await env.DB.prepare("SELECT q.id,q.organization_id,q.request_id,q.version,q.currency,q.total_amount_minor,q.provider_amount_minor,q.platform_fee_minor,q.status,q.valid_until,q.created_at FROM home_service_quotes q JOIN home_service_requests r ON r.organization_id=q.organization_id AND r.id=q.request_id WHERE q.organization_id=? AND q.request_id=? " + (manager?"":"AND r.client_user_id=? ") + "ORDER BY q.version DESC").bind(...(manager?[tenant.organization_id,requestId]:[tenant.organization_id,requestId,auth.user.id])).all();
-      return json({ok:true,version:VERSION,items:rows.results||[],scope:{tenant_scoped:true,organization_id:tenant.organization_id}});
+      if (!pageValid) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
+      const rows=await env.DB.prepare("SELECT q.id,q.organization_id,q.request_id,q.version,q.currency,q.total_amount_minor,q.provider_amount_minor,q.platform_fee_minor,q.status,q.valid_until,q.created_at FROM home_service_quotes q JOIN home_service_requests r ON r.organization_id=q.organization_id AND r.id=q.request_id WHERE q.organization_id=? AND q.request_id=? " + (manager?"":"AND r.client_user_id=? ") + "ORDER BY q.version DESC,q.id DESC LIMIT ? OFFSET ?").bind(...(manager?[tenant.organization_id,requestId,pageSize+1,pageOffset]:[tenant.organization_id,requestId,auth.user.id,pageSize+1,pageOffset])).all();
+      return json({ok:true,version:VERSION,...makePage(rows),scope:{tenant_scoped:true,organization_id:tenant.organization_id}});
     }
     if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
@@ -1566,7 +1574,7 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   const offsetRaw=url.searchParams.get("offset")||"0";
   const pageSize=limitRaw===null?50:Number(limitRaw);
   const pageOffset=Number(offsetRaw);
-  if (method==="GET"&&(providerAssignmentsMatch||visitsListMatch||disputesListMatch||checkMatch)&&(!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0)) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
+  if (method==="GET"&&(providerAssignmentsMatch||visitsListMatch||disputesListMatch||checkMatch||assignmentMatch)&&(!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0)) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
   const pagedResult=(rows)=>{
     const fetched=rows.results||[],hasMore=fetched.length>pageSize,items=fetched.slice(0,pageSize);
     return {items,pagination:{limit:pageSize,offset:pageOffset,returned:items.length,has_more:hasMore,next_offset:hasMore?pageOffset+pageSize:null}};
@@ -1702,15 +1710,17 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (assignmentMatch) {
     const requestId=assignmentMatch[1];
     if (method==="GET") {
+      if (!pageValidForList) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
       if (!manager) {
         if (tenant.membership_role!=="CLIENT") return json({ok:false,error:"ASSIGNMENT_LIST_FORBIDDEN",version:VERSION},403);
         const owned=await env.DB.prepare("SELECT 1 AS allowed FROM home_service_requests WHERE organization_id=? AND id=? AND client_user_id=?")
           .bind(tenant.organization_id,requestId,auth.user.id).first();
         if (!owned) return json({ok:false,error:"REQUEST_ACCESS_DENIED",version:VERSION},403);
       }
-      const rows=await env.DB.prepare("SELECT a.id,a.request_id,a.quote_id,a.provider_user_id,a.status,a.proposed_at,a.accepted_at FROM home_service_assignments a WHERE a.organization_id=? AND a.request_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 100")
-        .bind(tenant.organization_id,requestId).all();
-      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id},items:rows.results||[]});
+      const rows=await env.DB.prepare("SELECT a.id,a.request_id,a.quote_id,a.provider_user_id,a.status,a.proposed_at,a.accepted_at FROM home_service_assignments a WHERE a.organization_id=? AND a.request_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?")
+        .bind(tenant.organization_id,requestId,pageSize+1,pageOffset).all();
+      const page=pagedResult(rows);
+      return json({ok:true,version:VERSION,scope:{tenant_scoped:true,organization_id:tenant.organization_id},...page});
     }
     if (method!=="POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
     if (!manager) return json({ok:false,error:"MANAGER_APPROVAL_REQUIRED",version:VERSION},403);
