@@ -1449,15 +1449,6 @@ export async function homeServicesQuotes(request, env, resolveSession = getSessi
   if (!memberships.length) return json({ok:false,error:requestedId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length > 1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
   const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
-  const limitRaw=url.searchParams.get("limit");
-  const offsetRaw=url.searchParams.get("offset")||"0";
-  const pageSize=limitRaw===null?50:Number(limitRaw);
-  const pageOffset=Number(offsetRaw);
-  if (!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
-  const pagedResult=(rows)=>{
-    const fetched=rows.results||[],hasMore=fetched.length>pageSize,items=fetched.slice(0,pageSize);
-    return {items,pagination:{limit:pageSize,offset:pageOffset,returned:items.length,has_more:hasMore,next_offset:hasMore?pageOffset+pageSize:null}};
-  };
 
   if (match && match[2] === "safety-review") {
     if (method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
@@ -1571,6 +1562,15 @@ export async function homeServicesProviderOperations(request, env, resolveSessio
   if (!memberships.length) return json({ok:false,error:organizationId?"ORGANIZATION_ACCESS_DENIED":"ACTIVE_ORGANIZATION_REQUIRED",version:VERSION},403);
   if (memberships.length>1) return json({ok:false,error:"ORGANIZATION_SELECTION_REQUIRED",version:VERSION},409);
   const tenant=memberships[0], manager=["OWNER","MANAGER"].includes(tenant.membership_role);
+  const limitRaw=url.searchParams.get("limit");
+  const offsetRaw=url.searchParams.get("offset")||"0";
+  const pageSize=limitRaw===null?50:Number(limitRaw);
+  const pageOffset=Number(offsetRaw);
+  if (!Number.isInteger(pageSize)||pageSize<1||pageSize>100||!Number.isSafeInteger(pageOffset)||pageOffset<0) return json({ok:false,error:"INVALID_PAGINATION",version:VERSION},400);
+  const pagedResult=(rows)=>{
+    const fetched=rows.results||[],hasMore=fetched.length>pageSize,items=fetched.slice(0,pageSize);
+    return {items,pagination:{limit:pageSize,offset:pageOffset,returned:items.length,has_more:hasMore,next_offset:hasMore?pageOffset+pageSize:null}};
+  };
 
   if (eligibleProvidersMatch) {
     if (method!=="GET") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET"});
