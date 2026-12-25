@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
 import { planExpiredHomeServiceEvidencePurge } from "../src/home-service-evidence-lifecycle.js";
-import { canonicalHomeServiceScannerAttestationPayload } from "../src/home-service-evidence-scanner.js";
+import { canonicalHomeServiceScannerAttestationPayload, verifyHomeServiceScannerAttestation } from "../src/home-service-evidence-scanner.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -64,6 +64,14 @@ async function signedScannerAttestation({organizationId,intentId,objectId,bytes,
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SCANNER_TEST_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(value))));
   return {...value,signature:base64url(signature)};
+}
+
+async function resignScannerAttestation(value,keyValue=SCANNER_TEST_KEY){
+  const unsigned={...value};
+  delete unsigned.signature;
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(keyValue),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(unsigned))));
+  return {...unsigned,signature:base64url(signature)};
 }
 
 async function createDatabase() {
@@ -802,4 +810,76 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   });
   assert.equal(invalidRetentionPlan.ok,false);
   assert.equal(invalidRetentionPlan.status,400);
+});
+
+
+test("scanner attestation verifier rejects forged, stale, cross-tenant and malformed verdicts",async()=>{
+  const now=Date.now();
+  const bytes=new TextEncoder().encode("scanner-verifier-negative-corpus");
+  const digest=createHash("sha256").update(bytes).digest("hex");
+  const base=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",now
+  });
+  const expected={
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    declaredMime:"application/pdf",expectedSha256:digest,sizeBytes:bytes.byteLength
+  };
+  const valid=await verifyHomeServiceScannerAttestation({attestation:base,key:SCANNER_TEST_KEY,expected,now});
+  assert.equal(valid.ok,true);
+
+  const invalidSignature={...base,signature:"A".repeat(43)};
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:invalidSignature,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
+
+  const tamperedPayload={...base,scanner_name:"attacker-controlled-scanner"};
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:tamperedPayload,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
+
+  const crossTenant=await verifyHomeServiceScannerAttestation({
+    attestation:base,key:SCANNER_TEST_KEY,expected:{...expected,organizationId:"org-b"},now
+  });
+  assert.equal(crossTenant.code,"HOME_SERVICE_SCANNER_RESOURCE_MISMATCH");
+
+  const checksumMismatch=await verifyHomeServiceScannerAttestation({
+    attestation:base,key:SCANNER_TEST_KEY,expected:{...expected,expectedSha256:"0".repeat(64)},now
+  });
+  assert.equal(checksumMismatch.code,"HOME_SERVICE_EVIDENCE_CHECKSUM_MISMATCH");
+
+  const sizeMismatch=await verifyHomeServiceScannerAttestation({
+    attestation:{...base,size_bytes:base.size_bytes+1},key:SCANNER_TEST_KEY,expected,now
+  });
+  assert.equal(sizeMismatch.code,"HOME_SERVICE_SCANNER_SIZE_MISMATCH");
+
+  const staleDatabase=await resignScannerAttestation({
+    ...base,signature_database_updated_at:new Date(now-25*60*60*1000).toISOString()
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:staleDatabase,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_SIGNATURE_DATABASE_STALE");
+
+  const staleScan=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",now:now-11*60*1000
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:staleScan,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_STALE");
+
+  const futureScan=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",now:now+2*60*1000
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:futureScan,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_STALE");
+
+  const mimeSpoof=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"text/plain",now
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:mimeSpoof,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_EVIDENCE_MIME_MISMATCH");
+
+  const unknownVerdict=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",verdict:"UNKNOWN",now
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:unknownVerdict,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_VERDICT_UNKNOWN");
+
+  const unsupportedProtocol=await verifyHomeServiceScannerAttestation({
+    attestation:{...base,protocol_version:2},key:SCANNER_TEST_KEY,expected,now
+  });
+  assert.equal(unsupportedProtocol.code,"HOME_SERVICE_SCANNER_PROTOCOL_UNSUPPORTED");
 });
