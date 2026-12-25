@@ -40,6 +40,27 @@ function constantTimeEqual(left,right) {
   return diff===0;
 }
 
+function decodeBase64url(value) {
+  const normalized=value.replaceAll("-","+").replaceAll("_","/");
+  const binary=atob(normalized+"=".repeat((4-normalized.length%4)%4));
+  return Uint8Array.from(binary,char=>char.charCodeAt(0));
+}
+
+// Derive a domain-separated reference from the per-intent upload-token digest.
+// The D1 primary key is never returned through the consent inbox.
+async function publicConsentReference(organizationId,row) {
+  const key=await crypto.subtle.importKey(
+    "raw",decodeBase64url(row.upload_token_hash),
+    {name:"HMAC",hash:"SHA-256"},false,["sign"]
+  );
+  const payload=[
+    "belybuz-home-service-consent:v1",
+    organizationId,row.request_id,row.id,row.expires_at
+  ].join("\\n");
+  const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload));
+  return base64url(new Uint8Array(signature));
+}
+
 async function readBoundedBody(request,maxBytes) {
   const declared=Number(request.headers.get("content-length")||0);
   if(Number.isFinite(declared)&&declared>maxBytes) return {error:"EVIDENCE_TOO_LARGE"};
@@ -204,7 +225,7 @@ async function listEvidenceIntents(request,env,user,tenant) {
     : [tenant.organization_id,requestId,limit+1,offset];
   try {
     const result=await env.DB.prepare(`
-      SELECT i.id,i.subject_type,i.evidence_type,i.status,i.consent_required,
+      SELECT i.id,i.request_id,i.upload_token_hash,i.subject_type,i.evidence_type,i.status,i.consent_required,
              i.consent_recorded_at,i.expires_at,i.created_at,
              o.status AS object_status,o.scan_status
         FROM home_service_evidence_intents i
@@ -219,14 +240,17 @@ async function listEvidenceIntents(request,env,user,tenant) {
     return json({
       ok:true,request_id:requestId,
       scope:{tenant_scoped:true,visibility:manager?"ORGANIZATION":client?"OWN_REQUEST":"OWN_CREATED_EVIDENCE"},
-      items:rows.slice(0,limit).map(row=>({
-        intent_id:row.id,subject_type:row.subject_type,evidence_type:row.evidence_type,
+      items:await Promise.all(rows.slice(0,limit).map(async row=>({
+        intent_id:row.consent_required
+          ? await publicConsentReference(tenant.organization_id,row)
+          : null,
+        subject_type:row.subject_type,evidence_type:row.evidence_type,
         status:row.status,consent_required:Boolean(row.consent_required),
         consent_recorded:Boolean(row.consent_recorded_at),
         consent_recorded_at:row.consent_recorded_at,
         expires_at:row.expires_at,created_at:row.created_at,
         object_status:row.object_status||null,scan_status:row.scan_status||null
-      })),
+      }))),
       pagination:{limit,offset,returned:Math.min(rows.length,limit),has_more:hasMore,next_offset:hasMore?offset+limit:null}
     });
   } catch {
@@ -234,26 +258,42 @@ async function listEvidenceIntents(request,env,user,tenant) {
   }
 }
 
-async function recordEvidenceConsent(request,env,user,tenant,intentId) {
+async function recordEvidenceConsent(request,env,user,tenant,consentReference) {
   let body;
   try{body=await request.json();}catch{return json({ok:false,error:"INVALID_JSON"},400);}
   if(body?.confirmed!==true) return json({ok:false,error:"CLIENT_CONSENT_CONFIRMATION_REQUIRED"},400);
-  const intent=await env.DB.prepare("SELECT i.id,i.request_id,i.status,i.consent_required,i.consent_recorded_at,i.consent_recorded_by_user_id,r.client_user_id FROM home_service_evidence_intents i JOIN home_service_requests r ON r.organization_id=i.organization_id AND r.id=i.request_id WHERE i.organization_id=? AND i.id=?")
-    .bind(tenant.organization_id,intentId).first();
+  if(tenant.membership_role!=="CLIENT") return json({ok:false,error:"CLIENT_EVIDENCE_CONSENT_OWNER_REQUIRED"},403);
+  let candidates;
+  try {
+    candidates=await env.DB.prepare("SELECT i.id,i.request_id,i.upload_token_hash,i.expires_at,i.status,i.consent_required,i.consent_recorded_at,i.consent_recorded_by_user_id,r.client_user_id FROM home_service_evidence_intents i JOIN home_service_requests r ON r.organization_id=i.organization_id AND r.id=i.request_id WHERE i.organization_id=? AND r.client_user_id=? AND i.status='CREATED' AND i.consent_required=1 ORDER BY i.created_at DESC LIMIT 1001")
+      .bind(tenant.organization_id,user.id).all();
+  } catch {
+    return json({ok:false,error:"EVIDENCE_CONSENT_LOOKUP_UNAVAILABLE"},503);
+  }
+  const rows=candidates.results||[];
+  if(rows.length>1000) return json({ok:false,error:"EVIDENCE_CONSENT_LOOKUP_LIMIT"},503);
+  let intent=null;
+  for(const candidate of rows) {
+    const expected=await publicConsentReference(tenant.organization_id,candidate);
+    if(constantTimeEqual(expected,consentReference)) { intent=candidate; break; }
+  }
   if(!intent) return json({ok:false,error:"EVIDENCE_INTENT_NOT_FOUND"},404);
-  if(tenant.membership_role!=="CLIENT"||intent.client_user_id!==user.id) return json({ok:false,error:"CLIENT_EVIDENCE_CONSENT_OWNER_REQUIRED"},403);
   if(intent.status!=="CREATED"||intent.consent_required!==1) return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
   if(intent.consent_recorded_at) {
     if(intent.consent_recorded_by_user_id===user.id) {
-      return json({ok:true,intent_id:intentId,consent_recorded:true,idempotent:true});
+      return json({ok:true,consent_recorded:true,idempotent:true});
     }
     return json({ok:false,error:"EVIDENCE_CONSENT_NOT_RECORDABLE"},409);
   }
+  if(!Number.isFinite(Date.parse(intent.expires_at))||Date.parse(intent.expires_at)<=Date.now()) {
+    return json({ok:false,error:"EVIDENCE_INTENT_EXPIRED"},410);
+  }
+  const intentId=intent.id;
   try {
     const update = await env.DB.prepare("UPDATE home_service_evidence_intents SET consent_recorded_at=?,consent_recorded_by_user_id=?,updated_by_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=? AND status='CREATED' AND consent_recorded_at IS NULL")
       .bind(new Date().toISOString(),user.id,user.id,tenant.organization_id,intentId).run();
     if (update?.meta?.changes === 1) {
-      return json({ok:true,intent_id:intentId,consent_recorded:true});
+      return json({ok:true,consent_recorded:true});
     }
     // A concurrent request may have won the conditional update. Only report
     // idempotent success after a fresh read proves that this same client owns
@@ -261,7 +301,7 @@ async function recordEvidenceConsent(request,env,user,tenant,intentId) {
     const current = await env.DB.prepare("SELECT consent_recorded_at,consent_recorded_by_user_id FROM home_service_evidence_intents WHERE organization_id=? AND id=?")
       .bind(tenant.organization_id,intentId).first();
     if (current?.consent_recorded_at && current.consent_recorded_by_user_id === user.id) {
-      return json({ok:true,intent_id:intentId,consent_recorded:true,idempotent:true});
+      return json({ok:true,consent_recorded:true,idempotent:true});
     }
     return json({ok:false,error:"EVIDENCE_CONSENT_CONFLICT"},409);
   } catch {
@@ -417,7 +457,7 @@ export async function homeServicesEvidenceRoutes(request,env,resolveSession) {
   const evidenceIntentsPath=url.pathname==="/api/home-services/evidence-intents";
   const createMatch=evidenceIntentsPath&&method==="POST";
   const listMatch=evidenceIntentsPath&&method==="GET";
-  const consentMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/consent$/);
+  const consentMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]{43})\/consent$/);
   const uploadMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/upload$/);
   const scanMatch=url.pathname.match(/^\/api\/home-services\/evidence-intents\/([A-Za-z0-9_-]+)\/scan$/);
   if(!evidenceIntentsPath&&!consentMatch&&!uploadMatch&&!scanMatch) return json({ok:false,error:"NOT_FOUND"},404);
