@@ -40,21 +40,19 @@ function constantTimeEqual(left,right) {
   return diff===0;
 }
 
-function decodeBase64url(value) {
-  const normalized=value.replaceAll("-","+").replaceAll("_","/");
-  const binary=atob(normalized+"=".repeat((4-normalized.length%4)%4));
-  return Uint8Array.from(binary,char=>char.charCodeAt(0));
-}
-
-// Derive a domain-separated reference from the per-intent upload-token digest.
-// The D1 primary key is never returned through the consent inbox.
-async function publicConsentReference(organizationId,row) {
+// Use a dedicated Worker secret, never a database-stored token digest, as the
+// HMAC key. A database-only disclosure must not be sufficient to derive refs.
+async function publicConsentReference(env,organizationId,row) {
+  const secret=env.HOME_SERVICE_CONSENT_REFERENCE_KEY;
+  if(typeof secret!=="string"||secret.length<32) {
+    throw new Error("HOME_SERVICE_CONSENT_REFERENCE_KEY_NOT_CONFIGURED");
+  }
   const key=await crypto.subtle.importKey(
-    "raw",decodeBase64url(row.upload_token_hash),
+    "raw",new TextEncoder().encode(secret),
     {name:"HMAC",hash:"SHA-256"},false,["sign"]
   );
   const payload=[
-    "belybuz-home-service-consent:v1",
+    "belybuz-home-service-consent:v2",
     organizationId,row.request_id,row.id,row.expires_at
   ].join("\\n");
   const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload));
@@ -242,7 +240,7 @@ async function listEvidenceIntents(request,env,user,tenant) {
       scope:{tenant_scoped:true,visibility:manager?"ORGANIZATION":client?"OWN_REQUEST":"OWN_CREATED_EVIDENCE"},
       items:await Promise.all(rows.slice(0,limit).map(async row=>({
         intent_id:row.consent_required
-          ? await publicConsentReference(tenant.organization_id,row)
+          ? await publicConsentReference(env,tenant.organization_id,row)
           : null,
         subject_type:row.subject_type,evidence_type:row.evidence_type,
         status:row.status,consent_required:Boolean(row.consent_required),
@@ -274,7 +272,7 @@ async function recordEvidenceConsent(request,env,user,tenant,consentReference) {
   if(rows.length>1000) return json({ok:false,error:"EVIDENCE_CONSENT_LOOKUP_LIMIT"},503);
   let intent=null;
   for(const candidate of rows) {
-    const expected=await publicConsentReference(tenant.organization_id,candidate);
+    const expected=await publicConsentReference(env,tenant.organization_id,candidate);
     if(constantTimeEqual(expected,consentReference)) { intent=candidate; break; }
   }
   if(!intent) return json({ok:false,error:"EVIDENCE_INTENT_NOT_FOUND"},404);
