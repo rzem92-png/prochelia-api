@@ -532,7 +532,9 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const clientEvidenceInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
   assert.equal(clientEvidenceInbox.response.status,200,JSON.stringify(clientEvidenceInbox.payload));
   assert.equal(clientEvidenceInbox.payload.items.length,1);
-  assert.equal(clientEvidenceInbox.payload.items[0].intent_id,visitIntent.payload.intent.id);
+  assert.match(clientEvidenceInbox.payload.items[0].intent_id,/^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(clientEvidenceInbox.payload.items[0].intent_id,visitIntent.payload.intent.id);
+  assert.equal("upload_token_hash" in clientEvidenceInbox.payload.items[0],false);
   assert.equal(clientEvidenceInbox.payload.items[0].consent_required,true);
   assert.equal(clientEvidenceInbox.payload.items[0].consent_recorded,false);
   assert.equal("upload_token" in clientEvidenceInbox.payload.items[0],false);
@@ -552,11 +554,12 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },evidenceEnv);
   assert.equal(blockedBeforeConsent.response.status,409);
   assert.equal(blockedBeforeConsent.payload.error,"CLIENT_CONSENT_REQUIRED");
-  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const publicConsentRef=clientEvidenceInbox.payload.items[0].intent_id;
+  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(managerConsent.response.status,403);
-  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
-  const replayedClientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const replayedClientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(replayedClientConsent.response.status,200,JSON.stringify(replayedClientConsent.payload));
   assert.equal(replayedClientConsent.payload.idempotent,true);
   const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
@@ -579,12 +582,14 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       return evidenceEnv.DB.prepare(sql);
     }
   };
-  const lostConsentRace=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},{...evidenceEnv,DB:noOpConsentDb});
+  const afterIntentInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  const afterConsentRef=afterIntentInbox.payload.items.find(item=>item.evidence_type==="AFTER").intent_id;
+  const lostConsentRace=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterConsentRef+"/consent","POST",{confirmed:true},{},{...evidenceEnv,DB:noOpConsentDb});
   assert.equal(lostConsentRace.response.status,409);
   assert.equal(lostConsentRace.payload.error,"EVIDENCE_CONSENT_CONFLICT");
   const stillPending=database.prepare("SELECT consent_recorded_at FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",afterIntent.payload.intent.id);
   assert.equal(stillPending.consent_recorded_at,null);
-  const retryConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const retryConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(retryConsent.response.status,200,JSON.stringify(retryConsent.payload));
   assert.equal(retryConsent.payload.consent_recorded,true);
 
