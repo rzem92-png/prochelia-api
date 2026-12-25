@@ -1,0 +1,154 @@
+"""Adversarial regression tests for canonical Home Services transition guards.
+
+Runs only against disposable in-memory SQLite; this is not live D1 E2E proof.
+"""
+import sqlite3
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATIONS = ROOT / "migrations-preview-canonical"
+
+
+def build_db():
+    db = sqlite3.connect(":memory:")
+    db.execute("PRAGMA foreign_keys = ON")
+    for path in sorted(MIGRATIONS.glob("*.sql")):
+        db.executescript(path.read_text(encoding="utf-8"))
+    db.executemany(
+        """INSERT INTO users (id, role, email, first_name, last_name, password_hash)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        [
+            ("hs-owner", "gerante", "hs-owner@example.invalid", "Test", "Owner", "TEST_ONLY"),
+            ("hs-client", "client", "hs-client@example.invalid", "Test", "Client", "TEST_ONLY"),
+            ("hs-provider", "intervenant", "hs-provider@example.invalid", "Test", "Provider", "TEST_ONLY"),
+        ],
+    )
+    db.execute(
+        """INSERT INTO organizations (id, display_name, country_code, status, created_by_user_id)
+           VALUES ('hs-org', 'Synthetic Home Services', 'FR', 'active', 'hs-owner')"""
+    )
+    db.executemany(
+        """INSERT INTO organization_memberships
+           (id, organization_id, user_id, role, status, invited_by_user_id, activated_at)
+           VALUES (?, 'hs-org', ?, ?, 'active', 'hs-owner', CURRENT_TIMESTAMP)""",
+        [
+            ("hs-owner-membership", "hs-owner", "OWNER"),
+            ("hs-client-membership", "hs-client", "CLIENT"),
+            ("hs-provider-membership", "hs-provider", "PROVIDER"),
+        ],
+    )
+    db.execute(
+        """INSERT INTO home_service_requests
+           (id, organization_id, client_user_id, service_code, status, idempotency_key)
+           VALUES ('hs-request', 'hs-org', 'hs-client', 'HOME_CLEAN', 'SUBMITTED', 'hs-idem-1')"""
+    )
+    return db
+
+
+def test_dispute_event_rejects_zero_row_parent_transition_and_rolls_back():
+    db = build_db()
+    db.execute("BEGIN")
+    try:
+        db.execute(
+            """INSERT INTO home_service_disputes
+               (id, organization_id, request_id, opened_by_user_id, category, status)
+               VALUES ('hs-dispute-stale', 'hs-org', 'hs-request', 'hs-client', 'QUALITY', 'OPEN')"""
+        )
+        # Simulate a stale conditional UPDATE: zero rows changed.
+        changed = db.execute(
+            """UPDATE home_service_requests SET status='DISPUTED'
+               WHERE organization_id='hs-org' AND id='hs-request' AND status='STALE'"""
+        ).rowcount
+        assert changed == 0
+        # The canonical event guard must reject the event because the request
+        # is not DISPUTED; caller rollback models the failed atomic operation.
+        db.execute(
+            """INSERT INTO home_service_events
+               (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+               VALUES ('hs-event-stale', 'hs-org', 'hs-request', 'hs-client',
+                       'DISPUTE_OPENED', '{"dispute_id":"hs-dispute-stale"}')"""
+        )
+        raise AssertionError("A dispute event must not follow a zero-row request transition.")
+    except sqlite3.IntegrityError:
+        db.rollback()
+    assert db.execute(
+        "SELECT COUNT(*) FROM home_service_disputes WHERE id='hs-dispute-stale'"
+    ).fetchone()[0] == 0
+    assert db.execute(
+        "SELECT COUNT(*) FROM home_service_events WHERE id='hs-event-stale'"
+    ).fetchone()[0] == 0
+    assert db.execute(
+        "SELECT status FROM home_service_requests WHERE id='hs-request'"
+    ).fetchone()[0] == "SUBMITTED"
+
+
+def test_dispute_investigating_event_rejects_zero_row_dispute_transition():
+    db = build_db()
+    db.execute("BEGIN")
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id, organization_id, request_id, opened_by_user_id, category, status)
+           VALUES ('hs-dispute', 'hs-org', 'hs-request', 'hs-client', 'QUALITY', 'OPEN')"""
+    )
+    db.execute(
+        """UPDATE home_service_requests SET status='DISPUTED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='SUBMITTED'"""
+    )
+    db.execute(
+        """INSERT INTO home_service_events
+           (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+           VALUES ('hs-opened-event', 'hs-org', 'hs-request', 'hs-client',
+                   'DISPUTE_OPENED', '{"dispute_id":"hs-dispute"}')"""
+    )
+    db.commit()
+
+    db.execute("BEGIN")
+    try:
+        changed = db.execute(
+            """UPDATE home_service_disputes SET status='INVESTIGATING'
+               WHERE organization_id='hs-org' AND id='hs-dispute' AND status='STALE'"""
+        ).rowcount
+        assert changed == 0
+        db.execute(
+            """INSERT INTO home_service_events
+               (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+               VALUES ('hs-investigating-event', 'hs-org', 'hs-request', 'hs-owner',
+                       'DISPUTE_INVESTIGATING', '{"dispute_id":"hs-dispute"}')"""
+        )
+        raise AssertionError("A dispute event must not follow a zero-row dispute transition.")
+    except sqlite3.IntegrityError:
+        db.rollback()
+    assert db.execute(
+        "SELECT status FROM home_service_disputes WHERE id='hs-dispute'"
+    ).fetchone()[0] == "OPEN"
+    assert db.execute(
+        "SELECT COUNT(*) FROM home_service_events WHERE id='hs-investigating-event'"
+    ).fetchone()[0] == 0
+
+
+def test_duplicate_dispute_transition_event_is_rejected():
+    db = build_db()
+    db.execute("BEGIN")
+    db.execute(
+        """INSERT INTO home_service_disputes
+           (id, organization_id, request_id, opened_by_user_id, category, status)
+           VALUES ('hs-dispute', 'hs-org', 'hs-request', 'hs-client', 'QUALITY', 'OPEN')"""
+    )
+    db.execute(
+        """UPDATE home_service_requests SET status='DISPUTED'
+           WHERE organization_id='hs-org' AND id='hs-request' AND status='SUBMITTED'"""
+    )
+    event = """INSERT INTO home_service_events
+        (id, organization_id, request_id, actor_user_id, event_type, metadata_json)
+        VALUES (?, 'hs-org', 'hs-request', 'hs-client', 'DISPUTE_OPENED',
+                '{"dispute_id":"hs-dispute"}')"""
+    db.execute(event, ("hs-opened-event-1",))
+    db.commit()
+    try:
+        db.execute(event, ("hs-opened-event-2",))
+        raise AssertionError("A duplicate event for the same dispute transition must be rejected.")
+    except sqlite3.IntegrityError:
+        pass
+    assert db.execute(
+        "SELECT COUNT(*) FROM home_service_events WHERE event_type='DISPUTE_OPENED'"
+    ).fetchone()[0] == 1
