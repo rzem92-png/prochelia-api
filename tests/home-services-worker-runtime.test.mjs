@@ -935,6 +935,8 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(plan.read_only,true);
   assert.equal(plan.action,"R2_DELETE_ONLY_AFTER_ETAG_RECHECK_KEEP_D1_TOMBSTONE");
   assert.ok(plan.candidates.some(item=>item.intent_id===expiringIntent.payload.intent.id));
+  assert.ok(plan.candidates.some(item=>item.intent_id===expiringScanFixture.intentId),
+    "expired in-flight scan with released lease remains eligible for read-only retention planning");
   assert.ok(plan.candidates.every(item=>item.object_status!=="VERIFIED"));
   assert.ok(plan.candidates.every(item=>item.preserve_d1_object_and_audit_rows===true));
   assert.ok(plan.candidates.every(item=>item.deletion_requires_fresh_head_match===true));
