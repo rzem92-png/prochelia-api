@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { scanAndPromoteHomeServiceEvidence } from "../src/home-service-evidence-lifecycle.js";
 import { planExpiredHomeServiceEvidencePurge } from "../src/home-service-evidence-lifecycle.js";
-import { canonicalHomeServiceScannerAttestationPayload } from "../src/home-service-evidence-scanner.js";
+import { canonicalHomeServiceScannerAttestationPayload, verifyHomeServiceScannerAttestation } from "../src/home-service-evidence-scanner.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -64,6 +64,14 @@ async function signedScannerAttestation({organizationId,intentId,objectId,bytes,
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SCANNER_TEST_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(value))));
   return {...value,signature:base64url(signature)};
+}
+
+async function resignScannerAttestation(value,keyValue=SCANNER_TEST_KEY){
+  const unsigned={...value};
+  delete unsigned.signature;
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(keyValue),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(unsigned))));
+  return {...unsigned,signature:base64url(signature)};
 }
 
 async function createDatabase() {
@@ -181,7 +189,7 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       return {size:item.bytes.byteLength,etag:item.etag,body:new ReadableStream({start(controller){controller.enqueue(item.bytes);controller.close();}})};
     }
   };
-  const evidenceEnv={...env,HOME_SERVICE_EVIDENCE:evidenceBucket};
+  const evidenceEnv={...env,HOME_SERVICE_EVIDENCE:evidenceBucket,HOME_SERVICE_CONSENT_REFERENCE_KEY:"test-only-consent-reference-key-32-bytes-minimum"};
   const uploadBytes=new TextEncoder().encode("private provider qualification evidence");
   const uploadDigest=createHash("sha256").update(uploadBytes).digest("hex");
   const intentCreated=await call("managerA","org-a","/api/home-services/evidence-intents","POST",{
@@ -521,22 +529,24 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   assert.equal(visitIntent.response.status,201,JSON.stringify(visitIntent.payload));
   assert.equal(visitIntent.payload.intent.consent_required,true);
   assert.equal(visitIntent.payload.intent.consent_recorded,false);
-  const clientEvidenceInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  const clientEvidenceInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(clientEvidenceInbox.response.status,200,JSON.stringify(clientEvidenceInbox.payload));
   assert.equal(clientEvidenceInbox.payload.items.length,1);
-  assert.equal(clientEvidenceInbox.payload.items[0].intent_id,visitIntent.payload.intent.id);
+  assert.match(clientEvidenceInbox.payload.items[0].intent_id,/^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(clientEvidenceInbox.payload.items[0].intent_id,visitIntent.payload.intent.id);
+  assert.equal("upload_token_hash" in clientEvidenceInbox.payload.items[0],false);
   assert.equal(clientEvidenceInbox.payload.items[0].consent_required,true);
   assert.equal(clientEvidenceInbox.payload.items[0].consent_recorded,false);
   assert.equal("upload_token" in clientEvidenceInbox.payload.items[0],false);
   assert.equal("object_key" in clientEvidenceInbox.payload.items[0],false);
-  const managerEvidenceInbox=await call("managerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  const managerEvidenceInbox=await call("managerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(managerEvidenceInbox.response.status,200);
-  const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  const providerEvidenceInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(providerEvidenceInbox.response.status,200);
   assert.equal(providerEvidenceInbox.payload.items.length,1);
-  const unrelatedProviderInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(requestId));
+  const unrelatedProviderInbox=await call("providerA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(requestId),"GET",undefined,{},evidenceEnv);
   assert.equal(unrelatedProviderInbox.response.status,404);
-  const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId));
+  const deniedEvidenceInbox=await call("clientB","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
   assert.equal(deniedEvidenceInbox.response.status,403);
   const visitUploadToken=visitIntent.payload.upload_token;
   const blockedBeforeConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
@@ -544,11 +554,16 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   },evidenceEnv);
   assert.equal(blockedBeforeConsent.response.status,409);
   assert.equal(blockedBeforeConsent.payload.error,"CLIENT_CONSENT_REQUIRED");
-  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const publicConsentRef=clientEvidenceInbox.payload.items[0].intent_id;
+  const managerConsent=await call("managerA","org-a","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(managerConsent.response.status,403);
-  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const rawPrimaryKeyConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(rawPrimaryKeyConsent.response.status,404);
+  const crossTenantConsent=await call("clientB","org-b","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  assert.equal(crossTenantConsent.response.status,404);
+  const clientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(clientConsent.response.status,200,JSON.stringify(clientConsent.payload));
-  const replayedClientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const replayedClientConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+publicConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(replayedClientConsent.response.status,200,JSON.stringify(replayedClientConsent.payload));
   assert.equal(replayedClientConsent.payload.idempotent,true);
   const providerUploadAfterConsent=await callRaw("providerA","org-a","/api/home-services/evidence-intents/"+visitIntent.payload.intent.id+"/upload","PUT",uploadBytes,{
@@ -571,12 +586,14 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
       return evidenceEnv.DB.prepare(sql);
     }
   };
-  const lostConsentRace=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},{...evidenceEnv,DB:noOpConsentDb});
+  const afterIntentInbox=await call("clientA","org-a","/api/home-services/evidence-intents?request_id="+encodeURIComponent(visitRequestId),"GET",undefined,{},evidenceEnv);
+  const afterConsentRef=afterIntentInbox.payload.items.find(item=>item.evidence_type==="AFTER").intent_id;
+  const lostConsentRace=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterConsentRef+"/consent","POST",{confirmed:true},{},{...evidenceEnv,DB:noOpConsentDb});
   assert.equal(lostConsentRace.response.status,409);
   assert.equal(lostConsentRace.payload.error,"EVIDENCE_CONSENT_CONFLICT");
   const stillPending=database.prepare("SELECT consent_recorded_at FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",afterIntent.payload.intent.id);
   assert.equal(stillPending.consent_recorded_at,null);
-  const retryConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterIntent.payload.intent.id+"/consent","POST",{confirmed:true},{},evidenceEnv);
+  const retryConsent=await call("clientA","org-a","/api/home-services/evidence-intents/"+afterConsentRef+"/consent","POST",{confirmed:true},{},evidenceEnv);
   assert.equal(retryConsent.response.status,200,JSON.stringify(retryConsent.payload));
   assert.equal(retryConsent.payload.consent_recorded,true);
 
@@ -681,6 +698,50 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   const cleanReplay=await scanAndPromoteHomeServiceEvidence({env:cleanEnv,organizationId:"org-a",intentId:cleanFixture.intentId});
   assert.equal(cleanReplay.ok,true);
   assert.equal(cleanReplay.idempotent,true);
+
+  // Exercise the authenticated HTTP scan route, not only the internal helper.
+  const scanRouteEnv={...cleanEnv,APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"};
+  const managerScanReplay=await call("managerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(managerScanReplay.response.status,200,JSON.stringify(managerScanReplay.payload));
+  assert.equal(managerScanReplay.payload.status,"VERIFIED");
+  assert.equal(managerScanReplay.payload.idempotent,true);
+  const providerCannotScanAnotherActorIntent=await call("providerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(providerCannotScanAnotherActorIntent.response.status,403);
+  assert.equal(providerCannotScanAnotherActorIntent.payload.error,"EVIDENCE_SCAN_ACCESS_DENIED");
+  const clientCannotScanAnotherActorIntent=await call("clientA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(clientCannotScanAnotherActorIntent.response.status,403);
+  const otherTenantCannotDiscoverScanIntent=await call("managerB","org-b","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","POST",{}, {},scanRouteEnv);
+  assert.equal(otherTenantCannotDiscoverScanIntent.response.status,404);
+  const scanMethodGuard=await call("managerA","org-a","/api/home-services/evidence-intents/"+cleanFixture.intentId+"/scan","GET",undefined,{},scanRouteEnv);
+  assert.equal(scanMethodGuard.response.status,405);
+
+  const rejectedRouteFixture=await seedScanIntent("route-malicious");
+  const rejectedRouteEnv=scannerEnv(async(_url,init)=>{
+    const scannedBytes=new Uint8Array(await new Response(init.body).arrayBuffer());
+    const attestation=await signedScannerAttestation({
+      organizationId:"org-a",intentId:rejectedRouteFixture.intentId,objectId:rejectedRouteFixture.objectId,
+      bytes:scannedBytes,mime:"application/pdf",verdict:"MALICIOUS"
+    });
+    return new Response(JSON.stringify(attestation),{status:200,headers:{"content-type":"application/json"}});
+  });
+  const rejectedRoute=await call("managerA","org-a","/api/home-services/evidence-intents/"+rejectedRouteFixture.intentId+"/scan","POST",{}, {},{...rejectedRouteEnv,APP_ENV:"preview",BELYBUZ_HOME_SERVICES_ENABLED:"true"});
+  assert.equal(rejectedRoute.response.status,422,JSON.stringify(rejectedRoute.payload));
+  assert.equal(rejectedRoute.payload.ok,false);
+  assert.equal(rejectedRoute.payload.status,"REJECTED");
+  assert.equal(rejectedRoute.payload.code,"HOME_SERVICE_EVIDENCE_MALICIOUS");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",rejectedRouteFixture.intentId).status,"REJECTED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",rejectedRouteFixture.intentId).status,"REJECTED");
+
+  const missingScannerFixture=await seedScanIntent("route-missing-scanner");
+  const noScannerEnv={...scanRouteEnv};
+  delete noScannerEnv.HOME_SERVICE_EVIDENCE_SCANNER;
+  const unavailableScan=await call("managerA","org-a","/api/home-services/evidence-intents/"+missingScannerFixture.intentId+"/scan","POST",{}, {},noScannerEnv);
+  assert.equal(unavailableScan.response.status,503,JSON.stringify(unavailableScan.payload));
+  assert.equal(unavailableScan.payload.code,"HOME_SERVICE_SCANNER_UNAVAILABLE");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_intents WHERE organization_id=? AND id=?").get("org-a",missingScannerFixture.intentId).status,"UPLOADED");
+  assert.equal(database.prepare("SELECT status FROM home_service_evidence_objects WHERE organization_id=? AND intent_id=?").get("org-a",missingScannerFixture.intentId).status,"QUARANTINED");
+
+
 
   const retryFixture=await seedScanIntent("retry");
   let retryScannerCalls=0;
@@ -802,4 +863,76 @@ test("authenticated Worker Home Services journey uses SQLite constraints and iso
   });
   assert.equal(invalidRetentionPlan.ok,false);
   assert.equal(invalidRetentionPlan.status,400);
+});
+
+
+test("scanner attestation verifier rejects forged, stale, cross-tenant and malformed verdicts",async()=>{
+  const now=Date.now();
+  const bytes=new TextEncoder().encode("scanner-verifier-negative-corpus");
+  const digest=createHash("sha256").update(bytes).digest("hex");
+  const base=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",now
+  });
+  const expected={
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    declaredMime:"application/pdf",expectedSha256:digest,sizeBytes:bytes.byteLength
+  };
+  const valid=await verifyHomeServiceScannerAttestation({attestation:base,key:SCANNER_TEST_KEY,expected,now});
+  assert.equal(valid.ok,true);
+
+  const invalidSignature={...base,signature:"A".repeat(43)};
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:invalidSignature,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
+
+  const tamperedPayload={...base,scanner_name:"attacker-controlled-scanner"};
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:tamperedPayload,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_INVALID");
+
+  const crossTenant=await verifyHomeServiceScannerAttestation({
+    attestation:base,key:SCANNER_TEST_KEY,expected:{...expected,organizationId:"org-b"},now
+  });
+  assert.equal(crossTenant.code,"HOME_SERVICE_SCANNER_RESOURCE_MISMATCH");
+
+  const checksumMismatch=await verifyHomeServiceScannerAttestation({
+    attestation:base,key:SCANNER_TEST_KEY,expected:{...expected,expectedSha256:"0".repeat(64)},now
+  });
+  assert.equal(checksumMismatch.code,"HOME_SERVICE_EVIDENCE_CHECKSUM_MISMATCH");
+
+  const sizeMismatch=await verifyHomeServiceScannerAttestation({
+    attestation:{...base,size_bytes:base.size_bytes+1},key:SCANNER_TEST_KEY,expected,now
+  });
+  assert.equal(sizeMismatch.code,"HOME_SERVICE_SCANNER_SIZE_MISMATCH");
+
+  const staleDatabase=await resignScannerAttestation({
+    ...base,signature_database_updated_at:new Date(now-25*60*60*1000).toISOString()
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:staleDatabase,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_SIGNATURE_DATABASE_STALE");
+
+  const staleScan=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",now:now-11*60*1000
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:staleScan,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_STALE");
+
+  const futureScan=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",now:now+2*60*1000
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:futureScan,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_ATTESTATION_STALE");
+
+  const mimeSpoof=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"text/plain",now
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:mimeSpoof,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_EVIDENCE_MIME_MISMATCH");
+
+  const unknownVerdict=await signedScannerAttestation({
+    organizationId:"org-a",intentId:"intent-a",objectId:"object-a",
+    bytes,mime:"application/pdf",verdict:"UNKNOWN",now
+  });
+  assert.equal((await verifyHomeServiceScannerAttestation({attestation:unknownVerdict,key:SCANNER_TEST_KEY,expected,now})).code,"HOME_SERVICE_SCANNER_VERDICT_UNKNOWN");
+
+  const unsupportedProtocol=await verifyHomeServiceScannerAttestation({
+    attestation:{...base,protocol_version:2},key:SCANNER_TEST_KEY,expected,now
+  });
+  assert.equal(unsupportedProtocol.code,"HOME_SERVICE_SCANNER_PROTOCOL_UNSUPPORTED");
 });

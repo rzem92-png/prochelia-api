@@ -326,6 +326,7 @@ test("Preview post-migration verification covers Home Services evidence, consent
     "trg_data_export_job_status_transitions",
     "trg_data_export_job_identity_immutable",
     "trg_data_export_audit_no_update",
-    "trg_data_export_audit_no_delete"
+    "trg_data_export_audit_no_delete",
+    "trg_data_export_job_no_delete"
   ]) assert.ok(workflow.includes(name), `missing post-migration safety verification: ${name}`);
 });
