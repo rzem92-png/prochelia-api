@@ -38,7 +38,7 @@ jobs:
       BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
       CONFIRM_RESTORE: ${{ inputs.confirm_restore }}
     steps:
-      - name: Enforce exact branch, confirmation, object key and required secrets
+      - name: Enforce exact branch, confirmation and object key
         shell: bash
         run: |
           set -euo pipefail
