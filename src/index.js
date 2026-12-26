@@ -1266,8 +1266,8 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   try {
     if (kind === "clients") {
       rows = await env.DB.prepare(
-        `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+        `SELECT c.id,c.city,
+                u.first_name,u.last_name,u.email,u.status AS user_status
            FROM organization_resource_links l
            JOIN clients c
              ON c.id = l.resource_id
@@ -1281,9 +1281,8 @@ export async function directoryList(request, env, kind, resolveSession = getSess
       ).bind(tenant.organizationId, resourceType, limit, offset).all();
     } else {
       rows = await env.DB.prepare(
-        `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+        `SELECT i.id,i.professional_status,i.service_area,i.validation_status,
+                u.first_name,u.last_name,u.email,u.status AS user_status
            FROM organization_resource_links l
            JOIN intervenants i
              ON i.id = l.resource_id
