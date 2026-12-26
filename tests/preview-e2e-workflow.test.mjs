@@ -12,12 +12,14 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
 });
 
-test("Preview E2E pins its own D1, Worker and Pages deployment", () => {
+test("Preview E2E pins the isolated D1 and discovers the exact Pages deployment by frontend commit", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /PAGES_DEPLOYMENT_ID: 14b123bf-e332-4032-b283-b1c76f422113/);
-  assert.match(workflow, /PAGES_PREVIEW_URL: https:\/\/14b123bf\.prochelia\.pages\.dev/);
-  assert.match(workflow, /prochelia-api-preview/);
-  assert.match(workflow, /b7186ff7eb993d5e2eb05236003370fff40ed353/);
+  assert.match(workflow, /PAGES_PREVIEW_COMMIT: b7186ff7eb993d5e2eb05236003370fff40ed353/);
+  assert.match(workflow, /deployments\?env=preview&per_page=100/);
+  assert.match(workflow, /\.result\.services\.PROCHELIA_API\.service == \$worker/);
+  assert.match(workflow, /PAGES_PREVIEW_URL=%s/);
+  assert.doesNotMatch(workflow, /PAGES_DEPLOYMENT_ID/);
+  assert.doesNotMatch(workflow, /\.result\.d1_databases\.DB\.id/);
   assert.doesNotMatch(workflow, /PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
 });
 
@@ -26,7 +28,7 @@ test("Pages binding mismatch diagnostics expose only non-secret deployment metad
   const start = workflow.indexOf(marker);
   assert.notEqual(start, -1, "safe mismatch diagnostic must exist");
   const block = workflow.slice(start, workflow.indexOf("exit 1", start));
-  for (const field of ["environment", "uses_functions", "d1_database_id", "worker_service", "commit_hash"]) {
+  for (const field of ["environment", "uses_functions", "worker_service", "commit_hash"]) {
     assert.match(block, new RegExp(field));
   }
   assert.doesNotMatch(block, /CLOUDFLARE_API_TOKEN|Authorization|Bearer/);
@@ -50,4 +52,12 @@ test("Preview directory acceptance exercises the deployed Worker and determinist
   assert.match(workflow, /9999-12-31 23:59:59/);
   assert.match(workflow, /offset=not-a-number/);
   assert.doesNotMatch(workflow, /offset=50001/);
+});
+
+
+test("Preview acceptance exercises the Pages BFF and the Worker with the same synthetic session fixtures", () => {
+  assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients'/);
+  assert.match(workflow, /expectStatusAt\(pages, '\/api\/intervenants'/);
+  assert.match(workflow, /PAGES_PREVIEW_URL/);
+  assert.match(workflow, /Pages BFF and Preview Worker/);
 });
