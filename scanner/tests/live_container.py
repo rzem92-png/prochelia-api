@@ -48,7 +48,10 @@ def verify(value):
 # A harmless PDF header containing the industry-standard EICAR test string.
 eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 clean_pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
-malicious_pdf = b"%PDF-1.7\n" + eicar + b"\n%%EOF\n"
+malicious_pdf = (
+    b"%PDF-1.7\n1 0 obj\n<< /Length " + str(len(eicar)).encode() +
+    b" >>\nstream\n" + eicar + b"\nendstream\nendobj\n%%EOF\n"
+)
 
 for attempt in range(60):
     try:
