@@ -94,6 +94,7 @@ jobs:
             "0029_home_services_scan_leases.sql",
             "0030_home_services_consent_insert_guard.sql",
             "0031_data_export_jobs.sql",
+            "0032_repair_organizations_status_index.sql",
           ]
           actual = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
           assert actual == sorted(expected), (
@@ -209,8 +210,9 @@ jobs:
           remote=set(row["name"] for row in registry)
           local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
           previous={p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql") if p.name <= "0025_payment_tenant_scope.sql"}
-          if len(local) != 32:
-              print(f"::error::Expected exactly 32 canonical migrations; found {len(local)}.")
+          applied_0026={p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql") if p.name <= "0026_organization_resource_links.sql"}
+          if len(local) != 33:
+              print(f"::error::Expected exactly 33 canonical migrations; found {len(local)}.")
               raise SystemExit(1)
 
           def normalized(sql):
@@ -253,11 +255,20 @@ jobs:
               print("PASS: new EU Preview D1 is empty; all 32 canonical migrations are pending.")
           elif registry_present and remote == previous:
               print("PASS: exact 26-entry pre-0026 registry; migrations 0026–0031 are pending, and 0026 will preserve or create the reviewed resource-link schema.")
+          elif registry_present and remote == applied_0026:
+              required_resource_indexes={"idx_org_resource_links_org","idx_org_resource_links_resource"}
+              if not table or any(name not in by_name for name in required_resource_indexes):
+                  print("::error::The recorded 0026 baseline has an unexpected resource-link schema; refusing migration.")
+                  raise SystemExit(1)
+              if "idx_organizations_status" in by_name and normalized(by_name["idx_organizations_status"].get("sql")) != normalized(expected_indexes["idx_organizations_status"]):
+                  print("::error::idx_organizations_status exists with an unreviewed definition; refusing migration.")
+                  raise SystemExit(1)
+              print("PASS: exact 27-entry post-0026 Preview baseline; migration 0032 will idempotently repair the missing organizations status index.")
           elif registry_present and remote == local:
               if not table or any(name not in by_name for name in expected_indexes):
-                  print("::error::Migration 0026 is recorded but its table/indexes are missing.")
+                  print("::error::The complete canonical registry is recorded but its resource-link indexes are incomplete.")
                   raise SystemExit(1)
-              print("PASS: exact 32-entry canonical registry and reviewed resource-link schema are already applied.")
+              print("PASS: exact 33-entry canonical registry and reviewed resource-link schema are already applied.")
           else:
               print("::error::Preview migration registry differs from both reviewed safe states; no migration will run.")
               print("Unexpected remote names:", ", ".join(sorted(remote-local)) or "(none)")
@@ -424,6 +435,7 @@ jobs:
               "0029_home_services_scan_leases.sql",
               "0030_home_services_consent_insert_guard.sql",
               "0031_data_export_jobs.sql",
+            "0032_repair_organizations_status_index.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"] == "table")
           expected_tables=sorted([
