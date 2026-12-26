@@ -199,11 +199,11 @@ jobs:
             [
               '('+[q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')',
               '('+[q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')'
-            ].join(',\\n')+';',
+            ].join(',\n')+';',
             'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id) VALUES',
             '('+[q(prefix+'manager-membership'),q(organizationId),q(managerId),q('OWNER'),q('active'),q(managerId)].join(',')+');',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
-            clientValues + ',\\n' + foreignClientValue + ';',
+            clientValues + ',\n' + foreignClientValue + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES',
