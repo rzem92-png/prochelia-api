@@ -53,6 +53,7 @@ class ScannerContractTests(unittest.TestCase):
 
         cases = [
             (b"stream: OK\0", "CLEAN"),
+            (b"stream: OK", "ERROR"),
             (b"stream: Eicar-Test-Signature FOUND\0", "MALICIOUS"),
             (b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0", "ERROR"),
             (b"stream: Heuristics.Encrypted.PDF FOUND\0", "ERROR"),
