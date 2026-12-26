@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const PORT = 8080;
 const INACTIVITY_TIMEOUT_MS = 60_000;
-const MAX_START_ATTEMPTS = 30;
+const MAX_START_ATTEMPTS = 20;
 
 export class EvidenceScannerContainer extends DurableObject {
   starting;
@@ -51,7 +51,7 @@ export class EvidenceScannerContainer extends DurableObject {
     for (let attempt = 0; attempt < MAX_START_ATTEMPTS; attempt++) {
       try {
         const response = await port.fetch("http://container/health", {
-          signal: AbortSignal.timeout(1_000)
+          signal: AbortSignal.timeout(500)
         });
         await response.body?.cancel();
         if (response.ok) return;
@@ -59,7 +59,7 @@ export class EvidenceScannerContainer extends DurableObject {
       } catch (error) {
         lastError = error;
       }
-      await scheduler.wait(500);
+      await scheduler.wait(250);
     }
     throw new Error("Evidence scanner container failed readiness", { cause: lastError });
   }
