@@ -60,3 +60,29 @@ test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () =>
   assert.ok(workflow.includes("len(valid) != 1"));
   assert.ok(!workflow.includes("select(has("));
 });
+
+
+const localWorkflow = await readFile(new URL("../.github/workflows/restore-preview-r2-backup-local-validation.yml", import.meta.url), "utf8");
+
+test("Local-only Preview restore exposes branch and exact confirmation failures", () => {
+  assert.ok(!/restore-local-only:\\s*\\n\\s*if:/.test(localWorkflow));
+  assert.ok(localWorkflow.includes('test "$GITHUB_REF" = "refs/heads/main"'));
+  assert.ok(localWorkflow.includes('test "$CONFIRM_LOCAL_VALIDATION" = "VALIDATE_PREVIEW_R2_LOCAL_ONLY"'));
+});
+
+test("Local-only restore pins the EU Preview source and backup prefix", () => {
+  assert.ok(localWorkflow.includes("PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"));
+  assert.ok(localWorkflow.includes("R2_BUCKET: prochelia-preview-backups-eu-locked"));
+  assert.ok(localWorkflow.includes("cf-r2-jurisdiction: eu"));
+  assert.ok(localWorkflow.includes("preview-d1/prochelia-preview-eu-2026-11-17"));
+});
+
+test("Local-only restore verifies decrypted content and never writes to remote D1", () => {
+  assert.ok(localWorkflow.includes("gpg --batch"));
+  assert.ok(localWorkflow.includes("sha256sum"));
+  assert.ok(localWorkflow.includes("PRAGMA integrity_check"));
+  assert.ok(localWorkflow.includes("PRAGMA foreign_key_check"));
+  assert.ok(localWorkflow.includes("Destination: ephemeral GitHub Actions runner only"));
+  assert.ok(!localWorkflow.includes("--remote"));
+  assert.ok(!localWorkflow.includes("RESTORE_DB_ID"));
+});
