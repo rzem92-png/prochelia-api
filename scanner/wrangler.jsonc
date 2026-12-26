@@ -25,5 +25,4 @@
   "exports": {
     "EvidenceScannerContainer": { "type": "durable-object", "storage": "sqlite" }
   },
-  "secrets": { "required": ["HOME_SERVICE_SCANNER_ATTESTATION_KEY"] }
 }
