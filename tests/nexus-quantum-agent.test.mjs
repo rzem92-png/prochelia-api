@@ -19,7 +19,7 @@ test("accepts only bounded allowlisted metadata tasks", () => {
 test("rejects unknown task types, missing tenant and command-like payloads", () => {
   assert.equal(validateQuantumTask(task({ type: "RUN_SHELL" })).code, "TASK_TYPE_NOT_ALLOWLISTED");
   assert.equal(validateQuantumTask(task({ tenantId: "" })).code, "IDENTITY_REQUIRED");
-  assert.equal(validateQuantumTask(task({ payload: { command: "rm -rf /" } })).ok, true);
+  assert.equal(validateQuantumTask(task({ payload: { command: "rm -rf /" } })).code, "PAYLOAD_NOT_BOUNDED");
   assert.equal(validateQuantumTask(task({ payload: { "bad key": "x" } })).code, "PAYLOAD_NOT_BOUNDED");
 });
 
