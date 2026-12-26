@@ -55,6 +55,7 @@ class ScannerContractTests(unittest.TestCase):
             (b"stream: OK\0", "CLEAN"),
             (b"stream: Eicar-Test-Signature FOUND\0", "MALICIOUS"),
             (b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0", "ERROR"),
+            (b"stream: Heuristics.Encrypted.PDF FOUND\0", "ERROR"),
         ]
         for reply, expected in cases:
             with self.subTest(expected=expected):
