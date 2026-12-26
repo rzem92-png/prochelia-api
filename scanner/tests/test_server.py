@@ -14,7 +14,7 @@ import server
 class ScannerContractTests(unittest.TestCase):
     def test_container_image_targets_eu_registry(self):
         config = Path(__file__).resolve().parents[1] / "wrangler.jsonc"
-        self.assertRegex(config.read_text(), r'"jurisdictions"\s*:\s*\[\s*"eu"\s*\]')
+        self.assertIn('"jurisdictions": ["eu"]', config.read_text())
 
     def test_signature_database_fingerprint_is_labeled_as_metadata_hash(self):
         with tempfile.TemporaryDirectory() as directory:
