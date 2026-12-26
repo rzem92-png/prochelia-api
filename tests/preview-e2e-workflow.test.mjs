@@ -14,7 +14,7 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
 
 test("Preview E2E pins the isolated D1 and discovers the exact Pages deployment by frontend commit", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.match(workflow, /PAGES_PREVIEW_COMMIT: b7186ff7eb993d5e2eb05236003370fff40ed353/);
+  assert.match(workflow, /PAGES_PREVIEW_COMMIT: 094020baae650aba7ea89e83d6cb70e9061965c1/);
   assert.match(workflow, /deployments\?env=preview&per_page=20/);
   assert.match(workflow, /\.result\.services\.PROCHELIA_API\.service == \$worker/);
   assert.match(workflow, /PAGES_PREVIEW_URL=%s/);
@@ -107,4 +107,9 @@ test("Preview directory E2E authenticates two tenants and proves isolation throu
   }
   assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?offset=0', foreignManager, 200\)/);
   assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?organization_id='/);
+});
+
+test("Each synthetic tenant organization is created by its own tenant manager",()=>{
+  assert.ok(workflow.includes("q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)"));
+  assert.ok(workflow.includes("q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(foreignManagerId)"));
 });
