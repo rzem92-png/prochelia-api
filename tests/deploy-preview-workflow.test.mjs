@@ -31,6 +31,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /r2_buckets:\s*\[\{/);
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
+  assert.match(generator, /https:\/\/belybuz-frontend-reconcile-m\.prochelia\.pages\.dev/);
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
   assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
