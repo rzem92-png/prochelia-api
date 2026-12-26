@@ -236,16 +236,18 @@ jobs:
           const client = process.env.E2E_CLIENT_TOKEN;
           const clientOffset = Number(process.env.E2E_CLIENT_OFFSET);
           const providerOffset = Number(process.env.E2E_INTERVENANT_OFFSET);
-          async function request(path, token) {
+          async function requestAt(origin, path, token) {
             const headers = { accept: 'application/json' };
             if (token) headers.cookie = 'prochelia_session=' + token;
-            return fetch(base + path, { headers, redirect: 'manual' });
+            return fetch(origin + path, { headers, redirect: 'manual' });
           }
-          async function expectStatus(path, token, expected) {
-            const response = await request(path, token);
-            if (response.status !== expected) throw new Error(`${path}: expected HTTP ${expected}, got ${response.status}`);
+          async function expectStatusAt(origin, path, token, expected) {
+            const response = await requestAt(origin, path, token);
+            if (response.status !== expected) throw new Error(`${origin}${path}: expected HTTP ${expected}, got ${response.status}`);
             return response;
           }
+          const request = (path, token) => requestAt(base, path, token);
+          const expectStatus = (path, token, expected) => expectStatusAt(base, path, token, expected);
           await expectStatus('/api/clients', null, 401);
           await expectStatus('/api/intervenants', null, 401);
           await expectStatus('/api/clients', client, 403);
@@ -272,7 +274,25 @@ jobs:
           if (providerBody.has_more !== false || providerBody.next_offset !== null) {
             throw new Error('Intervenant directory pagination end marker mismatch');
           }
-          console.log('PASS: Preview Worker endpoints; unauthenticated 401; client role 403; invalid offset 400; manager directory pagination and provider listing verified.');
+          // Exercise the real Pages BFF as well as the Worker directly. This proves the
+          // Pages route allowlist, HttpOnly session forwarding and Preview service binding.
+          const pages = process.env.PAGES_PREVIEW_URL;
+          await expectStatusAt(pages, '/api/clients', null, 401);
+          await expectStatusAt(pages, '/api/intervenants', null, 401);
+          await expectStatusAt(pages, '/api/clients', client, 403);
+          await expectStatusAt(pages, '/api/intervenants', client, 403);
+          const pagesClients = await expectStatusAt(pages, '/api/clients?offset=' + clientOffset, manager, 200);
+          const pagesClientsBody = await pagesClients.json();
+          if (!Array.isArray(pagesClientsBody.items) || pagesClientsBody.items.length !== 100 ||
+              !pagesClientsBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
+            throw new Error('Pages BFF client directory did not preserve authenticated Worker pagination');
+          }
+          const pagesProviders = await expectStatusAt(pages, '/api/intervenants?offset=' + providerOffset, manager, 200);
+          const pagesProvidersBody = await pagesProviders.json();
+          if (!pagesProvidersBody.items.some(row => row.id === prefix + 'intervenant')) {
+            throw new Error('Pages BFF provider directory did not reach the pinned Preview Worker');
+          }
+          console.log('PASS: Pages BFF and Preview Worker; unauthenticated 401; client role 403; invalid offset 400; manager directory pagination and provider listing verified through both paths.');
           NODE
 
       - name: Always remove synthetic Preview fixtures and verify cleanup
