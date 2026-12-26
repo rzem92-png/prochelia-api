@@ -334,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("PARTIAL_CHUNKED_BODY")
                     remaining -= len(data)
                     yield data
-                if self.rfile.read(2) != b"\r\n":
+                if read(2) != b"\r\n":
                     raise ValueError("INVALID_CHUNK_TERMINATOR")
         else:
             remaining = int(self.headers.get("content-length", "0"))
