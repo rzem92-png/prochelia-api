@@ -23,8 +23,8 @@ MAX_SCAN_SECONDS = 20
 ALLOWED_MIME = {"image/jpeg", "image/png", "application/pdf"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 SHA_RE = re.compile(r"^[a-f0-9]{64}$")
-CHUNK_SIZE_RE = re.compile(rb"^[0-9A-Fa-f]{1,16}\\r\\n$")
-TRAILER_RE = re.compile(rb"^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[\\t\\x20-\\x7e]*\\r\\n$")
+CHUNK_SIZE_RE = re.compile(rb"^[0-9A-Fa-f]{1,16}\r\n$")
+TRAILER_RE = re.compile(rb"^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[\t\x20-\x7e]*\r\n$")
 MAX_CHUNK_TRAILER_BYTES = 8192
 MAX_CHUNK_TRAILER_LINES = 32
 FORBIDDEN_TRAILERS = {b"content-length", b"transfer-encoding", b"host", b"trailer"}
@@ -104,7 +104,7 @@ def consume_chunk_trailers(read_line) -> None:
         count += 1
         if total > MAX_CHUNK_TRAILER_BYTES or count > MAX_CHUNK_TRAILER_LINES:
             raise ValueError("CHUNK_TRAILERS_TOO_LARGE")
-        if line == b"\\r\\n":
+        if line == b"\r\n":
             return
         if not TRAILER_RE.fullmatch(line):
             raise ValueError("INVALID_CHUNK_TRAILER")
