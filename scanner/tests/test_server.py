@@ -73,17 +73,16 @@ class ScannerContractTests(unittest.TestCase):
                 connect.assert_not_called()
 
     def test_rejects_ambiguous_or_unsupported_transfer_encoding(self):
-        # The HTTP handler accepts only a single chunked framing mode or
-        # Content-Length, never both, to avoid request-smuggling ambiguity.
-        for transfer, content_length in [
-            ("gzip, chunked", None),
-            ("chunked", "12"),
-            ("identity", "12"),
+        self.assertTrue(server.is_chunked_request("chunked", None))
+        self.assertFalse(server.is_chunked_request("", "12"))
+        for transfer, content_length, expected in [
+            ("gzip, chunked", None, "UNSUPPORTED_TRANSFER_ENCODING"),
+            ("chunked", "12", "AMBIGUOUS_REQUEST_FRAMING"),
+            ("identity", "12", "UNSUPPORTED_TRANSFER_ENCODING"),
         ]:
             with self.subTest(transfer=transfer, content_length=content_length):
-                normalized = transfer.strip().lower()
-                self.assertTrue(normalized not in ("", "chunked") or
-                                (normalized == "chunked" and content_length is not None))
+                with self.assertRaisesRegex(ValueError, expected):
+                    server.is_chunked_request(transfer, content_length)
 
     def test_declared_mime_is_not_used_for_detection(self):
         self.assertNotEqual(server.detect_mime(b"%PDF-1.7"), "image/jpeg")
