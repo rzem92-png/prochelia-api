@@ -54,7 +54,9 @@ test("Preview deploy runs the complete security suite and dry-run before the onl
   assert.match(workflow, /tests\/directory-api\.test\.js/);
   assert.match(workflow, /tests\/bootstrap-atomic\.test\.js/);
   assert.match(workflow, /--dry-run/);
-  assert.match(workflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
+  assert.equal((workflow.match(/wrangler@4\.177\.0 deploy/g) || []).length, 2);
+  assert.doesNotMatch(workflow, /wrangler@4(?!\.177\.0)/);
+  assert.match(workflow, /wrangler@4\.177\.0 deploy --config wrangler\.preview\.generated\.json/);
   assert.match(workflow, /node scripts\/generate-preview-wrangler-config\.mjs/);
   assert.doesNotMatch(workflow, /d1 migrations apply/);
 });
