@@ -2,34 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-const paths = [
-  ["/api/clients", "TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY"],
-  ["/api/intervenants", "TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY"]
-];
+const paths = ["/api/clients", "/api/intervenants"];
 
-for (const [path, expectedError] of paths) {
-  test(path + " fails closed until directory queries are organization-scoped", async () => {
+for (const path of paths) {
+  test(path + " reaches the authenticated tenant-scoped directory handler", async () => {
     let databaseTouched = false;
     const env = {
       DB: {
         prepare() {
           databaseTouched = true;
-          throw new Error("Directory hard-stop must run before any D1 query");
+          throw new Error("An unauthenticated request must not query D1");
         }
       }
     };
-    const response = await worker.fetch(new Request("https://api.example.test" + path, {
-      headers: {
-        cookie: "prochelia_session=fixture",
-        "x-organization-id": "org-fixture"
-      }
-    }), env);
+    const response = await worker.fetch(new Request("https://api.example.test" + path), env);
     const body = await response.json();
 
-    assert.equal(response.status, 503);
-    assert.equal(body.error, expectedError);
-    assert.equal(body.read_enabled, false);
-    assert.equal(body.write_enabled, false);
+    // The route must reach directoryList's authentication check. Its tenant
+    // membership and resource-link isolation are covered by directory-tenant-scope.test.mjs.
+    assert.equal(response.status, 401);
+    assert.equal(body.error, "UNAUTHENTICATED");
     assert.equal(databaseTouched, false);
   });
 }
