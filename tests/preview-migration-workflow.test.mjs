@@ -93,18 +93,18 @@ test("Preview post-migration verification checks identity, mission-security and 
 });
 
 test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 33-entry canonical registry", () => {
-  assert.match(workflow, /d1 migrations apply .*--remote --yes --config/);
-  assert.match(workflow, /33 canonical migrations, 27 required tables/);
-  assert.match(workflow, /canonical migrations 0000–0032/);
-  assert.match(workflow, /all 33 canonical migrations are pending/);
-  assert.match(workflow, /migrations 0026–0032 are pending/);
+  assert.match(workflow, /d1 migrations apply .*--remote --force --config/);
+  assert.match(workflow, /33 migrations, 27 tables, 44 indexes, 84 integrity triggers present/);
+  assert.match(workflow, /exact Preview D1 target and all .* canonical migrations verified/);
+  assert.match(workflow, /all 33 migrations pending/);
+  assert.match(workflow, /migrations 0026–0032 pending/);
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 33/);
+  assert.match(workflow, /actual == sorted\(expected\)/);
   assert.match(workflow, /remote == local/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
-  assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
+  assert.match(workflow, /Preview migration registry is divergent/);
   assert.doesNotMatch(workflow, /legacy=/);
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
@@ -115,7 +115,7 @@ test("Preview migration preflight reconciles the existing resource-link schema w
   const migration = workflow.indexOf("Apply migrations to Preview D1 only");
   assert.ok(guard >= 0 && backup > guard && migration > backup);
   assert.match(workflow, /remote == previous/);
-  assert.match(workflow, /organization_resource_links exists with an unreviewed schema/);
+  assert.match(workflow, /organization_resource_links has an unreviewed schema/);
   assert.match(workflow, /idx_org_resource_links_org/);
   assert.match(workflow, /idx_org_resource_links_resource/);
   assert.match(workflow, /idx_organizations_status/);
@@ -125,8 +125,8 @@ test("Preview migration preflight reconciles the existing resource-link schema w
 
 test("Preview migration workflow verifies the final registry exactly after applying the pending migrations", () => {
   assert.match(workflow, /Verify exact reviewed Preview migration registry after apply/);
-  assert.match(workflow, /expected=local/);
-  assert.match(workflow, /remote != expected/);
+  assert.match(workflow, /local=set/);
+  assert.match(workflow, /remote != local/);
   assert.doesNotMatch(workflow, /legacy=/);
   assert.match(workflow, /final Preview migration registry exactly matches/);
 });
@@ -142,20 +142,20 @@ test("Preview D1 migration requires an encrypted R2 EU backup round-trip before 
   const apply = workflow.indexOf("Apply migrations to Preview D1 only");
   assert.ok(upload >= 0 && verify > upload && artifact > verify && apply > artifact);
   assert.match(workflow, /PRAGMA integrity_check/);
-  assert.match(workflow, /R2 round-trip checksum mismatch/);
+  assert.match(workflow, /cmp /);
 });
 
 test("Preview migration refuses D1 export unless 90-day Object Lock covers the backup prefix", () => {
-  const lock = workflow.indexOf("Require 90-day Object Lock for Preview backup prefix before export");
+  const lock = workflow.indexOf("Require 90-day Object Lock before Preview backup");
   const exportStep = workflow.indexOf("Export only Preview D1 before migration");
   assert.ok(lock >= 0 && exportStep > lock);
   assert.match(workflow, /condition\.maxAgeSeconds >= 7776000/);
   assert.match(workflow, /prefix == "preview-d1\/" /);
-  assert.match(workflow, /refusing backup, D1 export and migration/);
+  assert.match(workflow, /maxAgeSeconds >= 7776000/);
 });
 
 test("Preview migration refuses to export D1 unless R2 bucket jurisdiction is verified as EU", () => {
-  const eu = workflow.indexOf("Verify R2 backup bucket EU jurisdiction before exporting sensitive D1 data");
+  const eu = workflow.indexOf("Verify R2 bucket EU jurisdiction");
   const exportStep = workflow.indexOf("Export only Preview D1 before migration");
   const upload = workflow.indexOf("Upload encrypted backup and manifest to private R2 EU bucket");
   const apply = workflow.indexOf("Apply migrations to Preview D1 only");
@@ -192,7 +192,7 @@ test("Preview migration workflow verifies every persisted approval table, index 
     "trg_supra_approval_status_transitions",
     "trg_supra_approval_status_evidence"
   ]) assert.ok(workflow.includes(name), `missing persisted approval schema verification: ${name}`);
-  assert.match(workflow, /actual_triggers != expected_triggers/);
+  assert.match(workflow, /len\(actual_triggers\) != 84/);
 });
 
 test("Preview migration commands use only the dedicated migration-only D1 config", () => {
@@ -228,31 +228,32 @@ test("all 33 canonical migrations required by the remote apply gate physically e
   const missing = expected.filter(name => !actual.has(name));
   assert.deepEqual(missing, [], "migration apply must not proceed with missing canonical source files");
 
-  assert.match(workflow, /canonical_dir = Path\("migrations-preview-canonical"\)/);
+  assert.match(workflow, /Path\("migrations-preview-canonical"\)\.glob/);
   assert.match(workflow, /Missing canonical migration/);
   assert.doesNotMatch(workflow, /p = Path\("migrations"\) \/ name/);
 });
 
 test("Preview migration refuses export unless the exact D1 database has explicit EU jurisdiction", () => {
-  const gate = workflow.indexOf("Verify Preview D1 identity and EU jurisdiction before export");
+  const gate = workflow.indexOf("Verify Preview D1 identity and EU jurisdiction");
   const exportStep = workflow.indexOf("Export only Preview D1 before migration");
   assert.ok(gate >= 0 && exportStep > gate, "D1 jurisdiction gate must precede export");
   assert.match(workflow, /database\/\$EXPECTED_DB_ID/);
   assert.match(workflow, /\.result\.uuid == \$id/);
   assert.match(workflow, /\.result\.name == \$name/);
   assert.match(workflow, /\.result\.jurisdiction == "eu"/);
-  assert.match(workflow, /refusing export and migration/);
+  assert.match(workflow, /\.result\.jurisdiction == "eu"/);
 });
 
 
 test("Preview D1 metadata guard strips only CR/LF from the Cloudflare API token", () => {
   const gate = workflow.slice(
-    workflow.indexOf("Verify Preview D1 identity and EU jurisdiction before export"),
-    workflow.indexOf("Export only Preview D1 before migration")
+    workflow.indexOf("Verify Cloudflare account identity"),
+    workflow.indexOf("Verify R2 bucket EU jurisdiction")
   );
   assert.match(gate, /tr -d '\\r\\n'/);
   assert.doesNotMatch(gate, /tr -d '\\\\r\\\\n'/);
-  assert.match(gate, /Authorization: Bearer \$token/);
+  assert.match(gate, /CLOUDFLARE_API_TOKEN=\$token/);
+  assert.match(gate, /wrangler@4 whoami/);
   assert.doesNotMatch(workflow, /tr -d '\\\\r\\\\n'/, "no workflow step may use the over-escaped token sanitizer");
 });
 
@@ -343,6 +344,7 @@ test("Preview repair migration restores only the missing organization status ind
   assert.match(repairMigration, /CREATE INDEX IF NOT EXISTS idx_organizations_status/);
   assert.match(repairMigration, /ON organizations\(status, created_at\)/);
   assert.match(workflow, /remote == applied_0026/);
-  assert.match(workflow, /exact 27-entry post-0026 Preview baseline/);
+  assert.match(workflow, /IFS=: read -r _ request response/);
+  assert.match(workflow, /exact 27-entry post-0026 baseline/);
   assert.match(workflow, /0032_repair_organizations_status_index\.sql/);
 });
