@@ -71,26 +71,48 @@ def engine_version() -> str:
     return result
 
 
-def clamd_scan(chunks):
-    """Send bounded chunks to clamd using INSTREAM; return CLEAN/MALICIOUS/ERROR."""
-    with socket.create_connection((CLAMD_HOST, CLAMD_PORT), timeout=MAX_SCAN_SECONDS) as sock:
-        sock.settimeout(MAX_SCAN_SECONDS)
-        sock.sendall(b"zINSTREAM\0")
+def is_chunked_request(transfer_encoding: str, content_length: str | None) -> bool:
+    transfer = (transfer_encoding or "").strip().lower()
+    if transfer not in ("", "chunked"):
+        raise ValueError("UNSUPPORTED_TRANSFER_ENCODING")
+    if transfer == "chunked" and content_length is not None:
+        raise ValueError("AMBIGUOUS_REQUEST_FRAMING")
+    return transfer == "chunked"
+
+
+def remaining_seconds(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("SCAN_DEADLINE_EXCEEDED")
+    return remaining
+
+
+def clamd_scan(chunks, deadline: float | None = None):
+    """Send bounded chunks to clamd using INSTREAM under one absolute deadline."""
+    deadline = deadline if deadline is not None else time.monotonic() + MAX_SCAN_SECONDS
+    remaining_seconds(deadline)
+    with socket.create_connection((CLAMD_HOST, CLAMD_PORT), timeout=remaining_seconds(deadline)) as sock:
+        sock.settimeout(remaining_seconds(deadline))
+        sock.sendall(b"zINSTREAM\\0")
         for chunk in chunks:
             if not chunk:
                 continue
+            sock.settimeout(remaining_seconds(deadline))
             sock.sendall(struct.pack("!I", len(chunk)))
+            sock.settimeout(remaining_seconds(deadline))
             sock.sendall(chunk)
+        sock.settimeout(remaining_seconds(deadline))
         sock.sendall(struct.pack("!I", 0))
         reply = bytearray()
         while len(reply) < 1024:
+            sock.settimeout(remaining_seconds(deadline))
             part = sock.recv(256)
             if not part:
                 break
             reply.extend(part)
-            if b"\0" in part or b"\n" in part:
+            if b"\\0" in part or b"\\n" in part:
                 break
-    text = bytes(reply).decode("utf-8", "replace").strip("\0\r\n ")
+    text = bytes(reply).decode("utf-8", "replace").strip("\\0\\r\\n ")
     if "Heuristics.Limits.Exceeded" in text or "Heuristics.Encrypted" in text:
         return "ERROR"
     if text.endswith(": OK"):
@@ -317,7 +339,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             remaining = int(self.headers.get("content-length", "0"))
             while remaining:
-                data = self.rfile.read(min(64 * 1024, remaining))
+                data = read(min(64 * 1024, remaining))
                 if not data:
                     raise ValueError("PARTIAL_REQUEST_BODY")
                 remaining -= len(data)
