@@ -36,8 +36,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      PAGES_PREVIEW_URL: https://83a36d32.prochelia.pages.dev
-      PAGES_DEPLOYMENT_ID: 83a36d32-4880-4417-a684-f9247e42debf
+      PAGES_PREVIEW_COMMIT: b7186ff7eb993d5e2eb05236003370fff40ed353
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -84,24 +83,28 @@ jobs:
             jq -c '{result: {name: .result.name, uuid: .result.uuid}, errors}' "$RUNNER_TEMP/preview-d1.json"
             exit 1
           }
-          cf_request "Pages Preview deployment access" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$PAGES_DEPLOYMENT_ID" "$RUNNER_TEMP/pages-preview.json"
-          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "3846562300e97a1816b2aa7e317448449270c2bc" '
+          cf_request "Pages Preview deployment list" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments?env=preview&per_page=100" "$RUNNER_TEMP/pages-deployments.json"
+          deployment_id="$(jq -er --arg commit "$PAGES_PREVIEW_COMMIT" '
+            [.result[] | select(.environment == "preview" and .deployment_trigger.metadata.commit_hash == $commit)]
+            | if length == 1 then .[0].id else error("expected exactly one Pages Preview deployment for the pinned frontend commit") end
+          ' "$RUNNER_TEMP/pages-deployments.json")"
+          cf_request "Exact Pages Preview deployment access" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$deployment_id" "$RUNNER_TEMP/pages-preview.json"
+          if ! jq -e --arg worker "prochelia-api-preview" --arg commit "$PAGES_PREVIEW_COMMIT" '
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
-            .result.d1_databases.DB.id == $db and
             .result.services.PROCHELIA_API.service == $worker and
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
-            echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "e69fde70fb28405aa8117eaf041aed618d3da664" '
+            echo "::error::Pages Preview service binding/commit mismatch. Safe metadata diagnostic follows."
+            jq -c --arg worker "prochelia-api-preview" --arg commit "$PAGES_PREVIEW_COMMIT" '
               {
-                expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
+                expected: {environment: "preview", uses_functions: true, worker_service: $worker, commit_hash: $commit},
                 observed: {
                   environment: .result.environment,
                   uses_functions: .result.uses_functions,
-                  d1_database_id: .result.d1_databases.DB.id,
                   worker_service: .result.services.PROCHELIA_API.service,
                   commit_hash: .result.deployment_trigger.metadata.commit_hash
                 }
@@ -109,6 +112,10 @@ jobs:
             ' "$RUNNER_TEMP/pages-preview.json"
             exit 1
           fi
+          pages_url="$(jq -er '.result.url' "$RUNNER_TEMP/pages-preview.json")"
+          [[ "$pages_url" == https://*.prochelia.pages.dev ]]
+          printf 'PAGES_PREVIEW_URL=%s\n' "$pages_url" >> "$GITHUB_ENV"
+          echo "Exact Pages Preview commit and API Service Binding verified; D1 is pinned and checked independently above."
           [[ "$PREVIEW_DB_ID" != "04f52830-ef5a-4f17-a640-42bbc2381bba" ]]
           cat > "$RUNNER_TEMP/wrangler.preview.json" <<'JSON'
           {
