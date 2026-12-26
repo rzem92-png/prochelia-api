@@ -69,6 +69,21 @@ The shared key is a Worker secret named `HOME_SERVICE_SCANNER_ATTESTATION_KEY`, 
 
 The D1 evidence object stores only the SHA-256 digest of the HMAC signature in `scanner_attestation_sha256`, plus scanner/engine/signature-database versions and the signature-database update timestamp. The raw signature and shared key are not persisted.
 
+
+## Optional hosted Threatless adapter (Preview evaluation only)
+
+The API Worker also contains an optional adapter for the hosted Threatless ClamAV API:
+- `POST https://api.trythreatless.com/api/v1/scans`, multipart field `file`, header `X-API-KEY`.
+- The published Free quota is five scans per hour and the documented maximum upload is 10 MB. The adapter fails closed on HTTP 429; it does not retry around quota limits.
+- It independently checks the R2 object's byte count, SHA-256 and JPEG/PNG/PDF magic bytes before forwarding, then checks the response content type, bounded JSON body, `infected` boolean and returned byte count.
+- Three independent opt-in gates are required: `THREATLESS_ENABLED=true`, `THREATLESS_DATA_PROCESSING_APPROVED=true`, and `THREATLESS_ACCEPT_PROVIDER_FRESHNESS=true`. They are intentionally absent from deployment configuration by default.
+- The provider documents daily ClamAV signature updates but does not expose an exact signature database version or update timestamp in the scan response. The adapter records `PROVIDER_MANAGED_DAILY_REFRESH_UNVERIFIED`; this is explicitly weaker than the native scanner contract and must not be mistaken for an independently verified signature timestamp.
+- The API Worker signs the normalized provider response with its own HMAC key. This proves that the BELYBUZ gateway created the attestation after receiving the provider response; it is **not** a provider-signed attestation and does not independently prove the provider's engine/version or signature database state.
+- Provider documentation says file bytes are scanned in memory and discarded while scan metadata is retained. Before personal or confidential documents are sent, complete a documented Article 28 processor review, confirm the applicable DPA, subprocessors, actual processing/transfer locations, retention and deletion terms, and obtain the controller's approval. A public DPA or a claim of in-memory scanning alone is not sufficient evidence of EEA-only processing.
+- Do not use the hosted adapter for real customer evidence until those legal/security checks are complete. A local synthetic test only tests adapter logic; it does not test the provider or establish compliance.
+
+The dedicated private scanner binding remains the preferred architecture. The hosted adapter is an optional gated Preview candidate, not an automatic replacement and not a production approval.
+
 ## State transitions
 
 1. Intent `CREATED` → `UPLOADED` only after a quarantined R2 object exists.
