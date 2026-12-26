@@ -1,6 +1,7 @@
 const MAX_SCANNER_RESPONSE_BYTES = 16 * 1024;
 const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
-const DEFAULT_TIMEOUT_MS = 10_000;
+// Allow cold Container startup plus the bounded ClamAV scan window.
+const DEFAULT_TIMEOUT_MS = 30_000;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "application/pdf"]);
 const HEX_64 = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
