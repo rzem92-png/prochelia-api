@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   restore-isolated:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_restore == 'RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY' }}
+    # Always allocate the runner; validate the safety gates in the first step so failures are visible, not silently skipped.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -40,11 +40,14 @@ jobs:
       R2_BUCKET: prochelia-preview-backups-eu-locked
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
+      CONFIRM_RESTORE: ${{ inputs.confirm_restore }}
     steps:
       - name: Enforce exact branch, confirmation, object key and required secrets
         shell: bash
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run this workflow from the main branch only."; exit 1; }
+          test "$CONFIRM_RESTORE" = "RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY" || { echo "::error::Exact restore confirmation is missing or incorrect."; exit 1; }
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
           for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
             test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
