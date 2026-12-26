@@ -17,7 +17,7 @@ PORT = int(os.environ.get("SCANNER_PORT", "18080"))
 KEY = os.environ["SCANNER_TEST_KEY"]
 
 
-def post(payload):
+def post(payload, mime="application/pdf"):
     conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
     headers = {
         "content-type": "application/octet-stream",
@@ -26,7 +26,7 @@ def post(payload):
         "x-belybuz-organization-id": "org-preview-a",
         "x-belybuz-intent-id": "intent-preview-a",
         "x-belybuz-object-id": "object-preview-a",
-        "x-belybuz-declared-mime": "application/pdf",
+        "x-belybuz-declared-mime": mime,
         "x-belybuz-expected-sha256": hashlib.sha256(payload).hexdigest(),
         "x-belybuz-max-bytes": str(10 * 1024 * 1024),
     }
@@ -72,7 +72,7 @@ status, clean = post(clean_pdf)
 assert status == 200 and clean["verdict"] == "CLEAN", (status, clean)
 verify(clean)
 
-status, malicious = post(malicious_pdf)
+status, malicious = post(malicious_jpeg, "image/jpeg")
 assert status == 200 and malicious["verdict"] == "MALICIOUS", (status, malicious)
 verify(malicious)
 
