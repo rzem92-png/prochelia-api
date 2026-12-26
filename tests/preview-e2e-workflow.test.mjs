@@ -89,3 +89,22 @@ test("Preview directory E2E seeds a poisoned cross-tenant resource link and reje
   assert.match(workflow, /foreign-client/);
   assert.match(workflow, /row\.id === prefix \+ 'foreign-client'/);
 });
+
+ 
+test("Preview directory E2E authenticates two tenants and proves isolation through Worker and Pages BFF", () => {
+  for (const marker of [
+    "foreignManagerToken",
+    "foreignManagerId",
+    "foreign-manager-membership",
+    "foreignClientValidLink",
+    "E2E_FOREIGN_MANAGER_TOKEN",
+    "Second tenant did not receive only its own linked client",
+    "Second tenant received a provider belonging to the first tenant",
+    "Pages BFF leaked or omitted the second tenant client",
+    "organization_id=' + encodeURIComponent(prefix + 'foreign-organization')"
+  ]) {
+    assert.ok(workflow.includes(marker), "missing two-tenant E2E contract: " + marker);
+  }
+  assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?offset=0', foreignManager, 200\)/);
+  assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?organization_id='/);
+});
