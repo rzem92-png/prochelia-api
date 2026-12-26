@@ -205,7 +205,7 @@ jobs:
             'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id) VALUES',
             [
               '('+[q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')',
-              '('+[q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')'
+              '('+[q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(foreignManagerId)].join(',')+')'
             ].join(',\n')+';',
             'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id) VALUES',
             [
