@@ -1167,6 +1167,30 @@ function parseDirectoryOffset(url) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+export async function resolveNexusSupraTenant(request, env) {
+  if (!securityOriginAllowed(request, env)) {
+    return json({ ok: false, error: "ORIGIN_NOT_ALLOWED", version: VERSION }, 403);
+  }
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+  const resolved = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (resolved.response) return resolved.response;
+  if (resolved.membershipRole !== "OWNER") {
+    return json({ ok: false, error: "NEXUS_OWNER_PERMISSION_REQUIRED", version: VERSION }, 403);
+  }
+  return Object.freeze({
+    organization_id: resolved.organizationId,
+    user_id: auth.user.id,
+    role: "OWNER",
+    permissions: Object.freeze(["nexus:execute", "nexus:approve"])
+  });
+}
+
+export async function authorizeNexusSupra(request, env) {
+  const tenant = await resolveNexusSupraTenant(request, env);
+  return tenant instanceof Response ? tenant : null;
+}
+
 async function resolveDirectoryTenantContext(request, env, user) {
   const requestedId = String(
     request.headers.get("x-organization-id") ||
@@ -2898,7 +2922,21 @@ function securityOriginAllowed(request,env){
   ];
   const allowed=(configured ? configured.split(',') : defaults)
     .map(x=>String(x).trim()).filter(Boolean);
-  return allowed.includes(origin);
+  return allowed.some((rule) => {
+    if (rule.startsWith('https://*.')) {
+      try {
+        const parsed = new URL(origin);
+        const suffix = rule.slice('https://*'.length);
+        return parsed.protocol === 'https:' &&
+          parsed.origin === origin &&
+          parsed.hostname.endsWith(suffix) &&
+          parsed.hostname.length > suffix.length;
+      } catch {
+        return false;
+      }
+    }
+    return rule === origin;
+  });
 }
 
 

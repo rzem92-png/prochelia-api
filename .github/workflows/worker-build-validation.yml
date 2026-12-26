@@ -4,7 +4,10 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "package.json"
+      - "package-lock.json"
       - "wrangler.jsonc"
+      - "wrangler.nexus-preview.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
@@ -41,9 +44,14 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Install pinned runtime dependencies
+        run: npm ci --ignore-scripts
       - name: Syntax check Worker ES modules
         run: |
           node --experimental-default-type=module --check src/index.js
+          node --experimental-default-type=module --check src/nexus-entry.js
+          node --experimental-default-type=module --check src/belybuz/nexus-supra-agent.js
+          node --experimental-default-type=module --check src/belybuz/nexus-supra-dispatcher.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
       - name: Lint guarded Preview deployment workflow
@@ -56,3 +64,4 @@ jobs:
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
           npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc --outdir "$RUNNER_TEMP/prochelia-nexus-worker-dry-run"
