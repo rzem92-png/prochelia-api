@@ -869,6 +869,7 @@ export function paymentsConfigured(env) {
 async function paymentOnboard(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const provider = paymentProvider(env);
@@ -887,17 +888,26 @@ async function paymentOnboard(request, env) {
 async function paymentStatus(request, env) {
   const auth=await getSessionUser(request,env);
   if(!auth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+  // A status read must not create schemas or wallets. Until a reviewed PSP
+  // adapter exists, report the disabled state without touching payment D1 data.
+  if (!paymentsConfigured(env)) {
+    return json({ok:true,version:VERSION,provider:paymentProvider(env),payments_configured:false,
+      wallet:null,payout_account:null,pending_payouts:0,next:'PAYMENT_PROVIDER_NOT_CONFIGURED'},200);
+  }
   await ensurePaymentSchema(env);
-  let wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
-  if(!wallet){ await env.DB.prepare('INSERT INTO wallets (id,user_id) VALUES (?,?)').bind(crypto.randomUUID(),auth.user.id).run(); wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first(); }
+  const wallet=await env.DB.prepare('SELECT * FROM wallets WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   const account=await env.DB.prepare('SELECT * FROM payment_accounts WHERE user_id=? LIMIT 1').bind(auth.user.id).first();
   const pending=await env.DB.prepare(`SELECT COUNT(*) total FROM payout_requests WHERE user_id=? AND status IN ('requested','processing')`).bind(auth.user.id).first();
-  return json({ok:true,version:VERSION,provider:paymentProvider(env),payments_configured:paymentsConfigured(env),wallet:{currency:wallet.currency,available_cents:wallet.available_cents,pending_cents:wallet.pending_cents,paid_cents:wallet.paid_cents,reserved_cents:wallet.reserved_cents},payout_account:account?{status:account.status,onboarding_status:account.onboarding_status,payouts_enabled:!!account.payouts_enabled}:null,pending_payouts:Number(pending?.total||0)},200);
+  return json({ok:true,version:VERSION,provider:paymentProvider(env),payments_configured:true,
+    wallet:wallet?{currency:wallet.currency,available_cents:wallet.available_cents,pending_cents:wallet.pending_cents,paid_cents:wallet.paid_cents,reserved_cents:wallet.reserved_cents}:null,
+    payout_account:account?{status:account.status,onboarding_status:account.onboarding_status,payouts_enabled:!!account.payouts_enabled}:null,
+    pending_payouts:Number(pending?.total||0)},200);
 }
 
 async function createMissionPayment(request, env) {
   const auth=await getSessionUser(request,env);
   if(!requireRole(auth,['gerante'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},auth?.user?403:401);
+  if (!paymentsConfigured(env)) return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
   await ensurePaymentSchema(env);
   const body=await readJson(request);
   const missionId=clean(body?.mission_id), clientId=clean(body?.client_id), intervenantId=clean(body?.intervenant_id);
@@ -965,6 +975,11 @@ export async function reservePayoutAtomically(env, input) {
 async function payoutRequest(request, env) {
   const auth = await getSessionUser(request, env);
   if (!requireRole(auth, ['intervenant'])) return json({ok:false,error:auth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION}, auth?.user ? 403 : 401);
+  // Authentication is checked first; then stop before payment schema setup,
+  // payout-account/wallet reads, and every payout reservation or wallet debit.
+  if (!paymentsConfigured(env)) {
+    return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+  }
   await ensurePaymentSchema(env);
   const body = await readJson(request);
   const amount = moneyCents(body?.amount_eur);
@@ -3426,6 +3441,16 @@ async function systemAudit(request, env) {
 
 async function handleV139(request, env) {
   const url=new URL(request.url);
+  // Payment endpoints are explicitly dispatched here; descriptive entries in
+  // /api/info are not proof that a handler is reachable.
+  if(url.pathname==='/api/payments/onboard'&&request.method==='POST')return paymentOnboard(request,env);
+  if(url.pathname==='/api/payments/status'&&request.method==='GET')return paymentStatus(request,env);
+  if(url.pathname==='/api/payments/mission/create'&&request.method==='POST')return createMissionPayment(request,env);
+  if(url.pathname==='/api/payments/mission/finalize'&&request.method==='POST')return finalizeMissionPayment(request,env);
+  if(url.pathname==='/api/payments/payout'&&request.method==='POST')return payoutRequest(request,env);
+  if(url.pathname==='/api/payments/webhook'&&request.method==='POST')return paymentWebhook(request,env);
+  if(url.pathname==='/api/payments/dispute'&&request.method==='POST')return openPaymentDispute(request,env);
+  if(url.pathname==='/api/payments/dispute/resolve'&&request.method==='POST')return paymentAdminResolve(request,env);
   const operationalPaths=[
     '/api/ops/case/execute','/api/ops/outbox/process','/api/copilot/briefing','/api/clients/score','/api/loyalty/update',
     '/api/quality','/api/capacity/dashboard','/api/finance/forecast','/api/system/audit'
@@ -4753,6 +4778,19 @@ handle = async function(request,env){
     if (getOnlyDiagnostics.has(preflightPath) && preflightMethod === 'HEAD') {
       const response = await __procheliaProductionSafetyHandle(new Request(request.url,{method:'GET',headers:request.headers}),env);
       return new Response(null,{status:response.status,headers:response.headers});
+    }
+    // For payouts, authenticate and enforce the PSP hard-stop before the
+    // global rate limiter can create/update its D1 counters. Authentication
+    // necessarily performs the session lookup; no payout schema or wallet
+    // access and no rate-limit write occurs while the PSP is unavailable.
+    if (preflightPath === '/api/payments/payout' && preflightMethod === 'POST') {
+      const payoutAuth = await getSessionUser(request,env).catch(() => null);
+      if (!requireRole(payoutAuth,['intervenant'])) {
+        return json({ok:false,error:payoutAuth?.user?'FORBIDDEN':'UNAUTHENTICATED',version:VERSION},payoutAuth?.user?403:401);
+      }
+      if (!paymentsConfigured(env)) {
+        return json({ok:false,error:'PAYMENT_PROVIDER_NOT_CONFIGURED',version:VERSION,write_enabled:false},503);
+      }
     }
     // Fail closed with a truthful service-unavailable response when a write
     // needs the persistent rate limiter but D1 is not bound.
