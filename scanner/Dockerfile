@@ -4,7 +4,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends clamav clamav-daemon clamav-freshclam python3 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 # The image build refreshes signatures. Runtime networking is disabled by the Worker.
-RUN sed -i 's/^Example/#Example/; s/^NotifyClamd/#NotifyClamd/' /etc/clamav/freshclam.conf \
+RUN sed -i -E 's/^[[:space:]]*Example/#Example/; s/^[[:space:]]*NotifyClamd/#NotifyClamd/' /etc/clamav/freshclam.conf \
  && mkdir -p /var/lib/clamav \
  && chown -R clamav:clamav /var/lib/clamav /var/log/clamav \
  && su -s /bin/sh clamav -c 'freshclam --stdout --datadir=/var/lib/clamav'
