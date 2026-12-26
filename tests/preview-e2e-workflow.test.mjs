@@ -80,3 +80,12 @@ test("Synthetic organization links are removed before parent rows during guarant
   assert.ok(cleanup.indexOf("clients") < cleanup.indexOf("organizations"));
   assert.ok(cleanup.indexOf("intervenants") < cleanup.indexOf("organizations"));
 });
+
+
+test("Preview directory E2E seeds a poisoned cross-tenant resource link and rejects leakage", () => {
+  assert.match(workflow, /foreignOrganizationId/);
+  assert.match(workflow, /foreignClientUserId/);
+  assert.match(workflow, /foreignClientLink/);
+  assert.match(workflow, /foreign-client/);
+  assert.match(workflow, /row\.id === prefix \+ 'foreign-client'/);
+});
