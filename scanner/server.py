@@ -26,6 +26,7 @@ MAX_SCAN_SECONDS = 20
 ALLOWED_MIME = {"image/jpeg", "image/png", "application/pdf"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 SHA_RE = re.compile(r"^[a-f0-9]{64}$")
+CONTENT_LENGTH_RE = re.compile(r"^[0-9]{1,10}$")
 CHUNK_SIZE_RE = re.compile(rb"^[0-9A-Fa-f]{1,16}\r\n$")
 TRAILER_RE = re.compile(rb"^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[\t\x20-\x7e]*\r\n$")
 MAX_CHUNK_TRAILER_BYTES = 8192
@@ -77,6 +78,21 @@ def engine_version() -> str:
     if not result.startswith("ClamAV "):
         raise RuntimeError("CLAMAV_VERSION_UNAVAILABLE")
     return result
+
+
+def single_header(headers, name: str) -> str | None:
+    """Reject duplicate framing headers rather than trusting parser-specific precedence."""
+    values = headers.get_all(name, [])
+    if len(values) > 1:
+        raise ValueError("DUPLICATE_REQUEST_FRAMING_HEADER")
+    return values[0] if values else None
+
+
+def parse_content_length(value: str) -> int:
+    """Accept only a bounded decimal Content-Length field value."""
+    if not CONTENT_LENGTH_RE.fullmatch(value):
+        raise ValueError("INVALID_CONTENT_LENGTH")
+    return int(value, 10)
 
 
 def is_chunked_request(transfer_encoding: str, content_length: str | None) -> bool:
@@ -272,9 +288,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "error": "INVALID_EXPECTED_DIGEST"})
             return
 
-        transfer = self.headers.get("transfer-encoding") or ""
-        content_length = self.headers.get("content-length")
         try:
+            transfer = single_header(self.headers, "transfer-encoding") or ""
+            content_length = single_header(self.headers, "content-length")
             chunked = is_chunked_request(transfer, content_length)
         except ValueError as exc:
             self.send_json(400, {"ok": False, "error": str(exc)})
@@ -284,11 +300,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if content_length is not None:
             try:
-                if int(content_length) > max_bytes:
-                    self.send_json(413, {"ok": False, "error": "EVIDENCE_TOO_LARGE"})
-                    return
+                declared_length = parse_content_length(content_length)
             except ValueError:
                 self.send_json(400, {"ok": False, "error": "INVALID_CONTENT_LENGTH"})
+                return
+            if declared_length > max_bytes:
+                self.send_json(413, {"ok": False, "error": "EVIDENCE_TOO_LARGE"})
                 return
 
         try:
