@@ -37,6 +37,7 @@ EXPECTED = [
     "0030_home_services_consent_insert_guard.sql",
     "0031_data_export_jobs.sql",
     "0032_repair_organizations_status_index.sql",
+    "0033_user_language_preference.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -50,6 +51,21 @@ db.execute("PRAGMA foreign_keys = ON")
 # Start from a truly empty D1 database, matching the newly created EU Preview target.
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+# Account language defaults to French and accepts only supported locales.
+db.execute(
+    """INSERT INTO users (id, role, email, first_name, last_name, password_hash)
+       VALUES ('locale-test', 'client', 'locale-test@example.invalid', 'Locale', 'Test', 'NOT_AUTHENTICATABLE')"""
+)
+assert db.execute("SELECT preferred_language FROM users WHERE id='locale-test'").fetchone()[0] == "fr"
+for locale in ("en", "ar"):
+    db.execute("UPDATE users SET preferred_language=? WHERE id='locale-test'", (locale,))
+    assert db.execute("SELECT preferred_language FROM users WHERE id='locale-test'").fetchone()[0] == locale
+try:
+    db.execute("UPDATE users SET preferred_language='xx' WHERE id='locale-test'")
+    raise AssertionError("unsupported locale unexpectedly accepted")
+except sqlite3.IntegrityError:
+    pass
+
 assert "organization_resource_links" in {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
 }
