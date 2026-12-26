@@ -36,7 +36,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      PAGES_PREVIEW_COMMIT: 7a77443fa2d4efa6bd5dcc5c165a80266e78c66d
+      PAGES_PREVIEW_COMMIT: 094020baae650aba7ea89e83d6cb70e9061965c1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
