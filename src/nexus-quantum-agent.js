@@ -31,7 +31,9 @@ export function validateQuantumTask(task) {
       Array.isArray(task.payload))) return blocked("INVALID_PAYLOAD");
   // Payload is metadata only: no arbitrary URL, command, script, or tool name.
   const keys = Object.keys(task.payload ?? {});
-  if (keys.length > 12 || keys.some((key) => !/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(key))) {
+  const forbidden = new Set(["command", "script", "url", "tool", "args", "secret", "token"]);
+  if (keys.length > 12 || keys.some((key) =>
+    !/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(key) || forbidden.has(key.toLowerCase()))) {
     return blocked("PAYLOAD_NOT_BOUNDED");
   }
   return Object.freeze({
