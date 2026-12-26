@@ -155,6 +155,7 @@ jobs:
           const q = value => "'" + String(value).replaceAll("'", "''") + "'";
           const managerId = prefix + 'manager';
           const organizationId = prefix + 'organization';
+          const foreignOrganizationId = prefix + 'foreign-organization';
           const clientUsers = Array.from({length:101},(_,i)=>({
             id: prefix + 'client-user-' + String(i).padStart(3,'0'),
             email: `e2e+${run}-client-${i}@example.test`,
@@ -162,9 +163,11 @@ jobs:
             last: '\u{10FFFF}E2E' + run
           }));
           const providerId = prefix + 'provider-user';
+          const foreignClientUserId = prefix + 'foreign-client-user';
           const users = [
             [managerId,'gerante',`e2e+${run}-manager@example.test`,'E2E','Manager'],
             ...clientUsers.map(u=>[u.id,'client',u.email,u.first,u.last]),
+            [foreignClientUserId,'client',`e2e+${run}-foreign-client@example.test`,'Foreign','Tenant'],
             [providerId,'intervenant',`e2e+${run}-provider@example.test`,'E2EProvider','\u{10FFFF}E2E'+run]
           ];
           // The production users schema requires password_hash even for synthetic E2E accounts.
@@ -175,10 +178,12 @@ jobs:
             q(prefix+'client-'+String(i).padStart(3,'0')),q(u.id),
             q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)
           ].join(',')+')').join(',\n');
+          const foreignClientValue = '('+[q(prefix+'foreign-client'),q(foreignClientUserId),q('Synthetic foreign-tenant address'),q('E2E Test City'),q('00000'),q('Synthetic foreign-tenant fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(foreignOrganizationId)].join(',')+')';
           const clientLinks = clientUsers.map((u,i)=>'('+[
             q(prefix+'client-link-'+String(i).padStart(3,'0')),q(organizationId),q('client'),
             q(prefix+'client-'+String(i).padStart(3,'0')),q('active'),q(managerId)
           ].join(',')+')');
+          const foreignClientLink = '('+[q(prefix+'foreign-client-link'),q(organizationId),q('client'),q(prefix+'foreign-client'),q('active'),q(managerId)].join(',')+')';
           const providerLink = '('+[
             q(prefix+'intervenant-link'),q(organizationId),q('intervenant'),
             q(prefix+'intervenant'),q('active'),q(managerId)
@@ -191,15 +196,18 @@ jobs:
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
             'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id) VALUES',
-            '('+[q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+');',
+            [
+              '('+[q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')',
+              '('+[q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')'
+            ].join(',\\n')+';',
             'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id) VALUES',
             '('+[q(prefix+'manager-membership'),q(organizationId),q(managerId),q('OWNER'),q('active'),q(managerId)].join(',')+');',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
-            clientValues + ';',
+            clientValues + ',\\n' + foreignClientValue + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES',
-            [...clientLinks,providerLink].join(',\n')+';',
+            [...clientLinks,foreignClientLink,providerLink].join(',\n')+';',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
           ].join('\n');
@@ -268,12 +276,12 @@ jobs:
               firstBody.scope?.tenant_scoped !== true || firstBody.scope?.organization_id !== prefix + 'organization') {
             throw new Error('Client directory first-page pagination contract mismatch');
           }
-          if (!firstBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
+          if (firstBody.items.some(row => row.id === prefix + 'foreign-client') || !firstBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
             throw new Error('Client directory page contains an unexpected row or sort offset');
           }
           const second = await expectStatus('/api/clients?offset=' + (clientOffset + 100), manager, 200);
           const secondBody = await second.json();
-          if (secondBody.items.length !== 1 || secondBody.has_more !== false || secondBody.next_offset !== null || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
+          if (secondBody.items.length !== 1 || secondBody.has_more !== false || secondBody.next_offset !== null || secondBody.items.some(row => row.id === prefix + 'foreign-client') || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
             throw new Error('Client directory final-page contract mismatch');
           }
           const providers = await expectStatus('/api/intervenants?offset=' + providerOffset, manager, 200);
