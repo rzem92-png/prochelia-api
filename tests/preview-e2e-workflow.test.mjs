@@ -108,3 +108,8 @@ test("Preview directory E2E authenticates two tenants and proves isolation throu
   assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?offset=0', foreignManager, 200\)/);
   assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?organization_id='/);
 });
+
+test("Each synthetic tenant organization is created by its own tenant manager",()=>{
+  assert.ok(workflow.includes("q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)"));
+  assert.ok(workflow.includes("q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(foreignManagerId)"));
+});
