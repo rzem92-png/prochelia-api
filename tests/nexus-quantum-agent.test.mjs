@@ -23,6 +23,16 @@ test("rejects unknown task types, missing tenant and command-like payloads", () 
   assert.equal(validateQuantumTask(task({ payload: { "bad key": "x" } })).code, "PAYLOAD_NOT_BOUNDED");
 });
 
+test("rejects all non-empty payloads until a typed metadata schema exists", () => {
+  assert.equal(validateQuantumTask(task({ payload: {} })).ok, true);
+  assert.equal(validateQuantumTask(task({ payload: { note: "x".repeat(100_000) } })).code, "PAYLOAD_NOT_BOUNDED");
+  const nestedPayload = { metadata: { nested: { token: "secret" } } };
+  assert.equal(validateQuantumTask(task({ payload: nestedPayload })).code, "PAYLOAD_NOT_BOUNDED");
+  assert.equal(validateQuantumTask(task({ payload: { items: Array(10_000).fill("x") } })).code, "PAYLOAD_NOT_BOUNDED");
+  assert.equal(validateQuantumTask(task({ payload: new Date() })).code, "PAYLOAD_NOT_BOUNDED");
+  assert.equal(validateQuantumTask(task({ payload: [] })).code, "INVALID_PAYLOAD");
+});
+
 test("tick sorts priority, quarantines unknown work and never authorizes execution", () => {
   const result = planQuantumTick({
     now: 1000,
