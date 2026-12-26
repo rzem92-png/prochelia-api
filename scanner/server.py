@@ -210,9 +210,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "error": "INVALID_EXPECTED_DIGEST"})
             return
 
-        transfer = (self.headers.get("transfer-encoding") or "").lower()
+        transfer = (self.headers.get("transfer-encoding") or "").strip().lower()
         content_length = self.headers.get("content-length")
-        if "chunked" not in transfer and content_length is None:
+        if transfer not in ("", "chunked"):
+            self.send_json(400, {"ok": False, "error": "UNSUPPORTED_TRANSFER_ENCODING"})
+            return
+        if transfer == "chunked" and content_length is not None:
+            self.send_json(400, {"ok": False, "error": "AMBIGUOUS_REQUEST_FRAMING"})
+            return
+        if not transfer and content_length is None:
             self.send_json(411, {"ok": False, "error": "CONTENT_LENGTH_REQUIRED"})
             return
         if content_length is not None:
@@ -235,9 +241,11 @@ class Handler(BaseHTTPRequestHandler):
         prefix = bytearray()
         total = 0
 
+        deadline = time.monotonic() + MAX_SCAN_SECONDS
+
         def scan_chunks():
             nonlocal total
-            for chunk in self.iter_body(max_bytes, "chunked" in transfer):
+            for chunk in self.iter_body(max_bytes, transfer == "chunked", deadline):
                 total += len(chunk)
                 if total > max_bytes:
                     raise ValueError("EVIDENCE_TOO_LARGE")
@@ -247,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
                 yield chunk
 
         try:
-            verdict = clamd_scan(scan_chunks())
+            verdict = clamd_scan(scan_chunks(), deadline)
         except ValueError as exc:
             self.send_json(413, {"ok": False, "error": str(exc)})
             return
@@ -275,10 +283,14 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.send_json(200, attestation)
 
-    def iter_body(self, max_bytes, chunked):
+    def iter_body(self, max_bytes, chunked, deadline):
+        def read(size=None, line=False):
+            self.connection.settimeout(remaining_seconds(deadline))
+            return self.rfile.readline(size) if line else self.rfile.read(size)
+
         if chunked:
             while True:
-                line = self.rfile.readline(128)
+                line = read(128, line=True)
                 if not line or len(line) > 127:
                     raise ValueError("PARTIAL_CHUNKED_BODY")
                 size_text = line.split(b";", 1)[0].strip()
@@ -288,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("INVALID_CHUNK_SIZE") from exc
                 if size == 0:
                     while True:
-                        trailer = self.rfile.readline(8192)
+                        trailer = read(8192, line=True)
                         if trailer in (b"\r\n", b"\n", b""):
                             break
                     return
@@ -296,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("EVIDENCE_TOO_LARGE")
                 remaining = size
                 while remaining:
-                    data = self.rfile.read(min(64 * 1024, remaining))
+                    data = read(min(64 * 1024, remaining))
                     if not data:
                         raise ValueError("PARTIAL_CHUNKED_BODY")
                     remaining -= len(data)
