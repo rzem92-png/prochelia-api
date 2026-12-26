@@ -93,8 +93,19 @@ jobs:
             .result.services.PROCHELIA_API.service == $worker and
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
-            echo "::error::Pages Preview deployment environment/functions/service/commit mismatch."
-            jq -c '{observed: {environment: .result.environment, uses_functions: .result.uses_functions, worker_service: .result.services.PROCHELIA_API.service, commit_hash: .result.deployment_trigger.metadata.commit_hash}}' "$RUNNER_TEMP/pages-preview.json"
+            echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
+            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "b7186ff7eb993d5e2eb05236003370fff40ed353" '
+              {
+                expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
+                observed: {
+                  environment: .result.environment,
+                  uses_functions: .result.uses_functions,
+                  d1_database_id: .result.d1_databases.DB.id,
+                  worker_service: .result.services.PROCHELIA_API.service,
+                  commit_hash: .result.deployment_trigger.metadata.commit_hash
+                }
+              }
+            ' "$RUNNER_TEMP/pages-preview.json"
             exit 1
           fi
           [[ "$PREVIEW_DB_ID" != "04f52830-ef5a-4f17-a640-42bbc2381bba" ]]
