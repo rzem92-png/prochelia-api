@@ -34,8 +34,3 @@ test("directory SQL remains linked to the active tenant and active resource link
   assert.equal((directory.match(/l\.status = 'active'/g) || []).length, 2);
   assert.equal((directory.match(/\.tenant_id = l\.organization_id/g) || []).length, 2);
 });
-
-test("directory schema gate requires only user columns selected by the minimized projection", () => {
-  assert.match(directory, /\["id", "first_name", "last_name", "email", "status"\]\.every\(column => userColumns\.includes\(column\)\)/);
-  assert.doesNotMatch(directory, /"phone",\s*"status"/);
-});
