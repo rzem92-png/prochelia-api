@@ -91,6 +91,8 @@ def clamd_scan(chunks):
             if b"\0" in part or b"\n" in part:
                 break
     text = bytes(reply).decode("utf-8", "replace").strip("\0\r\n ")
+    if "Heuristics.Limits.Exceeded" in text:
+        return "ERROR"
     if text.endswith(": OK"):
         return "CLEAN"
     if text.endswith(" FOUND"):
