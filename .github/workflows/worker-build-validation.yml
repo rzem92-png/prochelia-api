@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "wrangler.jsonc"
+      - "scanner/**"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
@@ -13,6 +14,7 @@ on:
     paths:
       - "src/**"
       - "wrangler.jsonc"
+      - "scanner/**"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
 
@@ -22,7 +24,7 @@ permissions:
 jobs:
   worker-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -46,13 +48,33 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --check scanner/index.js
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
+          "$HOME/go/bin/actionlint" .github/workflows/worker-build-validation.yml
       - name: Generate isolated Preview deployment config
         run: node scripts/generate-preview-wrangler-config.mjs
       - name: Wrangler bundle validation only (no deploy)
         run: |
           npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/prochelia-worker-dry-run"
           npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-worker-dry-run"
+      - name: Run scanner contract unit tests
+        run: python3 -m unittest discover -s scanner/tests -p 'test_*.py' -v
+      - name: Build private ClamAV scanner image
+        run: docker build --pull --tag belybuz-home-service-scanner:$GITHUB_SHA scanner
+      - name: Validate scanner Worker bundle without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --config scanner/wrangler.jsonc --outdir "$RUNNER_TEMP/belybuz-scanner-dry-run"
+      - name: Start scanner container for live EICAR validation
+        run: |
+          docker run --detach --rm --name belybuz-scanner-test \
+            --publish 127.0.0.1:18080:8080 \
+            belybuz-home-service-scanner:$GITHUB_SHA
+      - name: Run live clean, EICAR, HMAC and MIME-spoof checks
+        env:
+          SCANNER_TEST_KEY: "ci-only-test-key-not-a-production-secret-0001"
+        run: python3 scanner/tests/live_container.py
+      - name: Stop scanner container
+        if: always()
+        run: docker rm --force belybuz-scanner-test || true
