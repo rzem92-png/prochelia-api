@@ -3,6 +3,7 @@ import hmac
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import server
@@ -33,6 +34,32 @@ class ScannerContractTests(unittest.TestCase):
         self.assertEqual(result["organization_id"], "org-a")
         self.assertEqual(result["intent_id"], "intent-a")
         self.assertEqual(result["object_id"], "object-a")
+
+    def test_clamav_limit_exceeded_is_never_clean(self):
+        class FakeSocket:
+            def __init__(self, reply):
+                self.reply = reply
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def settimeout(self, _timeout):
+                pass
+            def sendall(self, _data):
+                pass
+            def recv(self, _size):
+                reply, self.reply = self.reply, b""
+                return reply
+
+        cases = [
+            (b"stream: OK\\0", "CLEAN"),
+            (b"stream: Eicar-Test-Signature FOUND\\0", "MALICIOUS"),
+            (b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\\0", "ERROR"),
+        ]
+        for reply, expected in cases:
+            with self.subTest(expected=expected):
+                with patch.object(server.socket, "create_connection", return_value=FakeSocket(reply)):
+                    self.assertEqual(server.clamd_scan([b"test"]), expected)
 
     def test_declared_mime_is_not_used_for_detection(self):
         self.assertNotEqual(server.detect_mime(b"%PDF-1.7"), "image/jpeg")
