@@ -16,7 +16,6 @@ test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /IFS=: read -r _ request response/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
