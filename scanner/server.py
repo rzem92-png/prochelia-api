@@ -104,14 +104,18 @@ def clamd_scan(chunks, deadline: float | None = None):
         sock.settimeout(remaining_seconds(deadline))
         sock.sendall(struct.pack("!I", 0))
         reply = bytearray()
+        terminated = False
         while len(reply) < 1024:
             sock.settimeout(remaining_seconds(deadline))
             part = sock.recv(256)
             if not part:
                 break
             reply.extend(part)
-            if b"\0" in part or b"\n" in part:
+            if b"\0" in part:
+                terminated = True
                 break
+    if not terminated:
+        return "ERROR"
     text = bytes(reply).decode("utf-8", "replace").strip("\0\r\n ")
     if "Heuristics.Limits.Exceeded" in text or "Heuristics.Encrypted" in text:
         return "ERROR"
