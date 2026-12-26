@@ -294,7 +294,7 @@ jobs:
           set +e
           restore_dir="$RUNNER_TEMP/prochelia-restore"
           if [ -d "$restore_dir" ]; then
-            find "$restore_dir" -type f -exec shred -u {} \\; 2>/dev/null || true
+            find "$restore_dir" -type f -exec shred -u {} \; 2>/dev/null || true
             rm -rf "$restore_dir"
           fi
           for file in \
