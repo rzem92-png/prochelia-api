@@ -166,8 +166,8 @@ async function scanWithThreatless({ object, env, organizationId, intentId, objec
         allowProviderManagedFreshness: true },
       now
     });
-  } catch {
-    return failure(controller.signal.aborted ? "HOME_SERVICE_THREATLESS_TIMEOUT" : "HOME_SERVICE_THREATLESS_UNAVAILABLE");
+  } catch (error) {
+    return failure((controller.signal.aborted ? "HOME_SERVICE_THREATLESS_TIMEOUT" : "HOME_SERVICE_THREATLESS_UNAVAILABLE") + ":" + String(error?.message || error));
   } finally {
     clearTimeout(timer);
   }
