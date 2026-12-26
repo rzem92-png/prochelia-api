@@ -61,3 +61,22 @@ test("Preview acceptance exercises the Pages BFF and the Worker with the same sy
   assert.match(workflow, /PAGES_PREVIEW_URL/);
   assert.match(workflow, /Pages BFF and Preview Worker/);
 });
+
+
+test("Preview directory E2E seeds a dedicated organization and active manager membership", () => {
+  assert.match(workflow, /INSERT INTO organizations/);
+  assert.match(workflow, /INSERT INTO organization_memberships/);
+  assert.match(workflow, /role:'OWNER'/);
+  assert.match(workflow, /INSERT INTO organization_resource_links/);
+  assert.match(workflow, /tenant_id/);
+  assert.match(workflow, /E2E_CLIENT_OFFSET=0/);
+  assert.match(workflow, /scope\?\.tenant_scoped !== true/);
+});
+
+test("Synthetic organization links are removed before parent rows during guaranteed cleanup", () => {
+  const cleanup = workflow.slice(workflow.indexOf("const cleanup = ["), workflow.indexOf("].join", workflow.indexOf("const cleanup = [")));
+  assert.ok(cleanup.indexOf("organization_resource_links") < cleanup.indexOf("organizations"));
+  assert.ok(cleanup.indexOf("organization_memberships") < cleanup.indexOf("organizations"));
+  assert.ok(cleanup.indexOf("clients") < cleanup.indexOf("organizations"));
+  assert.ok(cleanup.indexOf("intervenants") < cleanup.indexOf("organizations"));
+});
