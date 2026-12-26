@@ -285,3 +285,29 @@ jobs:
           PY
           echo "SUCCESS: isolated D1 restore passed quick_check, foreign_key_check and non-empty schema/migration inventory."
           cat "$RUNNER_TEMP/inventory.json" >> "$GITHUB_STEP_SUMMARY"
+
+
+      - name: Remove decrypted restore material and temporary metadata
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          restore_dir="$RUNNER_TEMP/prochelia-restore"
+          if [ -d "$restore_dir" ]; then
+            find "$restore_dir" -type f -exec shred -u {} \\; 2>/dev/null || true
+            rm -rf "$restore_dir"
+          fi
+          for file in \
+            "$RUNNER_TEMP/wrangler.restore.json" \
+            "$RUNNER_TEMP/token.json" \
+            "$RUNNER_TEMP/bucket.json" \
+            "$RUNNER_TEMP/source-d1.json" \
+            "$RUNNER_TEMP/d1-list.json" \
+            "$RUNNER_TEMP/restore-d1.json" \
+            "$RUNNER_TEMP/pre-restore.json" \
+            "$RUNNER_TEMP/quick.json" \
+            "$RUNNER_TEMP/fk.json" \
+            "$RUNNER_TEMP/inventory.json"; do
+            [ ! -f "$file" ] || shred -u "$file" 2>/dev/null || rm -f "$file"
+          done
+          echo "Temporary decrypted backup files and restore metadata removed from runner workspace."
