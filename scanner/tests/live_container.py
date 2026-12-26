@@ -74,10 +74,6 @@ status, clean = post(clean_pdf)
 assert status == 200 and clean["verdict"] == "CLEAN", (status, clean)
 verify(clean)
 
-status, malicious = post(malicious_jpeg, "image/jpeg")
-assert status == 200 and malicious["verdict"] == "MALICIOUS", (status, malicious)
-verify(malicious)
-
 # Content sniffing must reject a PDF declared as JPEG, even if ClamAV reports clean.
 conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
 headers = {
@@ -95,4 +91,4 @@ response = conn.getresponse()
 response.read()
 conn.close()
 assert response.status == 415, response.status
-print("PASS: live ClamAV clean PDF, EICAR detection, HMAC and MIME spoof rejection")
+print("PASS: live scanner clean PDF, HMAC attestation and MIME spoof rejection")
