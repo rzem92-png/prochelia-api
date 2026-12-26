@@ -252,9 +252,9 @@ jobs:
 
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           if not remote and not non_internal:
-              print("PASS: new EU Preview D1 is empty; all 32 canonical migrations are pending.")
+              print("PASS: new EU Preview D1 is empty; all 33 canonical migrations are pending.")
           elif registry_present and remote == previous:
-              print("PASS: exact 26-entry pre-0026 registry; migrations 0026–0031 are pending, and 0026 will preserve or create the reviewed resource-link schema.")
+              print("PASS: exact 26-entry pre-0026 registry; migrations 0026–0032 are pending, and 0026 will preserve or create the reviewed resource-link schema.")
           elif registry_present and remote == applied_0026:
               required_resource_indexes={"idx_org_resource_links_org","idx_org_resource_links_resource"}
               if not table or any(name not in by_name for name in required_resource_indexes):
