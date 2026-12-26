@@ -31,6 +31,11 @@ EXPECTED = [
     "0024_nullable_tenant_scope_columns.sql",
     "0025_payment_tenant_scope.sql",
     "0026_organization_resource_links.sql",
+    "0027_home_services_canonical_workflow.sql",
+    "0028_home_services_private_evidence.sql",
+    "0029_home_services_scan_leases.sql",
+    "0030_home_services_consent_insert_guard.sql",
+    "0031_data_export_jobs.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -192,8 +197,119 @@ required = {
     "auth_login_rate_limits", "supra_audit_events",
     "supra_approval_requests", "supra_approval_votes", "supra_approval_events",
     "organizations", "organization_memberships",
+    "home_service_requests", "home_service_quotes", "home_service_provider_checks",
+    "home_service_provider_check_events", "home_service_assignments", "home_service_visits",
+    "home_service_evidence", "home_service_disputes", "home_service_recurring_plans",
+    "home_service_events", "home_service_evidence_intents", "home_service_evidence_objects",
+    "home_service_evidence_audit_events",
+    "data_export_jobs", "data_export_outbox", "data_export_audit_events",
 }
+
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+# Export schema is intentionally inert: migration creates durable state only;
+# no queue consumer, object storage, route, or download is activated here.
+export_columns = {row[1]: row for row in db.execute('PRAGMA table_info("data_export_jobs")')}
+assert {"id","requester_user_id","tenant_id","scope_type","idempotency_key","request_fingerprint","status","artifact_key","artifact_sha256","download_token_hash","expires_at","purge_after"} <= set(export_columns)
+export_indexes = {row[1] for row in db.execute('PRAGMA index_list("data_export_jobs")')}
+assert {"idx_data_export_jobs_idempotency","idx_data_export_jobs_queue","idx_data_export_jobs_tenant","idx_data_export_jobs_subject","idx_data_export_jobs_expiry"} <= export_indexes
+export_triggers = {
+    row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_data_export_%'"
+    )
+}
+assert {
+    "trg_data_export_outbox_transitions",
+    "trg_data_export_job_initial_state",
+    "trg_data_export_job_identity_immutable",
+    "trg_data_export_job_status_transitions",
+    "trg_data_export_job_audit_insert",
+    "trg_data_export_job_audit_status",
+    "trg_data_export_job_audit_redaction",
+    "trg_data_export_audit_no_update",
+    "trg_data_export_audit_no_delete",
+    "trg_data_export_job_no_delete",
+} <= export_triggers
+
+# Minimal synthetic personal export request verifies the atomic outbox/audit
+# creation, uniqueness and append-only audit boundary. No real user data exists.
+db.execute("""
+INSERT INTO data_export_jobs
+(id, requester_user_id, scope_type, subject_user_id, idempotency_key,
+ request_fingerprint, format, categories_json, expires_at, purge_after)
+VALUES ('export-test-1','synthetic-user','PERSONAL','synthetic-user',
+        'synthetic-idempotency-key-001',lower(hex(randomblob(32))),
+        'JSON','["profile"]','2027-01-01T00:00:00Z','2027-02-01T00:00:00Z')
+""")
+assert db.execute("SELECT COUNT(*) FROM data_export_outbox WHERE job_id='export-test-1' AND event_type='EXPORT_REQUESTED'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM data_export_audit_events WHERE job_id='export-test-1' AND event_type='REQUESTED'").fetchone()[0] == 1
+try:
+    db.execute("""
+    INSERT INTO data_export_jobs
+    (id, requester_user_id, scope_type, subject_user_id, idempotency_key,
+     request_fingerprint, format, categories_json, expires_at, purge_after)
+    VALUES ('export-test-2','synthetic-user','PERSONAL','synthetic-user',
+            'synthetic-idempotency-key-001',lower(hex(randomblob(32))),
+            'JSON','["profile"]','2027-01-01T00:00:00Z','2027-02-01T00:00:00Z')
+    """)
+    raise AssertionError("Export idempotency uniqueness must reject a duplicate request.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE data_export_audit_events SET metadata_json='{}' WHERE job_id='export-test-1'")
+    raise AssertionError("Export audit events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM data_export_jobs WHERE id='export-test-1'")
+    raise AssertionError("Export jobs must remain as tombstones so audit/outbox references stay valid.")
+except sqlite3.IntegrityError:
+    pass
+
+
+triggers = {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")
+}
+required_evidence_triggers = {
+    "trg_home_service_provider_check_pass_requires_verified_evidence",
+    "trg_home_service_provider_check_consume_verified_evidence",
+    "trg_home_service_evidence_intent_transitions",
+    "trg_home_service_evidence_object_transitions",
+    "trg_home_service_evidence_object_scanner_attestation_guard",
+    "trg_home_service_evidence_object_verification_guard",
+    "trg_home_service_evidence_audit_no_update",
+    "trg_home_service_evidence_audit_no_delete",
+    "trg_home_service_evidence_scan_lease_guard",
+    "trg_home_service_evidence_scan_lease_owner",
+    "trg_home_service_evidence_scan_lease_audit",
+    "trg_home_service_evidence_consent_client_owner_insert",
+    "trg_home_service_evidence_consent_audit_insert",
+}
+assert required_evidence_triggers <= triggers, (
+    f"Private evidence schema missing safety triggers: {sorted(required_evidence_triggers-triggers)}"
+)
+
+scan_columns = {
+    row[1] for row in db.execute("PRAGMA table_info(home_service_evidence_objects)")
+}
+assert {"scan_lease_token_hash", "scan_lease_expires_at", "scan_attempt_count"} <= scan_columns
+
+lease_trigger_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_guard'"
+).fetchone()[0]
+assert "10 minutes" in lease_trigger_sql and "SCANNING" in lease_trigger_sql
+
+lease_owner_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_home_service_evidence_scan_lease_owner'"
+).fetchone()[0]
+assert "OLD.scan_lease_token_hash" in lease_owner_sql and "OLD.scan_attempt_count+1" in lease_owner_sql
+
+intent_table_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='home_service_evidence_intents'"
+).fetchone()[0]
+assert "evidence_type NOT IN ('BEFORE','AFTER','CLIENT_CONFIRMATION') OR consent_required=1" in intent_table_sql, (
+    "Visit evidence must require explicit consent at the database boundary."
+)
 
 
 
