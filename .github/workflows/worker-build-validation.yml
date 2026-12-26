@@ -70,7 +70,7 @@ jobs:
         run: |
           docker run --detach --rm --name belybuz-scanner-test \
             --publish 127.0.0.1:18080:8080 \
-            belybuz-home-service-scanner:$GITHUB_SHA
+            "belybuz-home-service-scanner:${GITHUB_SHA}"
       - name: Run live clean, EICAR, HMAC and MIME-spoof checks
         env:
           SCANNER_TEST_KEY: "ci-only-test-key-not-a-production-secret-0001"
