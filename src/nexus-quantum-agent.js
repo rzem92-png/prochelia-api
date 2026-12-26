@@ -27,14 +27,18 @@ export function validateQuantumTask(task) {
       typeof task.tenantId !== "string" || !ID.test(task.tenantId)) return blocked("IDENTITY_REQUIRED");
   if (!TASK_TYPES.has(task.type)) return blocked("TASK_TYPE_NOT_ALLOWLISTED");
   if (!PRIORITIES.has(task.priority ?? "NORMAL")) return blocked("INVALID_PRIORITY");
-  if (task.payload !== undefined && (!task.payload || typeof task.payload !== "object" ||
-      Array.isArray(task.payload))) return blocked("INVALID_PAYLOAD");
-  // Payload is metadata only: no arbitrary URL, command, script, or tool name.
-  const keys = Object.keys(task.payload ?? {});
-  const forbidden = new Set(["command", "script", "url", "tool", "args", "secret", "token"]);
-  if (keys.length > 12 || keys.some((key) =>
-    !/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(key) || forbidden.has(key.toLowerCase()))) {
-    return blocked("PAYLOAD_NOT_BOUNDED");
+  // No task currently has a reviewed payload schema. Reject all non-empty
+  // payloads rather than accepting unbounded strings, nested objects, arrays,
+  // or sensitive data under innocuous keys. Add typed schemas before enabling.
+  if (task.payload !== undefined) {
+    if (!task.payload || typeof task.payload !== "object" || Array.isArray(task.payload)) {
+      return blocked("INVALID_PAYLOAD");
+    }
+    const prototype = Object.getPrototypeOf(task.payload);
+    if ((prototype !== Object.prototype && prototype !== null) ||
+        Object.keys(task.payload).length !== 0) {
+      return blocked("PAYLOAD_NOT_BOUNDED");
+    }
   }
   return Object.freeze({
     ok: true, id: task.id, tenantId: task.tenantId, type: task.type,
