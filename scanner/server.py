@@ -57,7 +57,7 @@ def database_metadata() -> tuple[str, str, float]:
     for path in files:
         stat = path.stat()
         fingerprint.update(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns};".encode())
-    return "clamav-db-sha256:" + fingerprint.hexdigest(), utc_iso(updated), updated
+    return "clamav-db-metadata-sha256:" + fingerprint.hexdigest(), utc_iso(updated), updated
 
 
 def engine_version() -> str:
