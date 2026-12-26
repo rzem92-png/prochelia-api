@@ -93,6 +93,8 @@ test("Preview post-migration verification checks identity, mission-security and 
 });
 
 test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 33-entry canonical registry", () => {
+  assert.match(workflow, /all 33 canonical migrations are pending/);
+  assert.match(workflow, /migrations 0026–0032 are pending/);
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
