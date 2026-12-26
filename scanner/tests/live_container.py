@@ -53,6 +53,8 @@ malicious_pdf = (
     b" >>\nstream\n" + eicar + b"\nendstream\nendobj\n%%EOF\n"
 )
 
+malicious_jpeg = b"\xff\xd8\xff\xfe" + (len(eicar) + 2).to_bytes(2, "big") + eicar + b"\xff\xd9"
+
 for attempt in range(60):
     try:
         conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
