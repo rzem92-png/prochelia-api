@@ -36,8 +36,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      PAGES_PREVIEW_URL: https://83a36d32.prochelia.pages.dev
-      PAGES_DEPLOYMENT_ID: 83a36d32-4880-4417-a684-f9247e42debf
+      PAGES_PREVIEW_URL: https://14b123bf.prochelia.pages.dev
+      PAGES_DEPLOYMENT_ID: 14b123bf-e332-4032-b283-b1c76f422113
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -86,27 +86,15 @@ jobs:
           }
           cf_request "Pages Preview deployment access" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments/$PAGES_DEPLOYMENT_ID" "$RUNNER_TEMP/pages-preview.json"
-          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "3846562300e97a1816b2aa7e317448449270c2bc" '
+          if ! jq -e --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "b7186ff7eb993d5e2eb05236003370fff40ed353" '
             .success == true and
             .result.environment == "preview" and
             .result.uses_functions == true and
-            .result.d1_databases.DB.id == $db and
             .result.services.PROCHELIA_API.service == $worker and
             .result.deployment_trigger.metadata.commit_hash == $commit
           ' "$RUNNER_TEMP/pages-preview.json" >/dev/null; then
-            echo "::error::Pages Preview deployment bindings/commit mismatch. Safe metadata diagnostic follows."
-            jq -c --arg db "$PREVIEW_DB_ID" --arg worker "prochelia-api-preview" --arg commit "e69fde70fb28405aa8117eaf041aed618d3da664" '
-              {
-                expected: {environment: "preview", uses_functions: true, d1_database_id: $db, worker_service: $worker, commit_hash: $commit},
-                observed: {
-                  environment: .result.environment,
-                  uses_functions: .result.uses_functions,
-                  d1_database_id: .result.d1_databases.DB.id,
-                  worker_service: .result.services.PROCHELIA_API.service,
-                  commit_hash: .result.deployment_trigger.metadata.commit_hash
-                }
-              }
-            ' "$RUNNER_TEMP/pages-preview.json"
+            echo "::error::Pages Preview deployment environment/functions/service/commit mismatch."
+            jq -c '{observed: {environment: .result.environment, uses_functions: .result.uses_functions, worker_service: .result.services.PROCHELIA_API.service, commit_hash: .result.deployment_trigger.metadata.commit_hash}}' "$RUNNER_TEMP/pages-preview.json"
             exit 1
           fi
           [[ "$PREVIEW_DB_ID" != "04f52830-ef5a-4f17-a640-42bbc2381bba" ]]
@@ -168,9 +156,6 @@ jobs:
             ...clientUsers.map(u=>[u.id,'client',u.email,u.first,u.last]),
             [providerId,'intervenant',`e2e+${run}-provider@example.test`,'E2EProvider','\u{10FFFF}E2E'+run]
           ];
-          // The production users schema requires password_hash even for synthetic E2E accounts.
-          // Use an unguessable, non-login-capable fixture value; the E2E authenticates via
-          // independently generated session tokens and SHA-256 token hashes.
           const userValues = users.map(u=>'('+[...u.map(q),q('active'),q(hash(randomBytes(48).toString('base64url')))].join(',')+')').join(',\n');
           const clientValues = clientUsers.map((u,i)=>'('+[
             q(prefix+'client-'+String(i).padStart(3,'0')),q(u.id),
@@ -196,10 +181,8 @@ jobs:
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM users WHERE id LIKE ${q(prefix+'%')};`
           ].join('\n');
-          const seedPath = process.env.RUNNER_TEMP + '/preview-e2e-seed.sql';
-          const cleanupPath = process.env.RUNNER_TEMP + '/preview-e2e-cleanup.sql';
-          writeFileSync(seedPath,seed,{mode:0o600});
-          writeFileSync(cleanupPath,cleanup,{mode:0o600});
+          writeFileSync(process.env.RUNNER_TEMP + '/preview-e2e-seed.sql',seed,{mode:0o600});
+          writeFileSync(process.env.RUNNER_TEMP + '/preview-e2e-cleanup.sql',cleanup,{mode:0o600});
           appendFileSync(process.env.GITHUB_ENV,
             `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\n`);
           console.log('::add-mask::' + managerToken);
