@@ -21,16 +21,11 @@ concurrency:
 
 jobs:
   restore-isolated:
-    # Always allocate the runner; validate safety gates in the first step so failures are visible, not silently skipped.
-    # Historical safety contract retained for static regression checks: github.ref == 'refs/heads/main'.
+    # Refuse non-main dispatches before a runner starts or any step-scoped secret is injected.
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
@@ -49,11 +44,6 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run this workflow from the main branch only."; exit 1; }
           test "$CONFIRM_RESTORE" = "RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY" || { echo "::error::Exact restore confirmation is missing or incorrect."; exit 1; }
-          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
-          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-            test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
-          done
-          test "${#AWS_ACCESS_KEY_ID}" -eq 32 || { echo "::error::R2 S3 Access Key ID must be 32 characters."; exit 1; }
           if ! [[ "$BACKUP_OBJECT_KEY" =~ ^preview-d1/prochelia-preview-eu-2026-11-17/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]+-[0-9a-f]{12}\.sql\.gpg$ ]]; then
             echo "::error::Object key does not match the exact generated Preview backup key format."
             exit 1
@@ -71,6 +61,9 @@ jobs:
           package-manager-cache: false
 
       - name: Verify Cloudflare token, account and dedicated EU R2 bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
           set -euo pipefail
@@ -90,6 +83,8 @@ jobs:
           }
 
       - name: Verify exact isolated D1 restore target and generate Wrangler config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -122,6 +117,9 @@ jobs:
           NODE
 
       - name: Download encrypted backup and checksum from R2 EU
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -136,6 +134,8 @@ jobs:
           test -s "$RUNNER_TEMP/prochelia-restore/backup.sha256"
 
       - name: Decrypt, verify checksum and test local SQLite restoration
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         shell: bash
         run: |
           set -euo pipefail
