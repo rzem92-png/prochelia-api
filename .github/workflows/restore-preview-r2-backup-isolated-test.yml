@@ -125,7 +125,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends gnupg sqlite3
-          python3 -m pip install --user --break-system-packages awscli
+          python3 -m pip install --user --break-system-packages 'awscli==1.46.3'
           export PATH="$HOME/.local/bin:$PATH"
           mkdir -p "$RUNNER_TEMP/prochelia-restore"
           aws s3 cp "s3://$R2_BUCKET/$BACKUP_OBJECT_KEY" "$RUNNER_TEMP/prochelia-restore/backup.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
@@ -157,7 +157,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
           python3 - "$RUNNER_TEMP/pre-restore.json" <<'PY'
           import json
           import sys
@@ -200,7 +200,7 @@ jobs:
           test "$RESTORE_DB_ID" = "66aa9d49-355f-40a2-a667-da3e9e1a64d6"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
           echo "SQL restored only to belybuz-restore-validation-20261213."
 
       - name: Verify restored D1 integrity, foreign keys, tables and migration inventory
@@ -209,7 +209,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
           python3 - "$RUNNER_TEMP/quick.json" <<'PY'
           import json
           import sys
@@ -231,7 +231,7 @@ jobs:
               print(json.dumps(payload, ensure_ascii=False))
               sys.exit(1)
           PY
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
           python3 - "$RUNNER_TEMP/fk.json" <<'PY'
           import json
           import sys
@@ -253,7 +253,7 @@ jobs:
               print(json.dumps(payload, ensure_ascii=False))
               sys.exit(1)
           PY
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
           python3 - "$RUNNER_TEMP/inventory.json" <<'PY'
           import json
           import sys
