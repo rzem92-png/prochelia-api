@@ -57,6 +57,7 @@ function safeUser(row) {
     last_name: row.last_name,
     phone: row.phone ?? null,
     status: row.status,
+    preferred_language: row.preferred_language || 'fr',
     created_at: row.created_at,
     updated_at: row.updated_at
   };
@@ -165,7 +166,7 @@ async function getSessionUser(request, env) {
   if (!token) return null;
   const tokenHash = await sha256Base64url(token);
   const row = await env.DB.prepare(
-    `SELECT u.id, u.role, u.email, u.first_name, u.last_name, u.phone, u.status, u.created_at, u.updated_at,
+    `SELECT u.id, u.role, u.email, u.first_name, u.last_name, u.phone, u.status, u.preferred_language, u.created_at, u.updated_at,
             s.id AS session_id
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -321,7 +322,7 @@ async function login(request, env) {
   }
 
   const user = await env.DB.prepare(
-    `SELECT id, role, email, first_name, last_name, phone, status, created_at, updated_at, password_hash
+    `SELECT id, role, email, first_name, last_name, phone, status, preferred_language, created_at, updated_at, password_hash
        FROM users WHERE email = ? LIMIT 1`
   ).bind(email).first();
 
@@ -355,6 +356,34 @@ async function me(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return json({ ok: false, authenticated: false, error: 'UNAUTHENTICATED', version: VERSION }, 401);
   return json({ ok: true, authenticated: true, version: VERSION, user: auth.user });
+}
+
+const SUPPORTED_ACCOUNT_LANGUAGES = new Set(['fr', 'en', 'ar']);
+
+async function updateLanguagePreference(request, env) {
+  if (!env.DB) return json({ ok: false, database: false, error: 'DATABASE_REQUIRED', version: VERSION }, 503);
+  const auth = await getSessionUser(request, env);
+  if (!auth) return json({ ok: false, authenticated: false, error: 'UNAUTHENTICATED', version: VERSION }, 401);
+
+  const body = await readJson(request);
+  const language = typeof body?.language === 'string' ? body.language.trim().toLowerCase() : '';
+  if (!SUPPORTED_ACCOUNT_LANGUAGES.has(language)) {
+    return json({ ok: false, error: 'UNSUPPORTED_LANGUAGE', allowed: [...SUPPORTED_ACCOUNT_LANGUAGES], version: VERSION }, 400);
+  }
+
+  const result = await env.DB.prepare(
+    "UPDATE users SET preferred_language = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'active'"
+  ).bind(language, auth.user.id).run();
+  if (Number(result?.meta?.changes || 0) !== 1) {
+    return json({ ok: false, error: 'LANGUAGE_PREFERENCE_NOT_SAVED', version: VERSION }, 409);
+  }
+
+  return json({
+    ok: true,
+    version: VERSION,
+    preferred_language: language,
+    user: { ...auth.user, preferred_language: language }
+  });
 }
 
 export async function createFirstManagerAtomically(env, input) {
@@ -2125,6 +2154,11 @@ async function handleBase(request, env) {
   if (url.pathname === '/api/auth/me') {
     if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return me(request, env);
+  }
+
+  if (url.pathname === '/api/auth/language') {
+    if (request.method !== 'PATCH') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
+    return updateLanguagePreference(request, env);
   }
 
   if (url.pathname === '/api/auth/bootstrap') {
