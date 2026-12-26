@@ -6,6 +6,28 @@ const MAX_START_ATTEMPTS = 20;
 
 export class EvidenceScannerContainer extends DurableObject {
   starting;
+  monitoring;
+
+  constructor(ctx, env) {
+    super(ctx, env);
+    if (ctx.container.running) {
+      void ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS));
+      this.observeExit();
+    }
+  }
+
+  observeExit() {
+    if (this.monitoring) return;
+    this.monitoring = this.ctx.container.monitor()
+      .then(() => console.log("BELYBUZ evidence scanner container exited"))
+      .catch(error => console.error("BELYBUZ evidence scanner container failed", {
+        exitCode: Number.isInteger(error?.exitCode) ? error.exitCode : null
+      }))
+      .finally(() => {
+        this.monitoring = undefined;
+      });
+    this.ctx.waitUntil(this.monitoring);
+  }
 
   async fetch(request) {
     const url = new URL(request.url);
@@ -45,6 +67,7 @@ export class EvidenceScannerContainer extends DurableObject {
         enableInternet: false
       });
     }
+    this.observeExit();
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
     const port = container.getTcpPort(PORT);
     let lastError;
