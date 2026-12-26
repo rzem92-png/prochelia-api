@@ -84,7 +84,7 @@ jobs:
             exit 1
           }
           cf_request "Pages Preview deployment list" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments?env=preview&per_page=100" "$RUNNER_TEMP/pages-deployments.json"
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments?env=preview&per_page=20" "$RUNNER_TEMP/pages-deployments.json"
           deployment_id="$(jq -er --arg commit "$PAGES_PREVIEW_COMMIT" '
             [.result[] | select(.environment == "preview" and .deployment_trigger.metadata.commit_hash == $commit)]
             | if length == 1 then .[0].id else error("expected exactly one Pages Preview deployment for the pinned frontend commit") end
