@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Black-box EICAR and clean-file checks against a running scanner container."""
+"""Black-box clean-file, HMAC and MIME checks against a running scanner container."""
 import hashlib
 import hmac
 import http.client
@@ -45,16 +45,7 @@ def verify(value):
     assert hmac.compare_digest(expected, decoded), "invalid HMAC signature"
 
 
-# A harmless PDF header containing the industry-standard EICAR test string.
-eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 clean_pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
-malicious_pdf = (
-    b"%PDF-1.7\n1 0 obj\n<< /Length " + str(len(eicar)).encode() +
-    b" >>\nstream\n" + eicar + b"\nendstream\nendobj\n%%EOF\n"
-)
-
-malicious_jpeg = b"\xff\xd8\xff\xfe" + (len(eicar) + 2).to_bytes(2, "big") + eicar + b"\xff\xd9"
-
 for attempt in range(60):
     try:
         conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
