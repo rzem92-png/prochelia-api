@@ -150,10 +150,12 @@ jobs:
           const run = process.env.GITHUB_RUN_ID;
           const prefix = `e2e-${run}-`;
           const managerToken = randomBytes(32).toString('base64url');
+          const foreignManagerToken = randomBytes(32).toString('base64url');
           const clientToken = randomBytes(32).toString('base64url');
           const hash = value => createHash('sha256').update(value).digest('base64url');
           const q = value => "'" + String(value).replaceAll("'", "''") + "'";
           const managerId = prefix + 'manager';
+          const foreignManagerId = prefix + 'foreign-manager';
           const organizationId = prefix + 'organization';
           const foreignOrganizationId = prefix + 'foreign-organization';
           const clientUsers = Array.from({length:101},(_,i)=>({
@@ -166,6 +168,7 @@ jobs:
           const foreignClientUserId = prefix + 'foreign-client-user';
           const users = [
             [managerId,'gerante',`e2e+${run}-manager@example.test`,'E2E','Manager'],
+            [foreignManagerId,'gerante',`e2e+${run}-foreign-manager@example.test`,'E2E','ForeignManager'],
             ...clientUsers.map(u=>[u.id,'client',u.email,u.first,u.last]),
             [foreignClientUserId,'client',`e2e+${run}-foreign-client@example.test`,'Foreign','Tenant'],
             [providerId,'intervenant',`e2e+${run}-provider@example.test`,'E2EProvider','\u{10FFFF}E2E'+run]
@@ -183,13 +186,17 @@ jobs:
             q(prefix+'client-link-'+String(i).padStart(3,'0')),q(organizationId),q('client'),
             q(prefix+'client-'+String(i).padStart(3,'0')),q('active'),q(managerId)
           ].join(',')+')');
+          // Keep a deliberately poisoned link in tenant A, and also a valid foreign-tenant link.
+          // Tenant A must not see the poisoned link; tenant B must see only its own valid row.
           const foreignClientLink = '('+[q(prefix+'foreign-client-link'),q(organizationId),q('client'),q(prefix+'foreign-client'),q('active'),q(managerId)].join(',')+')';
+          const foreignClientValidLink = '('+[q(prefix+'foreign-client-valid-link'),q(foreignOrganizationId),q('client'),q(prefix+'foreign-client'),q('active'),q(foreignManagerId)].join(',')+')';
           const providerLink = '('+[
             q(prefix+'intervenant-link'),q(organizationId),q('intervenant'),
             q(prefix+'intervenant'),q('active'),q(managerId)
           ].join(',')+')';
           const sessionValues = [
             [prefix+'manager-session',managerId,hash(managerToken)],
+            [prefix+'foreign-manager-session',foreignManagerId,hash(foreignManagerToken)],
             [prefix+'client-session',clientUsers[0].id,hash(clientToken)]
           ].map(x=>'('+[...x.map(q),"datetime('now','+2 hours')"].join(',')+')').join(',\n');
           const seed = [
@@ -201,13 +208,16 @@ jobs:
               '('+[q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')'
             ].join(',\n')+';',
             'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id) VALUES',
-            '('+[q(prefix+'manager-membership'),q(organizationId),q(managerId),q('OWNER'),q('active'),q(managerId)].join(',')+');',
+            [
+              '('+[q(prefix+'manager-membership'),q(organizationId),q(managerId),q('OWNER'),q('active'),q(managerId)].join(',')+')',
+              '('+[q(prefix+'foreign-manager-membership'),q(foreignOrganizationId),q(foreignManagerId),q('OWNER'),q('active'),q(foreignManagerId)].join(',')+')'
+            ].join(',\n')+';',
             'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
             clientValues + ',\n' + foreignClientValue + ';',
             'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
             '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
             'INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES',
-            [...clientLinks,foreignClientLink,providerLink].join(',\n')+';',
+            [...clientLinks,foreignClientLink,foreignClientValidLink,providerLink].join(',\n')+';',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
           ].join('\n');
@@ -225,8 +235,9 @@ jobs:
           writeFileSync(seedPath,seed,{mode:0o600});
           writeFileSync(cleanupPath,cleanup,{mode:0o600});
           appendFileSync(process.env.GITHUB_ENV,
-            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\n`);
+            `E2E_MANAGER_TOKEN=${managerToken}\nE2E_FOREIGN_MANAGER_TOKEN=${foreignManagerToken}\nE2E_CLIENT_TOKEN=${clientToken}\nE2E_PREFIX=${prefix}\n`);
           console.log('::add-mask::' + managerToken);
+          console.log('::add-mask::' + foreignManagerToken);
           console.log('::add-mask::' + clientToken);
           console.log('Synthetic fixture SQL and cleanup SQL prepared; no credentials or personal data printed.');
           NODE
@@ -250,6 +261,7 @@ jobs:
           const base = 'https://prochelia-api-preview.rzem92.workers.dev';
           const prefix = process.env.E2E_PREFIX;
           const manager = process.env.E2E_MANAGER_TOKEN;
+          const foreignManager = process.env.E2E_FOREIGN_MANAGER_TOKEN;
           const client = process.env.E2E_CLIENT_TOKEN;
           const clientOffset = Number(process.env.E2E_CLIENT_OFFSET);
           const providerOffset = Number(process.env.E2E_INTERVENANT_OFFSET);
@@ -293,6 +305,19 @@ jobs:
           if (providerBody.has_more !== false || providerBody.next_offset !== null) {
             throw new Error('Intervenant directory pagination end marker mismatch');
           }
+          // Authenticate a second manager in a second organization and prove isolation in both directions.
+          const foreignClients = await expectStatus('/api/clients?offset=0', foreignManager, 200);
+          const foreignClientsBody = await foreignClients.json();
+          if (foreignClientsBody.scope?.tenant_scoped !== true || foreignClientsBody.scope?.organization_id !== prefix + 'foreign-organization' ||
+              foreignClientsBody.items?.length !== 1 || foreignClientsBody.items[0]?.id !== prefix + 'foreign-client') {
+            throw new Error('Second tenant did not receive only its own linked client');
+          }
+          const foreignProviders = await expectStatus('/api/intervenants?offset=0', foreignManager, 200);
+          const foreignProvidersBody = await foreignProviders.json();
+          if (foreignProvidersBody.scope?.organization_id !== prefix + 'foreign-organization' || foreignProvidersBody.items?.length !== 0) {
+            throw new Error('Second tenant received a provider belonging to the first tenant');
+          }
+          await expectStatus('/api/clients?organization_id=' + encodeURIComponent(prefix + 'foreign-organization'), manager, 403);
           // Exercise the real Pages BFF as well as the Worker directly. This proves the
           // Pages route allowlist, HttpOnly session forwarding and Preview service binding.
           const pages = process.env.PAGES_PREVIEW_URL;
@@ -313,7 +338,14 @@ jobs:
               !pagesProvidersBody.items.some(row => row.id === prefix + 'intervenant')) {
             throw new Error('Pages BFF provider directory did not reach the pinned Preview Worker');
           }
-          console.log('PASS: Pages BFF and Preview Worker; unauthenticated 401; client role 403; invalid offset 400; manager directory pagination and provider listing verified through both paths.');
+          const pagesForeignClients = await expectStatusAt(pages, '/api/clients?offset=0', foreignManager, 200);
+          const pagesForeignClientsBody = await pagesForeignClients.json();
+          if (pagesForeignClientsBody.scope?.organization_id !== prefix + 'foreign-organization' ||
+              pagesForeignClientsBody.items?.length !== 1 || pagesForeignClientsBody.items[0]?.id !== prefix + 'foreign-client') {
+            throw new Error('Pages BFF leaked or omitted the second tenant client');
+          }
+          await expectStatusAt(pages, '/api/clients?organization_id=' + encodeURIComponent(prefix + 'foreign-organization'), manager, 403);
+          console.log('PASS: Pages BFF and Preview Worker; two authenticated tenants isolated in both directions; unauthenticated 401; client role 403; invalid offset 400; bounded directory pagination verified.');
           NODE
 
       - name: Always remove synthetic Preview fixtures and verify cleanup
