@@ -14,7 +14,10 @@ test("ELENA's canonical persona and escalation map reach the TRUST collaboration
   const elena = result.round.assignments.find((item) => item.agent_id === "elena");
   assert.ok(elena);
   assert.equal(elena.profile.name, "ELENA");
-  assert.match(elena.profile.purpose, /Protection des membres/);
+  assert.match(elena.profile.purpose, /Direction du fonctionnement et de la qualité du site BELYBUZ/);
+  assert.ok(elena.profile.persona.executive_scope.includes("site_operations_and_quality"));
+  assert.ok(elena.profile.persona.executive_scope.includes("live_moderation_and_quality"));
+  assert.ok(elena.profile.persona.escalation.includes("NEXUS_SUPRA_for_technical_and_IT_coordination_and_executive_arbitration"));
   assert.ok(elena.profile.capabilities.includes("coordinate"));
   assert.equal(elena.profile.persona.execution_policy, "ADVISORY_ONLY_HUMAN_APPROVAL_FOR_SENSITIVE_ACTIONS");
   assert.ok(elena.profile.persona.escalation.includes("CFO_for_financial_validation"));
