@@ -93,7 +93,7 @@ def clamd_scan(chunks, deadline: float | None = None):
     remaining_seconds(deadline)
     with socket.create_connection((CLAMD_HOST, CLAMD_PORT), timeout=remaining_seconds(deadline)) as sock:
         sock.settimeout(remaining_seconds(deadline))
-        sock.sendall(b"zINSTREAM\\0")
+        sock.sendall(b"zINSTREAM\0")
         for chunk in chunks:
             if not chunk:
                 continue
@@ -110,9 +110,9 @@ def clamd_scan(chunks, deadline: float | None = None):
             if not part:
                 break
             reply.extend(part)
-            if b"\\0" in part or b"\\n" in part:
+            if b"\0" in part or b"\n" in part:
                 break
-    text = bytes(reply).decode("utf-8", "replace").strip("\\0\\r\\n ")
+    text = bytes(reply).decode("utf-8", "replace").strip("\0\r\n ")
     if "Heuristics.Limits.Exceeded" in text or "Heuristics.Encrypted" in text:
         return "ERROR"
     if text.endswith(": OK"):
