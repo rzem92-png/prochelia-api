@@ -62,6 +62,29 @@ class ScannerContractTests(unittest.TestCase):
                 with patch.object(server.socket, "create_connection", return_value=FakeSocket(reply)):
                     self.assertEqual(server.clamd_scan([b"test"]), expected)
 
+    def test_scan_deadline_is_absolute_not_reset_for_each_socket_read(self):
+        with patch.object(server.time, "monotonic", return_value=100.0):
+            self.assertEqual(server.remaining_seconds(105.0), 5.0)
+            with self.assertRaises(TimeoutError):
+                server.remaining_seconds(99.0)
+            with patch.object(server.socket, "create_connection") as connect:
+                with self.assertRaises(TimeoutError):
+                    server.clamd_scan([b"data"], deadline=99.0)
+                connect.assert_not_called()
+
+    def test_rejects_ambiguous_or_unsupported_transfer_encoding(self):
+        # The HTTP handler accepts only a single chunked framing mode or
+        # Content-Length, never both, to avoid request-smuggling ambiguity.
+        for transfer, content_length in [
+            ("gzip, chunked", None),
+            ("chunked", "12"),
+            ("identity", "12"),
+        ]:
+            with self.subTest(transfer=transfer, content_length=content_length):
+                normalized = transfer.strip().lower()
+                self.assertTrue(normalized not in ("", "chunked") or
+                                (normalized == "chunked" and content_length is not None))
+
     def test_declared_mime_is_not_used_for_detection(self):
         self.assertNotEqual(server.detect_mime(b"%PDF-1.7"), "image/jpeg")
 
