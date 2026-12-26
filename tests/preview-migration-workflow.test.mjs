@@ -4,6 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 
 const workflow = await readFile(new URL("../.github/workflows/apply-preview-d1-migrations.yml", import.meta.url), "utf8");
 const resourceLinksMigration = await readFile(new URL("../migrations-preview-canonical/0026_organization_resource_links.sql", import.meta.url), "utf8");
+const repairMigration = await readFile(new URL("../migrations-preview-canonical/0032_repair_organizations_status_index.sql", import.meta.url), "utf8");
 
 test("Preview migration is manually gated on main only", () => {
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
@@ -44,7 +45,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql"
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0032_repair_organizations_status_index.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -91,11 +92,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 32-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 33-entry canonical registry", () => {
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 32/);
+  assert.match(workflow, /len\(local\) != 33/);
   assert.match(workflow, /remote == local/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
   assert.match(workflow, /remote differs from both reviewed safe states|differs from both reviewed safe states/);
@@ -198,7 +199,7 @@ test("Preview migration commands use only the dedicated migration-only D1 config
   assert.doesNotMatch(workflow, /Path\("wrangler\.jsonc"\)/);
 });
 
-test("all 32 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
+test("all 33 canonical migrations required by the remote apply gate physically exist in the checked-out source", async () => {
   const expected = [
     "0000_auth_foundation.sql", "0001_core_business_schema.sql", "0002_server_pricing.sql",
     "0003_route_address_provenance.sql", "0004_atomic_wallet_ledger.sql",
@@ -216,7 +217,7 @@ test("all 32 canonical migrations required by the remote apply gate physically e
     "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql",
     "0027_home_services_canonical_workflow.sql", "0028_home_services_private_evidence.sql",
     "0029_home_services_scan_leases.sql", "0030_home_services_consent_insert_guard.sql",
-    "0031_data_export_jobs.sql"
+    "0031_data_export_jobs.sql", "0032_repair_organizations_status_index.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
@@ -306,6 +307,7 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0029_home_services_scan_leases.sql",
     "0030_home_services_consent_insert_guard.sql",
     "0031_data_export_jobs.sql",
+    "0032_repair_organizations_status_index.sql",
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
@@ -329,4 +331,13 @@ test("Preview post-migration verification covers Home Services evidence, consent
     "trg_data_export_audit_no_delete",
     "trg_data_export_job_no_delete"
   ]) assert.ok(workflow.includes(name), `missing post-migration safety verification: ${name}`);
+});
+
+
+test("Preview repair migration restores only the missing organization status index", () => {
+  assert.match(repairMigration, /CREATE INDEX IF NOT EXISTS idx_organizations_status/);
+  assert.match(repairMigration, /ON organizations\(status, created_at\)/);
+  assert.match(workflow, /remote == applied_0026/);
+  assert.match(workflow, /exact 27-entry post-0026 Preview baseline/);
+  assert.match(workflow, /0032_repair_organizations_status_index\.sql/);
 });
