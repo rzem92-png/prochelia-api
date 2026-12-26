@@ -157,7 +157,7 @@ async function scanWithThreatless({ object, env, organizationId, intentId, objec
       engine_version: "ClamAV (exact version not exposed by provider)",
       signature_database_version: "Threatless daily freshclam refresh (exact version not exposed)",
       signature_database_updated_at: "PROVIDER_MANAGED_DAILY_REFRESH_UNVERIFIED",
-      scanned_at
+      scanned_at: scannedAt
     }, env.HOME_SERVICE_SCANNER_ATTESTATION_KEY);
     return await verifyHomeServiceScannerAttestation({
       attestation,
@@ -166,8 +166,8 @@ async function scanWithThreatless({ object, env, organizationId, intentId, objec
         allowProviderManagedFreshness: true },
       now
     });
-  } catch (error) {
-    return failure((controller.signal.aborted ? "HOME_SERVICE_THREATLESS_TIMEOUT" : "HOME_SERVICE_THREATLESS_UNAVAILABLE") + ":" + String(error?.message || error));
+  } catch {
+    return failure(controller.signal.aborted ? "HOME_SERVICE_THREATLESS_TIMEOUT" : "HOME_SERVICE_THREATLESS_UNAVAILABLE");
   } finally {
     clearTimeout(timer);
   }
