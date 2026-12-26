@@ -210,15 +210,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "error": "INVALID_EXPECTED_DIGEST"})
             return
 
-        transfer = (self.headers.get("transfer-encoding") or "").strip().lower()
+        transfer = self.headers.get("transfer-encoding") or ""
         content_length = self.headers.get("content-length")
-        if transfer not in ("", "chunked"):
-            self.send_json(400, {"ok": False, "error": "UNSUPPORTED_TRANSFER_ENCODING"})
+        try:
+            chunked = is_chunked_request(transfer, content_length)
+        except ValueError as exc:
+            self.send_json(400, {"ok": False, "error": str(exc)})
             return
-        if transfer == "chunked" and content_length is not None:
-            self.send_json(400, {"ok": False, "error": "AMBIGUOUS_REQUEST_FRAMING"})
-            return
-        if not transfer and content_length is None:
+        if not chunked and content_length is None:
             self.send_json(411, {"ok": False, "error": "CONTENT_LENGTH_REQUIRED"})
             return
         if content_length is not None:
@@ -245,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
 
         def scan_chunks():
             nonlocal total
-            for chunk in self.iter_body(max_bytes, transfer == "chunked", deadline):
+            for chunk in self.iter_body(max_bytes, chunked, deadline):
                 total += len(chunk)
                 if total > max_bytes:
                     raise ValueError("EVIDENCE_TOO_LARGE")
