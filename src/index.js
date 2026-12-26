@@ -444,7 +444,8 @@ async function bootstrap(request, env) {
       email,
       first_name: firstName,
       last_name: lastName,
-      phone
+      phone,
+      preferred_language: 'fr'
     },
     note: 'Compte initial gerante créé. Le jeton de bootstrap ne peut pas être réutilisé car la table users n’est plus vide.'
   }, 201);
@@ -2192,7 +2193,7 @@ async function handleBase(request, env) {
       routes: [
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
+        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me','/api/auth/language',
         '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
