@@ -44,6 +44,15 @@ export function buildNexusCollaborationRound({ task_id, objective, domains, risk
       agent_id: assignment.id,
       domain: assignment.domain,
       role: assignment.independent_review ? "INDEPENDENT_REVIEWER" : "SPECIALIST",
+      // Canonical profile metadata makes each specialist's remit explicit.
+      // It is descriptive only and never grants runtime permissions.
+      profile: specialist ? Object.freeze({
+        name: specialist.name,
+        purpose: specialist.purpose,
+        capabilities: Object.freeze([...(specialist.capabilities || [])]),
+        persona: specialist.persona || null,
+        execution_policy: specialist.persona?.execution_policy || "ADVISORY_ONLY_HUMAN_APPROVAL_FOR_SENSITIVE_ACTIONS"
+      }) : null,
       objective,
       instruction: assignment.independent_review
         ? "Independently challenge unsupported claims, identify contradictions, missing evidence and unresolved risks. Do not rubber-stamp specialist conclusions."
