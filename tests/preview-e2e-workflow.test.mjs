@@ -66,7 +66,7 @@ test("Preview acceptance exercises the Pages BFF and the Worker with the same sy
 test("Preview directory E2E seeds a dedicated organization and active manager membership", () => {
   assert.match(workflow, /INSERT INTO organizations/);
   assert.match(workflow, /INSERT INTO organization_memberships/);
-  assert.match(workflow, /role:'OWNER'/);
+  assert.match(workflow, /q\\('OWNER'\\)/);
   assert.match(workflow, /INSERT INTO organization_resource_links/);
   assert.match(workflow, /tenant_id/);
   assert.match(workflow, /E2E_CLIENT_OFFSET=0/);
