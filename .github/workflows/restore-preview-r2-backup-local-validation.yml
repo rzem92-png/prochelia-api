@@ -1,0 +1,147 @@
+name: BELYBUZ — validate R2 Preview backup locally (no D1 quota)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_object_key:
+        description: "Exact encrypted .sql.gpg object key in the locked EU Preview backup bucket"
+        required: true
+        type: string
+      confirm_local_validation:
+        description: "Type exactly VALIDATE_PREVIEW_R2_LOCAL_ONLY"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-preview-r2-local-restore-validation
+  cancel-in-progress: false
+
+jobs:
+  restore-local-only:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_local_validation == 'VALIDATE_PREVIEW_R2_LOCAL_ONLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
+      PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+      BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
+    steps:
+      - name: Validate confirmation, account and exact backup key
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
+          done
+          test "${#AWS_ACCESS_KEY_ID}" -eq 32
+          [[ "$BACKUP_OBJECT_KEY" =~ ^preview-d1/prochelia-preview-eu-2026-11-17/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]+-[0-9a-f]{12}\.sql\.gpg$ ]] || {
+            echo "::error::Backup key is outside the pinned Preview EU prefix or has an invalid format."
+            exit 1
+          }
+
+      - name: Checkout source without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install isolated local restore tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends awscli gnupg sqlite3 ca-certificates
+
+      - name: Verify Cloudflare token, source Preview D1 identity and EU R2 bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="${CLOUDFLARE_API_TOKEN#Bearer }"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/token.json" --write-out '%{http_code}' https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e '.success == true and .result.status == "active"' "$RUNNER_TEMP/token.json" >/dev/null
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/bucket.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" -H "Authorization: Bearer $token" -H "cf-r2-jurisdiction: eu")"
+          test "$status" = "200"
+          jq -e '.success == true and .result.name == "prochelia-preview-backups-eu-locked" and .result.jurisdiction == "eu"' "$RUNNER_TEMP/bucket.json" >/dev/null
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/source-d1.json" --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$PREVIEW_DB_ID" -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e --arg id "$PREVIEW_DB_ID" --arg name "$SOURCE_DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$RUNNER_TEMP/source-d1.json" >/dev/null
+          echo "PASS: pinned source Preview D1 identity and EU backup bucket verified (read-only)."
+
+      - name: Download encrypted SQL and checksum sidecar from R2 EU
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/belybuz-local-restore"
+          aws s3 cp "s3://$R2_BUCKET/$BACKUP_OBJECT_KEY" "$RUNNER_TEMP/belybuz-local-restore/backup.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$BACKUP_OBJECT_KEY.sha256" "$RUNNER_TEMP/belybuz-local-restore/backup.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          test -s "$RUNNER_TEMP/belybuz-local-restore/backup.sql.gpg"
+          test -s "$RUNNER_TEMP/belybuz-local-restore/backup.sha256"
+
+      - name: Decrypt and verify SHA-256 without exposing the passphrase
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/belybuz-local-restore/backup.sql.gpg" > "$RUNNER_TEMP/belybuz-local-restore/backup.sql"
+          actual="$(sha256sum "$RUNNER_TEMP/belybuz-local-restore/backup.sql" | awk '{print $1}')"
+          expected="$(tr -d '[:space:]' < "$RUNNER_TEMP/belybuz-local-restore/backup.sha256")"
+          [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]
+          test "$actual" = "$expected" || { echo "::error::Decrypted SQL SHA-256 does not match the R2 sidecar."; exit 1; }
+          grep -Eiq 'CREATE TABLE|INSERT INTO|CREATE INDEX|PRAGMA' "$RUNNER_TEMP/belybuz-local-restore/backup.sql" || {
+            echo "::error::Decrypted object does not resemble a D1 SQL export."
+            exit 1
+          }
+          echo "PASS: encrypted backup decrypted and SHA-256 verified."
+
+      - name: Restore into ephemeral local SQLite and verify integrity, foreign keys and migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="$RUNNER_TEMP/belybuz-local-restore/restored.sqlite"
+          sqlite3 "$db" < "$RUNNER_TEMP/belybuz-local-restore/backup.sql"
+          integrity="$(sqlite3 "$db" 'PRAGMA integrity_check;')"
+          test "$integrity" = "ok" || { echo "::error::SQLite integrity_check failed."; exit 1; }
+          fk="$(sqlite3 "$db" 'PRAGMA foreign_key_check;')"
+          test -z "$fk" || { echo "::error::SQLite foreign_key_check reported violations."; exit 1; }
+          sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations';" | grep -qx d1_migrations || {
+            echo "::error::Restored database has no d1_migrations inventory."
+            exit 1
+          }
+          inventory="$(sqlite3 -json "$db" "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;")"
+          TABLE_COUNT="$(printf '%s' "$inventory" | jq -r '.[0].table_count')"
+          MIGRATION_COUNT="$(printf '%s' "$inventory" | jq -r '.[0].migration_count')"
+          test "$TABLE_COUNT" -gt 0
+          test "$MIGRATION_COUNT" -gt 0
+          {
+            echo "## BELYBUZ local Preview backup restore"
+            echo "- Encrypted R2 object: validated against pinned EU Preview prefix"
+            echo "- Decryption and SHA-256: PASS"
+            echo "- SQLite integrity_check: PASS"
+            echo "- SQLite foreign_key_check: PASS"
+            echo "- Application tables: $TABLE_COUNT"
+            echo "- Applied migrations: $MIGRATION_COUNT"
+            echo "- Destination: ephemeral GitHub Actions runner only"
+            echo "- Cloudflare D1 writes/deletes: NONE"
+            echo "- Production/Preview data changes: NONE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "SUCCESS: local isolated restore validation passed; no remote D1 database was created or modified."
+
+      - name: Remove decrypted local backup material
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [ -d "$RUNNER_TEMP/belybuz-local-restore" ]; then
+            shred -u "$RUNNER_TEMP/belybuz-local-restore/backup.sql" "$RUNNER_TEMP/belybuz-local-restore/backup.sql.gpg" "$RUNNER_TEMP/belybuz-local-restore/backup.sha256" 2>/dev/null || true
+            rm -rf "$RUNNER_TEMP/belybuz-local-restore"
+          fi
