@@ -54,6 +54,13 @@ test("Restore workflow pins third-party actions and restricts the generated obje
   assert.ok(workflow.includes("[0-9]{4}/[0-9]{2}/[0-9]{2}"));
 });
 
+test("Restore pins exact Wrangler and AWS CLI package versions instead of floating latest", () => {
+  assert.ok(workflow.includes("wrangler@4.177.0"));
+  assert.ok(workflow.includes("'awscli==1.46.3'"));
+  assert.ok(!workflow.includes("wrangler@4 "));
+  assert.ok(!workflow.includes("pip install --user --break-system-packages awscli"));
+});
+
 test("Post-restore checks parse Wrangler JSON explicitly and fail closed", () => {
   assert.ok(workflow.includes("quick_check is not proven healthy"));
   assert.ok(workflow.includes("foreign_key_check is not proven clean"));
