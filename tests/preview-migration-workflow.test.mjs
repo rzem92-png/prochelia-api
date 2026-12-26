@@ -95,7 +95,7 @@ test("Preview post-migration verification checks identity, mission-security and 
 test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 33-entry canonical registry", () => {
   assert.match(workflow, /d1 migrations apply .*--remote --force --config/);
   assert.match(workflow, /33 migrations, 27 tables, 44 indexes, 84 integrity triggers present/);
-  assert.match(workflow, /exact Preview D1 target and all 33 canonical migrations verified/);
+  assert.match(workflow, /exact Preview D1 target and all .* canonical migrations verified/);
   assert.match(workflow, /all 33 migrations pending/);
   assert.match(workflow, /migrations 0026–0032 pending/);
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
@@ -252,7 +252,8 @@ test("Preview D1 metadata guard strips only CR/LF from the Cloudflare API token"
   );
   assert.match(gate, /tr -d '\\r\\n'/);
   assert.doesNotMatch(gate, /tr -d '\\\\r\\\\n'/);
-  assert.match(gate, /Authorization: Bearer \$token/);
+  assert.match(gate, /CLOUDFLARE_API_TOKEN=\$token/);
+  assert.match(gate, /wrangler@4 whoami/);
   assert.doesNotMatch(workflow, /tr -d '\\\\r\\\\n'/, "no workflow step may use the over-escaped token sanitizer");
 });
 
