@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Private, fail-closed ClamAV evidence scanner for BELYBUZ Preview."""
+"""Private, fail-closed ClamAV evidence scanner for BELYBUZ Preview.
+
+HTTP chunk framing is parsed strictly and trailer metadata is bounded.
+"""
 from __future__ import annotations
 
 import base64
@@ -23,6 +26,12 @@ MAX_SCAN_SECONDS = 20
 ALLOWED_MIME = {"image/jpeg", "image/png", "application/pdf"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 SHA_RE = re.compile(r"^[a-f0-9]{64}$")
+CONTENT_LENGTH_RE = re.compile(r"^[0-9]{1,10}$")
+CHUNK_SIZE_RE = re.compile(rb"^[0-9A-Fa-f]{1,16}\r\n$")
+TRAILER_RE = re.compile(rb"^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[\t\x20-\x7e]*\r\n$")
+MAX_CHUNK_TRAILER_BYTES = 8192
+MAX_CHUNK_TRAILER_LINES = 32
+FORBIDDEN_TRAILERS = {b"content-length", b"transfer-encoding", b"host", b"trailer"}
 SCAN_SLOTS = threading.BoundedSemaphore(2)
 
 
@@ -71,6 +80,21 @@ def engine_version() -> str:
     return result
 
 
+def single_header(headers, name: str) -> str | None:
+    """Reject duplicate framing headers rather than trusting parser-specific precedence."""
+    values = headers.get_all(name, [])
+    if len(values) > 1:
+        raise ValueError("DUPLICATE_REQUEST_FRAMING_HEADER")
+    return values[0] if values else None
+
+
+def parse_content_length(value: str) -> int:
+    """Accept only a bounded decimal Content-Length field value."""
+    if not CONTENT_LENGTH_RE.fullmatch(value):
+        raise ValueError("INVALID_CONTENT_LENGTH")
+    return int(value, 10)
+
+
 def is_chunked_request(transfer_encoding: str, content_length: str | None) -> bool:
     transfer = (transfer_encoding or "").strip().lower()
     if transfer not in ("", "chunked"):
@@ -78,6 +102,34 @@ def is_chunked_request(transfer_encoding: str, content_length: str | None) -> bo
     if transfer == "chunked" and content_length is not None:
         raise ValueError("AMBIGUOUS_REQUEST_FRAMING")
     return transfer == "chunked"
+
+
+def parse_chunk_size_line(line: bytes) -> int:
+    """Parse only canonical hexadecimal chunk sizes; reject whitespace, signs and extensions."""
+    if not CHUNK_SIZE_RE.fullmatch(line):
+        raise ValueError("INVALID_CHUNK_SIZE")
+    return int(line[:-2], 16)
+
+
+def consume_chunk_trailers(read_line) -> None:
+    """Consume bounded, syntactically valid trailers without accepting framing overrides."""
+    total = 0
+    count = 0
+    while True:
+        line = read_line(MAX_CHUNK_TRAILER_BYTES + 1)
+        if not line:
+            raise ValueError("PARTIAL_CHUNKED_TRAILERS")
+        total += len(line)
+        count += 1
+        if total > MAX_CHUNK_TRAILER_BYTES or count > MAX_CHUNK_TRAILER_LINES:
+            raise ValueError("CHUNK_TRAILERS_TOO_LARGE")
+        if line == b"\r\n":
+            return
+        if not TRAILER_RE.fullmatch(line):
+            raise ValueError("INVALID_CHUNK_TRAILER")
+        name = line.split(b":", 1)[0].lower()
+        if name in FORBIDDEN_TRAILERS:
+            raise ValueError("INVALID_CHUNK_TRAILER")
 
 
 def remaining_seconds(deadline: float) -> float:
@@ -236,9 +288,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "error": "INVALID_EXPECTED_DIGEST"})
             return
 
-        transfer = self.headers.get("transfer-encoding") or ""
-        content_length = self.headers.get("content-length")
         try:
+            transfer = single_header(self.headers, "transfer-encoding") or ""
+            content_length = single_header(self.headers, "content-length")
             chunked = is_chunked_request(transfer, content_length)
         except ValueError as exc:
             self.send_json(400, {"ok": False, "error": str(exc)})
@@ -248,11 +300,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if content_length is not None:
             try:
-                if int(content_length) > max_bytes:
-                    self.send_json(413, {"ok": False, "error": "EVIDENCE_TOO_LARGE"})
-                    return
+                declared_length = parse_content_length(content_length)
             except ValueError:
                 self.send_json(400, {"ok": False, "error": "INVALID_CONTENT_LENGTH"})
+                return
+            if declared_length > max_bytes:
+                self.send_json(413, {"ok": False, "error": "EVIDENCE_TOO_LARGE"})
                 return
 
         try:
@@ -318,16 +371,9 @@ class Handler(BaseHTTPRequestHandler):
                 line = read(128, line=True)
                 if not line or len(line) > 127:
                     raise ValueError("PARTIAL_CHUNKED_BODY")
-                size_text = line.split(b";", 1)[0].strip()
-                try:
-                    size = int(size_text, 16)
-                except ValueError as exc:
-                    raise ValueError("INVALID_CHUNK_SIZE") from exc
+                size = parse_chunk_size_line(line)
                 if size == 0:
-                    while True:
-                        trailer = read(8192, line=True)
-                        if trailer in (b"\r\n", b"\n", b""):
-                            break
+                    consume_chunk_trailers(lambda limit: read(limit, line=True))
                     return
                 if size < 0 or size > max_bytes:
                     raise ValueError("EVIDENCE_TOO_LARGE")
