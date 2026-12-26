@@ -10,7 +10,12 @@
     {
       "class_name": "EvidenceScannerContainer",
       "scheduling_policy": "durable_object",
-      "images": { "base": { "dockerfile": "./Dockerfile" } },
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile",
+          "jurisdictions": ["eu"]
+        }
+      },
     }
   ],
   "durable_objects": {
