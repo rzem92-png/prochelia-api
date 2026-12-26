@@ -36,6 +36,7 @@ EXPECTED = [
     "0029_home_services_scan_leases.sql",
     "0030_home_services_consent_insert_guard.sql",
     "0031_data_export_jobs.sql",
+    "0032_repair_organizations_status_index.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -481,6 +482,7 @@ assert legacy_preview_db.execute("SELECT status FROM organization_memberships WH
 legacy_preview_db.executescript((MIGRATIONS / "0024_nullable_tenant_scope_columns.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0025_payment_tenant_scope.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0026_organization_resource_links.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0032_repair_organizations_status_index.sql").read_text(encoding="utf-8"))
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_resource_links").fetchone()[0] == 2
 assert {
     row[0] for row in legacy_preview_db.execute("SELECT name FROM sqlite_master WHERE type='index'")
@@ -494,4 +496,4 @@ for table in TENANT_SCOPED_TABLES:
     assert "tenant_id" in columns, f"legacy Preview {table} missing tenant_id"
     assert columns["tenant_id"][3] == 0, f"legacy Preview {table}.tenant_id must remain nullable"
 
-print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves both existing organization-resource links and their indexes.")
+print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves existing resource links and 0032 repairs the organization status index.")
