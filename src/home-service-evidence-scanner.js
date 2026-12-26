@@ -137,6 +137,9 @@ async function scanWithThreatless({ object, env, organizationId, intentId, objec
     });
     if (response.status === 429) return failure("HOME_SERVICE_THREATLESS_QUOTA_EXCEEDED");
     if (!response.ok) return failure("HOME_SERVICE_THREATLESS_HTTP_FAILURE");
+    if (!(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+      return failure("HOME_SERVICE_THREATLESS_RESPONSE_INVALID");
+    }
     const result = await readBoundedJson(response);
     if (!result || typeof result.infected !== "boolean" ||
         result.sizeInBytes !== object.size) {
