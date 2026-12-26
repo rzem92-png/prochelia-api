@@ -78,6 +78,101 @@ async function readBoundedJson(response, maxBytes = MAX_SCANNER_RESPONSE_BYTES) 
   }
 }
 
+
+function detectEvidenceMime(bytes) {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)) return "image/png";
+  const prefix = new TextDecoder().decode(bytes.subarray(0,1024));
+  if (prefix.includes("%PDF-")) return "application/pdf";
+  return null;
+}
+
+function encodeBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+async function signProviderAttestation(value, key) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", cryptoKey, new TextEncoder().encode(canonicalHomeServiceScannerAttestationPayload(value))
+  ));
+  return { ...value, signature: encodeBase64Url(signature) };
+}
+
+async function scanWithThreatless({ object, env, organizationId, intentId, objectId, declaredMime,
+  expectedSha256, now, timeoutMs }) {
+  if (env.THREATLESS_DATA_PROCESSING_APPROVED !== "true" ||
+      env.THREATLESS_ACCEPT_PROVIDER_FRESHNESS !== "true") {
+    return failure("HOME_SERVICE_THREATLESS_COMPLIANCE_OR_PROVENANCE_GATE_CLOSED");
+  }
+  let bytes;
+  try {
+    bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  } catch {
+    return failure("HOME_SERVICE_EVIDENCE_READ_FAILED");
+  }
+  if (bytes.byteLength !== object.size || bytes.byteLength < 1 || bytes.byteLength > MAX_EVIDENCE_BYTES) {
+    return failure("HOME_SERVICE_EVIDENCE_SIZE_INVALID");
+  }
+  const detectedMime = detectEvidenceMime(bytes);
+  if (!detectedMime || detectedMime !== declaredMime) return failure("HOME_SERVICE_EVIDENCE_MIME_MISMATCH");
+  const sha256 = await digestHex(bytes);
+  if (expectedSha256 && sha256 !== expectedSha256) return failure("HOME_SERVICE_EVIDENCE_CHECKSUM_MISMATCH");
+
+  const extension = declaredMime === "image/jpeg" ? "jpg" : declaredMime === "image/png" ? "png" : "pdf";
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: declaredMime }), `evidence-${objectId}.${extension}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort("Threatless timeout"), timeoutMs);
+  try {
+    const response = await fetch("https://api.trythreatless.com/api/v1/scans", {
+      method: "POST",
+      headers: { "X-API-KEY": env.THREATLESS_API_KEY },
+      body: form,
+      signal: controller.signal
+    });
+    if (response.status === 429) return failure("HOME_SERVICE_THREATLESS_QUOTA_EXCEEDED");
+    if (!response.ok) return failure("HOME_SERVICE_THREATLESS_HTTP_FAILURE");
+    const result = await readBoundedJson(response);
+    if (!result || typeof result.infected !== "boolean" ||
+        result.sizeInBytes !== object.size) {
+      return failure("HOME_SERVICE_THREATLESS_RESPONSE_INVALID");
+    }
+    const scannedAt = new Date(now).toISOString();
+    const attestation = await signProviderAttestation({
+      protocol_version: 1,
+      organization_id: organizationId,
+      intent_id: intentId,
+      object_id: objectId,
+      size_bytes: object.size,
+      verdict: result.infected ? "MALICIOUS" : "CLEAN",
+      sha256,
+      detected_mime: detectedMime,
+      scanner_name: "Threatless/ClamAV",
+      scanner_version: "provider-managed",
+      engine_version: "ClamAV (exact version not exposed by provider)",
+      signature_database_version: "Threatless daily freshclam refresh (exact version not exposed)",
+      signature_database_updated_at: "PROVIDER_MANAGED_DAILY_REFRESH_UNVERIFIED",
+      scanned_at
+    }, env.HOME_SERVICE_SCANNER_ATTESTATION_KEY);
+    return await verifyHomeServiceScannerAttestation({
+      attestation,
+      key: env.HOME_SERVICE_SCANNER_ATTESTATION_KEY,
+      expected: { organizationId, intentId, objectId, declaredMime, expectedSha256, sizeBytes: object.size,
+        allowProviderManagedFreshness: true },
+      now
+    });
+  } catch {
+    return failure(controller.signal.aborted ? "HOME_SERVICE_THREATLESS_TIMEOUT" : "HOME_SERVICE_THREATLESS_UNAVAILABLE");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Verify a scanner-worker HMAC attestation. The signed canonical payload is a
  * JSON array with a fixed field order; see docs/home-service-evidence-scanner-contract.md.
@@ -129,10 +224,13 @@ export async function verifyHomeServiceScannerAttestation({
   if (!Number.isFinite(scannedAt) || scannedAt > now + maxFutureSkewMs || now - scannedAt > maxAgeMs) {
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_STALE");
   }
-  const signatureDatabaseUpdatedAt = Date.parse(attestation.signature_database_updated_at);
-  if (!Number.isFinite(signatureDatabaseUpdatedAt) ||
+  const providerManagedFreshness = attestation.scanner_name === "Threatless/ClamAV" &&
+    expected.allowProviderManagedFreshness === true &&
+    attestation.signature_database_updated_at === "PROVIDER_MANAGED_DAILY_REFRESH_UNVERIFIED";
+  const signatureDatabaseUpdatedAt = providerManagedFreshness ? null : Date.parse(attestation.signature_database_updated_at);
+  if (!providerManagedFreshness && (!Number.isFinite(signatureDatabaseUpdatedAt) ||
       signatureDatabaseUpdatedAt > now + maxFutureSkewMs ||
-      now - signatureDatabaseUpdatedAt > 24 * 60 * 60 * 1000) {
+      now - signatureDatabaseUpdatedAt > 24 * 60 * 60 * 1000)) {
     return failure("HOME_SERVICE_SCANNER_SIGNATURE_DATABASE_STALE");
   }
   const signature = decodeBase64Url(attestation.signature);
@@ -164,7 +262,7 @@ export async function verifyHomeServiceScannerAttestation({
     scanner_version: attestation.scanner_version,
     engine_version: attestation.engine_version,
     signature_database_version: attestation.signature_database_version,
-    signature_database_updated_at: new Date(signatureDatabaseUpdatedAt).toISOString(),
+    signature_database_updated_at: providerManagedFreshness ? attestation.signature_database_updated_at : new Date(signatureDatabaseUpdatedAt).toISOString(),
     scanned_at: new Date(scannedAt).toISOString(),
     attestation_sha256: attestationHash
   };
@@ -207,8 +305,12 @@ export async function scanHomeServiceEvidence({
   if (!env?.HOME_SERVICE_EVIDENCE || typeof env.HOME_SERVICE_EVIDENCE.get !== "function") {
     return failure("HOME_SERVICE_EVIDENCE_STORAGE_UNAVAILABLE");
   }
-  if (!env?.HOME_SERVICE_EVIDENCE_SCANNER || typeof env.HOME_SERVICE_EVIDENCE_SCANNER.fetch !== "function") {
+  const useThreatless = env?.THREATLESS_ENABLED === "true";
+  if (!useThreatless && (!env?.HOME_SERVICE_EVIDENCE_SCANNER || typeof env.HOME_SERVICE_EVIDENCE_SCANNER.fetch !== "function")) {
     return failure("HOME_SERVICE_SCANNER_UNAVAILABLE");
+  }
+  if (useThreatless && (typeof env.THREATLESS_API_KEY !== "string" || env.THREATLESS_API_KEY.length < 32)) {
+    return failure("HOME_SERVICE_THREATLESS_API_KEY_MISSING");
   }
   if (typeof env.HOME_SERVICE_SCANNER_ATTESTATION_KEY !== "string" || new TextEncoder().encode(env.HOME_SERVICE_SCANNER_ATTESTATION_KEY).byteLength < 32) {
     return failure("HOME_SERVICE_SCANNER_ATTESTATION_KEY_MISSING");
@@ -225,6 +327,12 @@ export async function scanHomeServiceEvidence({
   }
   if (!Number.isInteger(object.size) || object.size < 1 || object.size > maxBytes || object.size > MAX_EVIDENCE_BYTES) {
     return failure("HOME_SERVICE_EVIDENCE_SIZE_INVALID");
+  }
+  if (useThreatless) {
+    return await scanWithThreatless({
+      object, env, organizationId, intentId, objectId, declaredMime,
+      expectedSha256, now, timeoutMs
+    });
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort("scanner timeout"), timeoutMs);
