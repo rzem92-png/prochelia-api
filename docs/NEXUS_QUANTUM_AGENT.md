@@ -21,7 +21,7 @@ This PR supplies the deterministic policy layer only. It does not claim that a 2
 ## Security boundaries
 - Only explicit allowlisted task types are accepted.
 - Tenant context is mandatory; no cross-tenant task inference.
-- Payloads are bounded metadata, never executable commands or arbitrary tool instructions.
+- Task payloads must currently be absent or empty; non-empty payloads are rejected until each task type has a reviewed, strictly bounded metadata schema. Never accept arbitrary nested objects, customer data, secrets, URLs, commands or tool instructions.
 - Unknown task types are quarantined.
 - This module never executes tasks and always returns `executionAllowed: false`.
 - No production access, payment authority, destructive actions, D1 restore, deployment, secret access or customer-data access.
