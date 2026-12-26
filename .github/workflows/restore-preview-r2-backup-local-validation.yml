@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   restore-local-only:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_local_validation == 'VALIDATE_PREVIEW_R2_LOCAL_ONLY' }}
+    # Always allocate the runner; enforce the dispatch guards in the first step so failures are visible.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -37,11 +37,14 @@ jobs:
       R2_BUCKET: prochelia-preview-backups-eu-locked
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
+      CONFIRM_LOCAL_VALIDATION: ${{ inputs.confirm_local_validation }}
     steps:
       - name: Validate confirmation, account and exact backup key
         shell: bash
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run this workflow from the main branch only."; exit 1; }
+          test "$CONFIRM_LOCAL_VALIDATION" = "VALIDATE_PREVIEW_R2_LOCAL_ONLY" || { echo "::error::Exact local-validation confirmation is missing or incorrect."; exit 1; }
           test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
           for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
             test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
