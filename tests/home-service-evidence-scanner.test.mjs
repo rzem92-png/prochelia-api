@@ -342,3 +342,63 @@ test("Threatless malicious verdict never passes as clean", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Threatless rejects a non-JSON success response", async () => {
+  const pdf = new TextEncoder().encode("%PDF-1.7\\nfixture");
+  const env = {
+    HOME_SERVICE_EVIDENCE: { get: async () => ({
+      size: pdf.byteLength,
+      body: new ReadableStream({ start(controller) { controller.enqueue(pdf); controller.close(); } })
+    }) },
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY: KEY,
+    THREATLESS_ENABLED: "true", THREATLESS_API_KEY: "t".repeat(40),
+    THREATLESS_DATA_PROCESSING_APPROVED: "true", THREATLESS_ACCEPT_PROVIDER_FRESHNESS: "true"
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("not-json", {
+    status: 200, headers: { "content-type": "text/plain" }
+  });
+  try {
+    const result = await scanHomeServiceEvidence({
+      env, organizationId: "org-a", intentId: "intent-a", objectId: "object-a",
+      objectKey: "quarantine/org-a/intent-a/object-a", declaredMime: "application/pdf",
+      maxBytes: 1024, expectedSha256: null, now: NOW
+    });
+    assert.equal(result.code, "HOME_SERVICE_THREATLESS_RESPONSE_INVALID");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Threatless honors the provider hourly quota and never retries a 429", async () => {
+  const pdf = new TextEncoder().encode("%PDF-1.7\\nfixture");
+  const env = {
+    HOME_SERVICE_EVIDENCE: { get: async () => ({
+      size: pdf.byteLength,
+      body: new ReadableStream({ start(controller) { controller.enqueue(pdf); controller.close(); } })
+    }) },
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY: KEY,
+    THREATLESS_ENABLED: "true", THREATLESS_API_KEY: "t".repeat(40),
+    THREATLESS_DATA_PROCESSING_APPROVED: "true", THREATLESS_ACCEPT_PROVIDER_FRESHNESS: "true"
+  };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ error: "Rate limit exceeded" }), {
+      status: 429, headers: { "content-type": "application/json", "retry-after": "60" }
+    });
+  };
+  try {
+    const result = await scanHomeServiceEvidence({
+      env, organizationId: "org-a", intentId: "intent-a", objectId: "object-a",
+      objectKey: "quarantine/org-a/intent-a/object-a", declaredMime: "application/pdf",
+      maxBytes: 1024, expectedSha256: null, now: NOW
+    });
+    assert.equal(result.code, "HOME_SERVICE_THREATLESS_QUOTA_EXCEEDED");
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
