@@ -113,6 +113,25 @@ class ScannerContractTests(unittest.TestCase):
                     server.clamd_scan([b"data"], deadline=99.0)
                 connect.assert_not_called()
 
+    def test_content_length_requires_bounded_decimal_digits(self):
+        self.assertEqual(server.parse_content_length("12"), 12)
+        for malformed in ("", "-1", "+1", "1.0", " 1", "1 ", "1, 1", "12345678901"):
+            with self.subTest(malformed=malformed):
+                with self.assertRaisesRegex(ValueError, "INVALID_CONTENT_LENGTH"):
+                    server.parse_content_length(malformed)
+
+    def test_duplicate_framing_headers_are_rejected(self):
+        class Headers:
+            def __init__(self, values):
+                self.values = values
+            def get_all(self, _name, _default):
+                return self.values
+
+        self.assertEqual(server.single_header(Headers(["chunked"]), "transfer-encoding"), "chunked")
+        self.assertIsNone(server.single_header(Headers([]), "content-length"))
+        with self.assertRaisesRegex(ValueError, "DUPLICATE_REQUEST_FRAMING_HEADER"):
+            server.single_header(Headers(["1", "2"]), "content-length")
+
     def test_rejects_ambiguous_or_unsupported_transfer_encoding(self):
         self.assertTrue(server.is_chunked_request("chunked", None))
         self.assertFalse(server.is_chunked_request("", "12"))
