@@ -8,7 +8,7 @@ This directory is a separate Worker + Cloudflare Container candidate for the exi
 - The API must call this Worker only through a Cloudflare service binding.
 - The Worker adds its own HOME_SERVICE_SCANNER_ATTESTATION_KEY secret to the internal container request. It overwrites any caller-provided value. The container never logs request headers or evidence content.
 - Container runtime Internet access is disabled. ClamAV signatures are refreshed at image build time; a missing or older-than-24-hour daily database makes health checks and scans fail closed.
-- The Durable Object namespace is accessed through jurisdiction("eu"). This restricts DO/container execution and DO state to the EU. Cloudflare documents that image and snapshot storage have separate residency rules; obtain written confirmation from Cloudflare before any deployment involving regulated evidence.
+- The Durable Object namespace is accessed through `jurisdiction("eu")`; Cloudflare documents that this constrains eligible Container placement to EU locations, though the Container is not guaranteed to run in the same datacenter as its Durable Object. The image is configured with `jurisdictions: ["eu"]` so Wrangler targets the EU Container image registry. Image/snapshot residency and any remaining account-specific storage behavior still require written Cloudflare confirmation before deployment involving regulated evidence.
 - Only JPEG, PNG and PDF magic bytes are accepted. Maximum request size is 10 MiB; ClamAV scan recursion, file count, scan size and scan time are bounded. ClamAV limit-exceeded and encrypted-document/archive alerts are enabled; incomplete scans can never be attested CLEAN.
 
 ## Required Preview setup — not performed by CI
