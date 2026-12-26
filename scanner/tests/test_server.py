@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import io
 import sys
 import unittest
 import os
@@ -123,6 +124,34 @@ class ScannerContractTests(unittest.TestCase):
             with self.subTest(transfer=transfer, content_length=content_length):
                 with self.assertRaisesRegex(ValueError, expected):
                     server.is_chunked_request(transfer, content_length)
+
+    def test_chunk_size_parser_accepts_only_strict_hex_crlf_framing(self):
+        self.assertEqual(server.parse_chunk_size_line(b"4\\r\\n"), 4)
+        self.assertEqual(server.parse_chunk_size_line(b"Af\\r\\n"), 175)
+        for malformed in (b"+4\\r\\n", b"-1\\r\\n", b"0x4\\r\\n", b"1_0\\r\\n",
+                          b" 4\\r\\n", b"4\\n", b"4;ext=value\\r\\n", b"\\r\\n",
+                          b"1234567890abcdef0\\r\\n"):
+            with self.subTest(malformed=malformed):
+                with self.assertRaisesRegex(ValueError, "INVALID_CHUNK_SIZE"):
+                    server.parse_chunk_size_line(malformed)
+
+    def test_chunk_trailers_are_validated_and_bounded(self):
+        server.consume_chunk_trailers(io.BytesIO(b"X-Checksum: ok\\r\\n\\r\\n").readline)
+        for payload, expected in (
+            (b"bad trailer\\r\\n\\r\\n", "INVALID_CHUNK_TRAILER"),
+            (b"Content-Length: 0\\r\\n\\r\\n", "INVALID_CHUNK_TRAILER"),
+            (b"X-Test: value\\n\\r\\n", "INVALID_CHUNK_TRAILER"),
+            (b"", "PARTIAL_CHUNKED_TRAILERS"),
+            ((b"X: " + b"a" * 8190 + b"\\r\\n\\r\\n"), "CHUNK_TRAILERS_TOO_LARGE"),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaisesRegex(ValueError, expected):
+                    server.consume_chunk_trailers(io.BytesIO(payload).readline)
+
+    def test_chunk_trailer_line_count_is_bounded(self):
+        payload = b"".join(b"X-Test: ok\\r\\n" for _ in range(server.MAX_CHUNK_TRAILER_LINES)) + b"\\r\\n"
+        with self.assertRaisesRegex(ValueError, "CHUNK_TRAILERS_TOO_LARGE"):
+            server.consume_chunk_trailers(io.BytesIO(payload).readline)
 
     def test_declared_mime_is_not_used_for_detection(self):
         self.assertNotEqual(server.detect_mime(b"%PDF-1.7"), "image/jpeg")
