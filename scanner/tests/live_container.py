@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Black-box clean-file, HMAC and MIME checks against a running scanner container."""
+"""Black-box EICAR and clean-file checks against a running scanner container."""
 import hashlib
 import hmac
 import http.client
@@ -17,7 +17,7 @@ PORT = int(os.environ.get("SCANNER_PORT", "18080"))
 KEY = os.environ["SCANNER_TEST_KEY"]
 
 
-def post(payload, mime="application/pdf"):
+def post(payload):
     conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
     headers = {
         "content-type": "application/octet-stream",
@@ -26,7 +26,7 @@ def post(payload, mime="application/pdf"):
         "x-belybuz-organization-id": "org-preview-a",
         "x-belybuz-intent-id": "intent-preview-a",
         "x-belybuz-object-id": "object-preview-a",
-        "x-belybuz-declared-mime": mime,
+        "x-belybuz-declared-mime": "application/pdf",
         "x-belybuz-expected-sha256": hashlib.sha256(payload).hexdigest(),
         "x-belybuz-max-bytes": str(10 * 1024 * 1024),
     }
@@ -45,7 +45,14 @@ def verify(value):
     assert hmac.compare_digest(expected, decoded), "invalid HMAC signature"
 
 
+# A harmless PDF header containing the industry-standard EICAR test string.
+eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 clean_pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+malicious_pdf = (
+    b"%PDF-1.7\n1 0 obj\n<< /Length " + str(len(eicar)).encode() +
+    b" >>\nstream\n" + eicar + b"\nendstream\nendobj\n%%EOF\n"
+)
+
 for attempt in range(60):
     try:
         conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
@@ -65,6 +72,10 @@ status, clean = post(clean_pdf)
 assert status == 200 and clean["verdict"] == "CLEAN", (status, clean)
 verify(clean)
 
+status, malicious = post(malicious_pdf)
+assert status == 200 and malicious["verdict"] == "MALICIOUS", (status, malicious)
+verify(malicious)
+
 # Content sniffing must reject a PDF declared as JPEG, even if ClamAV reports clean.
 conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
 headers = {
@@ -82,4 +93,4 @@ response = conn.getresponse()
 response.read()
 conn.close()
 assert response.status == 415, response.status
-print("PASS: live scanner clean PDF, HMAC attestation and MIME spoof rejection")
+print("PASS: live ClamAV clean PDF, EICAR detection, HMAC and MIME spoof rejection")
