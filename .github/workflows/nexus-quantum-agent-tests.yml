@@ -1,0 +1,34 @@
+name: Nexus Quantum Agent Tests
+
+on:
+  push:
+    branches: [main, "feature/nexus-*"]
+    paths:
+      - "src/nexus-quantum-agent.js"
+      - "tests/nexus-quantum-agent.test.mjs"
+      - ".github/workflows/nexus-quantum-agent-tests.yml"
+  pull_request:
+    paths:
+      - "src/nexus-quantum-agent.js"
+      - "tests/nexus-quantum-agent.test.mjs"
+      - ".github/workflows/nexus-quantum-agent-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-quantum-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run isolated policy tests
+        run: node --test tests/nexus-quantum-agent.test.mjs
