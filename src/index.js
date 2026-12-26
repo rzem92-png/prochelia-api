@@ -1244,7 +1244,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
     ]);
     if (!entityColumns.includes("tenant_id") ||
         !requiredLinkColumns.every(column => linkColumns.includes(column)) ||
-        !["id", "first_name", "last_name", "email", "phone", "status"].every(column => userColumns.includes(column))) {
+        !["id", "first_name", "last_name", "email", "status"].every(column => userColumns.includes(column))) {
       return json({
         ok: false,
         error: "DIRECTORY_TENANT_SCHEMA_NOT_READY",
