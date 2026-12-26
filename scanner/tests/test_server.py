@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import sys
 import unittest
+import os
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,6 +12,39 @@ import server
 
 
 class ScannerContractTests(unittest.TestCase):
+    def test_signature_database_fingerprint_is_labeled_as_metadata_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "main.cvd").write_bytes(b"main signatures")
+            daily = root / "daily.cvd"
+            daily.write_bytes(b"daily signatures")
+            updated = daily.stat().st_mtime
+            with patch.object(server, "Path", return_value=root), patch.object(server.time, "time", return_value=updated + 1):
+                version, _updated_at, _timestamp = server.database_metadata()
+            self.assertTrue(version.startswith("clamav-db-metadata-sha256:"))
+
+    def test_signature_database_metadata_rejects_stale_daily_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "main.cvd").write_bytes(b"main signatures")
+            daily = root / "daily.cvd"
+            daily.write_bytes(b"daily signatures")
+            updated = daily.stat().st_mtime
+            with patch.object(server, "Path", return_value=root), patch.object(server.time, "time", return_value=updated + 24 * 60 * 60 + 1):
+                with self.assertRaisesRegex(RuntimeError, "SIGNATURE_DATABASE_STALE"):
+                    server.database_metadata()
+
+    def test_signature_database_metadata_rejects_future_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "main.cvd").write_bytes(b"main signatures")
+            daily = root / "daily.cvd"
+            daily.write_bytes(b"daily signatures")
+            updated = daily.stat().st_mtime
+            with patch.object(server, "Path", return_value=root), patch.object(server.time, "time", return_value=updated - 61):
+                with self.assertRaisesRegex(RuntimeError, "SIGNATURE_DATABASE_STALE"):
+                    server.database_metadata()
+
     def test_detects_only_supported_magic_bytes(self):
         self.assertEqual(server.detect_mime(b"\xff\xd8\xff\xe0"), "image/jpeg")
         self.assertEqual(server.detect_mime(b"\x89PNG\r\n\x1a\n"), "image/png")
