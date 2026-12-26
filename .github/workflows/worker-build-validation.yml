@@ -63,7 +63,7 @@ jobs:
       - name: Run scanner contract unit tests
         run: python3 -m unittest discover -s scanner/tests -p 'test_*.py' -v
       - name: Build private ClamAV scanner image
-        run: docker build --pull --tag belybuz-home-service-scanner:$GITHUB_SHA scanner
+        run: docker build --pull --tag "belybuz-home-service-scanner:${GITHUB_SHA}" scanner
       - name: Validate scanner Worker bundle without deploying
         run: npx --yes wrangler@4 deploy --dry-run --config scanner/wrangler.jsonc --outdir "$RUNNER_TEMP/belybuz-scanner-dry-run"
       - name: Start scanner container for live EICAR validation
