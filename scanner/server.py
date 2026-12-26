@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Private, fail-closed ClamAV evidence scanner for BELYBUZ Preview."""
+"""Private, fail-closed ClamAV evidence scanner for BELYBUZ Preview.
+
+HTTP chunk framing is parsed strictly and trailer metadata is bounded.
+"""
 from __future__ import annotations
 
 import base64
