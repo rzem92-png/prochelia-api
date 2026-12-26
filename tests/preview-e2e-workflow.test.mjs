@@ -111,6 +111,6 @@ test("Preview directory E2E authenticates two tenants and proves isolation throu
 
 
 test("Preview E2E pins an exact Wrangler patch version and rejects floating major tags", () => {
-  assert.equal((workflow.match(/wrangler@4\\.177\\.0/g) || []).length, 2);
-  assert.doesNotMatch(workflow, /wrangler@4(?:\\s|$)/);
+  assert.equal((workflow.match(/wrangler@4\.177\.0/g) || []).length, 2);
+  assert.doesNotMatch(workflow, /wrangler@4(?:\s|$)/);
 });
