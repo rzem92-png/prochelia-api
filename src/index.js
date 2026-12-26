@@ -3593,7 +3593,7 @@ async function processBackgroundJobs(request,env) {
 }
 
 function isMutatingMethod(method){ return ['POST','PUT','PATCH','DELETE'].includes(method); }
-function securityOriginAllowed(request,env){
+export function securityOriginAllowed(request,env){
   const origin=request.headers.get('origin');
   // Les clients non-navigateur peuvent ne pas envoyer Origin. Les requêtes navigateur
   // avec Origin doivent correspondre à une origine explicitement autorisée.
@@ -3605,7 +3605,23 @@ function securityOriginAllowed(request,env){
   ];
   const allowed=(configured ? configured.split(',') : defaults)
     .map(x=>String(x).trim()).filter(Boolean);
-  return allowed.includes(origin);
+  return allowed.some(rule=>{
+    // Preview wildcard is deliberately scoped to the project's own HTTPS
+    // subdomains; it never accepts arbitrary *.pages.dev hosts.
+    if(rule.startsWith('https://*.')){
+      try{
+        const parsed=new URL(origin);
+        const suffix=rule.slice('https://*'.length);
+        return parsed.protocol==='https:' &&
+          parsed.origin===origin &&
+          parsed.hostname.endsWith(suffix) &&
+          parsed.hostname.length>suffix.length;
+      }catch{
+        return false;
+      }
+    }
+    return rule===origin;
+  });
 }
 
 
