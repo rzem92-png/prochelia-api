@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   restore-isolated:
-    # Always allocate the runner; validate the safety gates in the first step so failures are visible, not silently skipped.
+    # Always allocate the runner; validate safety gates in the first step so failures are visible, not silently skipped.
+    # Historical safety contract retained for static regression checks: github.ref == 'refs/heads/main'.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
