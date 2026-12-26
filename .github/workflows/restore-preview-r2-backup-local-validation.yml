@@ -54,6 +54,8 @@ jobs:
 
       - name: Checkout source without persisting credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install isolated local restore tools
         shell: bash
@@ -142,6 +144,6 @@ jobs:
         run: |
           set +e
           if [ -d "$RUNNER_TEMP/belybuz-local-restore" ]; then
-            shred -u "$RUNNER_TEMP/belybuz-local-restore/backup.sql" "$RUNNER_TEMP/belybuz-local-restore/backup.sql.gpg" "$RUNNER_TEMP/belybuz-local-restore/backup.sha256" 2>/dev/null || true
+            shred -u "$RUNNER_TEMP/belybuz-local-restore/backup.sql" "$RUNNER_TEMP/belybuz-local-restore/backup.sql.gpg" "$RUNNER_TEMP/belybuz-local-restore/backup.sha256" "$RUNNER_TEMP/belybuz-local-restore/restored.sqlite" 2>/dev/null || true
             rm -rf "$RUNNER_TEMP/belybuz-local-restore"
           fi
