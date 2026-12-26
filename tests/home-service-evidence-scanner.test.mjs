@@ -255,3 +255,90 @@ test("scanner timeouts fail closed", async () => {
   });
   assert.equal(result.code, "HOME_SERVICE_SCANNER_TIMEOUT");
 });
+
+
+test("Threatless adapter stays disabled until explicit privacy and provenance gates are enabled", async () => {
+  const env = {
+    HOME_SERVICE_EVIDENCE: { get: async () => r2Object() },
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY: KEY,
+    THREATLESS_ENABLED: "true",
+    THREATLESS_API_KEY: "t".repeat(40)
+  };
+  const result = await scanHomeServiceEvidence({
+    env, ...EXPECTED, objectKey: "quarantine/org-a/intent-a/file", maxBytes: 1024, now: NOW
+  });
+  assert.equal(result.code, "HOME_SERVICE_THREATLESS_COMPLIANCE_OR_PROVENANCE_GATE_CLOSED");
+});
+
+test("Threatless returns a locally HMAC-bound verdict without inventing provider signature timestamps", async () => {
+  const pdf = new TextEncoder().encode("%PDF-1.7\\nBELYBUZ test fixture");
+  const env = {
+    HOME_SERVICE_EVIDENCE: { get: async () => ({
+      size: pdf.byteLength,
+      body: new ReadableStream({ start(controller) { controller.enqueue(pdf); controller.close(); } })
+    }) },
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY: KEY,
+    THREATLESS_ENABLED: "true",
+    THREATLESS_API_KEY: "t".repeat(40),
+    THREATLESS_DATA_PROCESSING_APPROVED: "true",
+    THREATLESS_ACCEPT_PROVIDER_FRESHNESS: "true"
+  };
+  const originalFetch = globalThis.fetch;
+  let requestSeen = false;
+  globalThis.fetch = async (url, init) => {
+    requestSeen = true;
+    assert.equal(url, "https://api.trythreatless.com/api/v1/scans");
+    assert.equal(init.headers["X-API-KEY"], env.THREATLESS_API_KEY);
+    const form = init.body;
+    assert.ok(form instanceof FormData);
+    const file = form.get("file");
+    assert.equal(file.size, pdf.byteLength);
+    return new Response(JSON.stringify({
+      filename: file.name, sizeInBytes: pdf.byteLength, scanDurationMillis: 12,
+      infected: false, virusName: null
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await scanHomeServiceEvidence({
+      env, organizationId: "org-a", intentId: "intent-a", objectId: "object-a",
+      objectKey: "quarantine/org-a/intent-a/object-a", declaredMime: "application/pdf",
+      maxBytes: 1024, expectedSha256: null, now: NOW
+    });
+    assert.equal(requestSeen, true);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.attestation.scanner_name, "Threatless/ClamAV");
+    assert.equal(result.attestation.signature_database_updated_at, "PROVIDER_MANAGED_DAILY_REFRESH_UNVERIFIED");
+    assert.match(result.attestation.attestation_sha256, /^[a-f0-9]{64}$/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Threatless malicious verdict never passes as clean", async () => {
+  const pdf = new TextEncoder().encode("%PDF-1.7\\nBELYBUZ test fixture");
+  const env = {
+    HOME_SERVICE_EVIDENCE: { get: async () => ({
+      size: pdf.byteLength,
+      body: new ReadableStream({ start(controller) { controller.enqueue(pdf); controller.close(); } })
+    }) },
+    HOME_SERVICE_SCANNER_ATTESTATION_KEY: KEY,
+    THREATLESS_ENABLED: "true", THREATLESS_API_KEY: "t".repeat(40),
+    THREATLESS_DATA_PROCESSING_APPROVED: "true", THREATLESS_ACCEPT_PROVIDER_FRESHNESS: "true"
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    filename: "fixture.pdf", sizeInBytes: pdf.byteLength, scanDurationMillis: 12,
+    infected: true, virusName: "test-signature"
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const result = await scanHomeServiceEvidence({
+      env, organizationId: "org-a", intentId: "intent-a", objectId: "object-a",
+      objectKey: "quarantine/org-a/intent-a/object-a", declaredMime: "application/pdf",
+      maxBytes: 1024, expectedSha256: null, now: NOW
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "HOME_SERVICE_EVIDENCE_MALICIOUS");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
