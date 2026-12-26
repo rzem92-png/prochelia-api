@@ -53,3 +53,11 @@ test("Preview directory acceptance exercises the deployed Worker and determinist
   assert.match(workflow, /offset=not-a-number/);
   assert.doesNotMatch(workflow, /offset=50001/);
 });
+
+
+test("Preview acceptance exercises the Pages BFF and the Worker with the same synthetic session fixtures", () => {
+  assert.match(workflow, /requestAt\(pages, '\/api\/clients'/);
+  assert.match(workflow, /requestAt\(pages, '\/api\/intervenants'/);
+  assert.match(workflow, /PAGES_PREVIEW_URL/);
+  assert.match(workflow, /Pages BFF and Preview Worker/);
+});
