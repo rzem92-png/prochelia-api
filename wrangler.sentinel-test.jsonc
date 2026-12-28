@@ -1,0 +1,16 @@
+{
+  "name": "belybuz-sentinel-runtime-tests",
+  "main": "src/sentinel-preview-entry.js",
+  "compatibility_date": "2026-09-25",
+  "vars": {
+    "SENTINEL_RUNTIME_TOKEN": "sentinel-workerd-test-token-only-not-production-32bytes"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SENTINEL_RUNTIME", "class_name": "SentinelRuntime" }
+    ]
+  },
+  "migrations": [
+    { "tag": "sentinel-runtime-test-v1", "new_sqlite_classes": ["SentinelRuntime"] }
+  ]
+}

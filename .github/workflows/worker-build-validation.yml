@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "docs/agents/SENTINEL.md"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
       - "scripts/generate-preview-wrangler-config.mjs"

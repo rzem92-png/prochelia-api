@@ -1,0 +1,45 @@
+name: BELYBUZ SENTINEL workerd runtime tests
+
+on:
+  pull_request:
+    paths:
+      - "src/sentinel/**"
+      - "docs/agents/SENTINEL.md"
+      - "src/sentinel-preview-entry.js"
+      - "tests/workerd/sentinel-runtime.test.mjs"
+      - "wrangler.sentinel-test.jsonc"
+      - "vitest.sentinel.config.mjs"
+      - ".github/workflows/sentinel-workerd-runtime-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sentinel-workerd-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Assert exact PR head
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$EXPECTED_HEAD_SHA"
+          echo "Exact tested SHA: $actual"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install isolated test tooling globally
+        run: |
+          npm install --global --no-audit --no-fund vitest@^4.1.0 @cloudflare/vitest-plugin@^1.0.0 wrangler@4
+          mkdir -p node_modules/@cloudflare
+          ln -s "$(npm root --global)/vitest" node_modules/vitest
+          ln -s "$(npm root --global)/@cloudflare/vitest-plugin" node_modules/@cloudflare/vitest-plugin
+      - name: Run SENTINEL Durable Object tests in workerd
+        run: vitest run --config vitest.sentinel.config.mjs
