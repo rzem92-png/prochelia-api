@@ -11,10 +11,6 @@ on:
         description: "Confirmer que ce contrôle est en lecture seule et vise uniquement la base de test"
         required: true
         type: boolean
-  schedule:
-    # Contrôle hebdomadaire en lecture seule, le dimanche à 04:47 UTC.
-    - cron: "47 4 * * 0"
-
 permissions:
   contents: read
 
@@ -30,8 +26,8 @@ jobs:
     timeout-minutes: 15
     env:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
-      RESTORE_DB_NAME: prochelia-restore-test-db
-      RESTORE_DB_ID: ${{ inputs.restore_test_db_id || 'bb35b09c-03de-4adb-9fa0-381e8487a6bf' }}
+      RESTORE_DB_NAME: belybuz-restore-validation-20261213
+      RESTORE_DB_ID: ${{ inputs.restore_test_db_id || '66aa9d49-355f-40a2-a667-da3e9e1a64d6' }}
     steps:
       - name: Vérifier le jeton et la cible exacte
         shell: bash

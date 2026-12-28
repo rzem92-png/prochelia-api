@@ -45,6 +45,7 @@ class PrepareD1RestoreTests(unittest.TestCase):
             )
             sql = output.read_text(encoding="utf-8")
             self.assertNotIn("BEGIN TRANSACTION", sql.upper())
+            self.assertLess(sql.index("CREATE TABLE parents"), sql.index("CREATE TABLE children"))
             self.assertLess(sql.index("INSERT INTO \"parents\""), sql.index("INSERT INTO \"children\""))
             self.assertGreater(sql.index("CREATE INDEX idx_children_parent"), sql.index("INSERT INTO \"children\""))
             self.assertGreater(sql.index("CREATE TRIGGER children_audit"), sql.index("INSERT INTO \"children\""))
@@ -56,6 +57,7 @@ class PrepareD1RestoreTests(unittest.TestCase):
             self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(restored.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(restored.execute("SELECT COUNT(*) FROM children").fetchone()[0], 1)
+            # Restore-time inserts intentionally do not fire newly recreated triggers.
             self.assertEqual(restored.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 1)
             restored.execute("INSERT INTO children VALUES ('c2', 'p1', 'child 2')")
             self.assertEqual(restored.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 2)
@@ -144,6 +146,71 @@ class PrepareD1RestoreTests(unittest.TestCase):
             self.assertEqual(restored.execute("SELECT seq FROM sqlite_sequence WHERE name='d1_migrations'").fetchone()[0], 7)
             restored.close()
 
+    def test_sql_literals_round_trip_quotes_binary_null_and_numeric_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.sqlite"
+            output = root / "restore.sql"
+            target = root / "target.sqlite"
+
+            db = sqlite3.connect(source)
+            db.execute("""
+                CREATE TABLE values_to_restore (
+                    id INTEGER PRIMARY KEY,
+                    text_value TEXT,
+                    blob_value BLOB,
+                    null_value TEXT,
+                    integer_value INTEGER,
+                    real_value REAL
+                )
+            """)
+            expected = (1, "O'Brien — BELYBUZ", bytes([0, 1, 127, 255]), None, 42, 3.125)
+            db.execute(
+                "INSERT INTO values_to_restore VALUES (?, ?, ?, ?, ?, ?)",
+                expected,
+            )
+            db.commit()
+            db.close()
+
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(output)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            restored = sqlite3.connect(target)
+            restored.execute("PRAGMA foreign_keys=ON")
+            restored.executescript(output.read_text(encoding="utf-8"))
+            actual = restored.execute(
+                "SELECT id, text_value, blob_value, null_value, integer_value, real_value FROM values_to_restore"
+            ).fetchone()
+            self.assertEqual(actual, expected)
+            self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(restored.execute("PRAGMA foreign_key_check").fetchall(), [])
+            restored.close()
+
+
+    def test_oversized_statement_is_rejected_before_d1_import(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "oversized.sqlite"
+            output = root / "restore.sql"
+            db = sqlite3.connect(source)
+            db.execute("CREATE TABLE payloads (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+            db.execute("INSERT INTO payloads (id, payload) VALUES (1, ?)", ("x" * 95_000,))
+            db.commit()
+            db.close()
+
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--source", str(source), "--output", str(output)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("D1 SQL statement is", result.stderr)
+            self.assertIn("safe maximum is 90000 bytes", result.stderr)
+            self.assertFalse(output.exists(), "failed preparation must not leave a partial SQL artifact")
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,15 +21,11 @@ concurrency:
 
 jobs:
   restore-isolated:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_restore == 'RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/belybuz/restore-sql-guard-clean-stack-v2-20261226') && inputs.confirm_restore == 'RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
+      CONFIRM_RESTORE: ${{ inputs.confirm_restore }}
       AWS_DEFAULT_REGION: auto
       EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       SOURCE_DB_NAME: prochelia-preview-eu-2026-11-17
@@ -41,15 +37,15 @@ jobs:
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       BACKUP_OBJECT_KEY: ${{ inputs.backup_object_key }}
     steps:
-      - name: Enforce exact branch, confirmation, object key and required secrets
+      - name: Enforce exact branch, confirmation and object key before secrets are injected
         shell: bash
         run: |
           set -euo pipefail
-          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
-          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-            test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
-          done
-          test "${#AWS_ACCESS_KEY_ID}" -eq 32 || { echo "::error::R2 S3 Access Key ID must be 32 characters."; exit 1; }
+          case "$GITHUB_REF" in
+            "refs/heads/main"|"refs/heads/belybuz/restore-sql-guard-clean-stack-v2-20261226") ;;
+            *) echo "::error::Restore is allowed only from main or the exact reviewed restore candidate branch."; exit 1 ;;
+          esac
+          test "$CONFIRM_RESTORE" = "RESTORE_PREVIEW_R2_TO_ISOLATED_TEST_ONLY" || { echo "::error::Exact restore confirmation is missing or incorrect."; exit 1; }
           if ! [[ "$BACKUP_OBJECT_KEY" =~ ^preview-d1/prochelia-preview-eu-2026-11-17/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]+-[0-9a-f]{12}\.sql\.gpg$ ]]; then
             echo "::error::Object key does not match the exact generated Preview backup key format."
             exit 1
@@ -67,6 +63,8 @@ jobs:
           package-manager-cache: false
 
       - name: Verify Cloudflare token, account and dedicated EU R2 bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -86,6 +84,8 @@ jobs:
           }
 
       - name: Verify exact isolated D1 restore target and generate Wrangler config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -118,12 +118,15 @@ jobs:
           NODE
 
       - name: Download encrypted backup and checksum from R2 EU
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends gnupg sqlite3
-          python3 -m pip install --user --break-system-packages awscli
+          python3 -m pip install --user --break-system-packages 'awscli==1.46.3'
           export PATH="$HOME/.local/bin:$PATH"
           mkdir -p "$RUNNER_TEMP/prochelia-restore"
           aws s3 cp "s3://$R2_BUCKET/$BACKUP_OBJECT_KEY" "$RUNNER_TEMP/prochelia-restore/backup.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
@@ -132,6 +135,8 @@ jobs:
           test -s "$RUNNER_TEMP/prochelia-restore/backup.sha256"
 
       - name: Decrypt, verify checksum and test local SQLite restoration
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -140,12 +145,25 @@ jobs:
           expected="$(tr -d '[:space:]' < "$RUNNER_TEMP/prochelia-restore/backup.sha256")"
           test "$actual" = "$expected" || { echo "::error::Backup checksum mismatch."; exit 1; }
           grep -Eiq 'CREATE TABLE|INSERT INTO|CREATE INDEX|PRAGMA' "$RUNNER_TEMP/prochelia-restore/backup.sql" || { echo "::error::Decrypted file is not a valid SQL export."; exit 1; }
-          sqlite3 "$RUNNER_TEMP/prochelia-restore/local-check.sqlite" < "$RUNNER_TEMP/prochelia-restore/backup.sql"
+          sqlite3 -bail "$RUNNER_TEMP/prochelia-restore/local-check.sqlite" < "$RUNNER_TEMP/prochelia-restore/backup.sql"
           integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-restore/local-check.sqlite" 'PRAGMA integrity_check;')"
           test "$integrity" = "ok" || { echo "::error::Local restore integrity_check failed."; exit 1; }
           fk="$(sqlite3 "$RUNNER_TEMP/prochelia-restore/local-check.sqlite" 'PRAGMA foreign_key_check;')"
           test -z "$fk" || { echo "::error::Local restore foreign_key_check failed."; exit 1; }
           echo "PASS: decrypted backup checksum, local restore, SQLite integrity and foreign keys verified."
+
+      - name: Prepare D1-compatible parent-first restore and validate with foreign keys enabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare-d1-restore.py --source "$RUNNER_TEMP/prochelia-restore/local-check.sqlite" --output "$RUNNER_TEMP/prochelia-restore/prepared.sql"
+          test -s "$RUNNER_TEMP/prochelia-restore/prepared.sql"
+          { printf 'PRAGMA foreign_keys=ON;\n'; cat "$RUNNER_TEMP/prochelia-restore/prepared.sql"; } | sqlite3 -bail "$RUNNER_TEMP/prochelia-restore/prepared-check.sqlite"
+          integrity="$(sqlite3 "$RUNNER_TEMP/prochelia-restore/prepared-check.sqlite" 'PRAGMA integrity_check;')"
+          test "$integrity" = "ok" || { echo "::error::Prepared restore integrity_check failed."; exit 1; }
+          fk="$(sqlite3 "$RUNNER_TEMP/prochelia-restore/prepared-check.sqlite" 'PRAGMA foreign_key_check;')"
+          test -z "$fk" || { echo "::error::Prepared restore foreign_key_check failed."; exit 1; }
+          echo "PASS: D1-compatible restore prepared; parent tables precede child rows and indexes/triggers/views follow data."
 
       - name: Confirm isolated restore database is empty before any remote write
         shell: bash
@@ -153,7 +171,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT COUNT(*) AS app_table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*';" --json > "$RUNNER_TEMP/pre-restore.json"
           python3 - "$RUNNER_TEMP/pre-restore.json" <<'PY'
           import json
           import sys
@@ -196,7 +214,7 @@ jobs:
           test "$RESTORE_DB_ID" = "66aa9d49-355f-40a2-a667-da3e9e1a64d6"
           test "$RESTORE_DB_ID" != "$PREVIEW_DB_ID"
           test "$RESTORE_DB_ID" != "$PRODUCTION_DB_ID"
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/backup.sql" --yes
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --file="$RUNNER_TEMP/prochelia-restore/prepared.sql" --yes
           echo "SQL restored only to belybuz-restore-validation-20261213."
 
       - name: Verify restored D1 integrity, foreign keys, tables and migration inventory
@@ -205,7 +223,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA quick_check;" --json > "$RUNNER_TEMP/quick.json"
           python3 - "$RUNNER_TEMP/quick.json" <<'PY'
           import json
           import sys
@@ -227,7 +245,7 @@ jobs:
               print(json.dumps(payload, ensure_ascii=False))
               sys.exit(1)
           PY
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="PRAGMA foreign_key_check;" --json > "$RUNNER_TEMP/fk.json"
           python3 - "$RUNNER_TEMP/fk.json" <<'PY'
           import json
           import sys
@@ -249,7 +267,7 @@ jobs:
               print(json.dumps(payload, ensure_ascii=False))
               sys.exit(1)
           PY
-          npx --yes wrangler@4 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
+          npx --yes wrangler@4.177.0 d1 execute "$RESTORE_DB_NAME" --remote --config "$RUNNER_TEMP/wrangler.restore.json" --command="SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*') AS table_count, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;" --json > "$RUNNER_TEMP/inventory.json"
           python3 - "$RUNNER_TEMP/inventory.json" <<'PY'
           import json
           import sys
