@@ -7,6 +7,7 @@ const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8
 
 function fixture(organizations = ["org-a"], supportCases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW", description: "A private case" }, { id: "case-b", tenant_id: "org-b", status: "OPEN", category: "GENERAL", severity: "LOW", description: "B private case" }]) {
   const calls = [];
+  let failOn = null;
   const DB = {
     prepare(sql) {
       const q = { sql, values: [], bind(...values) { this.values = values; return this; } };
@@ -47,21 +48,56 @@ function fixture(organizations = ["org-a"], supportCases = [{ id: "case-a", tena
         return { results: [] };
       };
       q.run = async () => {
+        if (failOn && sql.includes(failOn)) throw new Error("FORCED_AUDIT_WRITE_FAILURE");
         calls.push({ sql, values: q.values, op: "run" });
         if (sql.startsWith("UPDATE support_cases SET status='RESOLVED'")) {
-          const [resolution, id, tenantId, expectedStatus] = q.values;
+          const [resolution, resolvedAt, id, tenantId, expectedStatus] = q.values;
           const row = supportCases.find(item => item.id === id && item.tenant_id === tenantId);
           if (!row || row.status !== expectedStatus) return { success: true, meta: { changes: 0 } };
           row.status = "RESOLVED";
           row.resolution = resolution;
+          row.resolved_at = resolvedAt;
+          return { success: true, meta: { changes: 1 } };
+        }
+        if (sql.includes("INSERT INTO support_case_events")) {
+          const [, caseId, tenantId, , , , , , , resolvedAt] = q.values;
+          const row = supportCases.find(item => item.id === caseId && item.tenant_id === tenantId);
+          if (!row || row.status !== "RESOLVED" || row.resolved_at !== resolvedAt) {
+            calls[calls.length - 1].changes = 0;
+            return { success: true, meta: { changes: 0 } };
+          }
+          calls[calls.length - 1].changes = 1;
+          return { success: true, meta: { changes: 1 } };
+        }
+        if (sql.includes("INSERT INTO activity_journal")) {
+          const [, , , , , , , , tenantId, id, , resolvedAt] = q.values;
+          const row = supportCases.find(item => item.id === id && item.tenant_id === tenantId);
+          if (!row || row.status !== "RESOLVED" || row.resolved_at !== resolvedAt) {
+            calls[calls.length - 1].changes = 0;
+            return { success: true, meta: { changes: 0 } };
+          }
+          calls[calls.length - 1].changes = 1;
           return { success: true, meta: { changes: 1 } };
         }
         return { success: true, meta: { changes: 1 } };
       };
       return q;
+    },
+    async batch(statements) {
+      const snapshot = supportCases.map(row => ({ ...row }));
+      const start = calls.length;
+      const results = [];
+      try {
+        for (const statement of statements) results.push(await statement.run());
+        return results;
+      } catch (error) {
+        supportCases.splice(0, supportCases.length, ...snapshot);
+        calls.splice(start);
+        throw error;
+      }
     }
   };
-  return { env: { DB, SUPPORT_WORKSPACE_ENABLED: "true" }, calls };
+  return { env: { DB, SUPPORT_WORKSPACE_ENABLED: "true" }, calls, setFailOn(value) { failOn = value; } };
 }
 
 const request = path => new Request("https://api.example.test" + path, {
@@ -123,7 +159,8 @@ test("support create, event, resolve and auto-resolution writes carry tenant pre
   assert.match(source, /WHERE id=\? AND tenant_id=\?/);
   assert.match(source, /WHERE tenant_id=\? AND status=\?/);
   assert.match(source, /'SUPPORT_CASE_CREATE',[^;]+,tenantId\)/);
-  assert.match(source, /'SUPPORT_CASE_MANAGER_RESOLVE',[^;]+,a\.tenantId\)/);
+  assert.match(source, /INSERT INTO activity_journal\(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json,tenant_id\)/);
+  assert.match(source, /env\.DB\.batch\(statements\)/);
   assert.match(source, /const fields='id,category,severity,status,description,created_at,resolved_at,requires_manager'/);
   assert.doesNotMatch(source, /SELECT \* FROM support_cases/);
   assert.match(source, /const verified=false/);
@@ -356,7 +393,7 @@ test("manager resolution uses tenant-scoped compare-and-set and records one audi
   const update = fx.calls.find(x => x.sql.startsWith("UPDATE support_cases SET status='RESOLVED'"));
   assert.ok(update);
   assert.match(update.sql, /WHERE id=\? AND tenant_id=\? AND status=\?/);
-  assert.deepEqual(update.values.slice(1), ["case-a", "org-a", "OPEN"]);
+  assert.deepEqual(update.values.slice(2), ["case-a", "org-a", "OPEN"]);
   assert.equal(cases[0].status, "RESOLVED");
   const event = fx.calls.find(x => x.sql.includes("INSERT INTO support_case_events"));
   assert.ok(event);
@@ -412,5 +449,38 @@ test("concurrent state change prevents stale manager resolution", async () => {
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "CASE_STATE_CHANGED");
   assert.equal(cases[0].status, "CLOSED");
-  assert.equal(fx.calls.some(x => x.sql.includes("INSERT INTO support_case_events")), false);
+  assert.equal(fx.calls.some(x => x.sql.includes("INSERT INTO support_case_events") && x.changes === 1), false);
+});
+
+
+test("manager resolution batches CAS, support event and activity journal atomically", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 200);
+  assert.equal(cases[0].status, "RESOLVED");
+  const event = fx.calls.find(x => x.sql.includes("INSERT INTO support_case_events"));
+  const journal = fx.calls.find(x => x.sql.includes("INSERT INTO activity_journal"));
+  assert.ok(event);
+  assert.ok(journal);
+  assert.match(event.sql, /INSERT INTO support_case_events[\s\S]*SELECT[\s\S]*WHERE EXISTS/);
+  assert.match(journal.sql, /INSERT INTO activity_journal[\s\S]*SELECT[\s\S]*WHERE EXISTS/);
+});
+
+test("failed event insertion rolls back the support resolution batch", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  fx.setFailOn("INSERT INTO support_case_events");
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 503);
+  assert.equal(cases[0].status, "OPEN");
+});
+
+test("failed activity journal insertion rolls back the support resolution batch", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  fx.setFailOn("INSERT INTO activity_journal");
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 503);
+  assert.equal(cases[0].status, "OPEN");
 });

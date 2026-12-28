@@ -4571,15 +4571,44 @@ async function supportResolve(request,env){
     return json({ok:false,error:'CASE_STATE_NOT_RESOLVABLE',version:VERSION,status:row.status||null},409);
   }
   const resolution=resolutionValue;
-  const updated=await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=? AND status=?`)
-    .bind(resolution,id,a.tenantId,row.status).run();
-  if(Number(updated?.meta?.changes||0)!==1) {
+  // D1.batch is transactional: the state transition and both audit records
+  // commit together, or all three writes roll back. A unique resolved_at
+  // marker makes the two INSERT...SELECT statements conditional on this CAS.
+  const resolvedAt=new Date().toISOString();
+  const eventId=crypto.randomUUID();
+  const journalId=crypto.randomUUID();
+  const journalColumns=await getTableColumns(env,'activity_journal');
+  if(!journalColumns.includes('tenant_id')) {
+    return json({ok:false,error:'TENANT_AUDIT_SCHEMA_NOT_READY',version:VERSION},503);
+  }
+  const statements=[
+    env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=?,requires_manager=0 WHERE id=? AND tenant_id=? AND status=?`)
+      .bind(resolution,resolvedAt,id,a.tenantId,row.status),
+    env.DB.prepare(`INSERT INTO support_case_events(id,case_id,tenant_id,actor_role,actor_id,event_type,details_json)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (
+        SELECT 1 FROM support_cases WHERE id=? AND tenant_id=? AND status='RESOLVED' AND resolved_at=?
+      )`)
+      .bind(eventId,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',JSON.stringify({resolution}),id,a.tenantId,resolvedAt),
+    env.DB.prepare(`INSERT INTO activity_journal(id,actor_type,actor_id,action,entity_type,entity_id,result,metadata_json,tenant_id)
+      SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (
+        SELECT 1 FROM support_cases WHERE id=? AND tenant_id=? AND status='RESOLVED' AND resolved_at=?
+      )`)
+      .bind(journalId,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',JSON.stringify({resolution}),a.tenantId,id,a.tenantId,resolvedAt)
+  ];
+  let batchResult;
+  try {
+    batchResult=await env.DB.batch(statements);
+  } catch {
+    return json({ok:false,error:'SUPPORT_RESOLUTION_TRANSACTION_FAILED',version:VERSION},503);
+  }
+  if(Number(batchResult?.[0]?.meta?.changes||0)!==1) {
     const current=await env.DB.prepare(`SELECT id,status FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
     if(current?.status==='RESOLVED') return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',already:true});
     return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION,status:current?.status||null},409);
   }
-  await supportEvent(env,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
-  await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution},a.tenantId);
+  if(Number(batchResult?.[1]?.meta?.changes||0)!==1 || Number(batchResult?.[2]?.meta?.changes||0)!==1) {
+    throw new Error('SUPPORT_RESOLUTION_AUDIT_ATOMICITY_FAILED');
+  }
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
 }
 
