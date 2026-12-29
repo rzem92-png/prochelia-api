@@ -37,6 +37,7 @@ EXPECTED = [
     "0030_home_services_consent_insert_guard.sql",
     "0031_data_export_jobs.sql",
     "0032_repair_organizations_status_index.sql",
+    "0033_user_language_preference.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -53,6 +54,34 @@ for name in EXPECTED:
 assert "organization_resource_links" in {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
 }
+
+# Existing and newly-created accounts default to French; language values are
+# stored per user and never inherited from an organization or another account.
+user_language_columns = {
+    row[1]: row for row in db.execute('PRAGMA table_info("users")')
+}
+assert user_language_columns["preferred_language"][3] == 1
+assert user_language_columns["preferred_language"][4] == "'fr'"
+db.execute(
+    """INSERT INTO users (id, role, email, first_name, last_name, password_hash)
+       VALUES ('language-pref-test', 'CLIENT', 'language-pref@example.invalid', 'Test', 'Language', 'TEST_ONLY')"""
+)
+assert db.execute(
+    "SELECT preferred_language FROM users WHERE id='language-pref-test'"
+).fetchone()[0] == "fr"
+db.execute(
+    "UPDATE users SET preferred_language='kab' WHERE id='language-pref-test'"
+)
+assert db.execute(
+    "SELECT preferred_language FROM users WHERE id='language-pref-test'"
+).fetchone()[0] == "kab"
+try:
+    db.execute(
+        "UPDATE users SET preferred_language='INVALID-LANGUAGE-CODE' WHERE id='language-pref-test'"
+    )
+    raise AssertionError("Oversized language codes must be rejected by the schema.")
+except sqlite3.IntegrityError:
+    pass
 assert {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")
 } >= {"idx_org_resource_links_org", "idx_org_resource_links_resource", "idx_organizations_status"}
@@ -483,6 +512,8 @@ legacy_preview_db.executescript((MIGRATIONS / "0024_nullable_tenant_scope_column
 legacy_preview_db.executescript((MIGRATIONS / "0025_payment_tenant_scope.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0026_organization_resource_links.sql").read_text(encoding="utf-8"))
 legacy_preview_db.executescript((MIGRATIONS / "0032_repair_organizations_status_index.sql").read_text(encoding="utf-8"))
+legacy_preview_db.executescript((MIGRATIONS / "0033_user_language_preference.sql").read_text(encoding="utf-8"))
+assert legacy_preview_db.execute("SELECT preferred_language FROM users WHERE id='legacy-manager'").fetchone()[0] == "fr"
 assert legacy_preview_db.execute("SELECT COUNT(*) FROM organization_resource_links").fetchone()[0] == 2
 assert {
     row[0] for row in legacy_preview_db.execute("SELECT name FROM sqlite_master WHERE type='index'")
@@ -496,4 +527,4 @@ for table in TENANT_SCOPED_TABLES:
     assert "tenant_id" in columns, f"legacy Preview {table} missing tenant_id"
     assert columns["tenant_id"][3] == 0, f"legacy Preview {table}.tenant_id must remain nullable"
 
-print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves existing resource links and 0032 repairs the organization status index.")
+print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves existing resource links, 0032 repairs the organization status index, and 0033 defaults legacy users to French.")

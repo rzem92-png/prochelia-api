@@ -14,6 +14,7 @@ const SECURITY_DEVICE_TTL_SECONDS = 60 * 60 * 24 * 30;
 const SESSION_COOKIE = 'prochelia_session';
 const PBKDF2_ITERATIONS = 100000;
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const SUPPORTED_LANGUAGE_CODES = new Set(["fr","en","ar","kab","ary","zgh","tzm","rif","shi","ber","wo","sw","ha","yo","ig","am","om","so","zu","xh","af","st","tn","ts","ve","nr","nso","rw","rn","sn","ny","mg","ln","kg","sg","ff","bm","ee","ak","tw","gaa","lg","lu","ti","gez","dz","mfe","pcm","kri","luy","mer","kam","ki","mas","vai","men","tem","fat","fon","mos","bci","dyu","sus","man","jgo","bss","dua","ewo","bas","ksf","tiv","efi","ann","bin","ach","lgg","es","pt","pt-br","de","it","nl","sv","no","da","fi","is","pl","cs","sk","sl","hr","sr","bs","mk","bg","ro","hu","el","tr","az","hy","ka","ru","uk","be","kk","uz","ky","tg","tk","fa","ur","ps","hi","bn","pa","gu","mr","ne","si","ta","te","kn","ml","th","lo","km","my","vi","id","ms","tl","zh","zh-hans","zh-hant","ja","ko","mn","he","yi","ku","sd","dv","jv","su","ceb","haw","mi","sm","to","fj","pap","ht","qu","gn","ay","nah","eu","ca","gl","cy","ga","gd","mt","lb","fo","sq","et","lv","lt"]);
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -58,8 +59,19 @@ function safeUser(row) {
     phone: row.phone ?? null,
     status: row.status,
     created_at: row.created_at,
-    updated_at: row.updated_at
+    updated_at: row.updated_at,
+    preferred_language: SUPPORTED_LANGUAGE_CODES.has(row.preferred_language) ? row.preferred_language : 'fr'
   };
+}
+
+async function getPreferredLanguage(env, userId) {
+  try {
+    const row = await env.DB.prepare('SELECT preferred_language FROM users WHERE id = ? LIMIT 1').bind(userId).first();
+    return SUPPORTED_LANGUAGE_CODES.has(row?.preferred_language) ? row.preferred_language : 'fr';
+  } catch {
+    // Older Preview schemas remain compatible until migration 0033 is applied.
+    return 'fr';
+  }
 }
 
 function base64url(bytes) {
@@ -175,7 +187,7 @@ async function getSessionUser(request, env) {
   ).bind(tokenHash).first();
   if (!row) return null;
   if (row.status !== 'active') return null;
-  return { user: safeUser(row), session_id: row.session_id, token_hash: tokenHash };
+  return { user: { ...safeUser(row), preferred_language: await getPreferredLanguage(env, row.id) }, session_id: row.session_id, token_hash: tokenHash };
 }
 
 // Verify tenant columns before any organization-wide operational read.
@@ -333,8 +345,9 @@ async function login(request, env) {
   await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND expires_at <= CURRENT_TIMESTAMP`).bind(user.id).run();
 
   const token = await createSession(env, user.id);
+  const preferredLanguage = await getPreferredLanguage(env, user.id);
   return json(
-    { ok: true, version: VERSION, user: safeUser(user), session: { authenticated: true, expires_in: SESSION_TTL_SECONDS } },
+    { ok: true, version: VERSION, user: safeUser({ ...user, preferred_language: preferredLanguage }), session: { authenticated: true, expires_in: SESSION_TTL_SECONDS } },
     200,
     { 'set-cookie': sessionCookie(token) }
   );
@@ -355,6 +368,37 @@ async function me(request, env) {
   const auth = await getSessionUser(request, env);
   if (!auth) return json({ ok: false, authenticated: false, error: 'UNAUTHENTICATED', version: VERSION }, 401);
   return json({ ok: true, authenticated: true, version: VERSION, user: auth.user });
+}
+
+export async function updateLanguagePreference(request, env, resolveSession = getSessionUser) {
+  if (request.method !== 'PATCH') {
+    return json({ ok:false, error:'METHOD_NOT_ALLOWED', version:VERSION }, 405, { allow:'PATCH' });
+  }
+  const auth = await resolveSession(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok:false, error:'UNAUTHENTICATED', version:VERSION }, 401);
+  if (!env?.DB) return json({ ok:false, error:'DATABASE_UNAVAILABLE', version:VERSION }, 503);
+  let body;
+  try { body = await request.json(); } catch {
+    return json({ ok:false, error:'INVALID_JSON', version:VERSION }, 400);
+  }
+  const language = typeof body?.language === 'string' ? body.language : '';
+  if (Object.keys(body || {}).some(key => key !== 'language') || !SUPPORTED_LANGUAGE_CODES.has(language)) {
+    return json({ ok:false, error:'UNSUPPORTED_LANGUAGE', version:VERSION }, 400);
+  }
+  try {
+    await env.DB.prepare(
+      "UPDATE users SET preferred_language = ? WHERE id = ? AND status = 'active'"
+    ).bind(language, auth.user.id).run();
+    const row = await env.DB.prepare(
+      "SELECT preferred_language FROM users WHERE id = ? AND status = 'active' LIMIT 1"
+    ).bind(auth.user.id).first();
+    if (row?.preferred_language !== language) {
+      return json({ ok:false, error:'LANGUAGE_PREFERENCE_NOT_CONFIRMED', version:VERSION }, 503);
+    }
+    return json({ ok:true, version:VERSION, preferred_language:language });
+  } catch {
+    return json({ ok:false, error:'LANGUAGE_PREFERENCE_NOT_READY', version:VERSION }, 503);
+  }
 }
 
 export async function createFirstManagerAtomically(env, input) {
@@ -2125,6 +2169,10 @@ async function handleBase(request, env) {
   if (url.pathname === '/api/auth/me') {
     if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return me(request, env);
+  }
+
+  if (url.pathname === '/api/auth/language') {
+    return updateLanguagePreference(request, env);
   }
 
   if (url.pathname === '/api/auth/bootstrap') {
