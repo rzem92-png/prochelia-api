@@ -44,6 +44,7 @@ jobs:
       - name: Syntax check Worker ES modules
         run: |
           node --experimental-default-type=module --check src/index.js
+          node --experimental-default-type=module --check src/sentinel/policy.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
       - name: Lint guarded Preview deployment workflow
