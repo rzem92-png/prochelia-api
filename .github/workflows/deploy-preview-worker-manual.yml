@@ -17,7 +17,13 @@ concurrency:
 
 jobs:
   preview-only:
-    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
+    if: >-
+      (
+        github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/belybuz/e2e-pin-latest-pages-preview-20261226' ||
+        github.ref == 'refs/heads/belybuz/client-invitation-onboarding-20261228'
+      ) &&
+      inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -35,6 +41,7 @@ jobs:
           node --experimental-default-type=module --check src/index.js
           node --experimental-default-type=module --check src/v7.js
           node --experimental-default-type=module --check src/v7-routes.js
+          node --experimental-default-type=module --check src/tenant-onboarding.js
       - name: Run backend contract and complete security regression suite
         run: |
           node --test tests/auth-handler-wiring.test.js tests/directory-api.test.js
@@ -47,7 +54,8 @@ jobs:
             tests/payment-settlement-guard.test.js \
             tests/payment-webhook-settlement-gate.test.js \
             tests/bootstrap-atomic.test.js \
-            tests/preview-e2e-workflow.test.mjs
+            tests/preview-e2e-workflow.test.mjs \
+            tests/tenant-onboarding.test.mjs
       - name: Test D1 backup restore preparation logic
         run: python3 -m unittest tests/test_prepare_d1_restore.py
       - name: Validate Wrangler bundle without deployment

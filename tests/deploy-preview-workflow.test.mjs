@@ -12,10 +12,12 @@ const supportWorkflow = await readFile(new URL("../.github/workflows/deploy-bely
 const supportConfig = await readFile(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url), "utf8");
 const runtimeSmoke = await readFile(new URL("../.github/workflows/smoke-belybuz-preview.yml", import.meta.url), "utf8");
 
-test("Preview deploy is manual and requires exact confirmation on main", () => {
+test("Preview deploy is manual and allows only main or the consolidated candidate branch with exact confirmation", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/belybuz\/e2e-pin-latest-pages-preview-20261226'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/belybuz\/client-invitation-onboarding-20261228'/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
@@ -25,6 +27,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /preview\.name === production\.name/);
   assert.match(generator, /APP_ENV:\s*"preview"/);
   assert.match(generator, /BELYBUZ_HOME_SERVICES_ENABLED:\s*"false"/);
+  assert.match(generator, /BELYBUZ_CLIENT_ONBOARDING_ENABLED:\s*"false"/);
   assert.match(generator, /binding:\s*"HOME_SERVICE_EVIDENCE"/);
   assert.match(generator, /belybuz-home-services-evidence-preview-eu/);
   assert.doesNotMatch(workflow, /keep_vars|--keep-vars/);
@@ -32,6 +35,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(generator, /https:\/\/belybuz-frontend-reconcile-m\.prochelia\.pages\.dev/);
+  assert.match(generator, /https:\/\/68564329\.prochelia\.pages\.dev/);
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
   assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
@@ -78,6 +82,7 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.name, "prochelia-api-preview");
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.vars.BELYBUZ_HOME_SERVICES_ENABLED, "false");
+    assert.equal(generated.vars.BELYBUZ_CLIENT_ONBOARDING_ENABLED, "false");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
     assert.equal(generated.r2_buckets[0].bucket_name, "prochelia-preview-backups-eu-locked");
     assert.equal(generated.r2_buckets[0].jurisdiction, "eu");

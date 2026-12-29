@@ -1,35 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import { readFile } from "node:fs/promises";
 
-const paths = [
-  ["/api/clients", "TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY"],
-  ["/api/intervenants", "TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY"]
-];
+const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 
-for (const [path, expectedError] of paths) {
-  test(path + " fails closed until directory queries are organization-scoped", async () => {
-    let databaseTouched = false;
-    const env = {
-      DB: {
-        prepare() {
-          databaseTouched = true;
-          throw new Error("Directory hard-stop must run before any D1 query");
-        }
-      }
-    };
-    const response = await worker.fetch(new Request("https://api.example.test" + path, {
-      headers: {
-        cookie: "prochelia_session=fixture",
-        "x-organization-id": "org-fixture"
-      }
-    }), env);
-    const body = await response.json();
-
-    assert.equal(response.status, 503);
-    assert.equal(body.error, expectedError);
-    assert.equal(body.read_enabled, false);
-    assert.equal(body.write_enabled, false);
-    assert.equal(databaseTouched, false);
+for (const path of ["/api/clients", "/api/intervenants"]) {
+  test(path + " is not held by the legacy tenant hard-stop map", () => {
+    const escaped = path.replaceAll("/", "\\/");
+    assert.doesNotMatch(
+      source,
+      new RegExp("\\['GET " + escaped + "',\\s*'TENANT_SCOPED_[A-Z_]+_NOT_READY'\\]")
+    );
   });
 }

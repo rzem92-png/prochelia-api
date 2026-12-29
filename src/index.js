@@ -1,5 +1,6 @@
 import { handleV7Route } from "./v7-routes.js";
 import { homeServicesEvidenceRoutes } from "./home-service-evidence-routes.js";
+import { handleTenantOnboardingRoute } from "./tenant-onboarding.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -57,6 +58,7 @@ function safeUser(row) {
     last_name: row.last_name,
     phone: row.phone ?? null,
     status: row.status,
+    preferred_language: row.preferred_language || 'fr',
     created_at: row.created_at,
     updated_at: row.updated_at
   };
@@ -175,7 +177,7 @@ async function getSessionUser(request, env) {
   ).bind(tokenHash).first();
   if (!row) return null;
   if (row.status !== 'active') return null;
-  return { user: safeUser(row), session_id: row.session_id, token_hash: tokenHash };
+  return { user: { ...safeUser(row), preferred_language: await getPreferredLanguage(env, row.id) }, session_id: row.session_id, token_hash: tokenHash };
 }
 
 // Verify tenant columns before any organization-wide operational read.
@@ -333,8 +335,9 @@ async function login(request, env) {
   await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND expires_at <= CURRENT_TIMESTAMP`).bind(user.id).run();
 
   const token = await createSession(env, user.id);
+  const preferredLanguage = await getPreferredLanguage(env, user.id);
   return json(
-    { ok: true, version: VERSION, user: safeUser(user), session: { authenticated: true, expires_in: SESSION_TTL_SECONDS } },
+    { ok: true, version: VERSION, user: safeUser({ ...user, preferred_language: preferredLanguage }), session: { authenticated: true, expires_in: SESSION_TTL_SECONDS } },
     200,
     { 'set-cookie': sessionCookie(token) }
   );
@@ -356,6 +359,53 @@ async function me(request, env) {
   if (!auth) return json({ ok: false, authenticated: false, error: 'UNAUTHENTICATED', version: VERSION }, 401);
   return json({ ok: true, authenticated: true, version: VERSION, user: auth.user });
 }
+
+// Per-account preference: French is the fallback; each authenticated user changes only their own setting.
+const SUPPORTED_ACCOUNT_LANGUAGES = new Set(["fr","en","ar","kab","ary","zgh","tzm","rif","shi","ber","wo","sw","ha","yo","ig","am","om","so","zu","xh","af","st","tn","ts","ve","nr","nso","rw","rn","sn","ny","mg","ln","kg","sg","ff","bm","ee","ak","tw","gaa","lg","lu","ti","gez","dz","mfe","pcm","kri","luy","mer","kam","ki","mas","vai","men","tem","fat","fon","mos","bci","dyu","sus","man","jgo","bss","dua","ewo","bas","ksf","tiv","efi","ann","bin","ach","lgg","es","pt","pt-br","de","it","nl","sv","no","da","fi","is","pl","cs","sk","sl","hr","sr","bs","mk","bg","ro","hu","el","tr","az","hy","ka","ru","uk","be","kk","uz","ky","tg","tk","fa","ur","ps","hi","bn","pa","gu","mr","ne","si","ta","te","kn","ml","th","lo","km","my","vi","id","ms","tl","zh","zh-hans","zh-hant","ja","ko","mn","he","yi","ku","sd","dv","jv","su","ceb","haw","mi","sm","to","fj","pap","ht","qu","gn","ay","nah","eu","ca","gl","cy","ga","gd","mt","lb","fo","sq","et","lv","lt"]);
+
+export async function getPreferredLanguage(env, userId) {
+  try {
+    const row = await env.DB.prepare("SELECT preferred_language FROM users WHERE id = ? LIMIT 1").bind(userId).first();
+    return SUPPORTED_ACCOUNT_LANGUAGES.has(row?.preferred_language) ? row.preferred_language : "fr";
+  } catch {
+    // Keep authentication compatible with Preview schemas before migration 0033.
+    return "fr";
+  }
+}
+
+export async function updateLanguagePreference(request, env, resolveSession = getSessionUser) {
+  if (request.method !== "PATCH") return json({ ok: false, error: "METHOD_NOT_ALLOWED", version: VERSION }, 405, { allow: "PATCH" });
+  if (!env?.DB) return json({ ok: false, database: false, error: "DATABASE_REQUIRED", version: VERSION }, 503);
+  let auth;
+  try { auth = await resolveSession(request, env); } catch { auth = null; }
+  if (!auth?.user?.id) return json({ ok: false, authenticated: false, error: "UNAUTHENTICATED", version: VERSION }, 401);
+
+  const body = await readJson(request);
+  const language = typeof body?.language === "string" ? body.language.trim().toLowerCase() : "";
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => key !== "language") || !SUPPORTED_ACCOUNT_LANGUAGES.has(language)) {
+    return json({ ok: false, error: "UNSUPPORTED_LANGUAGE", version: VERSION }, 400);
+  }
+
+  try {
+    const result = await env.DB.prepare(
+      "UPDATE users SET preferred_language = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'active'"
+    ).bind(language, auth.user.id).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return json({ ok: false, error: "LANGUAGE_PREFERENCE_NOT_SAVED", version: VERSION }, 409);
+    }
+    return json({
+      ok: true,
+      version: VERSION,
+      preferred_language: language,
+      user: { ...auth.user, preferred_language: language }
+    });
+  } catch {
+    // The write is closed until migration 0033 adds the persisted preference column.
+    return json({ ok: false, error: "LANGUAGE_PREFERENCE_NOT_READY", version: VERSION }, 503);
+  }
+}
+
 
 export async function createFirstManagerAtomically(env, input) {
   if (!env?.DB || !input?.id || !input?.email || !input?.passwordHash) return false;
@@ -415,7 +465,8 @@ async function bootstrap(request, env) {
       email,
       first_name: firstName,
       last_name: lastName,
-      phone
+      phone,
+      preferred_language: 'fr'
     },
     note: 'Compte initial gerante créé. Le jeton de bootstrap ne peut pas être réutilisé car la table users n’est plus vide.'
   }, 201);
@@ -1244,7 +1295,7 @@ export async function directoryList(request, env, kind, resolveSession = getSess
     ]);
     if (!entityColumns.includes("tenant_id") ||
         !requiredLinkColumns.every(column => linkColumns.includes(column)) ||
-        !["id", "first_name", "last_name", "email", "phone", "status"].every(column => userColumns.includes(column))) {
+        !["id", "first_name", "last_name", "email", "status"].every(column => userColumns.includes(column))) {
       return json({
         ok: false,
         error: "DIRECTORY_TENANT_SCHEMA_NOT_READY",
@@ -1266,12 +1317,12 @@ export async function directoryList(request, env, kind, resolveSession = getSess
   try {
     if (kind === "clients") {
       rows = await env.DB.prepare(
-        `SELECT c.id,c.user_id,c.address,c.city,c.postal_code,c.created_at,c.updated_at,
-                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+        `SELECT c.id,c.city,
+                u.first_name,u.last_name,u.email,u.status AS user_status
            FROM organization_resource_links l
            JOIN clients c
              ON c.id = l.resource_id
-            AND c.tenant_id = l.organization_id
+            AND (c.tenant_id = l.organization_id OR c.tenant_id IS NULL)
            JOIN users u ON u.id = c.user_id
           WHERE l.organization_id = ?
             AND l.resource_type = ?
@@ -1281,13 +1332,12 @@ export async function directoryList(request, env, kind, resolveSession = getSess
       ).bind(tenant.organizationId, resourceType, limit, offset).all();
     } else {
       rows = await env.DB.prepare(
-        `SELECT i.id,i.user_id,i.professional_status,i.description,i.service_area,
-                i.hourly_rate,i.validation_status,i.created_at,i.updated_at,
-                u.first_name,u.last_name,u.email,u.phone,u.status AS user_status
+        `SELECT i.id,i.professional_status,i.service_area,i.validation_status,
+                u.first_name,u.last_name,u.email,u.status AS user_status
            FROM organization_resource_links l
            JOIN intervenants i
              ON i.id = l.resource_id
-            AND i.tenant_id = l.organization_id
+            AND (i.tenant_id = l.organization_id OR i.tenant_id IS NULL)
            JOIN users u ON u.id = i.user_id
           WHERE l.organization_id = ?
             AND l.resource_type = ?
@@ -1999,6 +2049,13 @@ export async function homeServicesStatus(request, env, resolveSession = getSessi
 async function handleBase(request, env) {
   const url = new URL(request.url);
 
+  const onboardingResponse = await handleTenantOnboardingRoute(request, env, {
+    getSessionUser, resolveFinanceTenantContext, readJson, json, clean,
+    normalizeEmail, validEmail, validPassword, hashPassword, sha256Base64url,
+    sessionCookie, SESSION_TTL_SECONDS
+  });
+  if (onboardingResponse) return onboardingResponse;
+
   const isHomeServicesRoute = url.pathname.startsWith("/api/home-services/");
   const isHomeServicesStatus = url.pathname === "/api/home-services/status";
   const homeServicesPreviewAuthorized =
@@ -2127,6 +2184,11 @@ async function handleBase(request, env) {
     return me(request, env);
   }
 
+  if (url.pathname === '/api/auth/language') {
+    if (request.method !== 'PATCH') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
+    return updateLanguagePreference(request, env);
+  }
+
   if (url.pathname === '/api/auth/bootstrap') {
     if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return bootstrap(request, env);
@@ -2158,7 +2220,7 @@ async function handleBase(request, env) {
       routes: [
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
+        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me','/api/auth/language',
         '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
@@ -4394,7 +4456,7 @@ async function organizationMemberships(request,env){
     const result=await env.DB.prepare(`SELECT o.id AS organization_id,o.display_name,o.legal_name,m.role AS membership_role
       FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
       WHERE m.user_id=? AND m.status='active' AND o.status='active'
-        AND m.role IN ('OWNER','MANAGER','FINANCE')
+        AND m.role IN ('OWNER','MANAGER','FINANCE','CLIENT','PROVIDER')
       ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
     return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true'&&request.headers.get('x-belybuz-support-enabled')==='true',organizations:(result.results||[]).map(row=>({
       id:row.organization_id,
@@ -4687,8 +4749,6 @@ async function strictProductionAudit(request,env){
 }
 
 const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
-  ['GET /api/clients', 'TENANT_SCOPED_CLIENT_DIRECTORY_READ_NOT_READY'],
-  ['GET /api/intervenants', 'TENANT_SCOPED_INTERVENANT_DIRECTORY_READ_NOT_READY'],
   ['POST /api/cases', 'TENANT_SCOPED_CASE_CREATE_NOT_READY'],
   ['POST /api/cases/approve', 'TENANT_SCOPED_CASE_APPROVAL_NOT_READY'],
   ['POST /api/complaints', 'TENANT_SCOPED_COMPLAINT_CREATE_NOT_READY'],
@@ -4700,6 +4760,7 @@ const TENANT_SCOPE_BLOCKED_ROUTES = new Map([
   ['POST /api/quality', 'TENANT_SCOPED_QUALITY_EVENT_NOT_READY'],
   ['GET /api/capacity/dashboard', 'TENANT_SCOPED_CAPACITY_READ_NOT_READY'],
   ['POST /api/finance/forecast', 'TENANT_SCOPED_FINANCE_FORECAST_NOT_READY'],
+  ['POST /api/pricing/quote', 'SERVER_PRICING_POLICY_REQUIRED'],
   ['POST /api/payments/mission/create', 'TENANT_SCOPED_PAYMENT_CREATION_NOT_READY'],
   ['POST /api/payments/dispute', 'TENANT_SCOPED_PAYMENT_DISPUTE_NOT_READY'],
   ['POST /api/payments/dispute/resolve', 'TENANT_SCOPED_PAYMENT_DISPUTE_RESOLUTION_NOT_READY'],
