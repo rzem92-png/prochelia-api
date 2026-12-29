@@ -5,6 +5,7 @@ const expectedPreviewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
 const expectedProductionId = "04f52830-ef5a-4f17-a640-42bbc2381bba";
 const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked";
 const expectedPreviewEvidenceBucket = "belybuz-home-services-evidence-preview-eu";
+const expectedNexusPreviewWorker = "belybuz-nexus-supra-preview";
 
 if (production.name !== "prochelia-api") {
   throw new Error("Unexpected Production Worker config");
@@ -15,7 +16,7 @@ if (!production.d1_databases?.some((db) => db.binding === "DB" && db.database_id
 
 const preview = {
   name: "prochelia-api-preview",
-  main: "src/index.js",
+  main: "src/forge-preview-entry.js",
   compatibility_date: "2026-09-25",
   workers_dev: true,
   vars: {
@@ -45,6 +46,19 @@ const preview = {
     bucket_name: expectedPreviewEvidenceBucket,
     jurisdiction: "eu"
   }],
+  // FORGE's durable coordination ledger and NEXUS handoff exist in Preview only.
+  // Production wrangler.jsonc deliberately receives neither binding nor migration.
+  durable_objects: {
+    bindings: [{ name: "FORGE_RUNTIME", class_name: "ForgeRuntime" }]
+  },
+  migrations: [{
+    tag: "forge-runtime-v1",
+    new_sqlite_classes: ["ForgeRuntime"]
+  }],
+  services: [{
+    binding: "NEXUS_SUPRA",
+    service: expectedNexusPreviewWorker
+  }],
   observability: { logs: { enabled: true, invocation_logs: true } }
 };
 
@@ -55,9 +69,18 @@ if (preview.name === production.name ||
     preview.r2_buckets[0].jurisdiction !== "eu" ||
     preview.r2_buckets[1].bucket_name !== expectedPreviewEvidenceBucket ||
     preview.r2_buckets[1].jurisdiction !== "eu" ||
-    preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false") {
-  throw new Error("Preview resources are not isolated and explicitly EU-scoped");
+    preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false" ||
+    preview.durable_objects.bindings.length !== 1 ||
+    preview.durable_objects.bindings[0].name !== "FORGE_RUNTIME" ||
+    preview.durable_objects.bindings[0].class_name !== "ForgeRuntime" ||
+    preview.migrations.length !== 1 ||
+    preview.migrations[0].tag !== "forge-runtime-v1" ||
+    preview.migrations[0].new_sqlite_classes[0] !== "ForgeRuntime" ||
+    preview.services.length !== 1 ||
+    preview.services[0].binding !== "NEXUS_SUPRA" ||
+    preview.services[0].service !== expectedNexusPreviewWorker) {
+  throw new Error("Preview resources are not isolated or FORGE/NEXUS bindings are not pinned");
 }
 
 fs.writeFileSync("wrangler.preview.generated.json", JSON.stringify(preview, null, 2));
-console.log("Verified isolated Preview Worker, EU D1, private evidence and backup buckets; Home Services remains fail-closed.");
+console.log("Verified isolated Preview Worker, EU D1/R2, FORGE SQLite Durable Object and NEXUS SUPRA Preview service binding; Home Services remains fail-closed.");

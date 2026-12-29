@@ -11,6 +11,7 @@ const generator = await readFile(new URL("../scripts/generate-preview-wrangler-c
 const supportWorkflow = await readFile(new URL("../.github/workflows/deploy-belybuz-support-preview.yml", import.meta.url), "utf8");
 const supportConfig = await readFile(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url), "utf8");
 const runtimeSmoke = await readFile(new URL("../.github/workflows/smoke-belybuz-preview.yml", import.meta.url), "utf8");
+const productionConfig = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 
 test("Preview deploy is manual and requires exact confirmation on main", () => {
   assert.match(workflow, /workflow_dispatch:/);
@@ -35,6 +36,12 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
   assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
+  assert.match(generator, /name:\s*"FORGE_RUNTIME"/);
+  assert.match(generator, /class_name:\s*"ForgeRuntime"/);
+  assert.match(generator, /tag:\s*"forge-runtime-v1"/);
+  assert.match(generator, /binding:\s*"NEXUS_SUPRA"/);
+  assert.match(generator, /belybuz-nexus-supra-preview/);
+  assert.doesNotMatch(productionConfig, /FORGE_RUNTIME|NEXUS_SUPRA|forge-runtime-v1/);
   assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
   assert.match(workflow, /prochelia-preview-backups-eu-locked/);
   assert.doesNotMatch(workflow, /prochelia-preview-backups-eu-v2/);
@@ -76,6 +83,7 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const generated = JSON.parse(await readFile(join(directory, "wrangler.preview.generated.json"), "utf8"));
     assert.equal(generated.name, "prochelia-api-preview");
+    assert.equal(generated.main, "src/forge-preview-entry.js");
     assert.equal(generated.vars.APP_ENV, "preview");
     assert.equal(generated.vars.BELYBUZ_HOME_SERVICES_ENABLED, "false");
     assert.equal(generated.d1_databases[0].database_id, "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f");
@@ -84,6 +92,11 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(generated.r2_buckets[1].binding, "HOME_SERVICE_EVIDENCE");
     assert.equal(generated.r2_buckets[1].bucket_name, "belybuz-home-services-evidence-preview-eu");
     assert.equal(generated.r2_buckets[1].jurisdiction, "eu");
+    assert.equal(generated.durable_objects.bindings[0].name, "FORGE_RUNTIME");
+    assert.equal(generated.durable_objects.bindings[0].class_name, "ForgeRuntime");
+    assert.equal(generated.migrations[0].tag, "forge-runtime-v1");
+    assert.deepEqual(generated.migrations[0].new_sqlite_classes, ["ForgeRuntime"]);
+    assert.deepEqual(generated.services, [{ binding: "NEXUS_SUPRA", service: "belybuz-nexus-supra-preview" }]);
     assert.notEqual(generated.d1_databases[0].database_id, "04f52830-ef5a-4f17-a640-42bbc2381bba");
     const enableScript = fileURLToPath(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url));
     const enableResult = spawnSync(process.execPath, [enableScript], { cwd: directory, encoding: "utf8" });
@@ -92,6 +105,9 @@ test("Preview deployment config generator emits only isolated EU Preview binding
     assert.equal(enabled.vars.SUPPORT_WORKSPACE_ENABLED, "true");
     assert.equal(enabled.vars.BELYBUZ_HOME_SERVICES_ENABLED, "false");
     assert.equal(enabled.r2_buckets.length, 2);
+    assert.deepEqual(enabled.services, [{ binding: "NEXUS_SUPRA", service: "belybuz-nexus-supra-preview" }]);
+    assert.deepEqual(enabled.durable_objects.bindings, [{ name: "FORGE_RUNTIME", class_name: "ForgeRuntime" }]);
+    assert.deepEqual(enabled.migrations[0].new_sqlite_classes, ["ForgeRuntime"]);
     assert.ok(enabled.r2_buckets.some(bucket => bucket.binding === "HOME_SERVICE_EVIDENCE" && bucket.bucket_name === "belybuz-home-services-evidence-preview-eu" && bucket.jurisdiction === "eu"));
     enabled.d1_databases[0].database_id = "04f52830-ef5a-4f17-a640-42bbc2381bba";
     await writeFile(join(directory, "wrangler.preview.generated.json"), JSON.stringify(enabled));

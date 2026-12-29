@@ -1,0 +1,13 @@
+{
+  "name": "belybuz-forge-runtime-tests",
+  "main": "src/forge-preview-entry.js",
+  "compatibility_date": "2026-09-25",
+  "durable_objects": {
+    "bindings": [
+      { "name": "FORGE_RUNTIME", "class_name": "ForgeRuntime" }
+    ]
+  },
+  "migrations": [
+    { "tag": "forge-runtime-test-v1", "new_sqlite_classes": ["ForgeRuntime"] }
+  ]
+}
