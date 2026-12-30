@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSupraPlan, getSupraDomainRegistry } from "../src/supra-orchestrator.js";
+import { buildSupraPlan, getSupraDomainRegistry, getSupraAgentRegistry, getSupraAgentsForDomain } from "../src/supra-orchestrator.js";
 
 test("transversal domain coverage", () => {
  const domains=getSupraDomainRegistry().map(x=>x.domain);
@@ -172,4 +172,33 @@ test("rejects malformed or oversized problem statements", () => {
   assert.equal(p.autonomy.approvalRequired,true);
   assert.equal(p.rejectionReason,"INVALID_CONTEXT_FIELD");
  }
+});
+
+
+test("NEXUS agent registry includes governance, specialist and control agents", () => {
+ const ids=getSupraAgentRegistry().map(agent=>agent.id);
+ for (const id of ["NEXUS_SUPRA","ELENA","LABORATOIRE","QUALITE","CONFORMITE","SECURITE","ARCHITECTURE","FINANCE","ANTI_FRAUDE","EXPERIENCE_CLIENT","ACCESSIBILITE","OBSERVABILITE","DEVELOPPEMENT_COMMERCIAL","JURIDIQUE","RISQUES","CONTINUITE"]) {
+  assert.ok(ids.includes(id),id);
+ }
+});
+
+test("domain routing assigns quality and compliance control agents", () => {
+ for (const domain of getSupraDomainRegistry().map(item=>item.domain)) {
+  const assigned=getSupraAgentsForDomain(domain);
+  assert.ok(assigned.includes("NEXUS_SUPRA"));
+  assert.ok(assigned.includes("QUALITE"));
+ }
+ for (const domain of ["rgpd","juridique","international","finance","services","clients"]) {
+  assert.ok(getSupraAgentsForDomain(domain).includes("CONFORMITE"),domain);
+ }
+ assert.deepEqual(getSupraAgentsForDomain("unknown"),[]);
+});
+
+test("plans expose assigned agents without enabling execution", () => {
+ const plan=buildSupraPlan({caseType:"remboursement",impact:"LOW",requestedAction:"REFUND"});
+ assert.ok(plan.assignedAgents.includes("NEXUS_SUPRA"));
+ assert.ok(plan.assignedAgents.includes("QUALITE"));
+ assert.ok(plan.assignedAgents.includes("CONFORMITE"));
+ assert.equal(plan.executionAllowed,false);
+ assert.equal(plan.autonomy.approvalRequired,true);
 });
