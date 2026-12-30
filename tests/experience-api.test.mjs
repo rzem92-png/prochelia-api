@@ -151,3 +151,21 @@ test("mission and evidence writes reject invalid JSON and oversized declared bod
   const large = await handleExperienceRoute(new Request("https://example.test/api/experience/missions", { method: "POST", headers: { "content-length": "12001" }, body: "{}" }), { DB }, manager);
   assert.equal(large.status, 413);
 });
+
+test("streamed request bodies are capped even without content-length", async () => {
+  const DB = statefulDb();
+  const body = " ".repeat(12001) + "{}";
+  const response = await handleExperienceRoute(new Request("https://example.test/api/experience/missions", { method: "POST", body }), { DB }, manager);
+  assert.equal(response.status, 413);
+  assert.equal(DB.calls.length, 0);
+});
+
+test("evidence review uses pending-only compare-and-set", async () => {
+  const DB = statefulDb({
+    mission: storedMission("submitted"),
+    evidence: [{ id: "proof-1", tenant_id: "tenant-a", mission_id: "mission-1", submitted_by_user_id: "owner-1", kind: "deliverable", reference: "ref:doc", visibility: "private", review_status: "pending" }]
+  });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1/evidence/proof-1/review", "PATCH", { decision: "accepted" }), { DB }, manager);
+  assert.equal(response.status, 200);
+  assert.match(DB.calls.at(-1).sql, /review_status = 'pending'/);
+});
