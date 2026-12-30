@@ -19,7 +19,7 @@ test("agent prompts enforce evidence, permission boundaries and human approval",
   assert.match(prompt, /NEXUS SUPRA/);
   assert.match(prompt, /N'invente jamais une action/);
   assert.match(prompt, /approbation explicite de la Gérante/);
-  assert.throws(() => buildAgentSystemPrompt("UNKNOWN"), /UNKNOWN_AGENT/);
+  assert.equal(getAgentProfile("UNKNOWN"), null);
 });
 
 test("chat input rejects unknown agents, oversized messages and unexpected fields", () => {
