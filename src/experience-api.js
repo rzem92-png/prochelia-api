@@ -1,0 +1,96 @@
+import { createMission, transitionMission, attachMissionEvidence, reviewMissionEvidence } from "./experience-core.js";
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
+});
+const managerAllowed = (auth) => auth?.user &&
+  String(auth.user.role || "").toUpperCase() === "GERANTE" &&
+  ["OWNER", "ADMIN", "MANAGER"].includes(String(auth.user.tenant_role || "").toUpperCase()) &&
+  typeof auth.user.tenant_id === "string" && auth.user.tenant_id.length > 0;
+const readBody = async (request) => {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 12000) return { error: "REQUEST_TOO_LARGE" };
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "INVALID_BODY" };
+    return { body };
+  } catch { return { error: "INVALID_JSON" }; }
+};
+const actorFor = (auth) => ({ tenantId: auth.user.tenant_id, userId: auth.user.id, role: auth.user.tenant_role });
+
+export async function handleExperienceRoute(request, env, auth) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (!["/api/experience/missions", "/api/experience/missions/"].some((p) => path === p) &&
+      !/^\/api\/experience\/missions\/[^/]+(?:\/evidence(?:\/[^/]+\/review)?)?$/.test(path)) return null;
+  if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  if (!managerAllowed(auth)) return json({ ok: false, error: "FORBIDDEN" }, 403);
+  if (!env?.DB?.prepare) return json({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503);
+  const tenantId = auth.user.tenant_id;
+  const actor = actorFor(auth);
+
+  if (path === "/api/experience/missions" || path === "/api/experience/missions/") {
+    if (request.method === "GET") {
+      const result = await env.DB.prepare("SELECT id, tenant_id, owner_user_id, title, objective, status, success_criteria_json, created_at, updated_at FROM experience_missions WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 100").bind(tenantId).all();
+      if (result?.success === false) return json({ ok: false, error: "MISSION_READ_FAILED" }, 503);
+      return json({ ok: true, missions: result?.results || [] });
+    }
+    if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
+    try {
+      const mission = createMission({ ...parsed.body, tenantId, ownerId: auth.user.id });
+      const result = await env.DB.prepare("INSERT INTO experience_missions (id, tenant_id, owner_user_id, title, objective, status, success_criteria_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
+        mission.id, tenantId, auth.user.id, mission.title, mission.objective, mission.status, JSON.stringify(mission.successCriteria)
+      ).run();
+      if (result?.success !== true) return json({ ok: false, error: "MISSION_WRITE_UNCONFIRMED" }, 503);
+      return json({ ok: true, mission }, 201);
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_MISSION" }, 400); }
+  }
+
+  const match = path.match(/^\/api\/experience\/missions\/([^/]+)(?:\/evidence(?:\/([^/]+)\/review)?)?$/);
+  const missionId = decodeURIComponent(match[1]);
+  const evidenceId = match[2] ? decodeURIComponent(match[2]) : null;
+  const row = await env.DB.prepare("SELECT * FROM experience_missions WHERE id = ? AND tenant_id = ? LIMIT 1").bind(missionId, tenantId).first();
+  if (!row) return json({ ok: false, error: "MISSION_NOT_FOUND" }, 404);
+  const evidenceRows = await env.DB.prepare("SELECT id, kind, reference, visibility, review_status AS reviewStatus, submitted_by_user_id AS submittedBy, submitted_at AS submittedAt FROM experience_evidence WHERE mission_id = ? AND tenant_id = ? ORDER BY submitted_at").bind(missionId, tenantId).all();
+  const mission = { id: row.id, tenantId: row.tenant_id, ownerId: row.owner_user_id, title: row.title, objective: row.objective, status: row.status, successCriteria: JSON.parse(row.success_criteria_json), createdAt: row.created_at, updatedAt: row.updated_at, evidence: evidenceRows?.results || [] };
+
+  if (path.endsWith("/evidence") && request.method === "POST") {
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, 400);
+    try {
+      const next = attachMissionEvidence(mission, parsed.body, actor);
+      const item = next.evidence[next.evidence.length - 1];
+      const result = await env.DB.prepare("INSERT INTO experience_evidence (id, tenant_id, mission_id, submitted_by_user_id, kind, reference, visibility, review_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(
+        item.id, tenantId, missionId, item.submittedBy, item.kind, item.reference, item.visibility, item.reviewStatus
+      ).run();
+      if (result?.success !== true) return json({ ok: false, error: "EVIDENCE_WRITE_UNCONFIRMED" }, 503);
+      return json({ ok: true, evidence: item }, 201);
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE" }, 400); }
+  }
+
+  if (evidenceId && path.endsWith("/review") && request.method === "PATCH") {
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, 400);
+    try {
+      const next = reviewMissionEvidence(mission, evidenceId, parsed.body.decision, actor);
+      const item = next.evidence.find((e) => e.id === evidenceId);
+      const result = await env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ?").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId).run();
+      if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "EVIDENCE_REVIEW_UNCONFIRMED" }, 503);
+      return json({ ok: true, evidence: item });
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE_REVIEW" }, 400); }
+  }
+
+  if (request.method === "PATCH" && !evidenceId) {
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, 400);
+    try {
+      const next = transitionMission(mission, parsed.body.status, actor);
+      const result = await env.DB.prepare("UPDATE experience_missions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND status = ?").bind(next.status, missionId, tenantId, mission.status).run();
+      if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "MISSION_UPDATE_UNCONFIRMED" }, 409);
+      return json({ ok: true, mission: next });
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_TRANSITION" }, 400); }
+  }
+  return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+}
