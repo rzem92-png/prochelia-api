@@ -1,7 +1,7 @@
 import { assessSupraDecision } from "./supra-intelligence.js";
 import { buildSupraPlan, getSupraDomainRegistry, getSupraAgentRegistry } from "./supra-orchestrator.js";
 import { handleSupraApprovalRoute } from "./supra-approvals.js";
-import { runAgentConversation, validateAgentChatInput } from "./supra-agent-runtime.js";
+import { runAgentConversation, validateAgentChatInput, runCollectiveMission, validateCollectiveMissionInput } from "./supra-agent-runtime.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -58,7 +58,7 @@ export async function handleSupraRoute(request, env, auth) {
   const approvalResponse = await handleSupraApprovalRoute(request, env, auth);
   if (approvalResponse) return approvalResponse;
   const url = new URL(request.url);
-  if (!["/api/supra/domains", "/api/supra/agents", "/api/supra/plan", "/api/supra/chat"].includes(url.pathname)) return null;
+  if (!["/api/supra/domains", "/api/supra/agents", "/api/supra/plan", "/api/supra/chat", "/api/supra/collective"].includes(url.pathname)) return null;
 
   if (!auth?.user) return reply({ ok: false, error: "UNAUTHENTICATED" }, 401);
   if (String(auth.user.role || "").toUpperCase() !== "GERANTE" ||
@@ -79,7 +79,33 @@ export async function handleSupraRoute(request, env, auth) {
   }
 
   if (url.pathname === "/api/supra/chat") {
+    if (url.pathname === "/api/supra/collective") {
     if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+    const contentType = request.headers.get("content-type") || "";
+    if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
+    const bounded = await readLimitedText(request, MAX_BODY_BYTES);
+    if (bounded.error === "TOO_LARGE") return reply({ ok: false, error: "REQUEST_TOO_LARGE" }, 413);
+    if (bounded.error) return reply({ ok: false, error: "INVALID_UTF8" }, 400);
+    let body;
+    try { body = JSON.parse(bounded.text); } catch { return reply({ ok: false, error: "INVALID_JSON" }, 400); }
+    const input = validateCollectiveMissionInput(body);
+    if (!input.ok) return reply({ ok: false, error: input.error }, 400);
+    try {
+      const result = await runCollectiveMission(env, input, auth);
+      await writeAudit(env, auth, {
+        eventType: "COLLECTIVE_AGENT_MISSION_PROCESSED",
+        domain: "direction",
+        action: "COLLECTIVE_AGENT_MISSION",
+        risk: "LOW",
+        approvalRequired: false
+      });
+      return reply({ ok: true, ...result }, 200);
+    } catch {
+      return reply({ ok: false, error: "COLLECTIVE_AGENT_RUNTIME_UNAVAILABLE", executionAllowed: false }, 503);
+    }
+  }
+
+  if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     const contentType = request.headers.get("content-type") || "";
     if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
     const bounded = await readLimitedText(request, MAX_BODY_BYTES);
