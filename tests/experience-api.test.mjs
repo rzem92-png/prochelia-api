@@ -185,3 +185,11 @@ test("corrupt stored success criteria do not crash mission reads", async () => {
   const payload = await response.json();
   assert.deepEqual(payload.mission.successCriteria, []);
 });
+test("oversized evidence submission returns 413 and does not write", async () => {
+  const DB = statefulDb({ mission: storedMission("in_progress") });
+  const response = await handleExperienceRoute(new Request("https://example.test/api/experience/missions/mission-1/evidence", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reference: "x".repeat(13000) })
+  }), { DB }, manager);
+  assert.equal(response.status, 413);
+  assert.equal(DB.calls.some(call => call.sql.startsWith("INSERT INTO experience_evidence")), false);
+});
