@@ -15,7 +15,7 @@ test("all sixteen specialist identities have distinct names and bounded mandates
 });
 
 test("agent prompts enforce evidence, permission boundaries and human approval", () => {
-  const prompt = buildAgentSystemPrompt("NOAH");
+  const prompt = buildAgentSystemPrompt("SECURITE");
   assert.match(prompt, /NEXUS SUPRA/);
   assert.match(prompt, /N'invente jamais une action/);
   assert.match(prompt, /approbation explicite de la Gérante/);
