@@ -36,7 +36,7 @@ export function transitionMission(mission, nextStatus, actor, now = new Date().t
   if (!actor || actor.tenantId !== mission.tenantId) throw new Error("TENANT_SCOPE_MISMATCH");
   if (actor.userId !== mission.ownerId && actor.role !== "MANAGER") throw new Error("MISSION_FORBIDDEN");
   if (!TRANSITIONS[mission.status]?.has(nextStatus)) throw new Error("INVALID_TRANSITION");
-  if (nextStatus === "completed" && mission.evidence.length === 0) throw new Error("COMPLETION_REQUIRES_EVIDENCE");
+  if (nextStatus === "completed" && (mission.evidence.length === 0 || mission.evidence.some((item) => item.reviewStatus !== "accepted"))) throw new Error("COMPLETION_REQUIRES_ACCEPTED_EVIDENCE");
   return Object.freeze({ ...mission, status: nextStatus, updatedAt: now });
 }
 
