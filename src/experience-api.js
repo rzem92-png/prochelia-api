@@ -86,7 +86,7 @@ export async function handleExperienceRoute(request, env, auth) {
       ), { type: "MISSION_CREATED", action: "MISSION_CREATE" });
       if (result?.success !== true) return json({ ok: false, error: "MISSION_WRITE_UNCONFIRMED" }, 503);
       return json({ ok: true, mission }, 201);
-    } catch (error) { return json({ ok: false, error: error.message || "INVALID_MISSION" }, 400); }
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_MISSION" }, /AUDIT|DATABASE|BATCH|UNCONFIRMED/.test(error.message || "") ? 503 : 400); }
   }
 
   const match = path.match(/^\/api\/experience\/missions\/([^/]+)(?:\/evidence(?:\/([^/]+)\/review)?)?$/);
@@ -115,7 +115,7 @@ export async function handleExperienceRoute(request, env, auth) {
       ), { type: "EVIDENCE_SUBMITTED", action: "EVIDENCE_SUBMIT" });
       if (result?.success !== true) return json({ ok: false, error: "EVIDENCE_WRITE_UNCONFIRMED" }, 503);
       return json({ ok: true, evidence: item }, 201);
-    } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE" }, 400); }
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE" }, /AUDIT|DATABASE|BATCH|UNCONFIRMED/.test(error.message || "") ? 503 : 400); }
   }
 
   if (evidenceId && path.endsWith("/review") && request.method === "PATCH") {
@@ -127,7 +127,7 @@ export async function handleExperienceRoute(request, env, auth) {
       const result = await commitWithAudit(env, auth, env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ? AND review_status = 'pending'").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId), { type: "EVIDENCE_REVIEWED", action: "EVIDENCE_REVIEW" });
       if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "EVIDENCE_REVIEW_UNCONFIRMED" }, 503);
       return json({ ok: true, evidence: item });
-    } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE_REVIEW" }, 400); }
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE_REVIEW" }, /AUDIT|DATABASE|BATCH|UNCONFIRMED/.test(error.message || "") ? 503 : 400); }
   }
 
   if (request.method === "PATCH" && !evidenceId) {
@@ -138,7 +138,7 @@ export async function handleExperienceRoute(request, env, auth) {
       const result = await commitWithAudit(env, auth, env.DB.prepare("UPDATE experience_missions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND status = ?").bind(next.status, missionId, tenantId, mission.status), { type: "MISSION_STATUS_CHANGED", action: "MISSION_TRANSITION" });
       if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "MISSION_UPDATE_UNCONFIRMED" }, 409);
       return json({ ok: true, mission: next });
-    } catch (error) { return json({ ok: false, error: error.message || "INVALID_TRANSITION" }, 400); }
+    } catch (error) { return json({ ok: false, error: error.message || "INVALID_TRANSITION" }, /AUDIT|DATABASE|BATCH|UNCONFIRMED/.test(error.message || "") ? 503 : 400); }
   }
   return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
 }
