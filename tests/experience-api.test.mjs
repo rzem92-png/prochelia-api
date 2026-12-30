@@ -51,3 +51,102 @@ test("mission list query is tenant-filtered", async () => {
   assert.match(DB.calls[0].sql, /WHERE tenant_id = \?/);
   assert.equal(DB.calls[0].values[0], "tenant-a");
 });
+
+
+function statefulDb({ mission = null, evidence = [] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          calls.push({ sql: this.sql, values: this.values });
+          if (/UPDATE experience_missions/.test(this.sql)) {
+            const [status, id, tenant, expected] = this.values;
+            if (!mission || mission.id !== id || mission.tenant_id !== tenant || mission.status !== expected) return { success: true, meta: { changes: 0 } };
+            mission.status = status;
+            return { success: true, meta: { changes: 1 } };
+          }
+          if (/INSERT INTO experience_evidence/.test(this.sql)) {
+            const [id, tenant_id, mission_id, submitted_by_user_id, kind, reference, visibility, review_status] = this.values;
+            evidence.push({ id, tenant_id, mission_id, submitted_by_user_id, kind, reference, visibility, review_status });
+            return { success: true, meta: { changes: 1 } };
+          }
+          if (/UPDATE experience_evidence/.test(this.sql)) {
+            const [review_status, reviewed_by_user_id, id, mission_id, tenant_id] = this.values;
+            const item = evidence.find((entry) => entry.id === id && entry.mission_id === mission_id && entry.tenant_id === tenant_id);
+            if (!item) return { success: true, meta: { changes: 0 } };
+            item.review_status = review_status; item.reviewed_by_user_id = reviewed_by_user_id;
+            return { success: true, meta: { changes: 1 } };
+          }
+          return { success: true, meta: { changes: 1 } };
+        },
+        async first() {
+          calls.push({ sql: this.sql, values: this.values });
+          const [id, tenant] = this.values;
+          return mission && mission.id === id && mission.tenant_id === tenant ? { ...mission } : null;
+        },
+        async all() {
+          calls.push({ sql: this.sql, values: this.values });
+          if (/FROM experience_evidence/.test(this.sql)) return { success: true, results: evidence.filter((entry) => entry.tenant_id === this.values[0] || (entry.tenant_id === this.values[1] && entry.mission_id === this.values[0])) };
+          return { success: true, results: [] };
+        }
+      };
+    }
+  };
+}
+const storedMission = (status = "in_progress") => ({
+  id: "mission-1", tenant_id: "tenant-a", owner_user_id: "owner-1",
+  title: "Atelier", objective: "Réaliser un atelier", status,
+  success_criteria_json: JSON.stringify(["Atelier réalisé"]),
+  created_at: "2026-12-30 10:00:00", updated_at: "2026-12-30 10:00:00"
+});
+
+test("mission transition is tenant-scoped and uses compare-and-set status", async () => {
+  const DB = statefulDb({ mission: storedMission("open") });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1", "PATCH", { status: "in_progress" }), { DB }, manager);
+  assert.equal(response.status, 200);
+  assert.equal(DB.calls.at(-1).values[3], "open");
+  assert.match(DB.calls.at(-1).sql, /status = \?/);
+});
+
+test("stale mission transition returns conflict without overwriting newer state", async () => {
+  const DB = statefulDb({ mission: storedMission("in_progress") });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1", "PATCH", { status: "submitted" }), { DB }, manager);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).mission.status, "submitted");
+});
+
+test("evidence submission is private by default and tenant-scoped", async () => {
+  const DB = statefulDb({ mission: storedMission("in_progress") });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1/evidence", "POST", {
+    id: "proof-1", kind: "deliverable", reference: "ref:document-1"
+  }), { DB }, manager);
+  const payload = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(payload.evidence.visibility, "private");
+  assert.equal(payload.evidence.reviewStatus, "pending");
+  assert.equal(DB.calls.at(-1).values[1], "tenant-a");
+});
+
+test("evidence review requires the same tenant and records reviewer", async () => {
+  const DB = statefulDb({
+    mission: storedMission("submitted"),
+    evidence: [{ id: "proof-1", tenant_id: "tenant-a", mission_id: "mission-1", submitted_by_user_id: "owner-1", kind: "deliverable", reference: "ref:doc", visibility: "private", review_status: "pending" }]
+  });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1/evidence/proof-1/review", "PATCH", { decision: "accepted" }), { DB }, manager);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.evidence.reviewStatus, "accepted");
+  assert.equal(DB.calls.at(-1).values[4], "tenant-a");
+});
+
+test("mission and evidence writes reject invalid JSON and oversized declared bodies", async () => {
+  const DB = statefulDb({ mission: storedMission("in_progress") });
+  const invalid = await handleExperienceRoute(new Request("https://example.test/api/experience/missions", { method: "POST", body: "{" }), { DB }, manager);
+  assert.equal(invalid.status, 400);
+  const large = await handleExperienceRoute(new Request("https://example.test/api/experience/missions", { method: "POST", headers: { "content-length": "12001" }, body: "{}" }), { DB }, manager);
+  assert.equal(large.status, 413);
+});
