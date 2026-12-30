@@ -33,7 +33,20 @@ export async function handleExperienceRoute(request, env, auth) {
     if (request.method === "GET") {
       const result = await env.DB.prepare("SELECT id, tenant_id, owner_user_id, title, objective, status, success_criteria_json, created_at, updated_at FROM experience_missions WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 100").bind(tenantId).all();
       if (result?.success === false) return json({ ok: false, error: "MISSION_READ_FAILED" }, 503);
-      return json({ ok: true, missions: result?.results || [] });
+      const evidenceResult = await env.DB.prepare("SELECT id, tenant_id, mission_id, submitted_by_user_id AS submittedBy, kind, reference, visibility, review_status AS reviewStatus, submitted_at AS submittedAt FROM experience_evidence WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 500").bind(tenantId).all();
+      if (evidenceResult?.success === false) return json({ ok: false, error: "EVIDENCE_READ_FAILED" }, 503);
+      const byMission = new Map();
+      for (const item of evidenceResult?.results || []) {
+        const bucket = byMission.get(item.mission_id) || [];
+        bucket.push(item);
+        byMission.set(item.mission_id, bucket);
+      }
+      const missions = (result?.results || []).map((row) => ({
+        ...row,
+        successCriteria: JSON.parse(row.success_criteria_json),
+        evidence: byMission.get(row.id) || []
+      }));
+      return json({ ok: true, missions });
     }
     if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     const parsed = await readBody(request);
