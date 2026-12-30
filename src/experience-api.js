@@ -8,10 +8,24 @@ const managerAllowed = (auth) => auth?.user &&
   ["OWNER", "ADMIN", "MANAGER"].includes(String(auth.user.tenant_role || "").toUpperCase()) &&
   typeof auth.user.tenant_id === "string" && auth.user.tenant_id.length > 0;
 const readBody = async (request) => {
-  const length = Number(request.headers.get("content-length") || 0);
-  if (length > 12000) return { error: "REQUEST_TOO_LARGE" };
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > 12000) return { error: "REQUEST_TOO_LARGE" };
+  if (!request.body) return { error: "INVALID_JSON" };
   try {
-    const body = await request.json();
+    const reader = request.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 12000) { await reader.cancel(); return { error: "REQUEST_TOO_LARGE" }; }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const body = JSON.parse(new TextDecoder().decode(bytes));
     if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "INVALID_BODY" };
     return { body };
   } catch { return { error: "INVALID_JSON" }; }
@@ -89,7 +103,7 @@ export async function handleExperienceRoute(request, env, auth) {
     try {
       const next = reviewMissionEvidence(mission, evidenceId, parsed.body.decision, actor);
       const item = next.evidence.find((e) => e.id === evidenceId);
-      const result = await env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ?").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId).run();
+      const result = await env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ? AND review_status = 'pending'").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId).run();
       if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "EVIDENCE_REVIEW_UNCONFIRMED" }, 503);
       return json({ ok: true, evidence: item });
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE_REVIEW" }, 400); }
