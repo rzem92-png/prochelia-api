@@ -59,11 +59,11 @@ test("runtime fails closed when AI binding or tenant context is missing", async 
 });
 
 test("collective mission validates a bounded specialist team and adds ADRIAN as coordinator", () => {
-  const valid = validateCollectiveMissionInput({ agentIds: ["NOAH", "THÉO"], message: "Vérifie la sécurité du parcours." });
+  const valid = validateCollectiveMissionInput({ agentIds: ["SECURITE", "QUALITE"], message: "Vérifie la sécurité du parcours." });
   assert.equal(valid.ok, true);
-  assert.deepEqual(valid.agentIds, ["NOAH", "THÉO", "NEXUS_SUPRA"]);
+  assert.deepEqual(valid.agentIds, ["SECURITE", "QUALITE", "NEXUS_SUPRA"]);
   assert.equal(validateCollectiveMissionInput({ agentIds: ["NEXUS_SUPRA"], message: "x" }).ok, false);
-  assert.equal(validateCollectiveMissionInput({ agentIds: ["NOAH", "NOAH"], message: "x" }).error, "INVALID_AGENT_SET");
+  assert.equal(validateCollectiveMissionInput({ agentIds: ["SECURITE", "SECURITE"], message: "x" }).error, "INVALID_AGENT_SET");
 });
 
 test("collective mission runs each specialist then ADRIAN and never enables external execution", async () => {
@@ -77,7 +77,7 @@ test("collective mission runs each specialist then ADRIAN and never enables exte
     calls++;
     return { response: payload.messages[0].content.includes("Directeur exécutif IA") ? "Synthèse ADRIAN." : "Analyse spécialiste." };
   } } };
-  const input = validateCollectiveMissionInput({ agentIds: ["NOAH", "THÉO"], message: "Audite le parcours." });
+  const input = validateCollectiveMissionInput({ agentIds: ["SECURITE", "QUALITE"], message: "Audite le parcours." });
   const result = await runCollectiveMission(env, input, { user: { id: "manager", tenant_id: "tenant-a" } });
   assert.equal(calls, 3);
   assert.deepEqual(result.contributions.map(item => item.agent.name), ["NOAH", "THÉO", "ADRIAN"]);
