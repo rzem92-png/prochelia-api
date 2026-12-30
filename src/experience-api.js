@@ -32,6 +32,20 @@ const readBody = async (request) => {
 };
 const actorFor = (auth) => ({ tenantId: auth.user.tenant_id, userId: auth.user.id, role: ["OWNER", "ADMIN", "MANAGER"].includes(String(auth.user.tenant_role || "").toUpperCase()) ? "MANAGER" : "MEMBER" });
 
+async function commitWithAudit(env, auth, statement, event) {
+  if (typeof env?.DB?.batch !== "function") throw new Error("ATOMIC_AUDIT_BATCH_UNAVAILABLE");
+  const tenantId = auth.user.tenant_id;
+  const audit = env.DB.prepare(`INSERT INTO supra_audit_events
+    (id, tenant_id, actor_user_id, actor_role, event_type, domain, action, risk, approval_required, execution_allowed)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`)
+    .bind(crypto.randomUUID(), tenantId, auth.user.id, auth.user.role,
+      event.type, "experience", event.action, event.risk || "LOW", event.approvalRequired ? 1 : 0);
+  const results = await env.DB.batch([statement, audit]);
+  if (!Array.isArray(results) || results.length !== 2 ||
+      results.some((result) => result?.success !== true)) throw new Error("EXPERIENCE_AUDIT_COMMIT_UNCONFIRMED");
+  return results[0];
+}
+
 export async function handleExperienceRoute(request, env, auth) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -67,9 +81,9 @@ export async function handleExperienceRoute(request, env, auth) {
     if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
     try {
       const mission = createMission({ ...parsed.body, id: parsed.body.id || crypto.randomUUID(), tenantId, ownerId: auth.user.id });
-      const result = await env.DB.prepare("INSERT INTO experience_missions (id, tenant_id, owner_user_id, title, objective, status, success_criteria_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
+      const result = await commitWithAudit(env, auth, env.DB.prepare("INSERT INTO experience_missions (id, tenant_id, owner_user_id, title, objective, status, success_criteria_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
         mission.id, tenantId, auth.user.id, mission.title, mission.objective, mission.status, JSON.stringify(mission.successCriteria)
-      ).run();
+      ), { type: "MISSION_CREATED", action: "MISSION_CREATE" });
       if (result?.success !== true) return json({ ok: false, error: "MISSION_WRITE_UNCONFIRMED" }, 503);
       return json({ ok: true, mission }, 201);
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_MISSION" }, 400); }
@@ -96,9 +110,9 @@ export async function handleExperienceRoute(request, env, auth) {
     try {
       const next = attachMissionEvidence(mission, parsed.body, actor);
       const item = next.evidence[next.evidence.length - 1];
-      const result = await env.DB.prepare("INSERT INTO experience_evidence (id, tenant_id, mission_id, submitted_by_user_id, kind, reference, visibility, review_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(
+      const result = await commitWithAudit(env, auth, env.DB.prepare("INSERT INTO experience_evidence (id, tenant_id, mission_id, submitted_by_user_id, kind, reference, visibility, review_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(
         item.id, tenantId, missionId, item.submittedBy, item.kind, item.reference, item.visibility, item.reviewStatus
-      ).run();
+      ), { type: "EVIDENCE_SUBMITTED", action: "EVIDENCE_SUBMIT" });
       if (result?.success !== true) return json({ ok: false, error: "EVIDENCE_WRITE_UNCONFIRMED" }, 503);
       return json({ ok: true, evidence: item }, 201);
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE" }, 400); }
@@ -110,7 +124,7 @@ export async function handleExperienceRoute(request, env, auth) {
     try {
       const next = reviewMissionEvidence(mission, evidenceId, parsed.body.decision, actor);
       const item = next.evidence.find((e) => e.id === evidenceId);
-      const result = await env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ? AND review_status = 'pending'").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId).run();
+      const result = await commitWithAudit(env, auth, env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ? AND review_status = 'pending'").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId), { type: "EVIDENCE_REVIEWED", action: "EVIDENCE_REVIEW" });
       if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "EVIDENCE_REVIEW_UNCONFIRMED" }, 503);
       return json({ ok: true, evidence: item });
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE_REVIEW" }, 400); }
@@ -121,7 +135,7 @@ export async function handleExperienceRoute(request, env, auth) {
     if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
     try {
       const next = transitionMission(mission, parsed.body.status, actor);
-      const result = await env.DB.prepare("UPDATE experience_missions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND status = ?").bind(next.status, missionId, tenantId, mission.status).run();
+      const result = await commitWithAudit(env, auth, env.DB.prepare("UPDATE experience_missions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND status = ?").bind(next.status, missionId, tenantId, mission.status), { type: "MISSION_STATUS_CHANGED", action: "MISSION_TRANSITION" });
       if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "MISSION_UPDATE_UNCONFIRMED" }, 409);
       return json({ ok: true, mission: next });
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_TRANSITION" }, 400); }
