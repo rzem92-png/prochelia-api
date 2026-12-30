@@ -57,6 +57,19 @@ test("mission creation fails closed with 503 when atomic audit batch is unavaila
   assert.equal(DB.calls.length, 0);
 });
 
+test("audit insert is conditional on the business statement changing a row", async () => {
+  const DB = dbMock();
+  const response = await handleExperienceRoute(req("/api/experience/missions", "POST", {
+    title: "Atelier collectif", objective: "Créer un atelier",
+    successCriteria: ["Atelier réalisé"]
+  }), { DB }, manager);
+  assert.equal(response.status, 201);
+  const audit = DB.calls.find((call) => call.sql.includes("INSERT INTO supra_audit_events"));
+  assert.ok(audit);
+  assert.match(audit.sql, /SELECT[\s\S]*WHERE changes\(\) = 1/);
+  assert.equal(audit.values.at(-1), 0);
+});
+
 test("mission list query is tenant-filtered", async () => {
   const DB = dbMock();
   const response = await handleExperienceRoute(req("/api/experience/missions"), { DB }, manager);
