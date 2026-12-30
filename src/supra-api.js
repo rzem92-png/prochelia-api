@@ -78,9 +78,40 @@ export async function handleSupraRoute(request, env, auth) {
     return reply({ ok: true, agents, count: agents.length, executionEnabled: false });
   }
 
-  if (url.pathname === "/api/supra/chat") {
-    if (url.pathname === "/api/supra/collective") {
+  if (url.pathname === "/api/supra/chat" || url.pathname === "/api/supra/collective") {
     if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+    const contentType = request.headers.get("content-type") || "";
+    if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
+    const bounded = await readLimitedText(request, MAX_BODY_BYTES);
+    if (bounded.error === "TOO_LARGE") return reply({ ok: false, error: "REQUEST_TOO_LARGE" }, 413);
+    if (bounded.error) return reply({ ok: false, error: "INVALID_UTF8" }, 400);
+    let body;
+    try { body = JSON.parse(bounded.text); } catch { return reply({ ok: false, error: "INVALID_JSON" }, 400); }
+    const collective = url.pathname === "/api/supra/collective";
+    const input = collective ? validateCollectiveMissionInput(body) : validateAgentChatInput(body);
+    if (!input.ok) return reply({ ok: false, error: input.error }, 400);
+    try {
+      const result = collective
+        ? await runCollectiveMission(env, input, auth)
+        : await runAgentConversation(env, input, auth);
+      await writeAudit(env, auth, {
+        eventType: collective ? "COLLECTIVE_AGENT_MISSION_PROCESSED" : "AGENT_MESSAGE_PROCESSED",
+        domain: collective ? "direction" : input.agent.id,
+        action: collective ? "COLLECTIVE_AGENT_MISSION" : "AGENT_CHAT",
+        risk: "LOW",
+        approvalRequired: false
+      });
+      return reply({ ok: true, ...result }, 200);
+    } catch (error) {
+      const code = error?.message === "AI_BINDING_UNAVAILABLE" ? "AI_UNAVAILABLE"
+        : error?.message === "DATABASE_UNAVAILABLE" ? "DATABASE_UNAVAILABLE"
+        : error?.message === "AGENT_MEMORY_WRITE_UNCONFIRMED" ? "AGENT_MEMORY_UNAVAILABLE"
+        : "AGENT_RUNTIME_UNAVAILABLE";
+      return reply({ ok: false, error: code, executionAllowed: false }, 503);
+    }
+  }
+
+  if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     const contentType = request.headers.get("content-type") || "";
     if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
     const bounded = await readLimitedText(request, MAX_BODY_BYTES);
