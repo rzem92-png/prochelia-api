@@ -33,7 +33,7 @@ export function evaluateAgentToolRequest({ agentId, toolId, approval }) {
   if (!AGENT_IDS.has(agentId)) return { allowed: false, reason: "UNKNOWN_AGENT", approvalRequired: true };
   const policy = getAgentToolPolicy(toolId);
   if (!policy) return { allowed: false, reason: "TOOL_NOT_REGISTERED", approvalRequired: true };
-  if (policy.agents && !policy.agents.includes(agentId)) {
+  if (policy.agents?.length && !policy.agents.includes(agentId)) {
     return { allowed: false, reason: "AGENT_OUT_OF_SCOPE", approvalRequired: true, risk: policy.risk };
   }
   if (!policy.mutating) return { allowed: true, reason: "READ_ONLY_POLICY_ALLOWED", approvalRequired: false, risk: policy.risk };
