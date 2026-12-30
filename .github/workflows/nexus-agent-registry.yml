@@ -3,12 +3,15 @@ name: NEXUS SUPRA agent registry tests
 on:
   push:
     branches:
-      - feat/nexus-supra-agent-roster-20261230
+      - feat/belybuz-multi-agent-runtime-20261230
     paths:
       - "src/supra-orchestrator.js"
       - "src/supra-api.js"
       - "tests/supra-orchestrator.test.mjs"
       - "tests/supra-api.test.mjs"
+      - "src/supra-agent-runtime.js"
+      - "tests/supra-agent-runtime.test.mjs"
+      - "migrations/0036_supra_agent_messages.sql"
       - ".github/workflows/nexus-agent-registry.yml"
   pull_request:
     paths:
@@ -31,4 +34,4 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Run NEXUS SUPRA orchestrator and API tests
-        run: node --experimental-default-type=module --test tests/supra-orchestrator.test.mjs tests/supra-api.test.mjs
+        run: node --experimental-default-type=module --test tests/supra-orchestrator.test.mjs tests/supra-api.test.mjs tests/supra-agent-runtime.test.mjs
