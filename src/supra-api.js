@@ -72,7 +72,13 @@ export async function handleSupraRoute(request, env, auth) {
     return reply({ ok: true, domains: getSupraDomainRegistry() });
   }
 
-  if (url.pathname === "/api/supra/agents") {\n    if (request.method !== "GET") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);\n    const agents = getSupraAgentRegistry();\n    return reply({ ok: true, agents, count: agents.length, executionEnabled: false });\n  }\n\n  if (url.pathname === "/api/supra/chat") {
+  if (url.pathname === "/api/supra/agents") {
+    if (request.method !== "GET") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+    const agents = getSupraAgentRegistry();
+    return reply({ ok: true, agents, count: agents.length, executionEnabled: false });
+  }
+
+  if (url.pathname === "/api/supra/chat") {
     if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     const contentType = request.headers.get("content-type") || "";
     if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
