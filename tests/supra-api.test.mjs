@@ -212,7 +212,7 @@ test("SUPRA agents endpoint is authenticated, read-only and exposes the expert r
   assert.equal(payload.executionEnabled, false);
   assert.equal(payload.count, 16);
   for (const id of ["NEXUS_SUPRA","ELENA","LABORATOIRE","QUALITE","CONFORMITE","SECURITE","ARCHITECTURE","FINANCE","ANTI_FRAUDE","EXPERIENCE_CLIENT","ACCESSIBILITE","OBSERVABILITE","DEVELOPPEMENT_COMMERCIAL","JURIDIQUE","RISQUES","CONTINUITE"]) {
-    assert.ok(payload.agents.some(agent => agent.id === id), id);
+    assert.ok(payload.agents.some(agent => agent.id === id && typeof agent.name === "string" && agent.name.length > 1), id);
   }
   assert.equal(DB.calls.length, 0);
 });
