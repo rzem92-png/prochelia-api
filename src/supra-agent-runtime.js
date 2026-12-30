@@ -93,3 +93,39 @@ export async function runAgentConversation(env, input, auth) {
   await saveAgentMessage(env.DB, tenantId, userId, input.conversationId, input.agent.id, "assistant", answer);
   return { agent: input.agent, conversationId: input.conversationId, answer, memory: "tenant_and_user_scoped", executionAllowed: false };
 }
+
+
+export function validateCollectiveMissionInput(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "INVALID_BODY" };
+  if (Object.keys(body).some(key => !["agentIds", "message", "conversationId"].includes(key))) return { ok: false, error: "UNEXPECTED_FIELD" };
+  if (typeof body.message !== "string" || !body.message.trim() || body.message.length > MAX_MESSAGE_CHARS) return { ok: false, error: "INVALID_MESSAGE" };
+  if (!Array.isArray(body.agentIds) || body.agentIds.length < 1 || body.agentIds.length > 4 ||
+      body.agentIds.some(id => typeof id !== "string" || !getAgentProfile(id) || id === "NEXUS_SUPRA") ||
+      new Set(body.agentIds).size !== body.agentIds.length) return { ok: false, error: "INVALID_AGENT_SET" };
+  if (body.conversationId !== undefined && (typeof body.conversationId !== "string" || !/^[a-zA-Z0-9_-]{16,80}$/.test(body.conversationId))) return { ok: false, error: "INVALID_CONVERSATION_ID" };
+  return { ok: true, message: body.message.trim(), agentIds: [...body.agentIds, "NEXUS_SUPRA"], conversationId: body.conversationId || crypto.randomUUID() };
+}
+
+export async function runCollectiveMission(env, input, auth) {
+  const contributions = [];
+  for (const agentId of input.agentIds) {
+    const prior = contributions.map(item => item.agent.name + ": " + item.answer).join("\\n\\n");
+    const message = contributions.length === 0
+      ? input.message
+      : "Mission initiale : " + input.message + "\\n\\nAnalyses précédentes à examiner de façon critique :\\n" + prior +
+        "\\n\\nApporte ton expertise propre, relève les désaccords et ne répète pas simplement les autres.";
+    const result = await runAgentConversation(env, {
+      agent: getAgentProfile(agentId),
+      message: message.slice(0, MAX_MESSAGE_CHARS),
+      conversationId: input.conversationId
+    }, auth);
+    contributions.push({ agent: result.agent, answer: result.answer });
+  }
+  return {
+    conversationId: input.conversationId,
+    contributions,
+    coordinator: "ADRIAN",
+    executionAllowed: false,
+    note: "Analyses IA collaboratives préparatoires ; aucune action externe n'a été exécutée."
+  };
+}
