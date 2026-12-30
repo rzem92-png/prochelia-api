@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getAgentProfile, buildAgentSystemPrompt, validateAgentChatInput, runAgentConversation } from "../src/supra-agent-runtime.js";
+import { getAgentProfile, buildAgentSystemPrompt, validateAgentChatInput, runAgentConversation, validateCollectiveMissionInput, runCollectiveMission } from "../src/supra-agent-runtime.js";
 
 test("all sixteen specialist identities have distinct names and bounded mandates", () => {
   const ids = ["NEXUS_SUPRA","ELENA","LABORATOIRE","QUALITE","CONFORMITE","SECURITE","ARCHITECTURE","FINANCE","ANTI_FRAUDE","EXPERIENCE_CLIENT","ACCESSIBILITE","OBSERVABILITE","DEVELOPPEMENT_COMMERCIAL","JURIDIQUE","RISQUES","CONTINUITE"];
@@ -56,4 +56,32 @@ test("runtime fails closed when AI binding or tenant context is missing", async 
   const input = validateAgentChatInput({ agentId: "ELENA", message: "Analyse." });
   await assert.rejects(() => runAgentConversation({ DB: { prepare() {} } }, input, { user: { id: "u", tenant_id: "t" } }), /AI_BINDING_UNAVAILABLE/);
   await assert.rejects(() => runAgentConversation({ DB: { prepare() {} }, AI: { run: async () => ({ response: "ok" }) } }, input, { user: { id: "u" } }), /TENANT_CONTEXT_REQUIRED/);
+});
+
+test("collective mission validates a bounded specialist team and adds ADRIAN as coordinator", () => {
+  const valid = validateCollectiveMissionInput({ agentIds: ["NOAH", "THÉO"], message: "Vérifie la sécurité du parcours." });
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.agentIds, ["NOAH", "THÉO", "NEXUS_SUPRA"]);
+  assert.equal(validateCollectiveMissionInput({ agentIds: ["NEXUS_SUPRA"], message: "x" }).ok, false);
+  assert.equal(validateCollectiveMissionInput({ agentIds: ["NOAH", "NOAH"], message: "x" }).error, "INVALID_AGENT_SET");
+});
+
+test("collective mission runs each specialist then ADRIAN and never enables external execution", async () => {
+  const writes = [];
+  const DB = { prepare(sql) { return { bind(...values) { return {
+    all: async () => ({ results: [] }),
+    run: async () => { writes.push(values); return { success: true }; }
+  }; } }; } };
+  let calls = 0;
+  const env = { DB, AI: { run: async (_model, payload) => {
+    calls++;
+    return { response: payload.messages[0].content.includes("Directeur exécutif IA") ? "Synthèse ADRIAN." : "Analyse spécialiste." };
+  } } };
+  const input = validateCollectiveMissionInput({ agentIds: ["NOAH", "THÉO"], message: "Audite le parcours." });
+  const result = await runCollectiveMission(env, input, { user: { id: "manager", tenant_id: "tenant-a" } });
+  assert.equal(calls, 3);
+  assert.deepEqual(result.contributions.map(item => item.agent.name), ["NOAH", "THÉO", "ADRIAN"]);
+  assert.equal(result.coordinator, "ADRIAN");
+  assert.equal(result.executionAllowed, false);
+  assert.equal(writes.length, 6);
 });
