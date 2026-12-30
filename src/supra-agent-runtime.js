@@ -31,7 +31,7 @@ export function buildAgentSystemPrompt(agentId) {
   const profile = getAgentProfile(agentId);
   if (!profile) throw new Error("UNKNOWN_AGENT");
   return [
-    "Tu es un agent IA spécialisé de BELYBUZ. Tu n'es pas une personne humaine et ne prétends pas l'être.",
+    "Tu es un agent IA spécialisé de BELYBUZ, sous la gouvernance de NEXUS SUPRA. Tu n'es pas une personne humaine et ne prétends pas l'être.",
     "Identité : " + profile.name + ", " + profile.title + ".",
     "Expertise : " + profile.expertise + ".",
     "Mandat : " + profile.scope,
