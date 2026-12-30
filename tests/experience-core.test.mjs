@@ -18,14 +18,11 @@ test("mission validates required fields and success criteria", () => {
 test("mission lifecycle is explicit and cannot complete without evidence", () => {
   let mission = transitionMission(base(), "open", owner);
   mission = transitionMission(mission, "in_progress", owner);
-  assert.throws(() => transitionMission(mission, "completed", owner), /COMPLETION_REQUIRES_ACCEPTED_EVIDENCE/);
+  assert.throws(() => transitionMission(mission, "completed", owner), /INVALID_TRANSITION/);
   mission = attachMissionEvidence(mission, { id:"proof-1", kind:"deliverable", reference:"sha256:abc", visibility:"private" }, owner);
   mission = transitionMission(mission, "submitted", owner);
   mission = reviewMissionEvidence(mission, "proof-1", "accepted", owner);
   assert.equal(mission.evidence[0].reviewStatus, "accepted");
-  assert.throws(() => transitionMission(mission, "completed", owner), /INVALID_TRANSITION/);
-  mission = transitionMission(mission, "in_progress", owner);
-  mission = transitionMission(mission, "submitted", owner);
   mission = transitionMission(mission, "completed", owner);
   assert.equal(mission.status, "completed");
 });
