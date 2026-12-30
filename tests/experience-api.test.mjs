@@ -12,7 +12,7 @@ function dbMock() {
       async first() { calls.push({ sql: this.sql, values: this.values }); return null; },
       async all() { calls.push({ sql: this.sql, values: this.values }); return { success: true, results: [] }; }
     };
-  }};
+  }, async batch(statements) { return Promise.all(statements.map((statement) => statement.run())); }};
 }
 const req = (path, method = "GET", body) => new Request("https://example.test" + path, {
   method, headers: body ? { "content-type": "application/json" } : {},
@@ -40,9 +40,10 @@ test("mission creation is tenant-scoped and persists only validated fields", asy
   assert.equal(response.status, 201);
   assert.equal(payload.mission.tenantId, "tenant-a");
   assert.equal(payload.mission.ownerId, "owner-1");
-  assert.equal(DB.calls.length, 1);
+  assert.equal(DB.calls.length, 2);
   assert.match(DB.calls[0].sql, /INSERT INTO experience_missions/);
   assert.equal(DB.calls[0].values[1], "tenant-a");
+  assert.match(DB.calls[1].sql, /INSERT INTO supra_audit_events/);
 });
 test("mission list query is tenant-filtered", async () => {
   const DB = dbMock();
@@ -96,7 +97,7 @@ function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false 
         }
       };
     }
-  };
+  , async batch(statements) { return Promise.all(statements.map((statement) => statement.run())); }};
 }
 const storedMission = (status = "in_progress") => ({
   id: "mission-1", tenant_id: "tenant-a", owner_user_id: "owner-1",
@@ -109,7 +110,7 @@ test("mission transition is tenant-scoped and uses compare-and-set status", asyn
   const DB = statefulDb({ mission: storedMission("open") });
   const response = await handleExperienceRoute(req("/api/experience/missions/mission-1", "PATCH", { status: "in_progress" }), { DB }, manager);
   assert.equal(response.status, 200);
-  assert.equal(DB.calls.at(-1).values[3], "open");
+  assert.equal(DB.calls.at(-2).values[3], "open");
   assert.match(DB.calls.at(-1).sql, /status = \?/);
 });
 
@@ -129,7 +130,7 @@ test("evidence submission is private by default and tenant-scoped", async () => 
   assert.equal(response.status, 201);
   assert.equal(payload.evidence.visibility, "private");
   assert.equal(payload.evidence.reviewStatus, "pending");
-  assert.equal(DB.calls.at(-1).values[1], "tenant-a");
+  assert.equal(DB.calls.at(-2).values[1], "tenant-a");
 });
 
 test("evidence review requires the same tenant and records reviewer", async () => {
@@ -141,7 +142,7 @@ test("evidence review requires the same tenant and records reviewer", async () =
   const payload = await response.json();
   assert.equal(response.status, 200);
   assert.equal(payload.evidence.reviewStatus, "accepted");
-  assert.equal(DB.calls.at(-1).values[4], "tenant-a");
+  assert.equal(DB.calls.at(-2).values[4], "tenant-a");
 });
 
 test("mission and evidence writes reject invalid JSON and oversized declared bodies", async () => {
@@ -167,7 +168,7 @@ test("evidence review uses pending-only compare-and-set", async () => {
   });
   const response = await handleExperienceRoute(req("/api/experience/missions/mission-1/evidence/proof-1/review", "PATCH", { decision: "accepted" }), { DB }, manager);
   assert.equal(response.status, 200);
-  assert.match(DB.calls.at(-1).sql, /review_status = 'pending'/);
+  assert.match(DB.calls.at(-2).sql, /review_status = 'pending'/);
 });
 test("malformed and oversized resource identifiers are rejected before database access", async () => {
   const DB = statefulDb();
