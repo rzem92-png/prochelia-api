@@ -1,0 +1,35 @@
+name: BELYBUZ experience core validation
+
+on:
+  pull_request:
+    paths:
+      - "src/experience-core.js"
+      - "tests/experience-core.test.mjs"
+      - ".github/workflows/experience-core-validation.yml"
+  push:
+    branches:
+      - "feat/belybuz-differentiation-experience-economy-20261230"
+    paths:
+      - "src/experience-core.js"
+      - "tests/experience-core.test.mjs"
+      - ".github/workflows/experience-core-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  experience-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Syntax-check experience core
+        run: node --experimental-default-type=module --check src/experience-core.js
+      - name: Test mission lifecycle, evidence and tenant boundaries
+        run: node --experimental-default-type=module --test tests/experience-core.test.mjs
