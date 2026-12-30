@@ -42,7 +42,13 @@ async function commitWithAudit(env, auth, statement, event) {
       event.type, "experience", event.action, event.risk || "LOW", event.approvalRequired ? 1 : 0);
   const results = await env.DB.batch([statement, audit]);
   if (!Array.isArray(results) || results.length !== 2 ||
-      results.some((result) => result?.success !== true) || Number(results[1]?.meta?.changes || 0) !== 1) throw new Error("EXPERIENCE_AUDIT_COMMIT_UNCONFIRMED");
+      results.some((result) => result?.success !== true)) throw new Error("EXPERIENCE_AUDIT_COMMIT_UNCONFIRMED");
+  // A compare-and-set miss is a normal concurrency conflict: no mutation occurred,
+  // so the conditional audit INSERT must also affect zero rows.
+  if (Number(results[0]?.meta?.changes || 0) === 0) return results[0];
+  if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) {
+    throw new Error("EXPERIENCE_AUDIT_COMMIT_UNCONFIRMED");
+  }
   return results[0];
 }
 
@@ -104,6 +110,8 @@ export async function handleExperienceRoute(request, env, auth) {
   const evidenceRows = await env.DB.prepare("SELECT id, kind, reference, visibility, review_status AS reviewStatus, submitted_by_user_id AS submittedBy, submitted_at AS submittedAt FROM experience_evidence WHERE mission_id = ? AND tenant_id = ? ORDER BY submitted_at").bind(missionId, tenantId).all();
   const mission = { id: row.id, tenantId: row.tenant_id, ownerId: row.owner_user_id, title: row.title, objective: row.objective, status: row.status, successCriteria: (() => { try { const value = JSON.parse(row.success_criteria_json); return Array.isArray(value) ? value : []; } catch { return []; } })(), createdAt: row.created_at, updatedAt: row.updated_at, evidence: evidenceRows?.results || [] };
 
+  if (request.method === "GET" && !path.includes("/evidence")) return json({ ok: true, mission });
+
   if (path.endsWith("/evidence") && request.method === "POST") {
     const parsed = await readBody(request);
     if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
@@ -125,7 +133,8 @@ export async function handleExperienceRoute(request, env, auth) {
       const next = reviewMissionEvidence(mission, evidenceId, parsed.body.decision, actor);
       const item = next.evidence.find((e) => e.id === evidenceId);
       const result = await commitWithAudit(env, auth, env.DB.prepare("UPDATE experience_evidence SET review_status = ?, reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND mission_id = ? AND tenant_id = ? AND review_status = 'pending'").bind(item.reviewStatus, actor.userId, evidenceId, missionId, tenantId), { type: "EVIDENCE_REVIEWED", action: "EVIDENCE_REVIEW" });
-      if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "EVIDENCE_REVIEW_UNCONFIRMED" }, 503);
+      if (result?.success !== true) return json({ ok: false, error: "EVIDENCE_REVIEW_UNCONFIRMED" }, 503);
+      if (Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "EVIDENCE_REVIEW_CONFLICT" }, 409);
       return json({ ok: true, evidence: item });
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_EVIDENCE_REVIEW" }, /AUDIT|DATABASE|BATCH|UNCONFIRMED/.test(error.message || "") ? 503 : 400); }
   }
