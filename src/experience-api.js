@@ -39,7 +39,7 @@ export async function handleExperienceRoute(request, env, auth) {
     const parsed = await readBody(request);
     if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
     try {
-      const mission = createMission({ ...parsed.body, tenantId, ownerId: auth.user.id });
+      const mission = createMission({ ...parsed.body, id: parsed.body.id || crypto.randomUUID(), tenantId, ownerId: auth.user.id });
       const result = await env.DB.prepare("INSERT INTO experience_missions (id, tenant_id, owner_user_id, title, objective, status, success_criteria_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
         mission.id, tenantId, auth.user.id, mission.title, mission.objective, mission.status, JSON.stringify(mission.successCriteria)
       ).run();
