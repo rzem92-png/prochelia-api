@@ -16,7 +16,7 @@ const readBody = async (request) => {
     return { body };
   } catch { return { error: "INVALID_JSON" }; }
 };
-const actorFor = (auth) => ({ tenantId: auth.user.tenant_id, userId: auth.user.id, role: auth.user.tenant_role });
+const actorFor = (auth) => ({ tenantId: auth.user.tenant_id, userId: auth.user.id, role: ["OWNER", "ADMIN", "MANAGER"].includes(String(auth.user.tenant_role || "").toUpperCase()) ? "MANAGER" : "MEMBER" });
 
 export async function handleExperienceRoute(request, env, auth) {
   const url = new URL(request.url);
