@@ -223,3 +223,25 @@ test("SUPRA agents endpoint rejects non-manager callers", async () => {
   assert.equal(response.status, 403);
   assert.equal(DB.calls.length, 0);
 });
+
+test("SUPRA individual chat is manager-only and rejects malformed requests", async () => {
+  const DB = makeDb();
+  const response = await handleSupraRoute(new Request("https://example.test/api/supra/chat", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentId: "NOAH", message: "Vérifie la sécurité." })
+  }), { DB }, client);
+  assert.equal(response.status, 403);
+  assert.equal(DB.calls.length, 0);
+});
+
+test("SUPRA collective endpoint rejects unknown or excessive agent selections", async () => {
+  const DB = makeDb();
+  const response = await handleSupraRoute(new Request("https://example.test/api/supra/collective", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentIds: ["NOAH", "UNKNOWN"], message: "Analyse." })
+  }), { DB }, manager);
+  const payload = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(payload.error, "INVALID_AGENT_SET");
+  assert.equal(DB.calls.length, 0);
+});
