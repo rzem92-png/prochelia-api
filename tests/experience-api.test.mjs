@@ -53,7 +53,7 @@ test("mission list query is tenant-filtered", async () => {
 });
 
 
-function statefulDb({ mission = null, evidence = [] } = {}) {
+function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false } = {}) {
   const calls = [];
   return {
     calls,
@@ -64,6 +64,7 @@ function statefulDb({ mission = null, evidence = [] } = {}) {
         async run() {
           calls.push({ sql: this.sql, values: this.values });
           if (/UPDATE experience_missions/.test(this.sql)) {
+            if (staleMissionUpdate) return { success: true, meta: { changes: 0 } };
             const [status, id, tenant, expected] = this.values;
             if (!mission || mission.id !== id || mission.tenant_id !== tenant || mission.status !== expected) return { success: true, meta: { changes: 0 } };
             mission.status = status;
@@ -113,10 +114,10 @@ test("mission transition is tenant-scoped and uses compare-and-set status", asyn
 });
 
 test("stale mission transition returns conflict without overwriting newer state", async () => {
-  const DB = statefulDb({ mission: storedMission("in_progress") });
+  const DB = statefulDb({ mission: storedMission("in_progress"), staleMissionUpdate: true });
   const response = await handleExperienceRoute(req("/api/experience/missions/mission-1", "PATCH", { status: "submitted" }), { DB }, manager);
-  assert.equal(response.status, 200);
-  assert.equal((await response.json()).mission.status, "submitted");
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { ok: false, error: "MISSION_UPDATE_UNCONFIRMED" });
 });
 
 test("evidence submission is private by default and tenant-scoped", async () => {
