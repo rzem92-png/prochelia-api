@@ -57,7 +57,7 @@ export async function handleExperienceRoute(request, env, auth) {
       }
       const missions = (result?.results || []).map((row) => ({
         ...row,
-        successCriteria: JSON.parse(row.success_criteria_json),
+        successCriteria: (() => { try { const value = JSON.parse(row.success_criteria_json); return Array.isArray(value) ? value : []; } catch { return []; } })(),
         evidence: byMission.get(row.id) || []
       }));
       return json({ ok: true, missions });
@@ -76,12 +76,19 @@ export async function handleExperienceRoute(request, env, auth) {
   }
 
   const match = path.match(/^\/api\/experience\/missions\/([^/]+)(?:\/evidence(?:\/([^/]+)\/review)?)?$/);
-  const missionId = decodeURIComponent(match[1]);
-  const evidenceId = match[2] ? decodeURIComponent(match[2]) : null;
+  let missionId;
+  let evidenceId;
+  try {
+    missionId = decodeURIComponent(match[1]);
+    evidenceId = match[2] ? decodeURIComponent(match[2]) : null;
+  } catch { return json({ ok: false, error: "INVALID_RESOURCE_ID" }, 400); }
+  if (!missionId || missionId.length > 128 || (evidenceId !== null && (!evidenceId || evidenceId.length > 128))) {
+    return json({ ok: false, error: "INVALID_RESOURCE_ID" }, 400);
+  }
   const row = await env.DB.prepare("SELECT * FROM experience_missions WHERE id = ? AND tenant_id = ? LIMIT 1").bind(missionId, tenantId).first();
   if (!row) return json({ ok: false, error: "MISSION_NOT_FOUND" }, 404);
   const evidenceRows = await env.DB.prepare("SELECT id, kind, reference, visibility, review_status AS reviewStatus, submitted_by_user_id AS submittedBy, submitted_at AS submittedAt FROM experience_evidence WHERE mission_id = ? AND tenant_id = ? ORDER BY submitted_at").bind(missionId, tenantId).all();
-  const mission = { id: row.id, tenantId: row.tenant_id, ownerId: row.owner_user_id, title: row.title, objective: row.objective, status: row.status, successCriteria: JSON.parse(row.success_criteria_json), createdAt: row.created_at, updatedAt: row.updated_at, evidence: evidenceRows?.results || [] };
+  const mission = { id: row.id, tenantId: row.tenant_id, ownerId: row.owner_user_id, title: row.title, objective: row.objective, status: row.status, successCriteria: (() => { try { const value = JSON.parse(row.success_criteria_json); return Array.isArray(value) ? value : []; } catch { return []; } })(), createdAt: row.created_at, updatedAt: row.updated_at, evidence: evidenceRows?.results || [] };
 
   if (path.endsWith("/evidence") && request.method === "POST") {
     const parsed = await readBody(request);
