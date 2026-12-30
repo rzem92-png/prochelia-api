@@ -169,3 +169,19 @@ test("evidence review uses pending-only compare-and-set", async () => {
   assert.equal(response.status, 200);
   assert.match(DB.calls.at(-1).sql, /review_status = 'pending'/);
 });
+test("malformed and oversized resource identifiers are rejected before database access", async () => {
+  const DB = statefulDb();
+  const malformed = await handleExperienceRoute(req("/api/experience/missions/%E0%A4%A"), { DB }, manager);
+  assert.equal(malformed.status, 400);
+  const oversized = await handleExperienceRoute(req("/api/experience/missions/" + "x".repeat(129)), { DB }, manager);
+  assert.equal(oversized.status, 400);
+  assert.equal(DB.calls.length, 0);
+});
+
+test("corrupt stored success criteria do not crash mission reads", async () => {
+  const DB = statefulDb({ mission: { ...storedMission("open"), success_criteria_json: "not-json" } });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1"), { DB }, manager);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload.mission.successCriteria, []);
+});
