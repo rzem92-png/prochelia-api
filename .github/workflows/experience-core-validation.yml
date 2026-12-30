@@ -5,10 +5,12 @@ on:
     paths:
       - "src/experience-core.js"
       - "src/experience-api.js"
+      - "src/experience-evidence-storage.js"
       - "src/supra-api.js"
       - "migrations/0037_experience_missions_and_evidence.sql"
       - "tests/experience-core.test.mjs"
       - "tests/experience-api.test.mjs"
+      - "tests/experience-evidence-storage.test.mjs"
       - "tests/test_experience_migration.py"
       - ".github/workflows/experience-core-validation.yml"
   push:
@@ -43,8 +45,9 @@ jobs:
         run: |
           node --experimental-default-type=module --check src/experience-core.js
           node --experimental-default-type=module --check src/experience-api.js
+          node --experimental-default-type=module --check src/experience-evidence-storage.js
           node --experimental-default-type=module --check src/supra-api.js
       - name: Test mission lifecycle, evidence and tenant boundaries
-        run: node --experimental-default-type=module --test tests/experience-core.test.mjs tests/experience-api.test.mjs
+        run: node --experimental-default-type=module --test tests/experience-core.test.mjs tests/experience-api.test.mjs tests/experience-evidence-storage.test.mjs
       - name: Validate experience migration constraints in isolated SQLite
         run: python3 tests/test_experience_migration.py
