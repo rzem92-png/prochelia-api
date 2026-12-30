@@ -58,7 +58,8 @@ export async function handleSupraRoute(request, env, auth) {
   const approvalResponse = await handleSupraApprovalRoute(request, env, auth);
   if (approvalResponse) return approvalResponse;
   const url = new URL(request.url);
-  if (!["/api/supra/domains", "/api/supra/agents", "/api/supra/plan", "/api/supra/chat", "/api/supra/collective"].includes(url.pathname)) return null;
+  const supported = ["/api/supra/domains", "/api/supra/agents", "/api/supra/plan", "/api/supra/chat", "/api/supra/collective"];
+  if (!supported.includes(url.pathname)) return null;
 
   if (!auth?.user) return reply({ ok: false, error: "UNAUTHENTICATED" }, 401);
   if (String(auth.user.role || "").toUpperCase() !== "GERANTE" ||
@@ -71,7 +72,6 @@ export async function handleSupraRoute(request, env, auth) {
     if (request.method !== "GET") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     return reply({ ok: true, domains: getSupraDomainRegistry() });
   }
-
   if (url.pathname === "/api/supra/agents") {
     if (request.method !== "GET") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     const agents = getSupraAgentRegistry();
@@ -112,64 +112,8 @@ export async function handleSupraRoute(request, env, auth) {
   }
 
   if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
-    const contentType = request.headers.get("content-type") || "";
-    if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
-    const bounded = await readLimitedText(request, MAX_BODY_BYTES);
-    if (bounded.error === "TOO_LARGE") return reply({ ok: false, error: "REQUEST_TOO_LARGE" }, 413);
-    if (bounded.error) return reply({ ok: false, error: "INVALID_UTF8" }, 400);
-    let body;
-    try { body = JSON.parse(bounded.text); } catch { return reply({ ok: false, error: "INVALID_JSON" }, 400); }
-    const input = validateCollectiveMissionInput(body);
-    if (!input.ok) return reply({ ok: false, error: input.error }, 400);
-    try {
-      const result = await runCollectiveMission(env, input, auth);
-      await writeAudit(env, auth, {
-        eventType: "COLLECTIVE_AGENT_MISSION_PROCESSED",
-        domain: "direction",
-        action: "COLLECTIVE_AGENT_MISSION",
-        risk: "LOW",
-        approvalRequired: false
-      });
-      return reply({ ok: true, ...result }, 200);
-    } catch {
-      return reply({ ok: false, error: "COLLECTIVE_AGENT_RUNTIME_UNAVAILABLE", executionAllowed: false }, 503);
-    }
-  }
-
-  if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
-    const contentType = request.headers.get("content-type") || "";
-    if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
-    const bounded = await readLimitedText(request, MAX_BODY_BYTES);
-    if (bounded.error === "TOO_LARGE") return reply({ ok: false, error: "REQUEST_TOO_LARGE" }, 413);
-    if (bounded.error) return reply({ ok: false, error: "INVALID_UTF8" }, 400);
-    let body;
-    try { body = JSON.parse(bounded.text); } catch { return reply({ ok: false, error: "INVALID_JSON" }, 400); }
-    const input = validateAgentChatInput(body);
-    if (!input.ok) return reply({ ok: false, error: input.error }, 400);
-    try {
-      const result = await runAgentConversation(env, input, auth);
-      await writeAudit(env, auth, {
-        eventType: "AGENT_MESSAGE_PROCESSED",
-        domain: input.agent.id,
-        action: "AGENT_CHAT",
-        risk: "LOW",
-        approvalRequired: false
-      });
-      return reply({ ok: true, ...result }, 200);
-    } catch (error) {
-      const code = error?.message === "AI_BINDING_UNAVAILABLE" ? "AI_UNAVAILABLE"
-        : error?.message === "DATABASE_UNAVAILABLE" ? "DATABASE_UNAVAILABLE"
-        : error?.message === "AGENT_MEMORY_WRITE_UNCONFIRMED" ? "AGENT_MEMORY_UNAVAILABLE"
-        : "AGENT_RUNTIME_UNAVAILABLE";
-      return reply({ ok: false, error: code, executionAllowed: false }, 503);
-    }
-  }
-
-  if (request.method !== "POST") return reply({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
   const contentType = request.headers.get("content-type") || "";
-  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
-    return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
-  }
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) return reply({ ok: false, error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
   const bounded = await readLimitedText(request, MAX_BODY_BYTES);
   if (bounded.error === "TOO_LARGE") return reply({ ok: false, error: "REQUEST_TOO_LARGE" }, 413);
   if (bounded.error) return reply({ ok: false, error: "INVALID_UTF8" }, 400);
