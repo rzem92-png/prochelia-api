@@ -31,5 +31,7 @@ jobs:
           package-manager-cache: false
       - name: Syntax-check experience core
         run: node --experimental-default-type=module --check src/experience-core.js
+          node --experimental-default-type=module --check src/experience-api.js
+          node --experimental-default-type=module --check src/supra-api.js
       - name: Test mission lifecycle, evidence and tenant boundaries
-        run: node --experimental-default-type=module --test tests/experience-core.test.mjs
+        run: node --experimental-default-type=module --test tests/experience-core.test.mjs tests/experience-api.test.mjs
