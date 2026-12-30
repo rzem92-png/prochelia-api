@@ -22,7 +22,6 @@ const AGENT_IDS = new Set([
   "DEVELOPPEMENT_COMMERCIAL","JURIDIQUE","RISQUES","CONTINUITE"
 ]);
 
-const APPROVALS = new Set(["FOUNDER","HUMAN_REVIEW","FOUNDER_AND_LEGAL","FOUNDER_AND_FINANCE","FOUNDER_AND_RELEASE_GATE"]);
 
 export function getAgentToolPolicy(toolId) {
   if (typeof toolId !== "string" || !Object.hasOwn(TOOL_POLICIES, toolId)) return null;
