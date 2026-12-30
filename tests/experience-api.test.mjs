@@ -108,6 +108,10 @@ function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false 
             item.review_status = review_status; item.reviewed_by_user_id = reviewed_by_user_id;
             return { success: true, meta: { changes: 1 } };
           }
+          if (/INSERT INTO supra_audit_events/.test(this.sql)) {
+            const previous = calls.at(-2);
+            return { success: true, meta: { changes: previous?.resultChanges === 1 ? 1 : 0 } };
+          }
           return { success: true, meta: { changes: 1 } };
         },
         async first() {
@@ -122,7 +126,16 @@ function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false 
         }
       };
     }
-  , async batch(statements) { return Promise.all(statements.map((statement) => statement.run())); }};
+  , async batch(statements) {
+      const results = [];
+      for (const statement of statements) {
+        const result = await statement.run();
+        const call = calls.at(-1);
+        if (call) call.resultChanges = Number(result?.meta?.changes || 0);
+        results.push(result);
+      }
+      return results;
+    }};
 }
 const storedMission = (status = "in_progress") => ({
   id: "mission-1", tenant_id: "tenant-a", owner_user_id: "owner-1",
@@ -136,7 +149,8 @@ test("mission transition is tenant-scoped and uses compare-and-set status", asyn
   const response = await handleExperienceRoute(req("/api/experience/missions/mission-1", "PATCH", { status: "in_progress" }), { DB }, manager);
   assert.equal(response.status, 200);
   assert.equal(DB.calls.at(-2).values[3], "open");
-  assert.match(DB.calls.at(-1).sql, /status = \?/);
+  assert.match(DB.calls.at(-2).sql, /status = \?/);
+  assert.match(DB.calls.at(-1).sql, /INSERT INTO supra_audit_events/);
 });
 
 test("stale mission transition returns conflict without overwriting newer state", async () => {
