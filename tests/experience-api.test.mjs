@@ -12,7 +12,7 @@ function dbMock({ failAudit = false } = {}) {
       async first() { calls.push({ sql: this.sql, values: this.values }); return null; },
       async all() { calls.push({ sql: this.sql, values: this.values }); return { success: true, results: [] }; }
     };
-  }, async batch(statements) { if (failAudit) throw new Error("simulated atomic batch failure"); return Promise.all(statements.map((statement) => statement.run())); }};
+  }, async batch(statements) { if (failAudit) throw new Error("ATOMIC_AUDIT_BATCH_FAILURE"); return Promise.all(statements.map((statement) => statement.run())); }};
 }
 const req = (path, method = "GET", body) => new Request("https://example.test" + path, {
   method, headers: body ? { "content-type": "application/json" } : {},
@@ -53,7 +53,7 @@ test("mission creation fails closed with 503 when atomic audit batch is unavaila
     successCriteria: ["Atelier réalisé"]
   }), { DB }, manager);
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { ok: false, error: "simulated atomic batch failure" });
+  assert.deepEqual(await response.json(), { ok: false, error: "ATOMIC_AUDIT_BATCH_FAILURE" });
   assert.equal(DB.calls.length, 0);
 });
 
