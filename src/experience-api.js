@@ -37,12 +37,12 @@ async function commitWithAudit(env, auth, statement, event) {
   const tenantId = auth.user.tenant_id;
   const audit = env.DB.prepare(`INSERT INTO supra_audit_events
     (id, tenant_id, actor_user_id, actor_role, event_type, domain, action, risk, approval_required, execution_allowed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0 WHERE changes() = 1`)
     .bind(crypto.randomUUID(), tenantId, auth.user.id, auth.user.role,
       event.type, "experience", event.action, event.risk || "LOW", event.approvalRequired ? 1 : 0);
   const results = await env.DB.batch([statement, audit]);
   if (!Array.isArray(results) || results.length !== 2 ||
-      results.some((result) => result?.success !== true)) throw new Error("EXPERIENCE_AUDIT_COMMIT_UNCONFIRMED");
+      results.some((result) => result?.success !== true) || Number(results[1]?.meta?.changes || 0) !== 1) throw new Error("EXPERIENCE_AUDIT_COMMIT_UNCONFIRMED");
   return results[0];
 }
 
