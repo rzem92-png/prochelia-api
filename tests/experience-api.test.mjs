@@ -4,7 +4,7 @@ import { handleExperienceRoute } from "../src/experience-api.js";
 
 const manager = { user: { id: "owner-1", role: "GERANTE", tenant_id: "tenant-a", tenant_role: "OWNER" } };
 const client = { user: { id: "client-1", role: "CLIENT", tenant_id: "tenant-a", tenant_role: "MEMBER" } };
-function dbMock() {
+function dbMock({ failAudit = false } = {}) {
   const calls = [];
   return { calls, prepare(sql) {
     return { sql, values: [], bind(...values) { this.values = values; return this; },
@@ -12,7 +12,7 @@ function dbMock() {
       async first() { calls.push({ sql: this.sql, values: this.values }); return null; },
       async all() { calls.push({ sql: this.sql, values: this.values }); return { success: true, results: [] }; }
     };
-  }, async batch(statements) { return Promise.all(statements.map((statement) => statement.run())); }};
+  }, async batch(statements) { if (failAudit) throw new Error("simulated atomic batch failure"); return Promise.all(statements.map((statement) => statement.run())); }};
 }
 const req = (path, method = "GET", body) => new Request("https://example.test" + path, {
   method, headers: body ? { "content-type": "application/json" } : {},
@@ -45,6 +45,18 @@ test("mission creation is tenant-scoped and persists only validated fields", asy
   assert.equal(DB.calls[0].values[1], "tenant-a");
   assert.match(DB.calls[1].sql, /INSERT INTO supra_audit_events/);
 });
+
+test("mission creation fails closed with 503 when atomic audit batch is unavailable", async () => {
+  const DB = dbMock({ failAudit: true });
+  const response = await handleExperienceRoute(req("/api/experience/missions", "POST", {
+    title: "Atelier collectif", objective: "Créer un atelier",
+    successCriteria: ["Atelier réalisé"]
+  }), { DB }, manager);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "simulated atomic batch failure" });
+  assert.equal(DB.calls.length, 0);
+});
+
 test("mission list query is tenant-filtered", async () => {
   const DB = dbMock();
   const response = await handleExperienceRoute(req("/api/experience/missions"), { DB }, manager);
