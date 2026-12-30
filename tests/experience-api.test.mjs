@@ -79,7 +79,7 @@ test("mission list query is tenant-filtered", async () => {
 });
 
 
-function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false } = {}) {
+function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false, staleEvidenceReview = false } = {}) {
   const calls = [];
   return {
     calls,
@@ -102,6 +102,7 @@ function statefulDb({ mission = null, evidence = [], staleMissionUpdate = false 
             return { success: true, meta: { changes: 1 } };
           }
           if (/UPDATE experience_evidence/.test(this.sql)) {
+            if (staleEvidenceReview) return { success: true, meta: { changes: 0 } };
             const [review_status, reviewed_by_user_id, id, mission_id, tenant_id] = this.values;
             const item = evidence.find((entry) => entry.id === id && entry.mission_id === mission_id && entry.tenant_id === tenant_id);
             if (!item) return { success: true, meta: { changes: 0 } };
@@ -182,6 +183,18 @@ test("evidence review requires the same tenant and records reviewer", async () =
   assert.equal(response.status, 200);
   assert.equal(payload.evidence.reviewStatus, "accepted");
   assert.equal(DB.calls.at(-2).values[4], "tenant-a");
+});
+
+test("stale evidence review returns a conflict and does not claim a review", async () => {
+  const DB = statefulDb({
+    mission: storedMission("submitted"), staleEvidenceReview: true,
+    evidence: [{ id: "proof-1", tenant_id: "tenant-a", mission_id: "mission-1", submitted_by_user_id: "owner-1", kind: "deliverable", reference: "ref:doc", visibility: "private", review_status: "pending" }]
+  });
+  const response = await handleExperienceRoute(req("/api/experience/missions/mission-1/evidence/proof-1/review", "PATCH", { decision: "accepted" }), { DB }, manager);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { ok: false, error: "EVIDENCE_REVIEW_CONFLICT" });
+  assert.equal(DB.calls.at(-1).sql.includes("INSERT INTO supra_audit_events"), true);
+  assert.equal(DB.calls.at(-1).resultChanges, 0);
 });
 
 test("mission and evidence writes reject invalid JSON and oversized declared bodies", async () => {
