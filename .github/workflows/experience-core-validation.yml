@@ -16,7 +16,12 @@ on:
       - "feat/belybuz-differentiation-experience-economy-20261230"
     paths:
       - "src/experience-core.js"
+      - "src/experience-api.js"
+      - "src/supra-api.js"
+      - "migrations/0037_experience_missions_and_evidence.sql"
       - "tests/experience-core.test.mjs"
+      - "tests/experience-api.test.mjs"
+      - "tests/test_experience_migration.py"
       - ".github/workflows/experience-core-validation.yml"
 
 permissions:
@@ -35,7 +40,8 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Syntax-check experience core
-        run: node --experimental-default-type=module --check src/experience-core.js
+        run: |
+          node --experimental-default-type=module --check src/experience-core.js
           node --experimental-default-type=module --check src/experience-api.js
           node --experimental-default-type=module --check src/supra-api.js
       - name: Test mission lifecycle, evidence and tenant boundaries
