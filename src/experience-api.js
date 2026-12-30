@@ -92,7 +92,7 @@ export async function handleExperienceRoute(request, env, auth) {
 
   if (path.endsWith("/evidence") && request.method === "POST") {
     const parsed = await readBody(request);
-    if (parsed.error) return json({ ok: false, error: parsed.error }, 400);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
     try {
       const next = attachMissionEvidence(mission, parsed.body, actor);
       const item = next.evidence[next.evidence.length - 1];
@@ -106,7 +106,7 @@ export async function handleExperienceRoute(request, env, auth) {
 
   if (evidenceId && path.endsWith("/review") && request.method === "PATCH") {
     const parsed = await readBody(request);
-    if (parsed.error) return json({ ok: false, error: parsed.error }, 400);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
     try {
       const next = reviewMissionEvidence(mission, evidenceId, parsed.body.decision, actor);
       const item = next.evidence.find((e) => e.id === evidenceId);
@@ -118,7 +118,7 @@ export async function handleExperienceRoute(request, env, auth) {
 
   if (request.method === "PATCH" && !evidenceId) {
     const parsed = await readBody(request);
-    if (parsed.error) return json({ ok: false, error: parsed.error }, 400);
+    if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "REQUEST_TOO_LARGE" ? 413 : 400);
     try {
       const next = transitionMission(mission, parsed.body.status, actor);
       const result = await env.DB.prepare("UPDATE experience_missions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND status = ?").bind(next.status, missionId, tenantId, mission.status).run();
