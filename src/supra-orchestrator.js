@@ -24,8 +24,20 @@ const AGENT_REGISTRY = Object.freeze([
   { id: "CONTINUITE", role: "business_continuity", domains: ["crise", "services", "securite"], approvalGate: "isolated_restore_and_human_approval" }
 ]);
 
+const AGENT_DISPLAY_NAMES = Object.freeze({
+  NEXUS_SUPRA: "ADRIAN", ELENA: "ELENA", LABORATOIRE: "ALMA", QUALITE: "THÉO",
+  CONFORMITE: "INÈS", SECURITE: "NOAH", ARCHITECTURE: "LÉONIE", FINANCE: "GABRIEL",
+  ANTI_FRAUDE: "MAYA", EXPERIENCE_CLIENT: "LUCAS", ACCESSIBILITE: "SARAH",
+  OBSERVABILITE: "ETHAN", DEVELOPPEMENT_COMMERCIAL: "CLARA", JURIDIQUE: "RAPHAËL",
+  RISQUES: "LINA", CONTINUITE: "SAMUEL"
+});
+
 export function getSupraAgentRegistry() {
-  return AGENT_REGISTRY.map(agent => ({ ...agent, domains: [...agent.domains] }));
+  return AGENT_REGISTRY.map(agent => ({
+    ...agent,
+    name: AGENT_DISPLAY_NAMES[agent.id],
+    domains: [...agent.domains]
+  }));
 }
 
 export function getSupraAgentsForDomain(domain) {
