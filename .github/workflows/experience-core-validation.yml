@@ -4,7 +4,12 @@ on:
   pull_request:
     paths:
       - "src/experience-core.js"
+      - "src/experience-api.js"
+      - "src/supra-api.js"
+      - "migrations/0037_experience_missions_and_evidence.sql"
       - "tests/experience-core.test.mjs"
+      - "tests/experience-api.test.mjs"
+      - "tests/test_experience_migration.py"
       - ".github/workflows/experience-core-validation.yml"
   push:
     branches:
