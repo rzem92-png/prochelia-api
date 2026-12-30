@@ -21,6 +21,8 @@ function json(data, status = 200, extraHeaders = {}) {
     headers: {
       'content-type': 'application/json; charset=UTF-8',
       'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
       ...extraHeaders
     }
   });
@@ -312,11 +314,46 @@ async function postMissions(request, env) {
   }, 503);
 }
 
+async function loginAttemptRateLimit(request, env, email){
+  if(!env?.DB) return {ok:false,response:json({ok:false,error:'AUTH_RATE_LIMIT_UNAVAILABLE',version:VERSION},503)};
+  const now=Math.floor(Date.now()/1000);
+  const windowSeconds=15*60;
+  const windowStart=Math.floor(now/windowSeconds)*windowSeconds;
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
+  const accountHash=await sha256Base64url(`login-account:${normalizeEmail(email)||'invalid'}`);
+  const ipHash=await sha256Base64url(`login-ip:${ip}`);
+  const buckets=[
+    {bucket:'LOGIN_ACCOUNT',subject:accountHash,limit:5},
+    {bucket:'LOGIN_IP',subject:ipHash,limit:20}
+  ];
+  try{
+    for(const item of buckets){
+      const row=await env.DB.prepare(`INSERT INTO auth_login_rate_limits(id,bucket,subject_hash,window_start,attempts)
+        VALUES(?,?,?,?,1)
+        ON CONFLICT(bucket,subject_hash,window_start)
+        DO UPDATE SET attempts=auth_login_rate_limits.attempts+1,updated_at=CURRENT_TIMESTAMP
+        RETURNING attempts`).bind(crypto.randomUUID(),item.bucket,item.subject,windowStart).first();
+      const attempts=Number(row?.attempts);
+      if(!Number.isFinite(attempts)) throw new Error('AUTH_RATE_LIMIT_COUNTER_UNAVAILABLE');
+      if(attempts>item.limit){
+        const retryAfter=Math.max(1,windowSeconds-(now%windowSeconds));
+        return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retryAfter},429,{'retry-after':String(retryAfter)})};
+      }
+    }
+    return {ok:true};
+  }catch{
+    // Authentication must fail closed if the persistent limiter is unavailable.
+    return {ok:false,response:json({ok:false,error:'AUTH_RATE_LIMIT_UNAVAILABLE',version:VERSION},503)};
+  }
+}
+
 async function login(request, env) {
   if (!env.DB) return json({ ok: false, database: false, version: VERSION }, 503);
   const body = await readJson(request);
   const email = normalizeEmail(body?.email);
   const password = body?.password;
+  const rateLimit = await loginAttemptRateLimit(request, env, email);
+  if (!rateLimit.ok) return rateLimit.response;
   if (!validEmail(email) || !validPassword(password)) {
     return json({ ok: false, error: 'INVALID_CREDENTIALS', version: VERSION }, 401);
   }
@@ -485,6 +522,373 @@ async function authStatus(request, env) {
 }
 
 
+
+
+/* ============================================================
+   BELYBUZ — INVITATION-ONLY CUSTOMER / PROVIDER ONBOARDING
+   Preview-only, one-time bearer links for controlled pilot onboarding.
+   The raw token is returned once to an authenticated OWNER/MANAGER;
+   only its SHA-256 digest is persisted in D1.
+=============================================================== */
+function organizationInvitationsEnabled(env) {
+  return String(env?.APP_ENV || "").trim().toLowerCase() === "preview" &&
+    env?.BELYBUZ_CLIENT_ONBOARDING_ENABLED === "true" &&
+    env?.BELYBUZ_CLIENT_ONBOARDING_ENV === "preview";
+}
+
+
+async function createOrganization(request, env) {
+  const auth = await getSessionUser(request, env);
+  if (!auth?.user) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
+  if (!organizationInvitationsEnabled(env)) {
+    return json({ok:false,error:"CLIENT_ONBOARDING_PREVIEW_DISABLED",version:VERSION,write_enabled:false},503);
+  }
+  if (!requireRole(auth,["gerante"])) return json({ok:false,error:"FORBIDDEN",version:VERSION},403);
+  const body = await readJson(request);
+  const displayName = clean(body?.display_name);
+  const legalName = clean(body?.legal_name) || null;
+  const countryCode = String(body?.country_code || "FR").trim().toUpperCase();
+  const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => !["display_name","legal_name","country_code"].includes(key)) ||
+      !displayName || displayName.length > 120 || (legalName && legalName.length > 160) ||
+      !/^[A-Z]{2}$/.test(countryCode) || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    return json({ok:false,error:"INVALID_ORGANIZATION_DATA",version:VERSION},400);
+  }
+  try {
+    const fingerprint = await sha256Base64url(JSON.stringify({display_name:displayName,legal_name:legalName,country_code:countryCode}));
+    const prior = await env.DB.prepare(
+      "SELECT organization_id,request_fingerprint FROM organization_creation_requests WHERE created_by_user_id=? AND idempotency_key=? LIMIT 1"
+    ).bind(auth.user.id,idempotencyKey).first();
+    if (prior) {
+      if (prior.request_fingerprint !== fingerprint) return json({ok:false,error:"IDEMPOTENCY_CONFLICT",version:VERSION},409);
+      const organization = await env.DB.prepare(
+        "SELECT id,display_name,legal_name,country_code,status FROM organizations WHERE id=? LIMIT 1"
+      ).bind(prior.organization_id).first();
+      if (!organization) return json({ok:false,error:"ORGANIZATION_CREATION_INCONSISTENT",version:VERSION},503);
+      return json({ok:true,version:VERSION,organization},200);
+    }
+    const organizationId = crypto.randomUUID();
+    const membershipId = crypto.randomUUID();
+    const requestId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id) VALUES (?,?,?,?,'active',?)"
+      ).bind(organizationId,legalName,displayName,countryCode,auth.user.id),
+      env.DB.prepare(
+        "INSERT INTO organization_memberships (id,organization_id,user_id,role,status,activated_at) SELECT ?,?,?,'OWNER','active',CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM organizations WHERE id=? AND created_by_user_id=?)"
+      ).bind(membershipId,organizationId,auth.user.id,organizationId,auth.user.id),
+      env.DB.prepare(
+        "INSERT INTO organization_creation_requests (id,created_by_user_id,idempotency_key,request_fingerprint,organization_id) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM organization_memberships WHERE id=? AND organization_id=? AND user_id=? AND role='OWNER' AND status='active')"
+      ).bind(requestId,auth.user.id,idempotencyKey,fingerprint,organizationId,membershipId,organizationId,auth.user.id)
+    ]);
+    const organization = await env.DB.prepare(
+      "SELECT id,display_name,legal_name,country_code,status FROM organizations WHERE id=? AND created_by_user_id=? LIMIT 1"
+    ).bind(organizationId,auth.user.id).first();
+    if (!organization) return json({ok:false,error:"ORGANIZATION_CREATE_CONFLICT",version:VERSION},409);
+    return json({ok:true,version:VERSION,organization},201);
+  } catch {
+    return json({ok:false,error:"ORGANIZATION_CREATE_FAILED",version:VERSION},409);
+  }
+}
+
+async function createOrganizationInvitation(request, env) {
+  const auth = await getSessionUser(request, env);
+  if (!auth?.user) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
+  if (!organizationInvitationsEnabled(env)) {
+    return json({ok:false,error:"CLIENT_ONBOARDING_PREVIEW_DISABLED",version:VERSION,write_enabled:false},503);
+  }
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+  if (!["OWNER","MANAGER"].includes(tenant.membershipRole)) {
+    return json({ok:false,error:"INVITATION_MANAGER_REQUIRED",version:VERSION},403);
+  }
+  const body = await readJson(request);
+  const email = normalizeEmail(body?.email);
+  const role = String(body?.role || "").trim().toUpperCase();
+  const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    return json({ok:false,error:idempotencyKey ? "INVALID_IDEMPOTENCY_KEY" : "IDEMPOTENCY_KEY_REQUIRED",version:VERSION},400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => !["email","role"].includes(key)) ||
+      !validEmail(email) || !["CLIENT","PROVIDER"].includes(role)) {
+    return json({ok:false,error:"INVALID_ORGANIZATION_INVITATION",version:VERSION},400);
+  }
+  try {
+    const organization = await env.DB.prepare(
+      "SELECT display_name FROM organizations WHERE id=? AND status='active' LIMIT 1"
+    ).bind(tenant.organizationId).first();
+    if (!organization) return json({ok:false,error:"ORGANIZATION_NOT_ACTIVE",version:VERSION},409);
+    const existingIdempotency = await env.DB.prepare(
+      "SELECT id,email_normalized,intended_role,invited_by_user_id,status FROM organization_invitations WHERE organization_id=? AND idempotency_key=? LIMIT 1"
+    ).bind(tenant.organizationId,idempotencyKey).first();
+    if (existingIdempotency) {
+      const sameRequest = existingIdempotency.email_normalized === email &&
+        existingIdempotency.intended_role === role &&
+        existingIdempotency.invited_by_user_id === auth.user.id;
+      return json({
+        ok:false,version:VERSION,
+        error:sameRequest ? "IDEMPOTENCY_KEY_ALREADY_USED" : "IDEMPOTENCY_KEY_CONFLICT",
+        invitation_id:existingIdempotency.id,
+        status:existingIdempotency.status,
+        token_recoverable:false
+      },409);
+    }
+    // Expired links must stop occupying the one-pending-invitation slot.
+    // Record the terminal transition in the append-only audit stream before issuing a replacement.
+    const expiredInvitation = await env.DB.prepare(
+      "SELECT id FROM organization_invitations WHERE organization_id=? AND email_normalized=? AND status='PENDING' AND datetime(expires_at)<=CURRENT_TIMESTAMP LIMIT 1"
+    ).bind(tenant.organizationId,email).first();
+    if (expiredInvitation) {
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE organization_invitations SET status='EXPIRED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND status='PENDING' AND datetime(expires_at)<=CURRENT_TIMESTAMP"
+        ).bind(expiredInvitation.id,tenant.organizationId),
+        env.DB.prepare(
+          "INSERT INTO organization_invitation_events (id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,id,organization_id,NULL,'EXPIRED','LINK_EXPIRED' FROM organization_invitations WHERE id=? AND organization_id=? AND status='EXPIRED' AND NOT EXISTS (SELECT 1 FROM organization_invitation_events WHERE invitation_id=? AND event_type='EXPIRED')"
+        ).bind(crypto.randomUUID(),expiredInvitation.id,tenant.organizationId,expiredInvitation.id)
+      ]);
+    }
+    const existingInvitation = await env.DB.prepare(
+      "SELECT id,status FROM organization_invitations WHERE organization_id=? AND email_normalized=? AND status='PENDING' LIMIT 1"
+    ).bind(tenant.organizationId,email).first();
+    if (existingInvitation) return json({ok:false,error:"INVITATION_ALREADY_PENDING",version:VERSION},409);
+    const rate = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM organization_invitation_events WHERE organization_id=? AND actor_user_id=? AND event_type='CREATED' AND occurred_at > datetime('now','-1 hour')"
+    ).bind(tenant.organizationId,auth.user.id).first();
+    if (Number(rate?.total || 0) >= 10) return json({ok:false,error:"INVITATION_RATE_LIMITED",version:VERSION},429);
+    const id = crypto.randomUUID();
+    const token = base64url(randomBytes(32));
+    const tokenHash = await sha256Base64url(token);
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO organization_invitations (id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at) VALUES (?,?,?,?,?,?,?,?)"
+      ).bind(id,tenant.organizationId,email,role,tokenHash,idempotencyKey,auth.user.id,expiresAt),
+      env.DB.prepare(
+        "INSERT INTO organization_invitation_events (id,invitation_id,organization_id,actor_user_id,event_type,reason_code) VALUES (?,?,?,?, 'CREATED','MANAGER_INVITATION')"
+      ).bind(crypto.randomUUID(),id,tenant.organizationId,auth.user.id)
+    ]);
+    return json({
+      ok:true,version:VERSION,
+      invitation:{id,email,role,status:"PENDING",expires_at:expiresAt},
+      invite_token:token,
+      delivery:"MANUAL_PRIVATE_LINK",
+      note:"Le lien est affiché une seule fois. Transmettez-le uniquement par un canal privé."
+    },201);
+  } catch {
+    const racedIdempotency = await env.DB.prepare(
+      "SELECT id,email_normalized,intended_role,invited_by_user_id,status FROM organization_invitations WHERE organization_id=? AND idempotency_key=? LIMIT 1"
+    ).bind(tenant.organizationId,idempotencyKey).first().catch(()=>null);
+    if (racedIdempotency) {
+      const sameRequest = racedIdempotency.email_normalized === email &&
+        racedIdempotency.intended_role === role &&
+        racedIdempotency.invited_by_user_id === auth.user.id;
+      return json({
+        ok:false,version:VERSION,
+        error:sameRequest ? "IDEMPOTENCY_KEY_ALREADY_USED" : "IDEMPOTENCY_KEY_CONFLICT",
+        invitation_id:racedIdempotency.id,
+        status:racedIdempotency.status,
+        token_recoverable:false
+      },409);
+    }
+    return json({ok:false,error:"INVITATION_CREATE_FAILED",version:VERSION},503);
+  }
+}
+
+async function listOrganizationInvitations(request, env) {
+  const auth = await getSessionUser(request, env);
+  if (!auth?.user) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
+  if (!organizationInvitationsEnabled(env)) {
+    return json({ok:false,error:"CLIENT_ONBOARDING_PREVIEW_DISABLED",version:VERSION,read_enabled:false},503);
+  }
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+  if (!["OWNER","MANAGER"].includes(tenant.membershipRole)) {
+    return json({ok:false,error:"INVITATION_MANAGER_REQUIRED",version:VERSION},403);
+  }
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,email_normalized AS email,intended_role AS role,status,expires_at,created_at,accepted_at,revoked_at,CASE WHEN status='PENDING' AND datetime(expires_at)<=CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS expired FROM organization_invitations WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT 50"
+    ).bind(tenant.organizationId).all();
+    return json({ok:true,version:VERSION,invitations:result.results||[]});
+  } catch {
+    return json({ok:false,error:"INVITATION_LIST_NOT_READY",version:VERSION},503);
+  }
+}
+
+async function revokeOrganizationInvitation(request, env, invitationId) {
+  const auth = await getSessionUser(request, env);
+  if (!auth?.user) return json({ok:false,error:"UNAUTHENTICATED",version:VERSION},401);
+  if (!organizationInvitationsEnabled(env)) {
+    return json({ok:false,error:"CLIENT_ONBOARDING_PREVIEW_DISABLED",version:VERSION,write_enabled:false},503);
+  }
+  const tenant = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (tenant.response) return tenant.response;
+  if (!["OWNER","MANAGER"].includes(tenant.membershipRole)) {
+    return json({ok:false,error:"INVITATION_MANAGER_REQUIRED",version:VERSION},403);
+  }
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE organization_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND status='PENDING'"
+      ).bind(invitationId,tenant.organizationId),
+      env.DB.prepare(
+        "INSERT INTO organization_invitation_events (id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'REVOKED','MANAGER_REVOKED' WHERE EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND organization_id=? AND status='REVOKED') AND NOT EXISTS (SELECT 1 FROM organization_invitation_events WHERE invitation_id=? AND event_type='REVOKED')"
+      ).bind(crypto.randomUUID(),invitationId,tenant.organizationId,auth.user.id,invitationId,tenant.organizationId,invitationId)
+    ]);
+    const changed = Number(results?.[0]?.meta?.changes || 0);
+    if (!changed) {
+      const current = await env.DB.prepare(
+        "SELECT status FROM organization_invitations WHERE id=? AND organization_id=? LIMIT 1"
+      ).bind(invitationId,tenant.organizationId).first();
+      return current
+        ? json({ok:false,error:"INVITATION_NOT_PENDING",status:current.status,version:VERSION},409)
+        : json({ok:false,error:"INVITATION_NOT_FOUND",version:VERSION},404);
+    }
+    return json({ok:true,version:VERSION,invitation_id:invitationId,status:"REVOKED"});
+  } catch {
+    return json({ok:false,error:"INVITATION_REVOKE_FAILED",version:VERSION},503);
+  }
+}
+
+async function acceptOrganizationInvitation(request, env) {
+  if (!organizationInvitationsEnabled(env)) {
+    return json({ok:false,error:"CLIENT_ONBOARDING_PREVIEW_DISABLED",version:VERSION},503);
+  }
+  const body = await readJson(request);
+  const token = String(body?.invite_token || "");
+  const adultConfirmed = body?.adult_confirmed === true;
+  const firstName = clean(body?.first_name);
+  const lastName = clean(body?.last_name);
+  const password = body?.password;
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => !["invite_token","adult_confirmed","first_name","last_name","password"].includes(key)) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(token) || !adultConfirmed) {
+    return json({ok:false,error:"INVALID_INVITATION_ACCEPTANCE",version:VERSION},400);
+  }
+  const auth = await getSessionUser(request,env).catch(()=>null);
+  try {
+    const tokenHash = await sha256Base64url(token);
+    const invitation = await env.DB.prepare(
+      "SELECT i.id,i.organization_id,i.email_normalized,i.intended_role,o.display_name FROM organization_invitations i JOIN organizations o ON o.id=i.organization_id WHERE i.token_sha256=? AND i.status='PENDING' AND datetime(i.expires_at)>CURRENT_TIMESTAMP AND o.status='active' AND EXISTS (SELECT 1 FROM organization_memberships m WHERE m.organization_id=i.organization_id AND m.user_id=i.invited_by_user_id AND m.status='active' AND m.role IN ('OWNER','MANAGER')) LIMIT 1"
+    ).bind(tokenHash).first();
+    if (!invitation) return json({ok:false,error:"INVITATION_INVALID_OR_EXPIRED",version:VERSION},404);
+
+    let userId, userRole, givenName, familyName, passwordHash = null, sessionToken = null;
+    let profileId = null;
+    const existingAccount = !!auth?.user?.id;
+    if (existingAccount) {
+      if (normalizeEmail(auth.user.email) !== invitation.email_normalized) {
+        return json({ok:false,error:"INVITATION_EMAIL_MISMATCH",version:VERSION},403);
+      }
+      const expectedGlobalRole = invitation.intended_role === "CLIENT" ? "client" : "intervenant";
+      if (String(auth.user.role || "").toLowerCase() !== expectedGlobalRole) {
+        return json({ok:false,error:"INVITATION_ROLE_MISMATCH",version:VERSION},403);
+      }
+      userId = auth.user.id;
+      userRole = auth.user.role;
+      givenName = auth.user.first_name;
+      familyName = auth.user.last_name;
+      const membership = await env.DB.prepare(
+        "SELECT role,status FROM organization_memberships WHERE organization_id=? AND user_id=? LIMIT 1"
+      ).bind(invitation.organization_id,userId).first();
+      if (membership) return json({ok:false,error:"ORGANIZATION_MEMBERSHIP_ALREADY_EXISTS",version:VERSION},409);
+      const profileTable = invitation.intended_role === "CLIENT" ? "clients" : "intervenants";
+      const profile = await env.DB.prepare(
+        `SELECT id,tenant_id FROM ${profileTable} WHERE user_id=? LIMIT 1`
+      ).bind(userId).first();
+      if (profile?.tenant_id && profile.tenant_id !== invitation.organization_id) {
+        return json({ok:false,error:"PROFILE_ALREADY_LINKED_TO_ANOTHER_ORGANIZATION",version:VERSION},409);
+      }
+      profileId = profile?.id || crypto.randomUUID();
+    } else {
+      if (!firstName || firstName.length > 100 || !lastName || lastName.length > 100 || !validPassword(password)) {
+        return json({ok:false,error:"INVALID_INVITATION_ACCEPTANCE",version:VERSION},400);
+      }
+      const existingUser = await env.DB.prepare(
+        "SELECT id FROM users WHERE lower(email)=? LIMIT 1"
+      ).bind(invitation.email_normalized).first();
+      if (existingUser) return json({ok:false,error:"INVITATION_REQUIRES_EXISTING_ACCOUNT_LOGIN",version:VERSION},409);
+      userId = crypto.randomUUID();
+      userRole = invitation.intended_role === "CLIENT" ? "client" : "intervenant";
+      givenName = firstName;
+      familyName = lastName;
+      passwordHash = await hashPassword(password);
+      profileId = crypto.randomUUID();
+      sessionToken = base64url(randomBytes(32));
+    }
+
+    const membershipId = crypto.randomUUID();
+    const resourceLinkId = crypto.randomUUID();
+    const statements = [];
+    if (!existingAccount) {
+      statements.push(env.DB.prepare(
+        "INSERT INTO users (id,role,email,first_name,last_name,password_hash,status,adult_confirmed_at) SELECT ?,?,?,?,?,?,'active',CURRENT_TIMESTAMP WHERE EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP) AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email)=?)"
+      ).bind(userId,userRole,invitation.email_normalized,givenName,familyName,passwordHash,invitation.id,tokenHash,invitation.email_normalized));
+    } else {
+      statements.push(env.DB.prepare(
+        "UPDATE users SET adult_confirmed_at=COALESCE(adult_confirmed_at,CURRENT_TIMESTAMP) WHERE id=? AND lower(email)=? AND role=? AND status='active'"
+      ).bind(userId,invitation.email_normalized,invitation.intended_role === "CLIENT" ? "client" : "intervenant"));
+    }
+    // Attach or create the role profile before membership/resource-link writes.
+    // Existing legacy profiles may have a NULL tenant_id; bind them to this
+    // invitation's organization atomically, while refusing any other tenant.
+    if (invitation.intended_role === "CLIENT") {
+      statements.push(env.DB.prepare(
+        "UPDATE clients SET tenant_id=? WHERE user_id=? AND (tenant_id IS NULL OR tenant_id=?) AND EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP)"
+      ).bind(invitation.organization_id,userId,invitation.organization_id,invitation.id,tokenHash));
+      statements.push(env.DB.prepare(
+        "INSERT INTO clients (id,user_id,tenant_id) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP) AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND status='active') AND NOT EXISTS (SELECT 1 FROM clients WHERE user_id=?)"
+      ).bind(profileId,userId,invitation.organization_id,invitation.id,tokenHash,userId,invitation.email_normalized,userId));
+      statements.push(env.DB.prepare(
+        "INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,activated_at) SELECT ?,organization_id,?,?, 'active',invited_by_user_id,CURRENT_TIMESTAMP FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND status='active') AND EXISTS (SELECT 1 FROM clients WHERE user_id=? AND tenant_id=organization_invitations.organization_id) AND NOT EXISTS (SELECT 1 FROM organization_memberships WHERE organization_id=? AND user_id=?)"
+      ).bind(membershipId,userId,invitation.intended_role,invitation.id,tokenHash,userId,invitation.email_normalized,userId,invitation.organization_id,userId));
+    } else {
+      statements.push(env.DB.prepare(
+        "UPDATE intervenants SET tenant_id=? WHERE user_id=? AND (tenant_id IS NULL OR tenant_id=?) AND EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP)"
+      ).bind(invitation.organization_id,userId,invitation.organization_id,invitation.id,tokenHash));
+      statements.push(env.DB.prepare(
+        "INSERT INTO intervenants (id,user_id,tenant_id,validation_status) SELECT ?,?,?, 'pending' WHERE EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP) AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND status='active') AND NOT EXISTS (SELECT 1 FROM intervenants WHERE user_id=?)"
+      ).bind(profileId,userId,invitation.organization_id,invitation.id,tokenHash,userId,invitation.email_normalized,userId));
+      statements.push(env.DB.prepare(
+        "INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,activated_at) SELECT ?,organization_id,?,?, 'active',invited_by_user_id,CURRENT_TIMESTAMP FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP AND EXISTS (SELECT 1 FROM users WHERE id=? AND lower(email)=? AND status='active') AND EXISTS (SELECT 1 FROM intervenants WHERE user_id=? AND tenant_id=organization_invitations.organization_id) AND NOT EXISTS (SELECT 1 FROM organization_memberships WHERE organization_id=? AND user_id=?)"
+      ).bind(membershipId,userId,invitation.intended_role,invitation.id,tokenHash,userId,invitation.email_normalized,userId,invitation.organization_id,userId));
+    }
+    statements.push(env.DB.prepare(
+      "INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) SELECT ?,?,?,?,'active',invited_by_user_id FROM organization_invitations WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP AND EXISTS (SELECT 1 FROM organization_memberships WHERE id=? AND organization_id=? AND user_id=? AND status='active') ON CONFLICT(organization_id,resource_type,resource_id) DO UPDATE SET status='active',revoked_at=NULL,linked_by_user_id=excluded.linked_by_user_id"
+    ).bind(resourceLinkId,invitation.organization_id,invitation.intended_role === "CLIENT" ? "client" : "intervenant",profileId,invitation.id,tokenHash,membershipId,invitation.organization_id,userId));
+    statements.push(env.DB.prepare(
+      "UPDATE organization_invitations SET status='ACCEPTED',accepted_user_id=?,accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND token_sha256=? AND status='PENDING' AND datetime(expires_at)>CURRENT_TIMESTAMP AND EXISTS (SELECT 1 FROM organization_memberships WHERE id=? AND organization_id=? AND user_id=? AND status='active') AND EXISTS (SELECT 1 FROM organization_resource_links WHERE organization_id=? AND resource_id=? AND status='active')"
+    ).bind(userId,invitation.id,tokenHash,membershipId,invitation.organization_id,userId,invitation.organization_id,profileId));
+    statements.push(env.DB.prepare(
+      "INSERT INTO organization_invitation_events (id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'ACCEPTED','INVITEE_ACCEPTED' WHERE EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND status='ACCEPTED' AND accepted_user_id=?) AND NOT EXISTS (SELECT 1 FROM organization_invitation_events WHERE invitation_id=? AND event_type='ACCEPTED')"
+    ).bind(crypto.randomUUID(),invitation.id,invitation.organization_id,userId,invitation.id,userId,invitation.id));
+    if (sessionToken) {
+      const sessionHash = await sha256Base64url(sessionToken);
+      statements.push(env.DB.prepare(
+        "INSERT INTO sessions (id,user_id,token_hash,expires_at) SELECT ?,?,?,datetime('now', ?) WHERE EXISTS (SELECT 1 FROM organization_invitations WHERE id=? AND status='ACCEPTED' AND accepted_user_id=?)"
+      ).bind(crypto.randomUUID(),userId,sessionHash,`+${SESSION_TTL_SECONDS} seconds`,invitation.id,userId));
+    }
+    await env.DB.batch(statements);
+    const accepted = await env.DB.prepare(
+      "SELECT accepted_user_id,status FROM organization_invitations WHERE id=? LIMIT 1"
+    ).bind(invitation.id).first();
+    if (accepted?.status !== "ACCEPTED" || accepted?.accepted_user_id !== userId) {
+      return json({ok:false,error:"INVITATION_ALREADY_USED_OR_CONFLICTED",version:VERSION},409);
+    }
+    const user = existingAccount
+      ? auth.user
+      : {id:userId,role:userRole,email:invitation.email_normalized,first_name:givenName,last_name:familyName,status:"active",preferred_language:"fr"};
+    const organization = {id:invitation.organization_id,display_name:invitation.display_name};
+    return json({ok:true,version:VERSION,user,organization},existingAccount?200:201,
+      sessionToken?{"set-cookie":sessionCookie(sessionToken)}:{});
+  } catch (error) {
+    console.error("[BELYBUZ_INVITATION_ACCEPTANCE_FAILED]",String(error?.message||error?.name||"unknown").slice(0,160));
+    return json({ok:false,error:"INVITATION_ACCEPTANCE_FAILED",version:VERSION},409);
+  }
+}
 
 /* ============================================================
    PROCHÉLIA V13.5.15 — IDENTITÉ / PRÉSENCE / CODE DOMICILE
@@ -2055,6 +2459,30 @@ async function handleBase(request, env) {
     env.BELYBUZ_HOME_SERVICES_ENABLED === "true";
   if (isHomeServicesRoute && !isHomeServicesStatus && !homeServicesPreviewAuthorized) {
     return json({ok:false,error:"HOME_SERVICES_PREVIEW_ONLY",version:VERSION,read_enabled:false,write_enabled:false},503);
+  }
+
+
+
+  if (url.pathname === "/api/organizations") {
+    if (request.method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    return createOrganization(request,env);
+  }
+
+  if (url.pathname === "/api/organizations/invitations") {
+    if (request.method === "GET") return listOrganizationInvitations(request,env);
+    if (request.method === "POST") return createOrganizationInvitation(request,env);
+    return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"GET, POST"});
+  }
+
+  const invitationRevokeMatch = url.pathname.match(/^\/api\/organizations\/invitations\/([A-Za-z0-9_-]{1,80})\/revoke$/);
+  if (invitationRevokeMatch) {
+    if (request.method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    return revokeOrganizationInvitation(request,env,invitationRevokeMatch[1]);
+  }
+
+  if (url.pathname === "/api/auth/invitations/accept") {
+    if (request.method !== "POST") return json({ok:false,error:"METHOD_NOT_ALLOWED",version:VERSION},405,{allow:"POST"});
+    return acceptOrganizationInvitation(request,env);
   }
 
   if (url.pathname === "/api/home-services/status") {
@@ -4448,7 +4876,7 @@ async function organizationMemberships(request,env){
     const result=await env.DB.prepare(`SELECT o.id AS organization_id,o.display_name,o.legal_name,m.role AS membership_role
       FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
       WHERE m.user_id=? AND m.status='active' AND o.status='active'
-        AND m.role IN ('OWNER','MANAGER','FINANCE')
+        AND m.role IN ('OWNER','MANAGER','FINANCE','CLIENT','PROVIDER')
       ORDER BY o.display_name,o.id LIMIT 50`).bind(auth.user.id).all();
     return json({ok:true,version:VERSION,support_enabled:env.SUPPORT_WORKSPACE_ENABLED==='true'&&request.headers.get('x-belybuz-support-enabled')==='true',organizations:(result.results||[]).map(row=>({
       id:row.organization_id,
@@ -4670,7 +5098,10 @@ async function productionSafetySchema(env){
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
+  // CF-Connecting-IP is supplied by Cloudflare. Never trust caller-controlled
+  // forwarding headers for security identities; missing values share a safe
+  // fallback bucket instead of allowing an attacker to choose an identity.
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
   return sha256Base64url(`${ip}|${route}`);
 }
 

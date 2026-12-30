@@ -5,6 +5,7 @@ const expectedPreviewId = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f";
 const expectedProductionId = "04f52830-ef5a-4f17-a640-42bbc2381bba";
 const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked";
 const expectedPreviewEvidenceBucket = "belybuz-home-services-evidence-preview-eu";
+const onboardingEnabled = process.env.BELYBUZ_PREVIEW_ONBOARDING_ENABLED === "true";
 
 if (production.name !== "prochelia-api") {
   throw new Error("Unexpected Production Worker config");
@@ -21,6 +22,8 @@ const preview = {
   vars: {
     APP_ENV: "preview",
     BELYBUZ_HOME_SERVICES_ENABLED: "false",
+    BELYBUZ_CLIENT_ONBOARDING_ENABLED: onboardingEnabled ? "true" : "false",
+    BELYBUZ_CLIENT_ONBOARDING_ENV: "preview",
     CORS_ORIGIN: [
       "https://83a36d32.prochelia.pages.dev",
       "https://c3ceec86.prochelia.pages.dev",
@@ -59,6 +62,8 @@ if (preview.name === production.name ||
     preview.r2_buckets[0].jurisdiction !== "eu" ||
     preview.r2_buckets[1].bucket_name !== expectedPreviewEvidenceBucket ||
     preview.r2_buckets[1].jurisdiction !== "eu" ||
+    (preview.vars.BELYBUZ_CLIENT_ONBOARDING_ENABLED !== "true" && preview.vars.BELYBUZ_CLIENT_ONBOARDING_ENABLED !== "false") ||
+    preview.vars.BELYBUZ_CLIENT_ONBOARDING_ENV !== "preview" ||
     preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false" ||
     !preview.vars.CORS_ORIGIN.split(",").includes("https://d8958074.prochelia.pages.dev") ||
     !preview.vars.CORS_ORIGIN.split(",").includes("https://belybuz-i18n-coverage-truth.prochelia.pages.dev")) {

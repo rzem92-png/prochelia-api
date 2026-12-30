@@ -40,6 +40,8 @@ EXPECTED = [
     "0031_data_export_jobs.sql",
     "0032_repair_organizations_status_index.sql",
     "0033_user_language_preference.sql",
+    "0034_organization_invitation_onboarding.sql",
+    "0035_invitation_acceptance_guard_hardening.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
@@ -231,9 +233,45 @@ required = {
     "home_service_events", "home_service_evidence_intents", "home_service_evidence_objects",
     "home_service_evidence_audit_events",
     "data_export_jobs", "data_export_outbox", "data_export_audit_events",
+    "organization_invitations", "organization_invitation_events",
 }
 
 assert required <= tables, f"Canonical migration chain missing tables: {sorted(required-tables)}"
+
+user_columns = {row[1] for row in db.execute('PRAGMA table_info("users")')}
+assert "adult_confirmed_at" in user_columns
+invitation_columns = {row[1] for row in db.execute('PRAGMA table_info("organization_invitations")')}
+assert {"id","organization_id","email_normalized","intended_role","token_sha256","status","idempotency_key","invited_by_user_id","accepted_user_id","expires_at","accepted_at","revoked_at"} <= invitation_columns
+invitation_indexes = {row[1] for row in db.execute('PRAGMA index_list("organization_invitations")')}
+assert {"idx_org_invitations_one_pending_email","idx_org_invitations_status_expiry","idx_org_invitations_inviter_created"} <= invitation_indexes
+invitation_event_indexes = {row[1] for row in db.execute('PRAGMA index_list("organization_invitation_events")')}
+assert "idx_org_invitation_events_timeline" in invitation_event_indexes
+invitation_triggers = {
+    row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_org_invitation_%'"
+    )
+}
+assert {
+    "trg_org_invitation_authorized_inviter",
+    "trg_org_invitation_initial_pending",
+    "trg_org_invitation_identity_immutable",
+    "trg_org_invitation_terminal",
+    "trg_org_invitation_accept_requires_membership",
+    "trg_org_invitation_accept_requires_confirmed_linked_profile",
+    "trg_org_invitation_email_matches_user",
+    "trg_org_invitation_event_actor_scope",
+    "trg_org_invitation_events_no_update",
+    "trg_org_invitation_events_no_delete",
+    "trg_org_invitation_no_delete",
+} <= invitation_triggers
+
+acceptance_guard_sql = db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_org_invitation_accept_requires_membership'"
+).fetchone()[0]
+assert "invited_by_user_id" in acceptance_guard_sql
+assert "role IN ('OWNER','MANAGER')" in acceptance_guard_sql
+assert "o.status='active'" in acceptance_guard_sql
+assert "julianday(NEW.expires_at)" in acceptance_guard_sql
 
 # Export schema is intentionally inert: migration creates durable state only;
 # no queue consumer, object storage, route, or download is activated here.
@@ -410,6 +448,97 @@ assert db.execute("SELECT status FROM missions WHERE id='mission-b'").fetchone()
 assert tenant_rows(
     "SELECT id FROM clients WHERE tenant_id = ?", "org-a"
 ) == [("client-a",)], "Unassigned historical rows must not leak into a tenant"
+
+# Invitation schema regression: manager-only creation, email binding, one-time acceptance,
+# tenant-scoped audit and append-only records. All actors and addresses are synthetic.
+db.execute(
+    """INSERT INTO organization_invitations
+       (id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at)
+       VALUES ('invite-client-a','org-a','new-client@example.invalid','CLIENT',?,'invite-idempotency-0001','user-a','2099-01-01T00:00:00Z')""",
+    ("a" * 43,),
+)
+db.execute(
+    """INSERT INTO organization_invitation_events
+       (id,invitation_id,organization_id,actor_user_id,event_type,reason_code)
+       VALUES ('invite-event-created','invite-client-a','org-a','user-a','CREATED','MANAGER_INVITATION')"""
+)
+try:
+    db.execute(
+        """INSERT INTO organization_invitations
+           (id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at)
+           VALUES ('invite-client-a-duplicate','org-a','new-client@example.invalid','CLIENT',?,'invite-idempotency-0002','user-a','2099-01-01T00:00:00Z')""",
+        ("b" * 43,),
+    )
+    raise AssertionError("Only one pending invitation per tenant/email must be allowed.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO organization_invitations
+           (id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at)
+           VALUES ('invite-cross-tenant','org-a','cross@example.invalid','CLIENT',?,'invite-idempotency-0003','user-b','2099-01-01T00:00:00Z')""",
+        ("c" * 43,),
+    )
+    raise AssertionError("A manager from another tenant must not create invitations.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO organization_invitations
+           (id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at)
+           VALUES ('invite-unassigned','org-a','unassigned-invite@example.invalid','CLIENT',?,'invite-idempotency-0004','user-unassigned','2099-01-01T00:00:00Z')""",
+        ("d" * 43,),
+    )
+    raise AssertionError("A non-member must not create tenant invitations.")
+except sqlite3.IntegrityError:
+    pass
+
+db.execute(
+    """INSERT INTO users (id,role,email,first_name,last_name,password_hash,status,adult_confirmed_at)
+       VALUES ('invited-client','client','new-client@example.invalid','New','Client','TEST_ONLY_NOT_AUTHENTICATABLE','active',CURRENT_TIMESTAMP)"""
+)
+db.execute(
+    """INSERT INTO organization_memberships
+       (id,organization_id,user_id,role,status,invited_by_user_id,activated_at)
+       VALUES ('membership-invited-client','org-a','invited-client','CLIENT','active','user-a',CURRENT_TIMESTAMP)"""
+)
+db.execute(
+    "INSERT INTO clients (id,user_id,tenant_id) VALUES ('client-invited','invited-client','org-a')"
+)
+db.execute(
+    """INSERT INTO organization_resource_links
+       (id,organization_id,resource_type,resource_id,status,linked_by_user_id)
+       VALUES ('link-invited-client','org-a','client','client-invited','active','user-a')"""
+)
+db.execute(
+    """UPDATE organization_invitations
+          SET status='ACCEPTED',accepted_user_id='invited-client',accepted_at=CURRENT_TIMESTAMP
+        WHERE id='invite-client-a'"""
+)
+db.execute(
+    """INSERT INTO organization_invitation_events
+       (id,invitation_id,organization_id,actor_user_id,event_type,reason_code)
+       VALUES ('invite-event-accepted','invite-client-a','org-a','invited-client','ACCEPTED','INVITEE_ACCEPTED')"""
+)
+assert db.execute(
+    "SELECT status,accepted_user_id FROM organization_invitations WHERE id='invite-client-a'"
+).fetchone() == ("ACCEPTED","invited-client")
+try:
+    db.execute("UPDATE organization_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP WHERE id='invite-client-a'")
+    raise AssertionError("Accepted invitations must be terminal.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("UPDATE organization_invitation_events SET reason_code='ALTERED' WHERE id='invite-event-created'")
+    raise AssertionError("Invitation events must be append-only.")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute("DELETE FROM organization_invitation_events WHERE id='invite-event-created'")
+    raise AssertionError("Invitation events must not be deleted.")
+except sqlite3.IntegrityError:
+    pass
+
 assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 print(f"PASS: all {len(EXPECTED)} canonical Preview migrations apply from an empty D1 database; resource-link table/indexes present; {len(TENANT_SCOPED_TABLES)} nullable tenant FKs/indexes verified; synthetic A/B read/write isolation + foreign_key_check=0.")
@@ -524,3 +653,121 @@ for table in TENANT_SCOPED_TABLES:
     assert columns["tenant_id"][3] == 0, f"legacy Preview {table}.tenant_id must remain nullable"
 
 print("PASS: legacy Preview 0023 schema preserved; 0024/0025 tenant scope verified; 0026 preserves existing resource links and 0032 repairs the organization status index.")
+
+
+# Migration 0035 must be safely re-applicable on a Preview database where 0034
+# is already recorded. This mirrors the incremental upgrade path and verifies
+# that re-installing the membership guard does not remove the profile guard.
+upgrade_0035_db = sqlite3.connect(":memory:")
+upgrade_0035_db.execute("PRAGMA foreign_keys = ON")
+for migration_name in EXPECTED:
+    upgrade_0035_db.executescript((MIGRATIONS / migration_name).read_text(encoding="utf-8"))
+
+def trigger_sql(connection, trigger_name):
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (trigger_name,)
+    ).fetchone()
+    assert row and row[0], f"Missing required trigger: {trigger_name}"
+    return " ".join(row[0].lower().split())
+
+membership_guard_before = trigger_sql(
+    upgrade_0035_db, "trg_org_invitation_accept_requires_membership"
+)
+profile_guard_before = trigger_sql(
+    upgrade_0035_db, "trg_org_invitation_accept_requires_confirmed_linked_profile"
+)
+upgrade_0035_db.executescript(
+    (MIGRATIONS / "0035_invitation_acceptance_guard_hardening.sql").read_text(encoding="utf-8")
+)
+membership_guard_after = trigger_sql(
+    upgrade_0035_db, "trg_org_invitation_accept_requires_membership"
+)
+profile_guard_after = trigger_sql(
+    upgrade_0035_db, "trg_org_invitation_accept_requires_confirmed_linked_profile"
+)
+assert membership_guard_after == membership_guard_before, (
+    "0035 must preserve the membership/tenant/inviter/expiry acceptance guard"
+)
+assert profile_guard_after == profile_guard_before, (
+    "0035 must preserve the separate confirmed-profile acceptance guard"
+)
+# A second application must remain successful and leave both guards unchanged.
+upgrade_0035_db.executescript(
+    (MIGRATIONS / "0035_invitation_acceptance_guard_hardening.sql").read_text(encoding="utf-8")
+)
+assert trigger_sql(upgrade_0035_db, "trg_org_invitation_accept_requires_membership") == membership_guard_before
+assert trigger_sql(upgrade_0035_db, "trg_org_invitation_accept_requires_confirmed_linked_profile") == profile_guard_before
+assert not upgrade_0035_db.execute("PRAGMA foreign_key_check").fetchall()
+assert upgrade_0035_db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+upgrade_0035_db.close()
+
+
+# Acceptance must also fail when the invitation has expired or its inviter
+# loses active OWNER/MANAGER authority after issuing it. These are the exact
+# incremental guarantees added by migration 0035; all records are synthetic.
+def seed_acceptance_candidate(user_id, email, invitation_id, token_digest, expires_at):
+    db.execute(
+        """INSERT INTO users
+           (id,role,email,first_name,last_name,password_hash,status,adult_confirmed_at)
+           VALUES (?, 'client', ?, 'Synthetic', 'Invitee', 'TEST_ONLY_NOT_AUTHENTICATABLE', 'active', CURRENT_TIMESTAMP)""",
+        (user_id, email),
+    )
+    db.execute(
+        """INSERT INTO organization_memberships
+           (id,organization_id,user_id,role,status,invited_by_user_id,activated_at)
+           VALUES (?, 'org-a', ?, 'CLIENT', 'active', 'user-a', CURRENT_TIMESTAMP)""",
+        ('membership-' + user_id, user_id),
+    )
+    db.execute(
+        "INSERT INTO clients (id,user_id,tenant_id) VALUES (?,?,'org-a')",
+        ('client-' + user_id, user_id),
+    )
+    db.execute(
+        """INSERT INTO organization_resource_links
+           (id,organization_id,resource_type,resource_id,status,linked_by_user_id)
+           VALUES (?, 'org-a', 'client', ?, 'active', 'user-a')""",
+        ('link-' + user_id, 'client-' + user_id),
+    )
+    db.execute(
+        """INSERT INTO organization_invitations
+           (id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at)
+           VALUES (?, 'org-a', ?, 'CLIENT', ?, ?, 'user-a', ?)""",
+        (invitation_id, email, token_digest, 'idempotency-' + invitation_id, expires_at),
+    )
+
+seed_acceptance_candidate(
+    'invited-expired', 'expired@example.invalid', 'invite-expired', 'e' * 43,
+    '2000-01-01T00:00:00Z'
+)
+try:
+    db.execute(
+        """UPDATE organization_invitations
+              SET status='ACCEPTED',accepted_user_id='invited-expired',accepted_at=CURRENT_TIMESTAMP
+            WHERE id='invite-expired'"""
+    )
+    raise AssertionError("An expired invitation must not be accepted.")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute(
+    "SELECT status FROM organization_invitations WHERE id='invite-expired'"
+).fetchone()[0] == 'PENDING'
+
+seed_acceptance_candidate(
+    'invited-revoked-manager', 'revoked-manager@example.invalid',
+    'invite-revoked-manager', 'f' * 43, '2099-01-01T00:00:00Z'
+)
+db.execute(
+    "UPDATE organization_memberships SET status='suspended' WHERE organization_id='org-a' AND user_id='user-a'"
+)
+try:
+    db.execute(
+        """UPDATE organization_invitations
+              SET status='ACCEPTED',accepted_user_id='invited-revoked-manager',accepted_at=CURRENT_TIMESTAMP
+            WHERE id='invite-revoked-manager'"""
+    )
+    raise AssertionError("An invitation must not be accepted after its inviter loses active membership.")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute(
+    "SELECT status FROM organization_invitations WHERE id='invite-revoked-manager'"
+).fetchone()[0] == 'PENDING'

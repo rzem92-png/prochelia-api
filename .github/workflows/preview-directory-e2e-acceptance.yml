@@ -1,16 +1,13 @@
 name: PROCHÉLIA — Preview directory API end-to-end acceptance
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      confirmation:
-        description: "Type RUN_PREVIEW_DIRECTORY_E2E to seed synthetic Preview data and test the live Pages-to-Worker path"
-        required: true
-        type: string
-  workflow_run:
-    workflows:
-      - Deploy PROCHÉLIA API preview only (manual)
-    types: [completed]
+      run_preview_e2e:
+        description: "Run the Preview acceptance suite as the final stage of the single manual deployment workflow"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -24,16 +21,12 @@ jobs:
     if: >-
       (
         github.ref == 'refs/heads/main' ||
-        (github.event_name == 'workflow_dispatch' &&
-         github.ref == 'refs/heads/belybuz/e2e-pin-latest-pages-preview-20261226')
+        github.ref == 'refs/heads/belybuz/e2e-pin-latest-pages-preview-20261226' ||
+        github.ref == 'refs/heads/belybuz/customer-invitation-onboarding-preview-20261228' ||
+        github.ref == 'refs/heads/fix/home-services-workbench-pagination-20261225' ||
+        github.ref == 'refs/heads/fix/belybuz-invitation-guard-incremental-0035-20261228'
       ) &&
-      (
-        (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'RUN_PREVIEW_DIRECTORY_E2E') ||
-        (github.event_name == 'workflow_run' &&
-         github.event.workflow_run.event == 'workflow_dispatch' &&
-         github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.head_branch == 'main')
-      )
+      inputs.run_preview_e2e == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -43,6 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -94,7 +88,7 @@ jobs:
             page_file="$RUNNER_TEMP/pages-deployments-$page.json"
             cf_request "Pages Preview deployment list page $page" \
               "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/prochelia/deployments?env=preview&page=$page&per_page=25" "$page_file"
-            page_selected="$(jq -cer --arg branch "belybuz/i18n-coverage-truth-20261226" --arg api "prochelia-api-preview" --arg nexus "belybuz-nexus-supra-preview" '
+            page_selected="$(jq -cer --arg branch "fix/home-services-workbench-pagination-20261225" --arg api "prochelia-api-preview" --arg nexus "belybuz-nexus-supra-preview" '
               [.result[]
                 | select(.environment == "preview")
                 | select(.deployment_trigger.metadata.branch == $branch)
@@ -302,9 +296,30 @@ jobs:
             if (token) headers.cookie = 'prochelia_session=' + token;
             return fetch(origin + path, { headers, redirect: 'manual' });
           }
+          async function postAt(origin, path, token, organizationId, body, extraHeaders = {}) {
+            const headers = {
+              accept: 'application/json',
+              'content-type': 'application/json',
+              origin,
+              'sec-fetch-site': 'same-origin',
+              ...extraHeaders
+            };
+            if (token) headers.cookie = 'prochelia_session=' + token;
+            if (organizationId) headers['x-organization-id'] = organizationId;
+            const response = await fetch(origin + path, {
+              method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual'
+            });
+            return { response, payload: await response.json().catch(() => ({})) };
+          }
           async function expectStatusAt(origin, path, token, expected) {
             const response = await requestAt(origin, path, token);
-            if (response.status !== expected) throw new Error(`${origin}${path}: expected HTTP ${expected}, got ${response.status}`);
+            if (response.status !== expected) {
+              const payload = await response.clone().json().catch(() => ({}));
+              throw new Error(
+                `${origin}${path}: expected HTTP ${expected}, got ${response.status}` +
+                (payload.error ? ` (${String(payload.error)})` : '')
+              );
+            }
             return response;
           }
           const request = (path, token) => requestAt(base, path, token);
@@ -353,6 +368,46 @@ jobs:
           // Exercise the real Pages BFF as well as the Worker directly. This proves the
           // Pages route allowlist, HttpOnly session forwarding and Preview service binding.
           const pages = process.env.PAGES_PREVIEW_URL;
+          const directoryEdge = await fetch(pages + '/api/client-directory/edge-status', { redirect: 'manual' });
+          const directoryEdgeBody = await directoryEdge.json().catch(() => ({}));
+          if (directoryEdge.status !== 200 || directoryEdgeBody.enabled !== true) {
+            throw new Error(
+              'Pages Preview client directory gate mismatch: expected HTTP 200 and enabled=true; ' +
+              'got HTTP ' + directoryEdge.status + ', enabled=' + String(directoryEdgeBody.enabled) +
+              ', environment=' + String(directoryEdgeBody.environment) +
+              (directoryEdgeBody.error ? ' (' + String(directoryEdgeBody.error) + ')' : '')
+            );
+          }
+          const onboardingEdge = await fetch(pages + '/api/client-onboarding/edge-status', { redirect: 'manual' });
+          const onboardingEdgeBody = await onboardingEdge.json().catch(() => ({}));
+          if (onboardingEdge.status !== 200 || onboardingEdgeBody.enabled !== false) {
+            throw new Error(
+              'Pages Preview client onboarding gate mismatch: expected HTTP 200 and enabled=false; ' +
+              'got HTTP ' + onboardingEdge.status + ' and enabled=' + String(onboardingEdgeBody.enabled) +
+              (onboardingEdgeBody.error ? ' (' + String(onboardingEdgeBody.error) + ')' : '')
+            );
+          }
+          // This E2E is a read-only/negative-authorization acceptance pass.
+          // It verifies locked onboarding without creating an invitation or account.
+          const disabledOnboarding = await postAt(
+            pages, '/api/organizations/invitations', manager, prefix + 'organization',
+            { email: 'e2e+' + process.env.GITHUB_RUN_ID + '-locked@example.test', role: 'CLIENT' },
+            { 'idempotency-key': 'e2e-invite-locked-' + process.env.GITHUB_RUN_ID }
+          );
+          if (disabledOnboarding.response.status !== 503 ||
+              disabledOnboarding.payload.error !== 'API_ROUTE_NOT_ENABLED') {
+            throw new Error('Pages BFF did not fail closed while client onboarding is disabled');
+          }
+          // With onboarding disabled, invitation create/accept routes are expected to fail closed.
+          // Do not run enabled-only validation assertions in this locked Preview acceptance pass.
+          const blockedInviteAccept = await postAt(
+            pages, '/api/auth/invitations/accept', null, null,
+            { invite_token: 'A'.repeat(43), adult_confirmed: true }
+          );
+          if (blockedInviteAccept.response.status !== 503 ||
+              blockedInviteAccept.payload.error !== 'API_ROUTE_NOT_ENABLED') {
+            throw new Error('Pages BFF did not keep invitation acceptance closed while onboarding is disabled');
+          }
           await expectStatusAt(pages, '/api/clients', null, 401);
           await expectStatusAt(pages, '/api/intervenants', null, 401);
           await expectStatusAt(pages, '/api/clients', client, 403);

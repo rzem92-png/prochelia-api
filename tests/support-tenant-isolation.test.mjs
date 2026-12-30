@@ -120,19 +120,19 @@ test("support create, event, resolve and auto-resolution writes carry tenant pre
 });
 
 
-test("authenticated organization selector returns only active management memberships", async () => {
+test("authenticated organization selector returns only active memberships for the authenticated portal user", async () => {
   const fx = fixture(["org-a", "org-b"]);
   const response = await worker.fetch(request("/api/organizations/mine"), fx.env);
   assert.equal(response.status, 200);
   const payload = await response.json();
   assert.deepEqual(payload.organizations.map(x => x.id), ["org-a", "org-b"]);
-  assert.ok(payload.organizations.every(x => x.role === "OWNER"));
+  assert.ok(payload.organizations.every(x => ["OWNER","MANAGER","FINANCE","CLIENT","PROVIDER"].includes(x.role)));
   const query = fx.calls.find(x => x.sql.includes("FROM organization_memberships m"));
   assert.ok(query);
   assert.deepEqual(query.values, ["manager-1"]);
   assert.match(query.sql, /m\.status='active'/);
   assert.match(query.sql, /o\.status='active'/);
-  assert.match(query.sql, /m\.role IN \('OWNER','MANAGER','FINANCE'\)/);
+  assert.match(query.sql, /m\.role IN \('OWNER','MANAGER','FINANCE','CLIENT','PROVIDER'\)/);
 });
 
 test("organization selector never returns memberships for an unauthenticated request", async () => {

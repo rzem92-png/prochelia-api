@@ -20,7 +20,9 @@ jobs:
     if: >-
       (
         github.ref == 'refs/heads/main' ||
-        github.ref == 'refs/heads/belybuz/e2e-pin-latest-pages-preview-20261226'
+        github.ref == 'refs/heads/belybuz/e2e-pin-latest-pages-preview-20261226' ||
+          github.ref == 'refs/heads/belybuz/customer-invitation-onboarding-preview-20261228' ||
+          github.ref == 'refs/heads/fix/belybuz-invitation-guard-incremental-0035-20261228'
       ) &&
       inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
     runs-on: ubuntu-latest
@@ -34,6 +36,8 @@ jobs:
         with:
           node-version: '22'
       - name: Generate isolated Preview deployment config
+        env:
+          BELYBUZ_PREVIEW_ONBOARDING_ENABLED: "false"
         run: node scripts/generate-preview-wrangler-config.mjs
       - name: Check Worker source syntax
         run: |
@@ -43,6 +47,7 @@ jobs:
       - name: Run backend contract and complete security regression suite
         run: |
           node --test tests/auth-handler-wiring.test.js tests/directory-api.test.js
+          node --experimental-default-type=module --test tests/organization-invitations-runtime.test.mjs
           node --experimental-default-type=module --test \
             tests/v7-security.test.js \
             tests/deploy-preview-workflow.test.mjs \
@@ -55,6 +60,11 @@ jobs:
             tests/preview-e2e-workflow.test.mjs
       - name: Test D1 backup restore preparation logic
         run: python3 -m unittest tests/test_prepare_d1_restore.py
+      - name: Run migration SQL, canonical schema and home-services transition tests
+        run: |
+          python3 tests/test_migrations_sqlite.py
+          python3 tests/test_preview_canonical_migrations.py
+          python3 tests/test_home_services_transition_guards.py
       - name: Validate Wrangler bundle without deployment
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir "$RUNNER_TEMP/prochelia-preview-dry-run"
       - name: Verify Cloudflare token and Preview Worker access
@@ -142,3 +152,10 @@ jobs:
             echo "Backend source deployed from commit ${GITHUB_SHA}. Preview CORS allowlist includes the exact Pages Preview origin."
             echo 'Preview APP_ENV and explicit CORS configuration are applied; no dashboard variables are implicitly preserved. No migrations, no production Worker, and no production D1 changes.'
           } >> "$GITHUB_STEP_SUMMARY"
+  preview-directory-e2e:
+    name: Preview Pages-to-Worker end-to-end acceptance
+    needs: preview-only
+    uses: ./.github/workflows/preview-directory-e2e-acceptance.yml
+    with:
+      run_preview_e2e: true
+    secrets: inherit
