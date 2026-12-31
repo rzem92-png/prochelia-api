@@ -1,0 +1,31 @@
+version: 2.1
+
+jobs:
+  worker-preview-validation:
+    docker:
+      - image: cimg/node:22.14
+    steps:
+      - checkout
+      - run:
+          name: Verify Worker ES module syntax
+          command: |
+            set -euo pipefail
+            node --experimental-default-type=module --check src/index.js
+            node --experimental-default-type=module --check src/v7.js
+            node --experimental-default-type=module --check src/v7-routes.js
+      - run:
+          name: Generate isolated Preview Wrangler configuration
+          command: |
+            set -euo pipefail
+            node scripts/generate-preview-wrangler-config.mjs
+      - run:
+          name: Validate Worker bundles without deploying
+          command: |
+            set -euo pipefail
+            npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc --outdir /tmp/prochelia-worker-dry-run
+            npx --yes wrangler@4 deploy --dry-run --config wrangler.preview.generated.json --outdir /tmp/prochelia-preview-worker-dry-run
+
+workflows:
+  worker-preview-validation:
+    jobs:
+      - worker-preview-validation
