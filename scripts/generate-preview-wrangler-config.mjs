@@ -34,6 +34,8 @@ const preview = {
       "https://feat-belybuz-impulsion-trace.prochelia.pages.dev"
     ].join(",")
   },
+  // Cloudflare Workers AI binding used by the NEXUS SUPRA Preview runtime.
+  ai: { binding: "AI" },
   d1_databases: [{
     binding: "DB",
     database_name: "prochelia-preview-eu-2026-11-17",
@@ -58,7 +60,8 @@ const preview = {
   observability: { logs: { enabled: true, invocation_logs: true } }
 };
 
-if (preview.name === production.name ||
+if (preview.ai?.binding !== "AI" ||
+    preview.name === production.name ||
     preview.d1_databases.some((db) => db.database_id === expectedProductionId) ||
     preview.d1_databases[0].database_id !== expectedPreviewId ||
     preview.r2_buckets[0].bucket_name !== expectedPreviewBackupBucket ||
