@@ -79,7 +79,7 @@ export async function handleExperienceRoute(request, env, auth) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (!["/api/experience/missions", "/api/experience/missions/"].some((p) => path === p) &&
-      !/^\/api\/experience\/missions\/[^/]+(?:\/evidence(?:\/[^/]+\/review)?)?$/.test(path)) return null;
+      !/^\\/api\\/experience\\/missions\\/[^/]+(?:\\/evidence(?:\\/(?:upload|[^/]+\\/review))?)?$/.test(path)) return null;
   if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
   if (!managerAllowed(auth)) return json({ ok: false, error: "FORBIDDEN" }, 403);
   if (!env?.DB?.prepare) return json({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503);
