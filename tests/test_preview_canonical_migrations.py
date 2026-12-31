@@ -37,6 +37,9 @@ EXPECTED = [
     "0030_home_services_consent_insert_guard.sql",
     "0031_data_export_jobs.sql",
     "0032_repair_organizations_status_index.sql",
+    "0034_organization_invitation_onboarding.sql",
+    "0035_invitation_acceptance_guard_hardening.sql",
+    "0036_nexus_supra_conversations.sql",
 ]
 
 actual = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
