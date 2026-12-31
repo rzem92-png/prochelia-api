@@ -39,6 +39,7 @@ jobs:
       - name: Lint guarded Preview deployment workflow
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$HOME/go/bin/actionlint" .github/workflows/apply-belybuz-trace-preview-migrations.yml
           "$HOME/go/bin/actionlint" .github/workflows/deploy-preview-worker-manual.yml
           "$HOME/go/bin/actionlint" .github/workflows/restore-production-backup-isolated-test.yml
       - name: Generate isolated Preview deployment config
