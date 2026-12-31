@@ -32,7 +32,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /binding:\s*"TRACE_EVIDENCE"/);
   assert.match(generator, /belybuz-trace-evidence-preview-eu/);
   assert.match(workflow, /belybuz-trace-evidence-preview-eu/);
-  assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
+  assert.match(workflow, /Verify all isolated Preview R2 buckets and EU jurisdiction/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
 });
