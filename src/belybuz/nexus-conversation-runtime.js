@@ -29,7 +29,7 @@ function validate(body,collective=false){
  if(typeof body.message!=="string"||!body.message.trim()||body.message.length>MAX_MESSAGE_CHARS)return fail("INVALID_MESSAGE");
  const conversation_id=body.conversation_id===undefined?crypto.randomUUID():body.conversation_id;
  if(typeof conversation_id!=="string"||!ID.test(conversation_id))return fail("INVALID_CONVERSATION_ID");
- if(collective){if(!Array.isArray(body.agent_ids)||body.agent_ids.length<1||body.agent_ids.length>4||body.agent_ids.some(id=>typeof id!=="string"||!BY_ID.has(id)||id==="NEXUS_SUPRA")||new Set(body.agent_ids).size!==body.agent_ids.length)return fail("INVALID_AGENT_SET");return {ok:true,agent_ids:[...body.agent_ids],message:body.message.trim(),conversation_id};}
+ if(collective){if(!Array.isArray(body.agent_ids)||body.agent_ids.length<1||body.agent_ids.length>2||body.agent_ids.some(id=>typeof id!=="string"||!BY_ID.has(id)||id==="NEXUS_SUPRA")||new Set(body.agent_ids).size!==body.agent_ids.length)return fail("INVALID_AGENT_SET");return {ok:true,agent_ids:[...body.agent_ids],message:body.message.trim(),conversation_id};}
  if(typeof body.agent_id!=="string"||!BY_ID.has(body.agent_id))return fail("UNKNOWN_AGENT");
  return {ok:true,agent_id:body.agent_id,message:body.message.trim(),conversation_id};
 }
