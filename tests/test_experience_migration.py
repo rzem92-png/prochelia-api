@@ -1,8 +1,8 @@
 import sqlite3
 from pathlib import Path
 
-supra_sql = Path("migrations/0036_supra_agent_messages.sql").read_text(encoding="utf-8")
-experience_sql = Path("migrations/0037_experience_missions_and_evidence.sql").read_text(encoding="utf-8")
+supra_sql = Path("migrations-preview-canonical/0041_supra_agent_messages.sql").read_text(encoding="utf-8")
+experience_sql = Path("migrations-preview-canonical/0042_experience_missions_and_evidence.sql").read_text(encoding="utf-8")
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 db.executescript(supra_sql)
