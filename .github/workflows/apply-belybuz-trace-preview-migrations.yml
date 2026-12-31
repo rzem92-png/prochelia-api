@@ -1,0 +1,319 @@
+name: Apply BELYBUZ TRACE migrations to isolated Preview D1 only
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type APPLY_BELYBUZ_TRACE_PREVIEW_ONLY to migrate only the EU Preview D1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-trace-preview-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  apply-preview-only:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'APPLY_BELYBUZ_TRACE_PREVIEW_ONLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      BACKUP_ATTESTATION_HMAC_KEY: ${{ secrets.BACKUP_ATTESTATION_HMAC_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2_EXPECTED_RETENTION_SECONDS: ${{ vars.R2_EXPECTED_RETENTION_SECONDS }}
+      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
+      EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+    steps:
+      - name: Checkout exact reviewed migration source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+
+      - name: Verify credentials, exact EU Preview D1 and locked EU R2
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID BACKUP_ENCRYPTION_KEY BACKUP_ATTESTATION_HMAC_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            test -n "${!name:-}" || { echo "::error::Required secret missing: $name"; exit 1; }
+          done
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          test "$EXPECTED_DB_ID" = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          test "${#AWS_ACCESS_KEY_ID}" -eq 32
+          test "${#BACKUP_ATTESTATION_HMAC_KEY}" -ge 32
+          test "$BACKUP_ATTESTATION_HMAC_KEY" != "$BACKUP_ENCRYPTION_KEY"
+          [[ "$R2_EXPECTED_RETENTION_SECONDS" =~ ^[1-9][0-9]*$ ]]
+
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "CLOUDFLARE_API_TOKEN=$token" >> "$GITHUB_ENV"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-d1.json" --write-out '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" \
+            -H "Authorization: Bearer $token")"
+          test "$status" = "200"
+          jq -e --arg id "$EXPECTED_DB_ID" --arg name "$EXPECTED_DB_NAME" \
+            '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' \
+            "$RUNNER_TEMP/preview-d1.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2.json" --write-out '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" \
+            -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200"
+          jq -e --arg bucket "$R2_BUCKET" \
+            '.success == true and .result.name == $bucket and .result.jurisdiction == "eu"' \
+            "$RUNNER_TEMP/preview-r2.json" >/dev/null
+
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-lock.json" --write-out '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock" \
+            -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
+          test "$status" = "200"
+          jq -e --argjson retention "$R2_EXPECTED_RETENTION_SECONDS" '
+            .success == true and (.result.rules | type == "array") and
+            any(.result.rules[]?; .enabled == true and .prefix == "preview-d1/" and
+              .condition.type == "Age" and (.condition.maxAgeSeconds | type == "number") and
+              .condition.maxAgeSeconds >= $retention)
+          ' "$RUNNER_TEMP/preview-r2-lock.json" >/dev/null
+          echo "PASS: exact EU Preview D1, locked EU backup bucket and secrets shape verified."
+
+      - name: Verify the live Preview migration registry and exact two-file scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config=json.loads(Path("wrangler.preview-trace-migrations.jsonc").read_text())
+          dbs=config["d1_databases"]
+          assert len(dbs)==1
+          db=dbs[0]
+          assert db["binding"]=="PREVIEW_DB"
+          assert db["database_name"]=="prochelia-preview-eu-2026-11-17"
+          assert db["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          assert db["migrations_dir"]=="migrations-preview-belybuz-trace"
+          files=sorted(p.name for p in Path(db["migrations_dir"]).glob("*.sql"))
+          assert files==["0036_supra_agent_messages.sql","0037_experience_missions_and_evidence.sql"], files
+          print("PASS: isolated migration config contains only the two approved BELYBUZ migrations.")
+          PY
+
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          jq -n '{sql:"SELECT name FROM d1_migrations ORDER BY id",params:[]}' > "$RUNNER_TEMP/migration-registry-request.json"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/migration-registry.json" --write-out '%{http_code}' \
+            -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data-binary @"$RUNNER_TEMP/migration-registry-request.json" \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
+          test "$status" = "200"
+          jq -e '.success == true' "$RUNNER_TEMP/migration-registry.json" >/dev/null
+          python3 - "$RUNNER_TEMP/migration-registry.json" <<'PY'
+          import json, pathlib, sys
+          expected=[
+            "0000_auth_foundation.sql",
+            "0001_core_business_schema.sql",
+            "0002_server_pricing.sql",
+            "0003_route_address_provenance.sql",
+            "0004_atomic_wallet_ledger.sql",
+            "0005_security_rate_limits.sql",
+            "0006_copilot_schema.sql",
+            "0007_trust_passport_schema.sql",
+            "0008_commercial_recruitment_schema.sql",
+            "0009_finance_workspace_schema.sql",
+            "0010_strategic_schema.sql",
+            "0011_final_hardening_schema.sql",
+            "0012_national_continuity_schema.sql",
+            "0013_master_complement_schema.sql",
+            "0014_operational_schema.sql",
+            "0015_production_security_events.sql",
+            "0016_security_identity_schema.sql",
+            "0017_document_security_scans.sql",
+            "0018_consolidated_business_schema.sql",
+            "0019_backup_verifications.sql",
+            "0020_auth_login_rate_limits.sql",
+            "0021_supra_audit_events.sql",
+            "0022_supra_persisted_approvals.sql",
+            "0023_organization_membership_foundation.sql",
+            "0024_nullable_tenant_scope_columns.sql",
+            "0025_payment_tenant_scope.sql",
+            "0026_organization_resource_links.sql",
+            "0027_home_services_canonical_workflow.sql",
+            "0028_home_services_private_evidence.sql",
+            "0029_home_services_scan_leases.sql",
+            "0030_home_services_consent_insert_guard.sql",
+            "0031_data_export_jobs.sql",
+            "0032_repair_organizations_status_index.sql",
+            "0033_user_language_preference.sql",
+            "0034_organization_invitation_onboarding.sql",
+            "0035_invitation_acceptance_guard_hardening.sql",
+          ]
+          target=expected+["0036_supra_agent_messages.sql","0037_experience_missions_and_evidence.sql"]
+          body=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          actual=[row["name"] for row in body["result"][0]["results"]]
+          if actual not in (expected,target):
+            print("::error::Live Preview migration registry is not the exact reviewed 0000-0035 baseline or 0036-0037 target.")
+            print("Actual:",actual)
+            raise SystemExit(1)
+          pathlib.Path("migration-state.txt").write_text("target" if actual==target else "baseline")
+          print("PASS: exact live Preview migration registry verified; no unrelated migration is pending.")
+          PY
+
+          jq -n '{sql:"SELECT type,name FROM sqlite_master WHERE name IN ('"'"'supra_agent_messages'"'"','"'"'experience_missions'"'"','"'"'experience_evidence'"'"','"'"'idx_supra_agent_messages_scope'"'"','"'"'idx_experience_missions_tenant_status'"'"','"'"'idx_experience_missions_owner'"'"','"'"'idx_experience_evidence_scope'"'"') ORDER BY type,name",params:[]}' > "$RUNNER_TEMP/trace-schema-request.json"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/trace-schema.json" --write-out '%{http_code}' \
+            -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data-binary @"$RUNNER_TEMP/trace-schema-request.json" \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
+          test "$status" = "200"
+          jq -e '.success == true' "$RUNNER_TEMP/trace-schema.json" >/dev/null
+          python3 - "$RUNNER_TEMP/trace-schema.json" <<'PY'
+          import json, pathlib, sys
+          objects={(r["type"],r["name"]) for r in json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]}
+          expected={
+            ("table","supra_agent_messages"),("table","experience_missions"),("table","experience_evidence"),
+            ("index","idx_supra_agent_messages_scope"),("index","idx_experience_missions_tenant_status"),
+            ("index","idx_experience_missions_owner"),("index","idx_experience_evidence_scope")
+          }
+          state=pathlib.Path("migration-state.txt").read_text().strip()
+          if state=="baseline" and objects:
+            raise SystemExit("::error::TRACE/NEXUS target objects exist without their migration records; refusing D1 writes.")
+          if state=="target" and objects!=expected:
+            raise SystemExit(f"::error::TRACE/NEXUS migration records exist but schema differs: {sorted(objects)}")
+          print("PASS: Preview TRACE/NEXUS target schema is consistent with the exact migration registry.")
+          PY
+
+      - name: Export Preview D1 and validate a local restore before any schema write
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends sqlite3 gnupg
+          npx --yes wrangler@4 d1 export "$EXPECTED_DB_NAME" --remote --config wrangler.preview-trace-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/preview.sql"
+          test -s "$RUNNER_TEMP/preview.sql"
+          sqlite3 "$RUNNER_TEMP/preview-restore.sqlite" < "$RUNNER_TEMP/preview.sql"
+          test "$(sqlite3 "$RUNNER_TEMP/preview-restore.sqlite" 'PRAGMA integrity_check;')" = "ok"
+          test -z "$(sqlite3 "$RUNNER_TEMP/preview-restore.sqlite" 'PRAGMA foreign_key_check;')"
+          sha256sum "$RUNNER_TEMP/preview.sql" | awk '{print $1}' > "$RUNNER_TEMP/plain.sha256"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/preview.sql.gpg" "$RUNNER_TEMP/preview.sql"
+          test -s "$RUNNER_TEMP/preview.sql.gpg"
+          sha256sum "$RUNNER_TEMP/preview.sql.gpg" | awk '{print $1}' > "$RUNNER_TEMP/cipher.sha256"
+
+      - name: Upload, download and verify encrypted EU backup and HMAC attestation
+        id: backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user --break-system-packages awscli
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          key="preview-d1/$EXPECTED_DB_NAME/$(date -u +%Y/%m/%d)/${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}.sql.gpg"
+          echo "R2_OBJECT_KEY=$key" >> "$GITHUB_ENV"
+          jq -n \
+            --arg created "$(date -u +%FT%TZ)" \
+            --arg account "$EXPECTED_ACCOUNT_ID" \
+            --arg db "$EXPECTED_DB_ID" \
+            --arg name "$EXPECTED_DB_NAME" \
+            --arg bucket "$R2_BUCKET" \
+            --arg key "$key" \
+            --arg plain "$(cat "$RUNNER_TEMP/plain.sha256")" \
+            --arg cipher "$(cat "$RUNNER_TEMP/cipher.sha256")" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg workflow "$GITHUB_WORKFLOW" \
+            --arg run "$GITHUB_RUN_ID" \
+            --arg sha "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            '{schema_version:1,attestation_type:"prochelia.preview-d1-backup",created_at:$created,
+              source:{account_id:$account,database_id:$db,database_name:$name,jurisdiction:"eu"},
+              object:{bucket:$bucket,key:$key,sha256_manifest_key:($key+".sha256"),plaintext_sha256:$plain,ciphertext_sha256:$cipher},
+              provenance:{repository:$repo,workflow:$workflow,run_id:$run,commit_sha:$sha,ref:$ref,migration_source_sha:$sha},
+              validation:{sqlite_integrity_check:"ok",foreign_key_check:"empty",encryption:"OpenPGP-AES256"}}' \
+            > "$RUNNER_TEMP/attestation.json"
+          node scripts/r2-backup-attestation.mjs sign "$RUNNER_TEMP/attestation.json" "$RUNNER_TEMP/attestation.hmac"
+
+          aws s3 cp "$RUNNER_TEMP/preview.sql.gpg" "s3://$R2_BUCKET/$key" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/plain.sha256" "s3://$R2_BUCKET/$key.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/attestation.json" "s3://$R2_BUCKET/$key.attestation.json" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/attestation.hmac" "s3://$R2_BUCKET/$key.attestation.hmac" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+
+          aws s3 cp "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/roundtrip.sql.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key.sha256" "$RUNNER_TEMP/roundtrip.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key.attestation.json" "$RUNNER_TEMP/roundtrip.attestation.json" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$key.attestation.hmac" "$RUNNER_TEMP/roundtrip.attestation.hmac" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          cmp "$RUNNER_TEMP/plain.sha256" "$RUNNER_TEMP/roundtrip.sha256"
+          cmp "$RUNNER_TEMP/preview.sql.gpg" "$RUNNER_TEMP/roundtrip.sql.gpg"
+          cmp "$RUNNER_TEMP/attestation.json" "$RUNNER_TEMP/roundtrip.attestation.json"
+          cmp "$RUNNER_TEMP/attestation.hmac" "$RUNNER_TEMP/roundtrip.attestation.hmac"
+          node scripts/r2-backup-attestation.mjs verify "$RUNNER_TEMP/roundtrip.attestation.json" "$RUNNER_TEMP/roundtrip.attestation.hmac"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --decrypt "$RUNNER_TEMP/roundtrip.sql.gpg" > "$RUNNER_TEMP/roundtrip.sql"
+          test "$(sha256sum "$RUNNER_TEMP/roundtrip.sql" | awk '{print $1}')" = "$(cat "$RUNNER_TEMP/plain.sha256")"
+          sqlite3 "$RUNNER_TEMP/roundtrip-restore.sqlite" < "$RUNNER_TEMP/roundtrip.sql"
+          test "$(sqlite3 "$RUNNER_TEMP/roundtrip-restore.sqlite" 'PRAGMA integrity_check;')" = "ok"
+          test -z "$(sqlite3 "$RUNNER_TEMP/roundtrip-restore.sqlite" 'PRAGMA foreign_key_check;')"
+          echo "PASS: encrypted backup uploaded, downloaded, HMAC-verified, decrypted and restored locally."
+
+      - name: Apply only the two reviewed BELYBUZ migrations to Preview D1
+        if: steps.backup.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_DB_ID" = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          if grep -qx "baseline" migration-state.txt; then
+            npx --yes wrangler@4 d1 migrations apply "$EXPECTED_DB_NAME" --remote --config wrangler.preview-trace-migrations.jsonc
+          else
+            echo "PASS: both approved migrations are already recorded; no D1 write required."
+          fi
+
+      - name: Verify both migration records and all TRACE/NEXUS tables and indexes
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
+          jq -n '{sql:"SELECT name FROM d1_migrations WHERE name IN ('"'"'0036_supra_agent_messages.sql'"'"','"'"'0037_experience_missions_and_evidence.sql'"'"') ORDER BY name",params:[]}' > "$RUNNER_TEMP/final-migrations-request.json"
+          jq -n '{sql:"SELECT type,name FROM sqlite_master WHERE name IN ('"'"'supra_agent_messages'"'"','"'"'experience_missions'"'"','"'"'experience_evidence'"'"','"'"'idx_supra_agent_messages_scope'"'"','"'"'idx_experience_missions_tenant_status'"'"','"'"'idx_experience_missions_owner'"'"','"'"'idx_experience_evidence_scope'"'"') ORDER BY type,name",params:[]}' > "$RUNNER_TEMP/final-schema-request.json"
+          for item in "migrations:$RUNNER_TEMP/final-migrations-request.json" "schema:$RUNNER_TEMP/final-schema-request.json"; do
+            name="${item%%:*}"
+            request="${item#*:}"
+            response="$RUNNER_TEMP/final-$name.json"
+            status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+              -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+              --data-binary @"$request" \
+              "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
+            test "$status" = "200"
+            jq -e '.success == true' "$response" >/dev/null
+          done
+          python3 - "$RUNNER_TEMP/final-migrations.json" "$RUNNER_TEMP/final-schema.json" <<'PY'
+          import json, pathlib, sys
+          migrations=json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]
+          objects=json.loads(pathlib.Path(sys.argv[2]).read_text())["result"][0]["results"]
+          expected_migrations={"0036_supra_agent_messages.sql","0037_experience_missions_and_evidence.sql"}
+          expected_objects={
+            ("table","supra_agent_messages"),("table","experience_missions"),("table","experience_evidence"),
+            ("index","idx_supra_agent_messages_scope"),("index","idx_experience_missions_tenant_status"),
+            ("index","idx_experience_missions_owner"),("index","idx_experience_evidence_scope")
+          }
+          actual_migrations={row["name"] for row in migrations}
+          actual_objects={(row["type"],row["name"]) for row in objects}
+          if actual_migrations != expected_migrations or actual_objects != expected_objects:
+            print("::error::Preview TRACE/NEXUS migration verification failed.")
+            print("Migrations:",sorted(actual_migrations))
+            print("Objects:",sorted(actual_objects))
+            raise SystemExit(1)
+          print("PASS: Preview D1 records both approved migrations and all three tables/four indexes.")
+          PY

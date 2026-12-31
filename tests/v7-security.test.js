@@ -88,32 +88,49 @@ test("directory listing rejects anonymous and non-manager callers before databas
   assert.equal(requests.length,0);
 });
 
-test("directory listing validates offsets and returns a bounded pagination contract", async () => {
-  const rows=Array.from({length:101},(_,i)=>({id:"client-"+i}));
+function directoryTestEnv(rows) {
   let boundValues;
-  const env={DB:{prepare(){return {bind(...values){boundValues=values;return this;},async all(){return {results:rows};}};}}};
-  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const queries=[];
+  const DB={prepare(sql) {
+    queries.push(sql);
+    const statement={values:[],bind(...values){this.values=values;boundValues=values;return this;},
+      async first(){return {tenant_id:"tenant-a",tenant_slug:"tenant-a",tenant_name:"Tenant A",membership_id:"membership-1",membership_role:"MANAGER"};},
+      async all(){
+        if(sql.startsWith("PRAGMA table_info(")) return {results:[{name:"id"},{name:"user_id"},{name:"tenant_id"}]};
+        if(sql.includes("FROM sessions s")) return {success:true,results:[{tenant_id:"tenant-a",tenant_slug:"tenant-a",tenant_name:"Tenant A",membership_id:"membership-1",membership_role:"MANAGER"}]};
+        return {results:rows};
+      }};
+    return statement;
+  }};
+  return {DB, getBoundValues:()=>boundValues, queries};
+}
+const directoryAuth={user:{id:"manager",role:"gerante"},session_id:"session-1",session_active_tenant_id:"tenant-a"};
+
+test("directory listing validates offsets and returns a bounded pagination contract", async () => {
+  const fx=directoryTestEnv(Array.from({length:101},(_,i)=>({id:"client-"+i})));
+  const env={DB:fx.DB};
+  const invalid=await directoryList(new Request("https://example.test/api/clients?offset=not-a-number"),env,"clients",async()=>directoryAuth);
   assert.equal(invalid.status,400);
-  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  const response=await directoryList(new Request("https://example.test/api/clients"),env,"clients",async()=>directoryAuth);
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items.length,100);
   assert.equal(body.has_more,true);
   assert.equal(body.next_offset,100);
-  assert.deepEqual(boundValues,[101,0]);
-  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>({user:{id:"manager",role:"gerante"}}));
+  assert.deepEqual(fx.getBoundValues(),["tenant-a",101,0]);
+  const large=await directoryList(new Request("https://example.test/api/clients?offset=50001"),env,"clients",async()=>directoryAuth);
   assert.equal(large.status,200);
-  assert.deepEqual(boundValues,[101,50001]);
+  assert.deepEqual(fx.getBoundValues(),["tenant-a",101,50001]);
 });
 
 test("intervenant directory returns the deterministic final-page contract", async () => {
-  let query;
-  const env={DB:{prepare(sql){query=sql;return {bind(){return this;},async all(){return {results:[{id:"provider-1"}]};}};}}};
-  const response=await directoryList(new Request("https://example.test/api/intervenants"),env,"intervenants",async()=>({user:{id:"manager",role:"gerante"}}));
+  const fx=directoryTestEnv([{id:"provider-1"}]);
+  const response=await directoryList(new Request("https://example.test/api/intervenants"),{DB:fx.DB},"intervenants",async()=>directoryAuth);
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.items[0].id,"provider-1");
   assert.equal(body.has_more,false);
   assert.equal(body.next_offset,null);
-  assert.match(query,/FROM intervenants i JOIN users u/);
+  assert.ok(fx.queries.some(sql=>/FROM intervenants i JOIN users u/.test(sql)));
+  assert.deepEqual(fx.getBoundValues(),["tenant-a",101,0]);
 });

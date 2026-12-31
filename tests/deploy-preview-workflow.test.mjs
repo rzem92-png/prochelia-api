@@ -26,9 +26,14 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(generator, /https:\/\/feat-intervenant-secure-page\.prochelia\.pages\.dev/);
-  assert.match(generator, /bucket_name:\s*"prochelia-preview-backups-eu-v2"/);
+  assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
+  assert.match(generator, /bucket_name:\s*expectedPreviewBackupBucket/);
   assert.match(generator, /jurisdiction:\s*"eu"/);
-  assert.match(workflow, /Verify dedicated Preview R2 bucket has EU jurisdiction/);
+  assert.match(generator, /binding:\s*"HOME_SERVICE_EVIDENCE"/);
+  assert.match(generator, /binding:\s*"TRACE_EVIDENCE"/);
+  assert.match(generator, /belybuz-trace-evidence-preview-eu/);
+  assert.match(workflow, /belybuz-trace-evidence-preview-eu/);
+  assert.match(workflow, /Verify all isolated Preview R2 buckets and EU jurisdiction/);
   assert.match(workflow, /cf-r2-jurisdiction: eu/);
   assert.match(workflow, /jurisdiction == "eu"/);
 });
@@ -44,6 +49,19 @@ test("Preview deploy runs the complete security suite and dry-run before the onl
   assert.match(workflow, /wrangler@4 deploy --config wrangler\.preview\.generated\.json/);
   assert.match(workflow, /node scripts\/generate-preview-wrangler-config\.mjs/);
   assert.doesNotMatch(workflow, /d1 migrations apply/);
+});
+
+test("Preview deployment refuses to proceed unless BREVO_API_KEY exists and verifies it after deploy", () => {
+  const before = workflow.indexOf("Verify BREVO_API_KEY exists before deployment");
+  const deploy = workflow.indexOf("Deploy ONLY the isolated Preview Worker");
+  const after = workflow.indexOf("Verify BREVO_API_KEY still exists after deployment");
+  assert.ok(before >= 0 && deploy > before && after > deploy);
+  assert.match(workflow, /BREVO_API_KEY/);
+  assert.match(workflow, /secret_text/);
+  assert.match(workflow, /preview-secrets-before\.json/);
+  assert.match(workflow, /preview-secrets-after\.json/);
+  assert.match(workflow, /Wrangler deploy preserves existing secret_text bindings/);
+  assert.doesNotMatch(workflow, /BREVO_API_KEY\s*[:=]\s*[^\s]/);
 });
 
 test("checkout and Node setup actions are pinned to immutable SHAs", () => {

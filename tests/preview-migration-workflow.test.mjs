@@ -103,7 +103,9 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0037_support_cases_tenant_isolation.sql",
     "0038_identity_verification_tenant_scope.sql",
     "0039_cryptographic_device_enrollment.sql",
-    "0040_accounting_active_state_at_posting.sql"
+    "0040_accounting_active_state_at_posting.sql",
+    "0041_supra_agent_messages.sql",
+    "0042_experience_missions_and_evidence.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -163,18 +165,25 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_audit_events_no_delete",
     "trg_supra_approval_requests_no_delete",
     "support_cases",
+    "supra_agent_messages",
+    "experience_missions",
+    "experience_evidence",
+    "idx_supra_agent_messages_scope",
+    "idx_experience_missions_tenant_status",
+    "idx_experience_missions_owner",
+    "idx_experience_evidence_scope",
     "idx_support_cases_tenant_status_created",
     "idx_support_cases_tenant_requester_created"
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1, the exact 23-entry reviewed baseline or the exact 41-entry target", () => {
+test("Preview migration workflow accepts only an empty EU D1, the exact 23-entry reviewed baseline or the exact 43-entry target", () => {
   assert.match(workflow, /SELECT type, name FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
   assert.match(workflow, /non_internal/);
-  assert.match(workflow, /len\(local\) != 41/);
+  assert.match(workflow, /len\(local\) != 43/);
   assert.match(workflow, /remote == base/);
-  assert.match(workflow, /differs from the exact reviewed 23-entry baseline and 41-entry target/);
+  assert.match(workflow, /differs from the exact reviewed 23-entry baseline and 43-entry target/);
   assert.doesNotMatch(workflow, /legacy=/);
   assert.doesNotMatch(workflow, /baseline=\(local-pending\)\|legacy/);
 });
@@ -190,7 +199,7 @@ test("Preview migration workflow verifies the final registry exactly after apply
 test("Preview D1 migration requires an encrypted R2 EU backup round-trip before any schema write", () => {
   assert.match(workflow, /AWS_ACCESS_KEY_ID: \$\{\{ secrets\.R2_EU_ACCESS_KEY_ID \}\}/);
   assert.match(workflow, /AWS_SECRET_ACCESS_KEY: \$\{\{ secrets\.R2_EU_SECRET_ACCESS_KEY \}\}/);
-  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-v2/);
+  assert.match(workflow, /R2_BUCKET: prochelia-preview-backups-eu-locked/);
   assert.match(workflow, /R2_ENDPOINT: https:\/\/f2a79e9fa41566a8ec80fb24c02c60eb\.eu\.r2\.cloudflarestorage\.com/);
   const upload = workflow.indexOf("Upload encrypted backup and HMAC attestation to private R2 EU bucket");
   const verify = workflow.indexOf("Download R2 backup and verify HMAC, encryption and full round-trip");
@@ -284,7 +293,14 @@ test("all canonical migrations required by the remote apply gate physically exis
     "0026_accounting_currency_consistency.sql",
     "0027_tenant_membership_identity_immutable.sql",
     "0028_tenant_accounting_entity_delete_guard.sql",
-    "0029_supra_append_only_audit_guards.sql"
+    "0029_supra_append_only_audit_guards.sql",
+    "0036_intervenant_availability_idempotency.sql",
+    "0037_support_cases_tenant_isolation.sql",
+    "0038_identity_verification_tenant_scope.sql",
+    "0039_cryptographic_device_enrollment.sql",
+    "0040_accounting_active_state_at_posting.sql",
+    "0041_supra_agent_messages.sql",
+    "0042_experience_missions_and_evidence.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
