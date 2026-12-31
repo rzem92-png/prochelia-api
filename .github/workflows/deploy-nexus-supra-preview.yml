@@ -1,0 +1,72 @@
+name: Deploy NEXUS SUPRA isolated Preview Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type DEPLOY_NEXUS_PREVIEW_ONLY to deploy belybuz-nexus-supra-preview"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: belybuz-nexus-supra-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_NEXUS_PREVIEW_ONLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nexus-supra-preview
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Assert isolated NEXUS Preview target
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const c = JSON.parse(fs.readFileSync('wrangler.nexus-preview.jsonc', 'utf8'));
+          const expectedD1 = 'e3cf167c-37e1-4d72-9ac6-b3e27c14b97f';
+          if (c.name !== 'belybuz-nexus-supra-preview') throw Error('Unexpected Worker name');
+          if (c.vars?.APP_ENV !== 'preview') throw Error('APP_ENV must be preview');
+          if (c.workers_dev !== true) throw Error('workers.dev must be enabled for Preview');
+          if (c.d1_databases?.length !== 1 || c.d1_databases[0].binding !== 'DB' || c.d1_databases[0].database_id !== expectedD1) throw Error('Unexpected D1 binding');
+          if (c.ai?.binding !== 'AI') throw Error('Workers AI binding missing');
+          const classes = (c.durable_objects?.bindings || []).map(x => x.class_name);
+          if (!classes.includes('NexusSupraAgent') || !classes.includes('NexusSupraDispatcher')) throw Error('Durable Object bindings incomplete');
+          const crons = c.triggers?.crons || [];
+          for (const cron of ['0 3 * * *', '*/15 * * * *', '15 4 * * *']) if (!crons.includes(cron)) throw Error('Required cron missing: ' + cron);
+          console.log('PASS: dedicated NEXUS Preview Worker, D1, AI, Durable Objects and schedules verified.');
+          NODE
+          test "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" = "f2a79e9fa41566a8ec80fb24c02c60eb"
+          test -n "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+      - name: Install dependencies
+        run: npm ci
+      - name: Validate NEXUS SUPRA conversations and tenant permissions
+        run: node --test tests/nexus-conversation-runtime.test.mjs
+      - name: Build isolated Worker bundle (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.nexus-preview.jsonc --outdir "$RUNNER_TEMP/nexus-supra-preview"
+      - name: Deploy ONLY NEXUS SUPRA Preview Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.nexus-preview.jsonc
+      - name: Record deployment boundary
+        run: |
+          {
+            echo 'Target: belybuz-nexus-supra-preview only.'
+            echo 'D1: dedicated Preview database e3cf167c-37e1-4d72-9ac6-b3e27c14b97f.'
+            echo 'No D1 migrations, no Production Worker, no Production D1, and no Pages deployment.'
+            echo "Source commit: ${GITHUB_SHA}"
+          } >> "$GITHUB_STEP_SUMMARY"
