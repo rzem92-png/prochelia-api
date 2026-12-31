@@ -36,3 +36,35 @@ test("system scale and backup routes require an authenticated GERANTE session", 
     assert.match(match[0], new RegExp(action), `${path} must call its expected action only after authorization`);
   }
 });
+
+
+test("login uses persistent atomic account and IP throttling before user lookup", () => {
+  const start = source.indexOf("async function loginAttemptRateLimit");
+  const end = source.indexOf("async function login(request, env)", start);
+  assert.notEqual(start, -1, "login limiter must exist");
+  assert.notEqual(end, -1, "login handler must follow limiter");
+  const limiter = source.slice(start, end);
+  assert.match(limiter, /auth_login_rate_limits/);
+  assert.match(limiter, /ON CONFLICT\(bucket,subject_hash,window_start\)/);
+  assert.match(limiter, /attempts=auth_login_rate_limits\.attempts\+1/);
+  assert.match(limiter, /LOGIN_ACCOUNT/);
+  assert.match(limiter, /LOGIN_IP/);
+  assert.match(limiter, /limit:5/);
+  assert.match(limiter, /limit:20/);
+  assert.match(limiter, /AUTH_RATE_LIMIT_UNAVAILABLE/);
+  const loginStart = source.indexOf("async function login(request, env)");
+  const loginEnd = source.indexOf("async function logout(request, env)", loginStart);
+  const login = source.slice(loginStart, loginEnd);
+  assert.ok(login.indexOf("loginAttemptRateLimit") < login.indexOf("FROM users WHERE email"), "throttle must run before account lookup");
+});
+
+test("rate-limit identity never trusts caller-controlled X-Forwarded-For", () => {
+  const start = source.indexOf("async function productionSubjectHash");
+  const end = source.indexOf("async function productionRateLimit", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const helper = source.slice(start, end);
+  assert.match(helper, /CF-Connecting-IP/);
+  assert.doesNotMatch(helper, /X-Forwarded-For/);
+});
+

@@ -346,6 +346,38 @@ async function postMissions(request, env) {
   }, 503);
 }
 
+async function loginAttemptRateLimit(request, env, email){
+  if(!env?.DB) return {ok:false,response:json({ok:false,error:'AUTH_RATE_LIMIT_UNAVAILABLE',version:VERSION},503)};
+  const now=Math.floor(Date.now()/1000);
+  const windowSeconds=15*60;
+  const windowStart=Math.floor(now/windowSeconds)*windowSeconds;
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
+  const accountHash=await sha256Base64url(`login-account:${normalizeEmail(email)||'invalid'}`);
+  const ipHash=await sha256Base64url(`login-ip:${ip}`);
+  const buckets=[
+    {bucket:'LOGIN_ACCOUNT',subject:accountHash,limit:5},
+    {bucket:'LOGIN_IP',subject:ipHash,limit:20}
+  ];
+  try{
+    for(const item of buckets){
+      const row=await env.DB.prepare(`INSERT INTO auth_login_rate_limits(id,bucket,subject_hash,window_start,attempts)
+        VALUES(?,?,?,?,1)
+        ON CONFLICT(bucket,subject_hash,window_start)
+        DO UPDATE SET attempts=auth_login_rate_limits.attempts+1,updated_at=CURRENT_TIMESTAMP
+        RETURNING attempts`).bind(crypto.randomUUID(),item.bucket,item.subject,windowStart).first();
+      const attempts=Number(row?.attempts);
+      if(!Number.isFinite(attempts)) throw new Error('AUTH_RATE_LIMIT_COUNTER_UNAVAILABLE');
+      if(attempts>item.limit){
+        const retryAfter=Math.max(1,windowSeconds-(now%windowSeconds));
+        return {ok:false,response:json({ok:false,error:'RATE_LIMITED',version:VERSION,retry_after_seconds:retryAfter},429,{'retry-after':String(retryAfter)})};
+      }
+    }
+    return {ok:true};
+  }catch{
+    return {ok:false,response:json({ok:false,error:'AUTH_RATE_LIMIT_UNAVAILABLE',version:VERSION},503)};
+  }
+}
+
 async function login(request, env) {
   if (!env.DB) return json({ ok: false, database: false, version: VERSION }, 503);
   const body = await readJson(request);
@@ -4567,7 +4599,8 @@ async function productionSafetySchema(env){
 }
 
 async function productionSubjectHash(request, route){
-  const ip=clean(request.headers.get('CF-Connecting-IP')) || clean(request.headers.get('X-Forwarded-For')) || 'unknown';
+  // Trust only the client IP supplied by Cloudflare; never a caller-controlled forwarding header.
+  const ip=clean(request.headers.get('CF-Connecting-IP')) || 'unknown';
   return sha256Hex(`${ip}|${route}`);
 }
 
