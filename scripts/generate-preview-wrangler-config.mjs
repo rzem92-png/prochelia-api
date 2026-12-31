@@ -30,7 +30,8 @@ const preview = {
       "https://db884f74.prochelia.pages.dev",
       "https://repair-prochelia-frontend-xs.prochelia.pages.dev",
       "https://belybuz-frontend-reconcile-m.prochelia.pages.dev",
-      "https://feat-intervenant-secure-page.prochelia.pages.dev"
+      "https://feat-intervenant-secure-page.prochelia.pages.dev",
+      "https://feat-belybuz-impulsion-trace.prochelia.pages.dev"
     ].join(",")
   },
   d1_databases: [{
@@ -66,7 +67,8 @@ if (preview.name === production.name ||
     preview.r2_buckets[1].jurisdiction !== "eu" ||
     preview.r2_buckets[2].bucket_name !== expectedTraceEvidenceBucket ||
     preview.r2_buckets[2].jurisdiction !== "eu" ||
-    preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false") {
+    preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false" ||
+    !preview.vars.CORS_ORIGIN.split(",").includes("https://feat-belybuz-impulsion-trace.prochelia.pages.dev")) {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 
