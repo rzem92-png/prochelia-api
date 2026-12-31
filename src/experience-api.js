@@ -23,7 +23,8 @@ const readBinaryBody = async (request, maxBytes) => {
       if (total > maxBytes) { await reader.cancel(); return { error: "REQUEST_TOO_LARGE" }; }
       chunks.push(value);
     }
-  } finally { try { reader.releaseLock(); } catch {} }
+  } catch { return { error: "INVALID_EVIDENCE_SIZE" }; }
+  finally { try { reader.releaseLock(); } catch {} }
   if (total < 1) return { error: "INVALID_EVIDENCE_SIZE" };
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -167,7 +168,7 @@ export async function handleExperienceRoute(request, env, auth) {
         env.DB.prepare("INSERT INTO experience_evidence (id, tenant_id, mission_id, submitted_by_user_id, kind, reference, visibility, review_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(item.id, tenantId, missionId, item.submittedBy, item.kind, item.reference, item.visibility, item.reviewStatus),
         { type: "EVIDENCE_QUARANTINED", action: "TRACE_UPLOAD" });
-      if (result?.success !== true) throw new Error("TRACE_METADATA_COMMIT_UNCONFIRMED");
+      if (result?.success !== true || Number(result.meta?.changes || 0) !== 1) throw new Error("TRACE_METADATA_COMMIT_UNCONFIRMED");
       return json({ ok: true, evidence: { ...item, storageState: "quarantined", sha256: stored.sha256, size: stored.size } }, 201);
     } catch {
       try { await env.TRACE_EVIDENCE.delete?.(stored.key); } catch {}
