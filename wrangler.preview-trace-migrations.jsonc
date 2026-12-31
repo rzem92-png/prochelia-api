@@ -1,6 +1,4 @@
 {
-  // Isolated migration runner for the live Preview database's existing 0000-0035 registry.
-  // This directory intentionally contains ONLY the two additive BELYBUZ migrations.
   "d1_databases": [
     {
       "binding": "PREVIEW_DB",
