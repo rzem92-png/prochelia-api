@@ -7,6 +7,7 @@ const HEX_64 = /^[0-9a-f]{64}$/;
 const SHA_40 = /^[0-9a-f]{40}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ACCOUNT_ID = /^[0-9a-f]{32}$/;
+const ALLOWED_PREVIEW_BACKUP_BUCKETS = new Set(["prochelia-preview-backups-eu-v2", "prochelia-preview-backups-eu-locked"]);
 
 function normalize(value) {
   if (Array.isArray(value)) return value.map(normalize);
@@ -35,7 +36,7 @@ export function validateManifest(manifest) {
       !source.database_name || source.jurisdiction !== "eu") {
     throw new Error("ATTESTATION_SOURCE_INVALID");
   }
-  if (object.bucket !== "prochelia-preview-backups-eu-v2" ||
+  if (!ALLOWED_PREVIEW_BACKUP_BUCKETS.has(object.bucket) ||
       typeof object.key !== "string" ||
       !object.key.startsWith("preview-d1/" + source.database_name + "/") ||
       !object.key.endsWith(".sql.gpg") ||

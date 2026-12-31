@@ -246,3 +246,77 @@ test("oversized evidence submission returns 413 and does not write", async () =>
   assert.equal(response.status, 413);
   assert.equal(DB.calls.some(call => call.sql.startsWith("INSERT INTO experience_evidence")), false);
 });
+
+function traceUploadDb({ failBatch = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return { sql, values: [], bind(...values) { this.values = values; return this; },
+        async first() {
+          calls.push({ sql: this.sql, values: this.values });
+          return { id: "mission-1", tenant_id: "tenant-a", owner_user_id: "owner-1",
+            title: "Atelier", objective: "Réaliser", status: "in_progress",
+            success_criteria_json: '["Atelier réalisé"]' };
+        },
+        async all() { calls.push({ sql: this.sql, values: this.values }); return { success: true, results: [] }; },
+        async run() { calls.push({ sql: this.sql, values: this.values }); return { success: true, meta: { changes: 1 } }; }
+      };
+    },
+    async batch(statements) {
+      if (failBatch) throw new Error("D1_BATCH_FAILED");
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    }
+  };
+}
+const pdfBytes = new Uint8Array([0x25,0x50,0x44,0x46,0x2d,0x31,0x2e,0x37]);
+const uploadRequest = (bytes = pdfBytes, contentType = "application/pdf") =>
+  new Request("https://example.test/api/experience/missions/mission-1/evidence/upload", {
+    method: "POST", headers: { "content-type": contentType, "x-evidence-kind": "deliverable" }, body: bytes
+  });
+
+test("TRACE upload is authenticated, tenant-scoped and persisted only as quarantined private evidence", async () => {
+  const DB = traceUploadDb();
+  let saved;
+  const TRACE_EVIDENCE = { async put(...args) { saved = args; } };
+  const response = await handleExperienceRoute(uploadRequest(), { DB, TRACE_EVIDENCE }, manager);
+  const payload = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(payload.evidence.visibility, "private");
+  assert.equal(payload.evidence.reviewStatus, "pending");
+  assert.equal(payload.evidence.storageState, "quarantined");
+  assert.ok(payload.evidence.reference.startsWith("quarantine/trace/tenant-a/mission-1/"));
+  assert.equal(saved[2].customMetadata.state, "quarantined");
+  assert.ok(DB.calls.some((call) => call.sql.includes("INSERT INTO experience_evidence")));
+  assert.ok(DB.calls.some((call) => call.sql.includes("INSERT INTO supra_audit_events")));
+});
+
+test("TRACE upload fails closed when the dedicated R2 binding is absent", async () => {
+  const response = await handleExperienceRoute(uploadRequest(), { DB: traceUploadDb() }, manager);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "TRACE_STORAGE_UNAVAILABLE" });
+});
+
+test("TRACE upload rejects spoofed binary content before any R2 or D1 write", async () => {
+  let writes = 0;
+  const DB = traceUploadDb();
+  const response = await handleExperienceRoute(uploadRequest(new Uint8Array([1,2,3])), {
+    DB, TRACE_EVIDENCE: { async put() { writes++; } }
+  }, manager);
+  assert.equal(response.status, 400);
+  assert.equal(writes, 0);
+  assert.equal(DB.calls.some((call) => call.sql.includes("INSERT INTO experience_evidence")), false);
+});
+
+test("TRACE upload removes quarantined object when atomic D1 metadata and audit commit fails", async () => {
+  const deleted = [];
+  const response = await handleExperienceRoute(uploadRequest(), {
+    DB: traceUploadDb({ failBatch: true }),
+    TRACE_EVIDENCE: { async put() {}, async delete(key) { deleted.push(key); } }
+  }, manager);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "TRACE_METADATA_COMMIT_UNCONFIRMED" });
+  assert.equal(deleted.length, 1);
+});
