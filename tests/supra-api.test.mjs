@@ -202,3 +202,46 @@ test("SUPRA rejects an administrative global role without an active tenant membe
   assert.equal(response.status, 403);
   assert.equal(DB.calls.length, 0);
 });
+
+
+test("SUPRA agents endpoint is authenticated, read-only and exposes the expert roster", async () => {
+  const DB = makeDb();
+  const response = await handleSupraRoute(new Request("https://example.test/api/supra/agents"), { DB }, manager);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.executionEnabled, false);
+  assert.equal(payload.count, 16);
+  for (const id of ["NEXUS_SUPRA","ELENA","LABORATOIRE","QUALITE","CONFORMITE","SECURITE","ARCHITECTURE","FINANCE","ANTI_FRAUDE","EXPERIENCE_CLIENT","ACCESSIBILITE","OBSERVABILITE","DEVELOPPEMENT_COMMERCIAL","JURIDIQUE","RISQUES","CONTINUITE"]) {
+    assert.ok(payload.agents.some(agent => agent.id === id && typeof agent.name === "string" && agent.name.length > 1), id);
+  }
+  assert.equal(DB.calls.length, 0);
+});
+
+test("SUPRA agents endpoint rejects non-manager callers", async () => {
+  const DB = makeDb();
+  const response = await handleSupraRoute(new Request("https://example.test/api/supra/agents"), { DB }, client);
+  assert.equal(response.status, 403);
+  assert.equal(DB.calls.length, 0);
+});
+
+test("SUPRA individual chat is manager-only and rejects malformed requests", async () => {
+  const DB = makeDb();
+  const response = await handleSupraRoute(new Request("https://example.test/api/supra/chat", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentId: "NOAH", message: "Vérifie la sécurité." })
+  }), { DB }, client);
+  assert.equal(response.status, 403);
+  assert.equal(DB.calls.length, 0);
+});
+
+test("SUPRA collective endpoint rejects unknown or excessive agent selections", async () => {
+  const DB = makeDb();
+  const response = await handleSupraRoute(new Request("https://example.test/api/supra/collective", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentIds: ["NOAH", "UNKNOWN"], message: "Analyse." })
+  }), { DB }, manager);
+  const payload = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(payload.error, "INVALID_AGENT_SET");
+  assert.equal(DB.calls.length, 0);
+});

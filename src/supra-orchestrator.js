@@ -2,6 +2,50 @@
 // Registre central des domaines, niveaux d'autonomie et plans d'action audités.
 // Le planificateur prépare et gouverne les actions ; il ne simule pas l'exécution d'un adaptateur absent.
 
+
+
+// Registre exécutable des rôles : décrit l'affectation, pas des agents runtime autonomes.
+const AGENT_REGISTRY = Object.freeze([
+  { id: "NEXUS_SUPRA", role: "executive_orchestrator", domains: ["*"], approvalGate: "human_for_sensitive_actions" },
+  { id: "ELENA", role: "trust_and_safeguarding", domains: ["clients", "reclamations", "live_createurs", "securite"], approvalGate: "human_for_safety_or_account_actions" },
+  { id: "LABORATOIRE", role: "research_and_innovation", domains: ["innovation", "services", "international"], approvalGate: "isolated_prototype_review" },
+  { id: "QUALITE", role: "quality_assurance", domains: ["*"], approvalGate: "block_release_on_failed_required_checks" },
+  { id: "CONFORMITE", role: "regulatory_compliance", domains: ["rgpd", "juridique", "international", "finance", "services", "clients"], approvalGate: "block_launch_on_missing_required_evidence" },
+  { id: "SECURITE", role: "cybersecurity", domains: ["securite", "rgpd", "comptabilite"], approvalGate: "human_for_sensitive_incidents" },
+  { id: "ARCHITECTURE", role: "technical_architecture", domains: ["services", "innovation", "securite"], approvalGate: "review_before_architecture_change" },
+  { id: "FINANCE", role: "financial_control", domains: ["finance", "comptabilite", "tarification", "rentabilite"], approvalGate: "human_for_money_movement" },
+  { id: "ANTI_FRAUDE", role: "fraud_detection", domains: ["securite", "finance", "reclamations"], approvalGate: "human_before_adverse_action" },
+  { id: "EXPERIENCE_CLIENT", role: "customer_experience", domains: ["clients", "reclamations", "services"], approvalGate: "human_for_disputes" },
+  { id: "ACCESSIBILITE", role: "digital_accessibility", domains: ["clients", "services", "live_createurs"], approvalGate: "quality_gate_before_release" },
+  { id: "OBSERVABILITE", role: "reliability_and_monitoring", domains: ["securite", "services", "crise"], approvalGate: "alert_and_escalate" },
+  { id: "DEVELOPPEMENT_COMMERCIAL", role: "business_development", domains: ["commercial", "marketing", "croissance", "opportunites"], approvalGate: "human_for_external_commitments" },
+  { id: "JURIDIQUE", role: "legal_operations", domains: ["juridique", "international", "reclamations"], approvalGate: "qualified_human_legal_review" },
+  { id: "RISQUES", role: "enterprise_risk", domains: ["crise", "finance", "securite", "international"], approvalGate: "human_for_critical_risk_acceptance" },
+  { id: "CONTINUITE", role: "business_continuity", domains: ["crise", "services", "securite"], approvalGate: "isolated_restore_and_human_approval" }
+]);
+
+const AGENT_DISPLAY_NAMES = Object.freeze({
+  NEXUS_SUPRA: "ADRIAN", ELENA: "ELENA", LABORATOIRE: "ALMA", QUALITE: "THÉO",
+  CONFORMITE: "INÈS", SECURITE: "NOAH", ARCHITECTURE: "LÉONIE", FINANCE: "GABRIEL",
+  ANTI_FRAUDE: "MAYA", EXPERIENCE_CLIENT: "LUCAS", ACCESSIBILITE: "SARAH",
+  OBSERVABILITE: "ETHAN", DEVELOPPEMENT_COMMERCIAL: "CLARA", JURIDIQUE: "RAPHAËL",
+  RISQUES: "LINA", CONTINUITE: "SAMUEL"
+});
+
+export function getSupraAgentRegistry() {
+  return AGENT_REGISTRY.map(agent => ({
+    ...agent,
+    name: AGENT_DISPLAY_NAMES[agent.id],
+    domains: [...agent.domains]
+  }));
+}
+
+export function getSupraAgentsForDomain(domain) {
+  if (typeof domain !== "string" || !Object.hasOwn(DOMAIN_REGISTRY, domain)) return [];
+  return AGENT_REGISTRY.filter(agent => agent.domains.includes("*") || agent.domains.includes(domain))
+    .map(agent => agent.id);
+}
+
 const DOMAIN_REGISTRY = Object.freeze({
   direction: ["strategie", "objectifs", "priorites", "gouvernance", "performance"],
   services: ["catalogue", "prestations", "devis", "commandes", "qualite", "continuite"],
@@ -89,6 +133,7 @@ function failClosedPlan(reason = "INVALID_INPUT_FAIL_CLOSED") {
     engine: "PROCHELIA_SUPRA_ORCHESTRATOR_V2",
     domain: "securite",
     connectedDomains: Object.keys(DOMAIN_REGISTRY),
+    assignedAgents: ["NEXUS_SUPRA", "SECURITE", "QUALITE", "CONFORMITE"],
     caseType: "input_invalide",
     requestedAction: "UNKNOWN",
     impact: "CRITICAL",
@@ -223,6 +268,7 @@ export function buildSupraPlan(rawInput = {}) {
     engine: "PROCHELIA_SUPRA_ORCHESTRATOR_V2",
     domain,
     connectedDomains: Object.keys(DOMAIN_REGISTRY),
+    assignedAgents: getSupraAgentsForDomain(domain),
     caseType,
     requestedAction: action,
     impact,
