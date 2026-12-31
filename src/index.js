@@ -1,5 +1,7 @@
 import { handleV7Route } from "./v7-routes.js";
 import { homeServicesEvidenceRoutes } from "./home-service-evidence-routes.js";
+import { handleSupraRoute } from "./supra-api.js";
+import { resolveSupraTenantContext } from "./supra-tenant-context.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
 // Généré le 19/10/2026. À déployer uniquement après recette avec la vraie base D1.
@@ -4796,6 +4798,15 @@ handle = async function(request,env){
     const rate=await productionRateLimit(request,env);
     if(!rate.ok) return rate.response;
     const u=new URL(request.url);
+    const supraPaths = new Set(['/api/supra/domains','/api/supra/agents','/api/supra/plan','/api/supra/chat','/api/supra/collective','/api/supra/approvals/request','/api/supra/approvals/decide','/api/supra/approvals/detail','/api/supra/approvals/revoke']);
+    if (supraPaths.has(u.pathname)) {
+      const sessionAuth = await getSessionUser(request, env).catch(() => null);
+      if (!sessionAuth) return json({ok:false,error:'UNAUTHENTICATED',version:VERSION},401);
+      const tenantContext = await resolveSupraTenantContext(env, sessionAuth);
+      if (!tenantContext.ok) return json({ok:false,error:tenantContext.error,version:VERSION},tenantContext.status);
+      const supraAuth = {...sessionAuth,user:{...sessionAuth.user,role:String(sessionAuth.user.role || '').toUpperCase(),tenant_id:tenantContext.tenant.id,tenant_role:tenantContext.tenant.role}};
+      return handleSupraRoute(request, env, supraAuth);
+    }
     if(u.pathname==='/api/system/final-audit' && request.method==='GET') return strictProductionAudit(request,env);
     if(u.pathname==='/api/system/production-check' && request.method==='GET') return strictProductionAudit(request,env);
     return __procheliaProductionSafetyHandle(request,env);
