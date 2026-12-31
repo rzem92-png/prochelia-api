@@ -1,0 +1,38 @@
+version: 2.1
+
+jobs:
+  experience-core-validation:
+    docker:
+      - image: cimg/node:22.14
+    steps:
+      - checkout
+      - run:
+          name: Install Python for isolated SQLite migration validation
+          command: |
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends python3
+            sudo rm -rf /var/lib/apt/lists/*
+            python3 --version
+      - run:
+          name: Syntax-check experience modules
+          command: |
+            set -euo pipefail
+            node --experimental-default-type=module --check src/experience-core.js
+            node --experimental-default-type=module --check src/experience-api.js
+            node --experimental-default-type=module --check src/experience-evidence-storage.js
+            node --experimental-default-type=module --check src/supra-api.js
+      - run:
+          name: Test mission lifecycle, evidence and tenant boundaries
+          command: |
+            set -euo pipefail
+            node --experimental-default-type=module --test tests/experience-core.test.mjs tests/experience-api.test.mjs tests/experience-evidence-storage.test.mjs
+      - run:
+          name: Validate experience migration constraints in isolated SQLite
+          command: |
+            set -euo pipefail
+            python3 tests/test_experience_migration.py
+
+workflows:
+  belybuz-experience-validation:
+    jobs:
+      - experience-core-validation

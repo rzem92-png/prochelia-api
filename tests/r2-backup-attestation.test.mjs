@@ -92,3 +92,13 @@ test("R2 backup attestation accepts only main provenance and rejects every non-m
     assert.throws(() => signManifest(untrusted, key), /ATTESTATION_PROVENANCE_INVALID/);
   }
 });
+
+test("R2 backup attestation accepts the dedicated EU locked Preview bucket", () => {
+  const value = manifest();
+  value.object.bucket = "prochelia-preview-backups-eu-locked";
+  assert.equal(validateManifest(value), true);
+  const signature = signManifest(value, key);
+  assert.equal(verifyManifest(value, signature, key), true);
+  value.object.bucket = "prochelia-production-backups-eu";
+  assert.throws(() => validateManifest(value), /ATTESTATION_OBJECT_INVALID/);
+});
