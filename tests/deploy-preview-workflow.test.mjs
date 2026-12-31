@@ -51,6 +51,19 @@ test("Preview deploy runs the complete security suite and dry-run before the onl
   assert.doesNotMatch(workflow, /d1 migrations apply/);
 });
 
+test("Preview deployment refuses to proceed unless BREVO_API_KEY exists and verifies it after deploy", () => {
+  const before = workflow.indexOf("Verify BREVO_API_KEY exists before deployment");
+  const deploy = workflow.indexOf("Deploy ONLY the isolated Preview Worker");
+  const after = workflow.indexOf("Verify BREVO_API_KEY still exists after deployment");
+  assert.ok(before >= 0 && deploy > before && after > deploy);
+  assert.match(workflow, /BREVO_API_KEY/);
+  assert.match(workflow, /secret_text/);
+  assert.match(workflow, /preview-secrets-before\.json/);
+  assert.match(workflow, /preview-secrets-after\.json/);
+  assert.match(workflow, /Wrangler deploy preserves existing secret_text bindings/);
+  assert.doesNotMatch(workflow, /BREVO_API_KEY\s*[:=]\s*[^\s]/);
+});
+
 test("checkout and Node setup actions are pinned to immutable SHAs", () => {
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
   assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
