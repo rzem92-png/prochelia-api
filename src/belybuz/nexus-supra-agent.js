@@ -3,6 +3,7 @@ import { containsSensitiveInput } from "./nexus-supra-input-guard.js";
 import { collectNexusEvidence } from "./nexus-supra-evidence.js";
 import { readRequestTextLimited } from "./nexus-supra-body.js";
 import { NEXUS_AGENT_CATALOG, buildNexusDelegationPlan } from "./nexus-agent-registry.js";
+import { NEXUS_CORE_AGENT_CATALOG } from "./nexus-conversation-runtime.js";
 import { buildNexusCrisisPlan } from "./nexus-crisis-planner.js";
 import { buildNexusFinanceScenario } from "./nexus-finance-scenario.js";
 import { createNexusApprovalRequest, readNexusApprovalRequest, voteNexusApproval } from "./nexus-approval-service.js";
