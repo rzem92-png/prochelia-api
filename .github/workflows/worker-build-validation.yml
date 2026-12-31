@@ -6,6 +6,7 @@ on:
       - "src/**"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-preview-worker-manual.yml"
+      - ".github/workflows/deploy-nexus-supra-preview.yml"
       - "scripts/generate-preview-wrangler-config.mjs"
       - ".github/workflows/worker-build-validation.yml"
   push:
