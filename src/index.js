@@ -4803,3 +4803,27 @@ handle = async function(request,env){
     return json({ok:false,error:'PRODUCTION_SAFETY_ERROR',version:VERSION},500);
   }
 };
+
+
+// Dedicated NEXUS SUPRA Worker authentication bridge. Tenant identity is resolved
+// from the authenticated session and active organization membership, never from
+// an untrusted tenant header alone.
+export async function resolveNexusSupraTenant(request, env) {
+  if (!securityOriginAllowed(request, env)) return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+  const auth = await getSessionUser(request, env).catch(() => null);
+  if (!auth?.user?.id) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
+  const resolved = await resolveDirectoryTenantContext(request, env, auth.user);
+  if (resolved.response) return resolved.response;
+  if (resolved.membershipRole !== "OWNER") return json({ ok: false, error: "NEXUS_OWNER_PERMISSION_REQUIRED" }, 403);
+  return Object.freeze({
+    organization_id: resolved.organizationId,
+    user_id: auth.user.id,
+    role: "OWNER",
+    permissions: Object.freeze(["nexus:read", "nexus:chat", "nexus:execute", "nexus:approve"])
+  });
+}
+
+export async function authorizeNexusSupra(request, env) {
+  const tenant = await resolveNexusSupraTenant(request, env);
+  return tenant instanceof Response ? tenant : null;
+}
