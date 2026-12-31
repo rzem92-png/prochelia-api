@@ -118,7 +118,7 @@ export async function handleExperienceRoute(request, env, auth) {
     } catch (error) { return json({ ok: false, error: error.message || "INVALID_MISSION" }, /AUDIT|DATABASE|BATCH|UNCONFIRMED/.test(error.message || "") ? 503 : 400); }
   }
 
-  const match = path.match(/^\/api\/experience\/missions\/([^/]+)(?:\/evidence(?:\/([^/]+)\/review)?)?$/);
+  const match = path.match(/^\/api\/experience\/missions\/([^/]+)(?:\/evidence(?:\/([^/]+)\/review|\/upload)?)?$/);
   let missionId;
   let evidenceId;
   try {
