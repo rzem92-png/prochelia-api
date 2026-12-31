@@ -42,6 +42,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+
       - name: Verify credentials, exact EU Preview D1 and locked EU R2
         shell: bash
         run: |
@@ -166,6 +170,29 @@ jobs:
           print("PASS: exact live Preview migration registry verified; no unrelated migration is pending.")
           PY
 
+          jq -n '{sql:"SELECT type,name FROM sqlite_master WHERE name IN ('"'"'supra_agent_messages'"'"','"'"'experience_missions'"'"','"'"'experience_evidence'"'"','"'"'idx_supra_agent_messages_scope'"'"','"'"'idx_experience_missions_tenant_status'"'"','"'"'idx_experience_missions_owner'"'"','"'"'idx_experience_evidence_scope'"'"') ORDER BY type,name",params:[]}' > "$RUNNER_TEMP/trace-schema-request.json"
+          status="$(curl --silent --show-error --output "$RUNNER_TEMP/trace-schema.json" --write-out '%{http_code}' \
+            -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data-binary @"$RUNNER_TEMP/trace-schema-request.json" \
+            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID/query")"
+          test "$status" = "200"
+          jq -e '.success == true' "$RUNNER_TEMP/trace-schema.json" >/dev/null
+          python3 - "$RUNNER_TEMP/trace-schema.json" <<'PY'
+          import json, pathlib, sys
+          objects={(r["type"],r["name"]) for r in json.loads(pathlib.Path(sys.argv[1]).read_text())["result"][0]["results"]}
+          expected={
+            ("table","supra_agent_messages"),("table","experience_missions"),("table","experience_evidence"),
+            ("index","idx_supra_agent_messages_scope"),("index","idx_experience_missions_tenant_status"),
+            ("index","idx_experience_missions_owner"),("index","idx_experience_evidence_scope")
+          }
+          state=pathlib.Path("migration-state.txt").read_text().strip()
+          if state=="baseline" and objects:
+            raise SystemExit("::error::TRACE/NEXUS target objects exist without their migration records; refusing D1 writes.")
+          if state=="target" and objects!=expected:
+            raise SystemExit(f"::error::TRACE/NEXUS migration records exist but schema differs: {sorted(objects)}")
+          print("PASS: Preview TRACE/NEXUS target schema is consistent with the exact migration registry.")
+          PY
+
       - name: Export Preview D1 and validate a local restore before any schema write
         shell: bash
         run: |
@@ -226,6 +253,7 @@ jobs:
           aws s3 cp "s3://$R2_BUCKET/$key.attestation.json" "$RUNNER_TEMP/roundtrip.attestation.json" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
           aws s3 cp "s3://$R2_BUCKET/$key.attestation.hmac" "$RUNNER_TEMP/roundtrip.attestation.hmac" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
           cmp "$RUNNER_TEMP/plain.sha256" "$RUNNER_TEMP/roundtrip.sha256"
+          cmp "$RUNNER_TEMP/preview.sql.gpg" "$RUNNER_TEMP/roundtrip.sql.gpg"
           cmp "$RUNNER_TEMP/attestation.json" "$RUNNER_TEMP/roundtrip.attestation.json"
           cmp "$RUNNER_TEMP/attestation.hmac" "$RUNNER_TEMP/roundtrip.attestation.hmac"
           node scripts/r2-backup-attestation.mjs verify "$RUNNER_TEMP/roundtrip.attestation.json" "$RUNNER_TEMP/roundtrip.attestation.hmac"
