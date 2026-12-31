@@ -50,6 +50,9 @@ const preview = {
     bucket_name: expectedTraceEvidenceBucket,
     jurisdiction: "eu"
   }],
+  triggers: {
+    crons: ["*/1 * * * *", "0 3 * * *"]
+  },
   observability: { logs: { enabled: true, invocation_logs: true } }
 };
 
