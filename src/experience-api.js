@@ -10,7 +10,7 @@ const managerAllowed = (auth) => auth?.user &&
   typeof auth.user.tenant_id === "string" && auth.user.tenant_id.length > 0;
 const readBinaryBody = async (request, maxBytes) => {
   const declaredLength = request.headers.get("content-length");
-  if (declaredLength && /^\\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { error: "REQUEST_TOO_LARGE" };
+  if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { error: "REQUEST_TOO_LARGE" };
   if (!request.body) return { error: "INVALID_EVIDENCE_SIZE" };
   const reader = request.body.getReader();
   const chunks = [];
@@ -79,7 +79,7 @@ export async function handleExperienceRoute(request, env, auth) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (!["/api/experience/missions", "/api/experience/missions/"].some((p) => path === p) &&
-      !/^\\/api\\/experience\\/missions\\/[^/]+(?:\\/evidence(?:\\/(?:upload|[^/]+\\/review))?)?$/.test(path)) return null;
+      !/^\/api\/experience\/missions\/[^/]+(?:\/evidence(?:\/(?:upload|[^/]+\/review))?)?$/.test(path)) return null;
   if (!auth?.user) return json({ ok: false, error: "UNAUTHENTICATED" }, 401);
   if (!managerAllowed(auth)) return json({ ok: false, error: "FORBIDDEN" }, 403);
   if (!env?.DB?.prepare) return json({ ok: false, error: "DATABASE_UNAVAILABLE" }, 503);
