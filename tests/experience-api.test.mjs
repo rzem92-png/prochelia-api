@@ -287,7 +287,7 @@ test("TRACE upload is authenticated, tenant-scoped and persisted only as quarant
   assert.equal(payload.evidence.visibility, "private");
   assert.equal(payload.evidence.reviewStatus, "pending");
   assert.equal(payload.evidence.storageState, "quarantined");
-  assert.match(payload.evidence.reference, /^quarantine\\/trace\\/tenant-a\\/mission-1\\//);
+  assert.ok(payload.evidence.reference.startsWith("quarantine/trace/tenant-a/mission-1/"));
   assert.equal(saved[2].customMetadata.state, "quarantined");
   assert.ok(DB.calls.some((call) => call.sql.includes("INSERT INTO experience_evidence")));
   assert.ok(DB.calls.some((call) => call.sql.includes("INSERT INTO supra_audit_events")));
