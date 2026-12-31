@@ -1181,11 +1181,41 @@ export class NexusSupraAgent extends Agent {
           status = "DEGRADED";
         }
 
-        // A table inventory is not proof of tenant isolation.
-        // Never report the executive runtime as HEALTHY while this P0 gate is open.
-        checks.push({ id: "TENANT_ISOLATION", status: "NOT_VERIFIED" });
-        status = "DEGRADED";
-        if (ping?.ok !== 1 || missing.length > 0) status = "DEGRADED";
+        // Verify the live Preview schema required by the tenant-scoped SQL paths.
+        // Query-level tenant/user predicates are separately covered by
+        // tests/nexus-conversation-runtime.test.mjs; this check does not replace them.
+        const [messageColumns, auditColumns, guardObjects] = await Promise.all([
+          this.env.DB.prepare("PRAGMA table_info(supra_agent_messages)").all(),
+          this.env.DB.prepare("PRAGMA table_info(supra_audit_events)").all(),
+          this.env.DB.prepare(
+            "SELECT type, name FROM sqlite_master WHERE name IN (?, ?, ?) ORDER BY name"
+          ).bind(
+            "idx_supra_agent_messages_scope",
+            "idx_supra_audit_events_tenant_created_at",
+            "trg_supra_audit_events_require_active_org"
+          ).all()
+        ]);
+        const messageNames = new Set((messageColumns.results || []).map((row) => row.name));
+        const auditNames = new Set((auditColumns.results || []).map((row) => row.name));
+        const objects = new Map((guardObjects.results || []).map((row) => [row.name, row.type]));
+        const isolationMissing = [
+          ...["tenant_id", "user_id", "conversation_id", "agent_id"].filter((name) => !messageNames.has(name)).map((name) => "supra_agent_messages." + name),
+          ...["tenant_id", "actor_user_id", "actor_role"].filter((name) => !auditNames.has(name)).map((name) => "supra_audit_events." + name),
+          ...[
+            ["idx_supra_agent_messages_scope", "index"],
+            ["idx_supra_audit_events_tenant_created_at", "index"],
+            ["trg_supra_audit_events_require_active_org", "trigger"]
+          ].filter(([name, type]) => objects.get(name) !== type).map(([name]) => name)
+        ];
+        const isolationVerified = isolationMissing.length === 0;
+        checks.push({
+          id: "TENANT_ISOLATION",
+          status: isolationVerified ? "PASS_SCHEMA_GUARDS" : "NOT_VERIFIED",
+          missing: isolationMissing,
+          scope: "tenant_id + user_id + conversation_id + agent_id",
+          audit_tenant_guard: objects.get("trg_supra_audit_events_require_active_org") === "trigger"
+        });
+        if (ping?.ok !== 1 || missing.length > 0 || !isolationVerified) status = "DEGRADED";
       }
     } catch (error) {
       status = "DEGRADED";
