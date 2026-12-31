@@ -63,6 +63,8 @@ jobs:
 
           token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\r\n')"
           test -n "$token"
+          echo "::add-mask::$token"
+          echo "CLOUDFLARE_API_TOKEN=$token" >> "$GITHUB_ENV"
           status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-d1.json" --write-out '%{http_code}' \
             "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/d1/database/$EXPECTED_DB_ID" \
             -H "Authorization: Bearer $token")"
