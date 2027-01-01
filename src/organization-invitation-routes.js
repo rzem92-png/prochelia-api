@@ -76,11 +76,12 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   if(!row||row.status!=="PENDING")return json({ok:false,error:"PENDING_INVITATION_NOT_FOUND"},404);
   const eventId=id();
   try{
-   await env.DB.batch([
+   const results=await env.DB.batch([
     env.DB.prepare("UPDATE organization_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(inv),
     env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'REVOKED','MANAGER_REVOKED' WHERE changes()=1").bind(eventId,inv,org,auth.user.id),
     env.DB.prepare("UPDATE organization_memberships SET status='revoked',revoked_at=CURRENT_TIMESTAMP WHERE organization_id=? AND user_id=(SELECT id FROM users WHERE lower(trim(email))=?) AND status='invited' AND EXISTS (SELECT 1 FROM organization_invitation_events WHERE id=?)").bind(org,row.email_normalized,eventId)
    ]);
+   if(!Array.isArray(results)||!results[0]?.meta||Number(results[0].meta.changes)!==1)return json({ok:false,error:"INVITATION_REVOCATION_CONFLICT"},409);
   }catch{return json({ok:false,error:"INVITATION_REVOKE_REJECTED"},409);}
   return json({ok:true,status:"REVOKED"});
  }
