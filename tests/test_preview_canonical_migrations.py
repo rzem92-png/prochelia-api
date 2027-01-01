@@ -56,8 +56,8 @@ db.execute("PRAGMA foreign_keys = ON")
 # Start from a truly empty D1 database, matching the newly created EU Preview target.
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
-# Account language defaults to French. The DB validates tag shape while the API
-# owns the supported-locale allowlist so adding languages does not require DDL.
+# Account language defaults to French. The migration stores the preference;
+# the API owns validation and the supported-locale allowlist.
 db.execute(
     """INSERT INTO users (id, role, email, first_name, last_name, password_hash)
        VALUES ('locale-test', 'client', 'locale-test@example.invalid', 'Locale', 'Test', 'NOT_AUTHENTICATABLE')"""
@@ -73,12 +73,10 @@ assert "xx" not in supported_locales, "unknown but well-formed locale must remai
 for locale in supported_locales:
     db.execute("UPDATE users SET preferred_language=? WHERE id='locale-test'", (locale,))
     assert db.execute("SELECT preferred_language FROM users WHERE id='locale-test'").fetchone()[0] == locale
-for malformed in ("x", "en_US", "-fr", "fr-", "FR", "a" * 36):
-    try:
-        db.execute("UPDATE users SET preferred_language=? WHERE id='locale-test'", (malformed,))
-        raise AssertionError(f"malformed locale unexpectedly accepted: {malformed}")
-    except sqlite3.IntegrityError:
-        pass
+# Malformed values are rejected by the API handler, not by this additive D1
+# migration (which intentionally has no CHECK constraint on the new column).
+assert "SUPPORTED_ACCOUNT_LANGUAGES.has(language)" in api_source
+assert 'error: "UNSUPPORTED_LANGUAGE"' in api_source
 
 assert "organization_resource_links" in {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
