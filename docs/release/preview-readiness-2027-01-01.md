@@ -139,7 +139,7 @@ Preview code and CI can continue to be validated. Production gate remains closed
 
 - Official Stripe API reference for `POST /v2/core/accounts` confirms that France is among the countries where an `account_token` is required. The v2 onboarding flow must therefore include secure creation/use of the required Account Token before creating a connected account; simply replacing `/v1/accounts` with `/v2/core/accounts` would be incomplete.
 - For the selected Express marketplace setup where BELYBUZ is responsible for negative balances, the v2 configuration must explicitly align `dashboard: express`, `defaults.responsibilities.fees_collector: application`, `defaults.responsibilities.losses_collector: application`, and the recipient `stripe_transfers` capability. Stripe's API reference rejects incompatible Express/responsibility combinations.
-- The adapter is deliberately not marked ready. The current v1 account creation path must be replaced only together with the French Account Token capture flow, v2 recipient capability status checks, and v2 Account Links / embedded onboarding. No connected account has been created by these code changes.
+- The adapter is deliberately not marked ready. The current v1 account creation path has been replaced in the candidate with Accounts v2 recipient creation, a French Account Token requirement, a v2 recipient capability read, and a v2 hosted onboarding Account Link. Client-side token generation, Connected Account Agreement display/acceptance, and a live Sandbox end-to-end onboarding test remain outstanding. No connected account has been created by these code changes.
 
 
 ## 13. Stripe Accounts v2 recipient creation — French token handling (2027-01-01)
@@ -149,3 +149,14 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - Account Token generation and UI capture are not implemented yet. The server-side adapter test uses a synthetic token only and mocks Stripe HTTP; no Stripe API request was sent.
 - `createConnectedAccountLink` is intentionally fail-closed with `STRIPE_V2_ACCOUNT_LINK_NOT_IMPLEMENTED`. The v2 onboarding link / embedded onboarding path must be implemented and reviewed before any connected-account onboarding is enabled.
 - Stripe source references: Accounts v2 create API (`account_token_required`, `param_alongside_account_token`); Connect account tokens guide (France-specific handling, Stripe.js tokenization and Connected Account Agreement acceptance).
+
+
+## 14. Accounts v2 onboarding implementation increment (2027-01-01)
+
+- Replaced new connected-account creation with `POST /v2/core/accounts`, using the official documented Stripe API version `2026-12-16.endive`.
+- Recipient-only configuration requests `stripe_balance.stripe_transfers`, uses the Express dashboard and platform-owned fees/losses (`application/application`), and requests the recipient configuration in the response.
+- Server creation requires a client-generated Account Token. The server sends `account_token` and `identity.country=FR`, but does not send raw KYC identity/contact/display-name fields alongside the token. The frontend must generate the token directly with Stripe.js and capture the Connected Account Agreement acceptance as Stripe requires.
+- Added v2 hosted onboarding link creation through `POST /v2/core/account_links` and a v2 account retrieval to read the recipient transfer capability. A transfer-capability check returns active only when Stripe reports status exactly `active`.
+- Added mocked unit tests for the v2 account create request, v2 Account Link request and capability status check. These tests are wired into CircleCI but have not yet been observed passing on the latest head.
+- Stripe's official API reference shows the `account_token_required` error for mandated countries including France, and the Connect account-token guide documents Stripe.js tokenization and the no-PII-through-platform-server principle.
+- No Stripe API request was executed and no account, payment or transfer was created. Sandbox E2E and the client-side token flow remain outstanding.
