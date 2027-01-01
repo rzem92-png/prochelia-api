@@ -49,7 +49,7 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
    try{
     await env.DB.batch([
      env.DB.prepare("UPDATE organization_invitations SET status='EXPIRED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(row.id),
-     env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) VALUES(?,?,?,NULL,'EXPIRED','TOKEN_EXPIRED')").bind(id(),row.id,row.organization_id)
+     env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,NULL,'EXPIRED','TOKEN_EXPIRED' WHERE changes()=1").bind(id(),row.id,row.organization_id)
     ]);
    }catch{return json({ok:false,error:"INVITATION_EXPIRY_RECORD_FAILED"},409);}
    return json({ok:false,error:"INVALID_OR_EXPIRED_TOKEN"},400);
@@ -62,7 +62,7 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
    await env.DB.batch([
     env.DB.prepare("UPDATE organization_memberships SET status='active',activated_at=CURRENT_TIMESTAMP WHERE id=? AND status='invited'").bind(membership.id),
     env.DB.prepare("UPDATE organization_invitations SET status='ACCEPTED',accepted_user_id=?,accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(auth.user.id,row.id),
-    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) VALUES(?,?,?,?,'ACCEPTED','INVITEE_ACCEPTED')").bind(id(),row.id,row.organization_id,auth.user.id)
+    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'ACCEPTED','INVITEE_ACCEPTED' WHERE changes()=1").bind(id(),row.id,row.organization_id,auth.user.id)
    ]);
   }catch{return json({ok:false,error:"INVITATION_ACCEPTANCE_REJECTED"},409);}
   return json({ok:true,status:"ACCEPTED",organization_id:row.organization_id,role:row.intended_role});
@@ -75,8 +75,8 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   try{
    await env.DB.batch([
     env.DB.prepare("UPDATE organization_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(inv),
-    env.DB.prepare("UPDATE organization_memberships SET status='revoked',revoked_at=CURRENT_TIMESTAMP WHERE organization_id=? AND user_id=(SELECT id FROM users WHERE lower(trim(email))=?) AND status='invited'").bind(org,row.email_normalized),
-    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) VALUES(?,?,?,?,'REVOKED','MANAGER_REVOKED')").bind(id(),inv,org,auth.user.id)
+    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'REVOKED','MANAGER_REVOKED' WHERE changes()=1").bind(id(),inv,org,auth.user.id),
+    env.DB.prepare("UPDATE organization_memberships SET status='revoked',revoked_at=CURRENT_TIMESTAMP WHERE organization_id=? AND user_id=(SELECT id FROM users WHERE lower(trim(email))=?) AND status='invited'").bind(org,row.email_normalized)
    ]);
   }catch{return json({ok:false,error:"INVITATION_REVOKE_REJECTED"},409);}
   return json({ok:true,status:"REVOKED"});
