@@ -119,6 +119,7 @@ test("connected account onboarding links use the Accounts v2 endpoint", async ()
     assert.equal(request.body.use_case.type, "account_onboarding");
     assert.equal(request.body.use_case.account_onboarding.refresh_url, "https://belybuz.example/refresh");
     assert.equal(request.body.use_case.account_onboarding.return_url, "https://belybuz.example/return");
+    assert.deepEqual(request.body.use_case.account_onboarding.collection_options, { fields: "currently_due" });
   } finally {
     globalThis.fetch = originalFetch;
   }
