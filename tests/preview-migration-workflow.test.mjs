@@ -103,6 +103,8 @@ test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre
   assert.match(workflow, /non_internal/);
   assert.match(workflow, /actual == sorted\(expected\)/);
   assert.match(workflow, /remote == local/);
+  assert.match(workflow, /remote == local-\{"0037_gerante_email_verification\.sql"\}/);
+  assert.match(workflow, /exact Preview baseline through 0036; only 0037 pending/);
   assert.ok(workflow.indexOf("Refuse non-empty or divergent migration history before any schema write") < workflow.indexOf("Export only Preview D1 before migration"), "migration lineage preflight must run before exporting or uploading a backup");
   assert.match(workflow, /Preview migration registry is divergent/);
   assert.doesNotMatch(workflow, /legacy=/);
