@@ -22,9 +22,9 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   if(!await manager(env.DB,org,auth.user.id))return json({ok:false,error:"ORGANIZATION_MANAGER_REQUIRED"},403);
   const profile=await linkedProfile(env.DB,org,email,role);
   if(!profile)return json({ok:false,error:"CONFIRMED_LINKED_PROFILE_REQUIRED",message:"Le compte doit déjà exister, être confirmé et posséder un profil relié à cette organisation."},409);
-  const existing=await env.DB.prepare("SELECT id,status,intended_role FROM organization_memberships WHERE organization_id=? AND user_id=?").bind(org,profile.id).first();
+  const existing=await env.DB.prepare("SELECT id,status,role FROM organization_memberships WHERE organization_id=? AND user_id=?").bind(org,profile.id).first();
   if(existing&&existing.status!=="invited")return json({ok:false,error:"MEMBERSHIP_ALREADY_EXISTS"},409);
-  if(existing&&existing.intended_role&&existing.intended_role!==role)return json({ok:false,error:"MEMBERSHIP_ROLE_CONFLICT"},409);
+  if(existing&&existing.role!==role)return json({ok:false,error:"MEMBERSHIP_ROLE_CONFLICT"},409);
   const raw=b64url(tokenBytes()),hash=await digest(raw),inv=id(),membership=existing?.id||id(),expires=new Date(Date.now()+7*86400000).toISOString().replace("T"," ").replace("Z","");
   try{
    await env.DB.batch([
