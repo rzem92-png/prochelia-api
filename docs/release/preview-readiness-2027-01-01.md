@@ -86,3 +86,24 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - Preview Worker: https://prochelia-api-preview.rzem92.workers.dev
 - Read-only D1 ledger inspection: 0000–0036 recorded at inspection time.
 - CI candidate commit before this dossier was added: `beaacef6886d05ab035c48e329ccefd9e4bf2537` (all five configured checks passed).
+
+
+## 11. Follow-up inspection — execution gates and PSP code (2027-01-01)
+
+### Preview backup/migration workflow dispatch limitation
+
+- The workflow `.github/workflows/apply-preview-d1-migrations.yml` requires `workflow_dispatch` input `confirm_preview=APPLY_PREVIEW_ONLY` and also gates the job on `github.ref == refs/heads/main`.
+- Therefore it cannot be run from the open feature branch while PR #1284 remains unmerged. The current repository does not yet provide an independently dispatchable backup-only workflow from this candidate branch.
+- Do not merge this PR merely to unlock the workflow. Before applying 0037, create/review a separate, narrowly scoped Preview backup-and-restore workflow that can be manually dispatched against the exact Preview account/database IDs, exports no other database, verifies EU R2 Object Lock/checksum/decryption/SQLite integrity, and produces evidence without schema writes. Keep migration application as a second separately approved action.
+
+### Stripe adapter code inspection
+
+- The current webhook verifier expects the custom `x-prochelia-signature` / `x-webhook-signature` HMAC format and `PAYMENT_WEBHOOK_SECRET`; it is not Stripe's native `Stripe-Signature` timestamped signing scheme.
+- The current webhook handler rejects financial settlement event types with `ATOMIC_SETTLEMENT_LEDGER_REQUIRED`, and the current payment onboarding only creates a local pending account/wallet. It does not create or onboard a Stripe connected account.
+- The current mission payment path creates a local pending transaction only. It does not create a Stripe PaymentIntent. `paymentsConfigured()` remains deliberately false.
+- The existing webhook's legacy wallet mutation path must not be enabled for Stripe separate charges and transfers. A dedicated adapter and atomic ledger transition must be implemented with Stripe event verification, event de-duplication, tenant/mission/beneﬁciary checks, transfer idempotency, and refund/dispute reversals.
+- Stripe documentation search confirms separate charges and transfers debit the platform balance for Stripe fees, refunds and disputes; refunds do not automatically reverse separate transfers. The adapter must explicitly reconcile and reverse transfers when appropriate. No funds movement was performed during this inspection.
+
+### Updated release decision
+
+**NO-GO remains in force.** The next safe engineering increment is a dedicated Preview-only backup/restore workflow and its evidence tests. No merge, migration, deployment or money movement is authorized by this update.
