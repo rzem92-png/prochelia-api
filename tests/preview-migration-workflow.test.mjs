@@ -88,7 +88,7 @@ test("Preview post-migration verification checks identity, mission-security and 
     "trg_supra_approval_requests_immutable", "trg_supra_approval_votes_no_update",
     "trg_supra_approval_votes_no_delete", "trg_supra_approval_events_no_update",
     "trg_supra_approval_events_no_delete", "trg_supra_approval_status_transitions",
-    "trg_supra_approval_status_evidence"
+    "trg_supra_approval_status_evidence", "gerante_email_codes", "idx_gerante_email_codes_lookup"
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
