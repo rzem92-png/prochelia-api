@@ -61,7 +61,7 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   try{
    await env.DB.batch([
     env.DB.prepare("UPDATE organization_memberships SET status='active',activated_at=CURRENT_TIMESTAMP WHERE id=? AND status='invited'").bind(membership.id),
-    env.DB.prepare("UPDATE organization_invitations SET status='ACCEPTED',accepted_user_id=?,accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(auth.user.id,row.id),
+    env.DB.prepare("UPDATE organization_invitations SET status='ACCEPTED',accepted_user_id=?,accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND changes()=1").bind(auth.user.id,row.id),
     env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'ACCEPTED','INVITEE_ACCEPTED' WHERE changes()=1").bind(id(),row.id,row.organization_id,auth.user.id)
    ]);
   }catch{return json({ok:false,error:"INVITATION_ACCEPTANCE_REJECTED"},409);}
@@ -72,11 +72,12 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   if(!await manager(env.DB,org,auth.user.id))return json({ok:false,error:"ORGANIZATION_MANAGER_REQUIRED"},403);
   const row=await env.DB.prepare("SELECT id,status,email_normalized,intended_role FROM organization_invitations WHERE id=? AND organization_id=?").bind(inv,org).first();
   if(!row||row.status!=="PENDING")return json({ok:false,error:"PENDING_INVITATION_NOT_FOUND"},404);
+  const eventId=id();
   try{
    await env.DB.batch([
     env.DB.prepare("UPDATE organization_invitations SET status='REVOKED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(inv),
-    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'REVOKED','MANAGER_REVOKED' WHERE changes()=1").bind(id(),inv,org,auth.user.id),
-    env.DB.prepare("UPDATE organization_memberships SET status='revoked',revoked_at=CURRENT_TIMESTAMP WHERE organization_id=? AND user_id=(SELECT id FROM users WHERE lower(trim(email))=?) AND status='invited'").bind(org,row.email_normalized)
+    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'REVOKED','MANAGER_REVOKED' WHERE changes()=1").bind(eventId,inv,org,auth.user.id),
+    env.DB.prepare("UPDATE organization_memberships SET status='revoked',revoked_at=CURRENT_TIMESTAMP WHERE organization_id=? AND user_id=(SELECT id FROM users WHERE lower(trim(email))=?) AND status='invited' AND EXISTS (SELECT 1 FROM organization_invitation_events WHERE id=?)").bind(org,row.email_normalized,eventId)
    ]);
   }catch{return json({ok:false,error:"INVITATION_REVOKE_REJECTED"},409);}
   return json({ok:true,status:"REVOKED"});
