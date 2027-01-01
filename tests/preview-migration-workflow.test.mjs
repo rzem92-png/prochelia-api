@@ -92,11 +92,11 @@ test("Preview post-migration verification checks identity, mission-security and 
   ]) assert.ok(workflow.includes(name), `missing post-migration verification for ${name}`);
 });
 
-test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 37-entry canonical registry", () => {
+test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre-0026 baseline or exact 38-entry canonical registry", () => {
   assert.match(workflow, /d1 migrations apply .*--remote --force --config/);
-  assert.match(workflow, /37 migrations, 30 tables, 50 indexes, 96 integrity triggers present/);
+  assert.match(workflow, /38 migrations, 31 tables, 51 indexes, 96 integrity triggers present/);
   assert.match(workflow, /exact Preview D1 target and all .* canonical migrations verified/);
-  assert.match(workflow, /all 33 migrations pending/);
+  assert.match(workflow, /all 38 migrations pending/);
   assert.match(workflow, /migrations 0026–0032 pending/);
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
