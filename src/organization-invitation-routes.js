@@ -39,7 +39,16 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   const body=await request.json().catch(()=>null),token=String(body?.token||"");
   if(token.length<40||token.length>64)return json({ok:false,error:"INVALID_OR_EXPIRED_TOKEN"},400);
   const hash=await digest(token),row=await env.DB.prepare("SELECT * FROM organization_invitations WHERE token_sha256=? LIMIT 1").bind(hash).first();
-  if(!row||row.status!=="PENDING"||Date.parse(row.expires_at.replace(" ","T")+"Z")<=Date.now()||emailOf(auth.user.email)!==row.email_normalized)return json({ok:false,error:"INVALID_OR_EXPIRED_TOKEN"},400);
+  if(!row||row.status!=="PENDING"||emailOf(auth.user.email)!==row.email_normalized)return json({ok:false,error:"INVALID_OR_EXPIRED_TOKEN"},400);
+  if(Date.parse(row.expires_at.replace(" ","T")+"Z")<=Date.now()){
+   try{
+    await env.DB.batch([
+     env.DB.prepare("UPDATE organization_invitations SET status='EXPIRED',revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(row.id),
+     env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) VALUES(?,?,?,NULL,'EXPIRED','TOKEN_EXPIRED')").bind(id(),row.id,row.organization_id)
+    ]);
+   }catch{return json({ok:false,error:"INVITATION_EXPIRY_RECORD_FAILED"},409);}
+   return json({ok:false,error:"INVALID_OR_EXPIRED_TOKEN"},400);
+  }
   const profile=await linkedProfile(env.DB,row.organization_id,row.email_normalized,row.intended_role);
   if(!profile||profile.id!==auth.user.id)return json({ok:false,error:"CONFIRMED_LINKED_PROFILE_REQUIRED"},403);
   const membership=await env.DB.prepare("SELECT id,role,status FROM organization_memberships WHERE organization_id=? AND user_id=?").bind(row.organization_id,auth.user.id).first();
