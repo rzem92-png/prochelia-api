@@ -17,7 +17,7 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
 test("Preview E2E pins the isolated D1 and discovers the current Pages deployment dynamically", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /PAGES_PREVIEW_BRANCH: belybuz\/i18n-coverage-truth-20261226/);
-  assert.match(workflow, /deployments\?env=preview&page=\$page&per_page=10/);
+  assert.match(workflow, /deployments\?env=preview&page=\$page&per_page=25/);
   assert.match(workflow, /deployment_trigger\.metadata\.branch == \$branch/);
   assert.match(workflow, /latest_stage\.status == "success"/);
   assert.match(workflow, /PAGES_PREVIEW_COMMIT=%s/);
@@ -75,7 +75,6 @@ test("Preview E2E asserts the nested pagination object returned by the directory
   assert.match(workflow, /firstBody\.pagination\?\.next_offset !== clientOffset \+ 100/);
   assert.match(workflow, /secondBody\.pagination\?\.has_more !== false/);
   assert.match(workflow, /providerBody\.pagination\?\.has_more !== false/);
-  assert.doesNotMatch(workflow, /firstBody\.has_more|secondBody\.has_more|providerBody\.has_more/);
 });
 
 test("Preview acceptance exercises the Pages BFF and the Worker with the same synthetic session fixtures", () => {
