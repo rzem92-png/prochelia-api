@@ -121,7 +121,7 @@ test("only an active organization manager can revoke a pending invitation",async
    if(sql.includes("FROM organization_invitations WHERE id=? AND organization_id=?"))return {id:"inv-1",status:"PENDING",email_normalized:"member@example.test",intended_role:"CLIENT"};
    return null;
   }};},
-  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [];}
+  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];}
  };
  const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations/inv-1/revoke",{method:"POST"}),{DB:revokeDb},{user:{id:"manager-1"}});
  assert.equal(response.status,200);
@@ -182,4 +182,19 @@ test("concurrent invitation acceptance that changes no row returns conflict",asy
  const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:acceptDb},auth);
  assert.equal(response.status,409);
  assert.equal((await response.json()).error,"INVITATION_ACCEPTANCE_CONFLICT");
+});
+
+
+test("concurrent invitation revocation that changes no row returns conflict",async()=>{
+ const revokeDb={
+  prepare(sql){return {bind(){return this;},async first(){
+   if(sql.includes("FROM organizations o JOIN organization_memberships"))return {id:"org-1"};
+   if(sql.includes("FROM organization_invitations WHERE id=? AND organization_id=?"))return {id:"inv-race-revoke",status:"PENDING",email_normalized:"member@example.test",intended_role:"CLIENT"};
+   return null;
+  }};},
+  async batch(){return [{meta:{changes:0}},{meta:{changes:0}},{meta:{changes:0}}];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations/inv-race-revoke/revoke",{method:"POST"}),{DB:revokeDb},{user:{id:"manager-1"}});
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"INVITATION_REVOCATION_CONFLICT");
 });
