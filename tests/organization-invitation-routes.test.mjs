@@ -83,7 +83,7 @@ test("idempotency key cannot be reused for a different invitation",async()=>{
 test("invitation acceptance activates only the matching invited membership",async()=>{
  const token="y".repeat(43),digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
  let binary="";for(const byte of digest)binary+=String.fromCharCode(byte);
- const hash=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+ const hash=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
  const batches=[];
  const acceptDb={
   prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){
