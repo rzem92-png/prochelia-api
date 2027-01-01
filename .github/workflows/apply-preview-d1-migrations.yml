@@ -335,7 +335,7 @@ jobs:
             "home_service_requests","home_service_quotes","home_service_provider_checks","home_service_provider_check_events",
             "home_service_assignments","home_service_visits","home_service_evidence","home_service_disputes","home_service_recurring_plans",
             "home_service_events","home_service_evidence_intents","home_service_evidence_objects","home_service_evidence_audit_events",
-            "data_export_jobs","data_export_outbox","data_export_audit_events","organization_invitations","organization_invitation_events","supra_agent_messages",
+            "data_export_jobs","data_export_outbox","data_export_audit_events","organization_invitations","organization_invitation_events","gerante_email_codes","supra_agent_messages",
           ])
           actual_indexes=sorted(row["name"] for row in objects if row["type"]=="index")
           expected_indexes=sorted([
@@ -352,7 +352,7 @@ jobs:
             "idx_home_service_evidence_intents_request","idx_home_service_evidence_objects_tenant_status","idx_home_service_evidence_audit_timeline",
             "idx_home_service_evidence_scan_lease","idx_data_export_jobs_idempotency","idx_data_export_jobs_queue","idx_data_export_jobs_tenant",
             "idx_data_export_jobs_subject","idx_data_export_jobs_expiry","idx_data_export_outbox_dispatch","idx_data_export_audit_job",
-            "idx_org_invitations_one_pending_email","idx_org_invitations_status_expiry","idx_org_invitations_inviter_created","idx_org_invitation_events_timeline",
+            "idx_org_invitations_one_pending_email","idx_org_invitations_status_expiry","idx_org_invitations_inviter_created","idx_org_invitation_events_timeline","idx_gerante_email_codes_lookup",
             "idx_supra_agent_messages_scope","idx_supra_audit_events_tenant_created_at",
           ])
           actual_triggers=sorted(row["name"] for row in objects if row["type"]=="trigger")
@@ -362,7 +362,7 @@ jobs:
             print("Indexes:", actual_indexes)
             print("Triggers:", len(actual_triggers))
             raise SystemExit("::error::Preview D1 schema verification mismatch.")
-          print("PASS: 37 migrations, 30 tables, 50 indexes, 96 integrity triggers present.")
+          print("PASS: 38 migrations, 31 tables, 51 indexes, 96 integrity triggers present.")
           PY
           npx --yes wrangler@4 d1 migrations list "$EXPECTED_DB_NAME" --remote --config wrangler.preview-migrations.jsonc
 
