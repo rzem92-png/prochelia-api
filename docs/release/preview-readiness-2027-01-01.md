@@ -175,3 +175,12 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - The v2 hosted Account Link now explicitly requests incremental collection of `currently_due` requirements, matching Stripe's Accounts v2 marketplace onboarding guide. The user can return later for further requirements; return from the hosted flow is not treated as proof of activation.
 - Added a unit assertion for the `collection_options.fields=currently_due` payload.
 - Latest candidate commit after this change: `dd680d5f3c51cb37b000ca568d997e76bc3d7c3f`. No CI status is yet recorded for this exact commit.
+
+
+## 17. Latest CircleCI gate and Stripe onboarding semantics (2027-01-01)
+
+- CircleCI `worker-preview-validation` on commit `ce438c71292ebd392e2178b541c7063ed48c0f66` reports `FAILURE`: https://app.circleci.com/workflow/cc5d7835-30f0-403c-81aa-bb7b8be9ca8f/job/86c50c10-3ed0-4ede-aa9b-f1e4593fdf1b
+- The job log endpoint is not available through the current GitHub connector, and the CircleCI UI URL cannot be opened in the current session. Failure cause remains undiagnosed. Do not claim the Accounts v2 tests passed; do not merge or deploy.
+- Stripe's Accounts v2 marketplace onboarding guide confirms the v2 Account Link body with `use_case.type=account_onboarding`, `refresh_url`, `return_url`, and `collection_options.fields=currently_due` for incremental collection.
+- A redirect to `return_url` only indicates that the user exited the hosted flow; it does not prove that onboarding or recipient capability activation is complete. Re-fetch the account and verify `configuration.recipient.capabilities.stripe_balance.stripe_transfers.status === active` before any transfer.
+- Current implementation includes the v2 Account Link and capability read, but account status synchronization via `v2.core.account[requirements].updated` webhook events and the UI to resume onboarding remain outstanding.
