@@ -191,3 +191,10 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - `createMissionTransfer` now retrieves the connected Account through Accounts v2 before issuing a transfer and rejects unless `configuration.recipient.capabilities.stripe_balance.stripe_transfers.status` is exactly `active`.
 - Added a mocked unit test proving a `pending` capability causes a fail-closed rejection and no `/v1/transfers` call.
 - This check is a code-level guard only; no Stripe API calls were made against the connected account and no transfers were created. CI on the latest candidate remains unverified.
+
+
+## 19. CI result after recipient transfer gate (2027-01-01)
+
+- CircleCI `worker-preview-validation` for commit `294bd77211bc421e0865a83ecdc392bfaf9a77e4` reports `FAILURE`: https://app.circleci.com/workflow/0f973f9a-89bd-487f-8877-689121591f25/job/37480ae6-fddf-4c62-ba83-909d64ad1d10
+- The connected GitHub integration exposes GitHub Actions logs, not CircleCI logs; the CircleCI UI remains inaccessible in this session. Root cause is still undiagnosed. Do not retry speculative code changes or report green CI.
+- The latest source/test edits are committed, but their correctness is not certified by CircleCI. Keep PR #1284 Draft and production NO-GO until the failing step/log is inspected and a successful run is observed.
