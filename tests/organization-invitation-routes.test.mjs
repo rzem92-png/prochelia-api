@@ -46,3 +46,36 @@ test("expired invitations are terminally recorded with an audit event",async()=>
  assert.match(statements[1].sql,/'EXPIRED','TOKEN_EXPIRED'/);
  assert.equal(statements[1].args[3],undefined);
 });
+
+test("idempotent retry returns the existing invitation without reissuing its token",async()=>{
+ const statements=[];
+ const idempotentDb={
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){
+   if(sql.includes("FROM organizations o JOIN organization_memberships"))return {id:"org-1"};
+   if(sql.includes("FROM organization_invitations WHERE organization_id=? AND idempotency_key=?"))return {id:"inv-existing",email_normalized:"member@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};
+   return null;
+  }};},
+  async batch(items){statements.push(...items);return [];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:"MEMBER@example.test",role:"client",idempotency_key:"invite-key-001"})}),{DB:idempotentDb},{user:{id:"manager-1",email:"manager@example.test"}});
+ const body=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(body.invitation_id,"inv-existing");
+ assert.equal(body.token,null);
+ assert.equal(body.token_delivery,"TOKEN_WAS_RETURNED_ONLY_ONCE");
+ assert.equal(statements.length,0);
+});
+
+test("idempotency key cannot be reused for a different invitation",async()=>{
+ const idempotentDb={
+  prepare(sql){return {bind(){return this;},async first(){
+   if(sql.includes("FROM organizations o JOIN organization_memberships"))return {id:"org-1"};
+   if(sql.includes("FROM organization_invitations WHERE organization_id=? AND idempotency_key=?"))return {id:"inv-existing",email_normalized:"someone-else@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};
+   return null;
+  }};},
+  async batch(){throw new Error("must not write");}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:"member@example.test",role:"CLIENT",idempotency_key:"invite-key-001"})}),{DB:idempotentDb},{user:{id:"manager-1",email:"manager@example.test"}});
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_INPUT");
+});
