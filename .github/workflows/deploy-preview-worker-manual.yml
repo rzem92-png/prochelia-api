@@ -17,7 +17,12 @@ concurrency:
 
 jobs:
   preview-only:
-    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
+    if: >-
+      (
+        github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/belybuz/e2e-pin-latest-pages-preview-20261226'
+      ) &&
+      inputs.confirmation == 'DEPLOY_PREVIEW_ONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

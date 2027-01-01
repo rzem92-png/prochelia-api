@@ -10,12 +10,14 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
   assert.match(workflow, /workflow_run:/);
   assert.match(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/belybuz\/e2e-pin-latest-pages-preview-20261226'/);
+  assert.match(workflow, /github\.event\.workflow_run\.head_branch == 'main'/);
 });
 
-test("Preview E2E pins the isolated D1 and discovers the exact Pages deployment by frontend commit", () => {
+test("Preview E2E pins the isolated D1 and discovers the current Pages deployment dynamically", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(workflow, /PAGES_PREVIEW_BRANCH: belybuz\/i18n-coverage-truth-20261226/);
-  assert.match(workflow, /deployments\?env=preview&page=\$page&per_page=10/);
+  assert.match(workflow, /deployments\?env=preview&page=\$page&per_page=25/);
   assert.match(workflow, /deployment_trigger\.metadata\.branch == \$branch/);
   assert.match(workflow, /latest_stage\.status == "success"/);
   assert.match(workflow, /PAGES_PREVIEW_COMMIT=%s/);
@@ -24,6 +26,12 @@ test("Preview E2E pins the isolated D1 and discovers the exact Pages deployment 
   assert.doesNotMatch(workflow, /PAGES_DEPLOYMENT_ID/);
   assert.doesNotMatch(workflow, /\.result\.d1_databases\.DB\.id/);
   assert.doesNotMatch(workflow, /PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
+});
+
+test("Pages deployment discovery paginates safely within Cloudflare per_page limits", () => {
+  assert.ok(workflow.includes("per_page=25"));
+  assert.ok(workflow.includes("page=$page"));
+  assert.ok(workflow.includes("bounded 200-page scan"));
 });
 
 test("Pages binding mismatch diagnostics expose only non-secret deployment metadata", () => {
@@ -61,6 +69,13 @@ test("Preview directory acceptance exercises the deployed Worker and determinist
   assert.doesNotMatch(workflow, /offset=50001/);
 });
 
+
+test("Preview E2E asserts the nested pagination object returned by the directory API", () => {
+  assert.match(workflow, /firstBody\.pagination\?\.has_more !== true/);
+  assert.match(workflow, /firstBody\.pagination\?\.next_offset !== clientOffset \+ 100/);
+  assert.match(workflow, /secondBody\.pagination\?\.has_more !== false/);
+  assert.match(workflow, /providerBody\.pagination\?\.has_more !== false/);
+});
 
 test("Preview acceptance exercises the Pages BFF and the Worker with the same synthetic session fixtures", () => {
   assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients'/);

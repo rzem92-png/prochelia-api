@@ -1,4 +1,6 @@
 import sqlite3
+import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +39,7 @@ EXPECTED = [
     "0030_home_services_consent_insert_guard.sql",
     "0031_data_export_jobs.sql",
     "0032_repair_organizations_status_index.sql",
+    "0033_user_language_preference.sql",
     "0034_organization_invitation_onboarding.sql",
     "0035_invitation_acceptance_guard_hardening.sql",
     "0036_nexus_supra_conversations.sql",
@@ -53,6 +56,28 @@ db.execute("PRAGMA foreign_keys = ON")
 # Start from a truly empty D1 database, matching the newly created EU Preview target.
 for name in EXPECTED:
     db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+# Account language defaults to French. The migration stores the preference;
+# the API owns validation and the supported-locale allowlist.
+db.execute(
+    """INSERT INTO users (id, role, email, first_name, last_name, password_hash)
+       VALUES ('locale-test', 'client', 'locale-test@example.invalid', 'Locale', 'Test', 'NOT_AUTHENTICATABLE')"""
+)
+assert db.execute("SELECT preferred_language FROM users WHERE id='locale-test'").fetchone()[0] == "fr"
+api_source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+match = re.search(r"const SUPPORTED_ACCOUNT_LANGUAGES = new Set\((\[[\s\S]*?\])\);", api_source)
+assert match, "API must define an explicit supported language allowlist"
+supported_locales = json.loads(match.group(1))
+assert len(supported_locales) >= 100 and len(set(supported_locales)) == len(supported_locales)
+assert {"kab", "ary", "zgh", "tzm", "rif", "shi", "wo", "sw", "ha", "yo", "ig", "am"} <= set(supported_locales)
+assert "xx" not in supported_locales, "unknown but well-formed locale must remain blocked by the API allowlist"
+for locale in supported_locales:
+    db.execute("UPDATE users SET preferred_language=? WHERE id='locale-test'", (locale,))
+    assert db.execute("SELECT preferred_language FROM users WHERE id='locale-test'").fetchone()[0] == locale
+# Malformed values are rejected by the API handler, not by this additive D1
+# migration (which intentionally has no CHECK constraint on the new column).
+assert "SUPPORTED_ACCOUNT_LANGUAGES.has(language)" in api_source
+assert 'error: "UNSUPPORTED_LANGUAGE"' in api_source
+
 assert "organization_resource_links" in {
     row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
 }

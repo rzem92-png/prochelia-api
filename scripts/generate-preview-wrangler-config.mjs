@@ -28,7 +28,11 @@ const preview = {
       "https://feat-supra-control-center-v1.prochelia.pages.dev",
       "https://db884f74.prochelia.pages.dev",
       "https://repair-prochelia-frontend-xs.prochelia.pages.dev",
-      "https://belybuz-frontend-reconcile-m.prochelia.pages.dev"
+      "https://belybuz-frontend-reconcile-m.prochelia.pages.dev",
+      "https://68564329.prochelia.pages.dev",
+      "https://3eec523a.prochelia.pages.dev",
+      "https://d8958074.prochelia.pages.dev",
+      "https://belybuz-i18n-coverage-truth.prochelia.pages.dev"
     ].join(",")
   },
   // Cloudflare Workers AI binding used by the NEXUS SUPRA Preview runtime.
@@ -58,7 +62,9 @@ if (preview.ai?.binding !== "AI" ||
     preview.r2_buckets[0].jurisdiction !== "eu" ||
     preview.r2_buckets[1].bucket_name !== expectedPreviewEvidenceBucket ||
     preview.r2_buckets[1].jurisdiction !== "eu" ||
-    preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false") {
+    preview.vars.BELYBUZ_HOME_SERVICES_ENABLED !== "false" ||
+    !preview.vars.CORS_ORIGIN.split(",").includes("https://d8958074.prochelia.pages.dev") ||
+    !preview.vars.CORS_ORIGIN.split(",").includes("https://belybuz-i18n-coverage-truth.prochelia.pages.dev")) {
   throw new Error("Preview resources are not isolated and explicitly EU-scoped");
 }
 

@@ -12,10 +12,11 @@ const supportWorkflow = await readFile(new URL("../.github/workflows/deploy-bely
 const supportConfig = await readFile(new URL("../scripts/enable-support-preview-config.mjs", import.meta.url), "utf8");
 const runtimeSmoke = await readFile(new URL("../.github/workflows/smoke-belybuz-preview.yml", import.meta.url), "utf8");
 
-test("Preview deploy is manual and requires exact confirmation on main", () => {
+test("Preview deploy is manual and allows only main or the consolidated candidate branch with exact confirmation", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /DEPLOY_PREVIEW_ONLY/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/belybuz\/e2e-pin-latest-pages-preview-20261226'/);
 });
 
 test("Preview deploy pins isolated Worker and Preview D1, never production", () => {
@@ -32,6 +33,7 @@ test("Preview deploy pins isolated Worker and Preview D1, never production", () 
   assert.match(generator, /binding:\s*"BACKUP_BUCKET"/);
   assert.match(generator, /https:\/\/83a36d32\.prochelia\.pages\.dev/);
   assert.match(generator, /https:\/\/belybuz-frontend-reconcile-m\.prochelia\.pages\.dev/);
+  assert.match(generator, /https:\/\/68564329\.prochelia\.pages\.dev/);
   assert.match(generator, /const expectedPreviewBackupBucket = "prochelia-preview-backups-eu-locked"/);
   assert.doesNotMatch(generator, /prochelia-preview-backups-eu-v2/);
   assert.match(generator, /jurisdiction:\s*"eu"/);

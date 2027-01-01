@@ -187,7 +187,7 @@ jobs:
               raise SystemExit("::error::Resource-link indexes exist without their table.")
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           if not remote and not non_internal:
-              print("PASS: empty EU Preview D1; all 33 migrations pending.")
+              print("PASS: empty EU Preview D1; all 34 migrations pending.")
           elif registry_present and remote == previous:
               print("PASS: exact 26-entry baseline; migrations 0026–0032 pending.")
           elif registry_present and remote == applied_0026:
