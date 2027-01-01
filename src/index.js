@@ -419,6 +419,11 @@ async function bootstrap(request, env) {
   const lastName = clean(body?.last_name);
   const phone = clean(body?.phone) || null;
   const password = body?.password;
+  const code = String(body?.email_code || '');
+  if (email !== GERANTE_OWNER_EMAIL || !/^\\d{6}$/.test(code)) return json({ok:false,error:'EMAIL_VERIFICATION_REQUIRED',version:VERSION},401);
+  const codeHash = await sha256Base64url(email+':bootstrap:'+code);
+  const verifiedCode = await env.DB.prepare("SELECT id FROM gerante_email_codes WHERE email=? AND purpose='bootstrap' AND code_hash=? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 ORDER BY created_at DESC LIMIT 1").bind(email,codeHash).first();
+  if (!verifiedCode) return json({ok:false,error:'EMAIL_VERIFICATION_REQUIRED',version:VERSION},401);
 
   if (!validEmail(email) || !firstName || !lastName || !validPassword(password)) {
     return json({ ok: false, error: 'INVALID_BOOTSTRAP_DATA', version: VERSION, password_min_length: 10 }, 400);
@@ -438,6 +443,7 @@ async function bootstrap(request, env) {
     return json({ok:false,error:'BOOTSTRAP_CONFLICT_OR_DATABASE_ERROR',version:VERSION},409);
   }
   if (!created) return json({ok:false,error:'BOOTSTRAP_ALREADY_USED',version:VERSION},409);
+  await env.DB.prepare("UPDATE gerante_email_codes SET consumed_at=CURRENT_TIMESTAMP WHERE id=?").bind(verifiedCode.id).run();
 
   return json({
     ok: true,
