@@ -14,6 +14,15 @@ const tenant={organization_id:"org-a",user_id:"user-a",role:"OWNER",permissions:
 
 test("the Gérante catalog exposes exactly 16 non-executing profiles",()=>{
  assert.equal(NEXUS_CORE_AGENT_CATALOG.length,16);
+ assert.deepEqual(NEXUS_CORE_AGENT_CATALOG.map(x=>x.id),[
+  "NEXUS_SUPRA","ELENA","LABORATOIRE","QUALITE","CONFORMITE","SECURITE",
+  "ARCHITECTURE","FINANCE","ANTI_FRAUDE","EXPERIENCE_CLIENT","ACCESSIBILITE",
+  "OBSERVABILITE","DEVELOPPEMENT_COMMERCIAL","JURIDIQUE","RISQUES","CONTINUITE"
+ ]);
+ assert.deepEqual(NEXUS_CORE_AGENT_CATALOG.map(x=>x.name),[
+  "ADRIAN","ELENA","ALMA","THEO","INES","NOAH","LEONIE","GABRIEL",
+  "MAYA","LUCAS","SARAH","ETHAN","CLARA","RAPHAEL","LINA","SAMUEL"
+ ]);
  assert.equal(new Set(NEXUS_CORE_AGENT_CATALOG.map(x=>x.id)).size,16);
  assert.ok(NEXUS_CORE_AGENT_CATALOG.every(x=>x.tools.length===0&&x.may_execute===false));
 });
