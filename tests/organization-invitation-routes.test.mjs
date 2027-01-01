@@ -100,7 +100,7 @@ test("invitation acceptance activates only the matching invited membership",asyn
  assert.equal(batches.length,1);
  assert.match(batches[0][0].sql,/status='active'/);
  assert.match(batches[0][1].sql,/status='ACCEPTED'/);
- assert.match(batches[0][1].sql,/AND changes\\(\\)=1/);
+ assert.match(batches[0][1].sql,/AND changes\(\)=1/);
  assert.match(batches[0][2].sql,/'ACCEPTED','INVITEE_ACCEPTED'/);
  assert.match(batches[0][2].sql,/WHERE changes\(\)=1/);
 });
@@ -129,10 +129,11 @@ test("only an active organization manager can revoke a pending invitation",async
  assert.equal(batches.length,1);
  assert.match(batches[0][0].sql,/status='REVOKED'/);
  assert.deepEqual(batches[0][0].args,["inv-1"]);
- assert.match(batches[0][1].sql,/status='revoked'/);
- assert.deepEqual(batches[0][1].args,["org-1","member@example.test"]);
- assert.match(batches[0][2].sql,/'REVOKED','MANAGER_REVOKED'/);
- assert.match(batches[0][2].sql,/WHERE changes\(\)=1/);
+ assert.match(batches[0][1].sql,/'REVOKED','MANAGER_REVOKED'/);
+ assert.match(batches[0][1].sql,/WHERE changes\(\)=1/);
+ assert.match(batches[0][2].sql,/status='revoked'/);
+ assert.deepEqual(batches[0][2].args,["org-1","member@example.test",batches[0][2].args[2]]);
+ assert.match(batches[0][2].sql,/EXISTS \(SELECT 1 FROM organization_invitation_events WHERE id=\?\)/);
 });
 
 test("cross-organization invitation acceptance cannot activate another tenant membership",async()=>{
