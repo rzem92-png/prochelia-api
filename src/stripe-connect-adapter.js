@@ -142,6 +142,8 @@ export async function createMissionTransfer(env, {
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !connectedAccountId || !sourceChargeId || !transactionId || !missionId || !transferGroup) {
     throw new Error("STRIPE_TRANSFER_INPUT_INVALID");
   }
+  const capability = await getRecipientTransferCapability(env, connectedAccountId);
+  if (!capability.transfersActive) throw new Error("STRIPE_RECIPIENT_TRANSFERS_NOT_ACTIVE");
   return stripeRequest(env, "/transfers", {
     params: {
       amount: amountCents,
