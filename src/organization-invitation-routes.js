@@ -20,6 +20,11 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   const email=emailOf(body?.email),role=String(body?.role||"").toUpperCase(),key=String(body?.idempotency_key||"");
   if(!org||!/^\S+@\S+\.\S+$/.test(email)||!roles.includes(role)||key.length<8||key.length>128)return json({ok:false,error:"INVALID_INVITATION_INPUT"},400);
   if(!await manager(env.DB,org,auth.user.id))return json({ok:false,error:"ORGANIZATION_MANAGER_REQUIRED"},403);
+  const prior=await env.DB.prepare("SELECT id,email_normalized,intended_role,status,expires_at FROM organization_invitations WHERE organization_id=? AND idempotency_key=? LIMIT 1").bind(org,key).first();
+  if(prior){
+   if(prior.email_normalized!==email||prior.intended_role!==role)return json({ok:false,error:"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_INPUT"},409);
+   return json({ok:true,invitation_id:prior.id,status:prior.status,expires_at:prior.expires_at,token:null,token_delivery:"TOKEN_WAS_RETURNED_ONLY_ONCE"},200);
+  }
   const profile=await linkedProfile(env.DB,org,email,role);
   if(!profile)return json({ok:false,error:"CONFIRMED_LINKED_PROFILE_REQUIRED",message:"Le compte doit déjà exister, être confirmé et posséder un profil relié à cette organisation."},409);
   const existing=await env.DB.prepare("SELECT id,status,role FROM organization_memberships WHERE organization_id=? AND user_id=?").bind(org,profile.id).first();
