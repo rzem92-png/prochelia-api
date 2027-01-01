@@ -1,4 +1,5 @@
 import { handleV7Route } from "./v7-routes.js";
+import { handleOrganizationInvitationRoute } from "./organization-invitation-routes.js";
 import { homeServicesEvidenceRoutes } from "./home-service-evidence-routes.js";
 // PROCHÉLIA — INDEX BACKEND CONSOLIDÉ UNIQUE
 // Référence de consolidation : V14.1 Finance + sécurité/RBAC existants.
@@ -4145,6 +4146,11 @@ async function handle(request,env){
   try {
     if(isMutatingMethod(request.method) && !securityOriginAllowed(request,env)) return json({ok:false,error:'ORIGIN_NOT_ALLOWED',version:VERSION},403);
     const url=new URL(request.url);
+    if(url.pathname.startsWith("/api/organizations/") || url.pathname.startsWith("/api/invitations/")) {
+      const invitationAuth=await getSessionUser(request,env).catch(()=>null);
+      const invitationResponse=await handleOrganizationInvitationRoute(request,env,invitationAuth);
+      if(invitationResponse) return invitationResponse;
+    }
     // Fail closed before any schema helper touches D1: unauthenticated callers
     // must not use mission validation as an existence oracle for private IDs.
     if (url.pathname === '/api/missions/validate') {
