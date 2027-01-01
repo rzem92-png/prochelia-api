@@ -23,7 +23,7 @@ jobs:
           command: |
             set -euo pipefail
             node --check src/stripe-connect-adapter.js
-            node --test tests/stripe-connect-adapter.test.mjs
+            node --test tests/stripe-connect-adapter.test.mjs tests/payments-configured-guard.test.js
       - run:
           name: Validate Worker bundles without deploying
           command: |
