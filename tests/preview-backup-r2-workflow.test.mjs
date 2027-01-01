@@ -6,9 +6,9 @@ const workflow = readFileSync('.github/workflows/backup-preview-d1-to-r2-eu.yml'
 const legacyWorkflow = readFileSync('.github/workflows/backup-preview-d1.yml', 'utf8');
 
 test('Preview backup is pinned to the dedicated locked EU R2 bucket', () => {
-  assert.match(workflow, /R2_BUCKET:\s*prochelia-preview-backups-eu-v2/);
-  assert.match(workflow, /EXPECTED_DB_ID:\s*6adb95e5-e542-4bec-9008-fbea01042305/);
-  assert.match(workflow, /EXPECTED_DB_NAME:\s*prochelia-preview-db/);
+  assert.match(workflow, /R2_BUCKET:\s*prochelia-preview-backups-eu-2027/);
+  assert.match(workflow, /EXPECTED_DB_ID:\s*e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(workflow, /EXPECTED_DB_NAME:\s*prochelia-preview-eu-2026-11-17/);
 });
 
 test('Preview backup confirms the exact R2 bucket and EU jurisdiction before D1 export', () => {
@@ -28,6 +28,13 @@ test('Preview backup encrypts and verifies R2 round-trip without deploying or re
   assert.match(workflow, /Decrypted SQL checksum does not match/);
   assert.doesNotMatch(workflow, /d1 execute .*--remote.*--file/);
   assert.doesNotMatch(workflow, /wrangler@4 deploy(?! --dry-run)/);
+});
+
+test('Preview backup builds a config from the canonical Preview D1 binding', () => {
+  assert.match(workflow, /EXPECTED_DB_ID:\\s*e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(workflow, /Build and verify isolated Preview D1 export config/);
+  assert.match(workflow, /c\\["d1_databases"\\]=preview/);
+  assert.match(workflow, /Preview D1 export target verified/);
 });
 
 test('Preview backup provisions EU jurisdiction and uses the jurisdiction-specific S3 endpoint', () => {
