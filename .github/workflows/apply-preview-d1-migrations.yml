@@ -27,7 +27,7 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
-      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_BUCKET: prochelia-preview-backups-eu-2027
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
       EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
       EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
@@ -80,7 +80,7 @@ jobs:
             "0033_user_language_preference.sql",
             "0034_organization_invitation_onboarding.sql",
             "0035_invitation_acceptance_guard_hardening.sql",
-            "0036_nexus_supra_conversations.sql",
+            "0036_nexus_supra_conversations.sql", "0037_gerante_email_verification.sql",
           ]
           actual = sorted(p.name for p in Path("migrations-preview-canonical").glob("*.sql"))
           assert actual == sorted(expected), f"Migration chain mismatch: expected {len(expected)}, found {len(actual)}"
@@ -159,7 +159,7 @@ jobs:
           local=set(p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql"))
           previous={p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql") if p.name <= "0025_payment_tenant_scope.sql"}
           applied_0026={p.name for p in pathlib.Path("migrations-preview-canonical").glob("*.sql") if p.name <= "0026_organization_resource_links.sql"}
-          preview_applied=local-{"0036_nexus_supra_conversations.sql"}
+          preview_applied=local-{"0036_nexus_supra_conversations.sql","0037_gerante_email_verification.sql"}
           def normalized(sql):
               return " ".join((sql or "").lower().replace("if not exists", "").split())
           expected_table="""CREATE TABLE organization_resource_links (
@@ -187,7 +187,7 @@ jobs:
               raise SystemExit("::error::Resource-link indexes exist without their table.")
           non_internal=[row for row in objects if row["name"] not in {"_cf_KV","d1_migrations"} and not row["name"].startswith("sqlite_")]
           if not remote and not non_internal:
-              print("PASS: empty EU Preview D1; all 33 migrations pending.")
+              print("PASS: empty EU Preview D1; all 38 migrations pending.")
           elif registry_present and remote == previous:
               print("PASS: exact 26-entry baseline; migrations 0026–0032 pending.")
           elif registry_present and remote == applied_0026:
@@ -196,9 +196,9 @@ jobs:
                   raise SystemExit("::error::Recorded 0026 baseline has unexpected resource-link schema.")
               print("PASS: exact 27-entry post-0026 baseline; 0027–0032 pending.")
           elif registry_present and remote == preview_applied:
-              print("PASS: exact Preview baseline through 0035; only 0036 pending.")
+              print("PASS: exact Preview baseline through 0035; 0036–0037 pending.")
           elif registry_present and remote == local:
-              print("PASS: all 37 canonical migrations already recorded.")
+              print("PASS: all 38 canonical migrations already recorded.")
           else:
               print("Unexpected remote names:", sorted(remote-local))
               print("Missing expected names:", sorted(local-remote))
@@ -326,7 +326,7 @@ jobs:
             "0024_nullable_tenant_scope_columns.sql","0025_payment_tenant_scope.sql","0026_organization_resource_links.sql","0027_home_services_canonical_workflow.sql",
             "0028_home_services_private_evidence.sql","0029_home_services_scan_leases.sql","0030_home_services_consent_insert_guard.sql",
             "0031_data_export_jobs.sql","0032_repair_organizations_status_index.sql","0033_user_language_preference.sql","0034_organization_invitation_onboarding.sql",
-            "0035_invitation_acceptance_guard_hardening.sql","0036_nexus_supra_conversations.sql",
+            "0035_invitation_acceptance_guard_hardening.sql","0036_nexus_supra_conversations.sql", "0037_gerante_email_verification.sql",
           ])
           actual_tables=sorted(row["name"] for row in objects if row["type"]=="table")
           expected_tables=sorted([
