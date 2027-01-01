@@ -12,7 +12,7 @@ async function linkedProfile(db,org,email,role){
 }
 export async function handleOrganizationInvitationRoute(request,env,auth){
  const url=new URL(request.url),path=url.pathname,method=request.method;
- if(!path.startsWith("/api/organizations/")&&!path.startsWith("/api/invitations/"))return null;
+ if(path!=="/api/invitations/accept"&&!/^\\/api\\/organizations\\/[^/]+\\/invitations(?:\\/[^/]+\\/revoke)?$/.test(path))return null;
  if(!auth?.user?.id)return json({ok:false,error:"AUTH_REQUIRED"},401);
  if(!env?.DB)return json({ok:false,error:"DATABASE_UNAVAILABLE"},503);
  if(method==="POST"&&/^\/api\/organizations\/[^/]+\/invitations$/.test(path)){
