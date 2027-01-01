@@ -143,3 +143,34 @@ test("recipient transfer capability must be explicitly active", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("mission transfer is blocked before the transfer endpoint unless recipient capability is active", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init.method });
+    return new Response(JSON.stringify({
+      id: "acct_test_v2",
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "pending" } } } } }
+    }), { status: 200 });
+  };
+  try {
+    await assert.rejects(
+      createMissionTransfer(env, {
+        amountCents: 1500,
+        connectedAccountId: "acct_test_v2",
+        sourceChargeId: "ch_test",
+        transactionId: "txn_test",
+        missionId: "mission_test",
+        transferGroup: "mission_test"
+      }),
+      { message: "STRIPE_RECIPIENT_TRANSFERS_NOT_ACTIVE" }
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://api.stripe.com/v2/core/accounts/acct_test_v2?include[]=configuration.recipient");
+    assert.equal(calls[0].method, "GET");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
