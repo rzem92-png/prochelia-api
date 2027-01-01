@@ -197,6 +197,8 @@ jobs:
               print("PASS: exact 27-entry post-0026 baseline; 0027–0032 pending.")
           elif registry_present and remote == preview_applied:
               print("PASS: exact Preview baseline through 0035; 0036–0037 pending.")
+          elif registry_present and remote == local-{"0037_gerante_email_verification.sql"}:
+              print("PASS: exact Preview baseline through 0036; only 0037 pending.")
           elif registry_present and remote == local:
               print("PASS: all 38 canonical migrations already recorded.")
           else:
