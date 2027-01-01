@@ -168,3 +168,10 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - The CircleCI job URL is `https://app.circleci.com/workflow/6a5abded-c076-4f4f-aff3-36fd12a91f75/job/c71662c4-c536-42f9-96fc-d2a84fb388c6`.
 - Job logs are not exposed by the currently connected GitHub/Cloudflare/Stripe tools, and the CircleCI dashboard URL is not accessible to the current web session. The failure cause is therefore NOT DIAGNOSED; no guess is recorded as fact.
 - Do not merge or deploy this candidate. Inspect the failed CircleCI step and its logs before changing code or claiming the new tests pass.
+
+
+## 16. Onboarding collection policy (2027-01-01)
+
+- The v2 hosted Account Link now explicitly requests incremental collection of `currently_due` requirements, matching Stripe's Accounts v2 marketplace onboarding guide. The user can return later for further requirements; return from the hosted flow is not treated as proof of activation.
+- Added a unit assertion for the `collection_options.fields=currently_due` payload.
+- Latest candidate commit after this change: `dd680d5f3c51cb37b000ca568d997e76bc3d7c3f`. No CI status is yet recorded for this exact commit.
