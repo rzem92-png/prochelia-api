@@ -1,4 +1,6 @@
 const STRIPE_API = "https://api.stripe.com/v1";
+const STRIPE_V2_API = "https://api.stripe.com/v2";
+const STRIPE_V2_VERSION = "2026-12-16.preview";
 
 function stripeKey(env) {
   const key = typeof env?.STRIPE_SECRET_KEY === "string" ? env.STRIPE_SECRET_KEY.trim() : "";
@@ -34,35 +36,67 @@ export async function stripeRequest(env, path, { method = "POST", params = {}, i
   return result;
 }
 
-export async function createExpressConnectedAccount(env, { email, userId }) {
-  if (!email || !userId) throw new Error("STRIPE_ACCOUNT_IDENTITY_REQUIRED");
-  return stripeRequest(env, "/accounts", {
-    params: {
-      type: "express",
-      country: "FR",
-      email,
-      business_type: "individual",
-      "capabilities[transfers][requested]": "true",
-      "metadata[platform]": "BELYBUZ",
-      "metadata[user_id]": userId
+
+export async function stripeV2Request(env, path, { method = "POST", payload, idempotencyKey } = {}) {
+  const key = stripeKey(env);
+  if (!key) throw new Error("STRIPE_TEST_SECRET_NOT_CONFIGURED");
+  const headers = {
+    Authorization: `Bearer ${key}`,
+    "Stripe-Version": STRIPE_V2_VERSION,
+    Accept: "application/json"
+  };
+  if (method !== "GET") headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const response = await fetch(`${STRIPE_V2_API}${path}`, {
+    method,
+    headers,
+    ...(method === "GET" ? {} : { body: JSON.stringify(payload ?? {}) })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error("STRIPE_V2_API_REQUEST_FAILED");
+    error.status = response.status;
+    error.code = result?.error?.code || "stripe_api_error";
+    throw error;
+  }
+  return result;
+}
+
+export async function createExpressConnectedAccount(env, { email, userId, displayName }) {
+  if (!email || !userId || !displayName) throw new Error("STRIPE_ACCOUNT_IDENTITY_REQUIRED");
+  return stripeV2Request(env, "/core/accounts", {
+    payload: {
+      contact_email: email,
+      display_name: displayName,
+      dashboard: "express",
+      identity: { country: "fr", entity_type: "individual" },
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: { stripe_transfers: { requested: true } }
+          }
+        }
+      },
+      defaults: {
+        currency: "eur",
+        responsibilities: { fees_collector: "application", losses_collector: "application" }
+      },
+      metadata: { platform: "BELYBUZ", user_id: userId }
     },
-    idempotencyKey: `belybuz-connect-account-${userId}`
+    idempotencyKey: `belybuz-connect-v2-account-${userId}`
   });
 }
 
-export async function createConnectedAccountLink(env, { accountId, refreshUrl, returnUrl }) {
-  if (!accountId || !isHttpsUrl(refreshUrl) || !isHttpsUrl(returnUrl)) {
-    throw new Error("STRIPE_ONBOARDING_URLS_REQUIRED");
-  }
-  return stripeRequest(env, "/account_links", {
-    params: {
-      account: accountId,
-      type: "account_onboarding",
-      refresh_url: refreshUrl,
-      return_url: returnUrl
-    },
-    idempotencyKey: `belybuz-onboarding-${accountId}-${Date.now()}`
-  });
+export async function createConnectedAccountLink(_env, { accountId, refreshUrl, returnUrl }) {
+  if (!accountId || !isHttpsUrl(refreshUrl) || !isHttpsUrl(returnUrl)) throw new Error("STRIPE_ONBOARDING_URLS_REQUIRED");
+  throw new Error("STRIPE_V2_ACCOUNT_LINK_NOT_IMPLEMENTED");
+}
+
+export async function getRecipientTransferCapability(env, accountId) {
+  if (!/^acct_[A-Za-z0-9]+$/.test(accountId || "")) throw new Error("STRIPE_ACCOUNT_ID_INVALID");
+  const account = await stripeV2Request(env, `/core/accounts/${encodeURIComponent(accountId)}`, { method: "GET" });
+  const status = account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status ?? "unknown";
+  return { accountId, status, transfersActive: status === "active" };
 }
 
 export async function createMissionPaymentIntent(env, {
