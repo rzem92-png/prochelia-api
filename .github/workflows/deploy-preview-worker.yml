@@ -1,0 +1,65 @@
+name: PROCHÉLIA — déployer le Worker Preview isolé
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_preview_worker:
+        description: "Saisir exactement DEPLOY_PREVIEW_WORKER_ONLY pour déployer le Worker Preview isolé"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prochelia-preview-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_preview_worker == 'DEPLOY_PREVIEW_WORKER_ONLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+    steps:
+      - name: Checkout exact reviewed source commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify isolated Worker and D1 binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT_ID"
+          test "$EXPECTED_DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config=json.loads(Path("wrangler.preview.jsonc").read_text())
+          assert config["name"] == "prochelia-api-preview"
+          assert config["workers_dev"] is True
+          assert "routes" not in config and "route" not in config
+          assert "env" not in config
+          dbs=config["d1_databases"]
+          assert len(dbs)==1
+          db=dbs[0]
+          assert db["binding"]=="DB"
+          assert db["database_name"]=="prochelia-preview-eu-2026-11-17"
+          assert db["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          assert db["database_id"]!="04f52830-ef5a-4f17-a640-42bbc2381bba"
+          print("PASS: isolated Worker name, workers.dev endpoint and Preview-only D1 binding verified.")
+          PY
+
+      - name: Install application dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Deploy Preview Worker only
+        run: npx --yes wrangler@4 deploy --config wrangler.preview.jsonc
