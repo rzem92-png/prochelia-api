@@ -13,6 +13,12 @@ test("Preview Worker deployment is manually gated and main-only", () => {
 test("Preview Worker has a distinct name and binds only to the EU Preview D1", () => {
   assert.equal(config.name, "prochelia-api-preview");
   assert.equal(config.workers_dev, true);
+  assert.equal(config.ai.binding, "AI");
+  assert.equal(config.vars.APP_ENV, "preview");
+  assert.equal(config.vars.BELYBUZ_HOME_SERVICES_ENABLED, "false");
+  assert.equal(config.r2_buckets.length, 2);
+  assert.ok(config.r2_buckets.some(x => x.binding === "BACKUP_BUCKET" && x.bucket_name === "prochelia-preview-backups-eu-locked" && x.jurisdiction === "eu"));
+  assert.ok(config.r2_buckets.some(x => x.binding === "HOME_SERVICE_EVIDENCE" && x.bucket_name === "belybuz-home-services-evidence-preview-eu" && x.jurisdiction === "eu"));
   assert.equal(config.d1_databases.length, 1);
   assert.equal(config.d1_databases[0].binding, "DB");
   assert.equal(config.d1_databases[0].database_name, "prochelia-preview-eu-2026-11-17");
