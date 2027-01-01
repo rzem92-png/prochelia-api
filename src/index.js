@@ -455,6 +455,74 @@ async function bootstrap(request, env) {
   }, 201);
 }
 
+
+// BELYBUZ Gérante email verification: one-time codes, hashed at rest.
+const GERANTE_OWNER_EMAIL = 'razm92@gmail.com';
+const GERANTE_OTP_TTL_SECONDS = 600;
+async function sendBrevoCode(env, email, code, purpose) {
+  if (!env.BREVO_API_KEY) return false;
+  const subject = purpose === 'bootstrap' ? 'Votre code de première connexion BELYBUZ' : 'Votre code de récupération BELYBUZ';
+  const htmlContent = '<p>Votre code de sécurité BELYBUZ :</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">' + code + '</p><p>Ce code expire dans 10 minutes. Ne le partagez avec personne.</p>';
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method:'POST',
+    headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json','accept':'application/json'},
+    body:JSON.stringify({sender:{name:'BELYBUZ',email:GERANTE_OWNER_EMAIL},to:[{email}],subject,htmlContent})
+  });
+  return response.ok;
+}
+async function requestGeranteCode(request, env) {
+  if (!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  const body=await readJson(request), email=normalizeEmail(body?.email);
+  if (email !== GERANTE_OWNER_EMAIL) return json({ok:false,error:'REQUEST_NOT_AVAILABLE',version:VERSION},202);
+  const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
+  const bootstrap=Number(count?.total||0)===0;
+  if (!bootstrap) {
+    const owner=await env.DB.prepare("SELECT id FROM users WHERE email=? AND role='gerante' AND status='active' LIMIT 1").bind(email).first();
+    if (!owner) return json({ok:false,error:'REQUEST_NOT_AVAILABLE',version:VERSION},202);
+  }
+  const purpose=bootstrap?'bootstrap':'password_reset';
+  const recent=await env.DB.prepare("SELECT created_at FROM gerante_email_codes WHERE email=? AND purpose=? ORDER BY created_at DESC LIMIT 1").bind(email,purpose).first();
+  if (recent && Date.now()-Date.parse(recent.created_at+'Z')<60000) return json({ok:false,error:'CODE_RESEND_TOO_SOON',version:VERSION},429);
+  const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
+  const hash=await sha256Base64url(email+':'+purpose+':'+code);
+  await env.DB.prepare("DELETE FROM gerante_email_codes WHERE expires_at<=CURRENT_TIMESTAMP OR email=?").bind(email).run();
+  await env.DB.prepare("INSERT INTO gerante_email_codes(id,email,purpose,code_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(crypto.randomUUID(),email,purpose,hash).run();
+  const sent=await sendBrevoCode(env,email,code,purpose);
+  if (!sent) {
+    await env.DB.prepare("DELETE FROM gerante_email_codes WHERE email=? AND purpose=?").bind(email,purpose).run();
+    return json({ok:false,error:'EMAIL_DELIVERY_FAILED',version:VERSION},503);
+  }
+  return json({ok:true,version:VERSION,message:'CODE_SENT',expires_in:GERANTE_OTP_TTL_SECONDS},202);
+}
+async function verifyGeranteCode(request, env) {
+  const body=await readJson(request), email=normalizeEmail(body?.email), code=String(body?.code||'');
+  if(email!==GERANTE_OWNER_EMAIL||!/^\d{6}$/.test(code)) return json({ok:false,error:'INVALID_CODE',version:VERSION},400);
+  const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
+  const purpose=Number(count?.total||0)===0?'bootstrap':'password_reset';
+  const row=await env.DB.prepare("SELECT id,code_hash,attempts,expires_at FROM gerante_email_codes WHERE email=? AND purpose=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1").bind(email,purpose).first();
+  if(!row||Date.parse(row.expires_at+'Z')<=Date.now()||Number(row.attempts)>=5) return json({ok:false,error:'CODE_EXPIRED_OR_LOCKED',version:VERSION},401);
+  const expected=await sha256Base64url(email+':'+purpose+':'+code);
+  if(expected!==row.code_hash){
+    await env.DB.prepare("UPDATE gerante_email_codes SET attempts=attempts+1 WHERE id=?").bind(row.id).run();
+    return json({ok:false,error:'INVALID_CODE',version:VERSION},401);
+  }
+  await env.DB.prepare("UPDATE gerante_email_codes SET verified_at=CURRENT_TIMESTAMP WHERE id=? AND consumed_at IS NULL").bind(row.id).run();
+  return json({ok:true,version:VERSION,verified:true,purpose},200);
+}
+async function resetGerantePassword(request, env) {
+  const body=await readJson(request), email=normalizeEmail(body?.email), code=String(body?.code||''), password=body?.password;
+  if(email!==GERANTE_OWNER_EMAIL||!/^\d{6}$/.test(code)||!validPassword(password)) return json({ok:false,error:'INVALID_RESET_DATA',version:VERSION},400);
+  const hash=await sha256Base64url(email+':password_reset:'+code);
+  const row=await env.DB.prepare("SELECT id FROM gerante_email_codes WHERE email=? AND purpose='password_reset' AND code_hash=? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 ORDER BY created_at DESC LIMIT 1").bind(email,hash).first();
+  if(!row) return json({ok:false,error:'VERIFICATION_REQUIRED',version:VERSION},401);
+  const passwordHash=await hashPassword(password);
+  const changed=await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND role='gerante' AND status='active'").bind(passwordHash,email).run();
+  if(Number(changed?.meta?.changes||0)!==1) return json({ok:false,error:'ACCOUNT_NOT_FOUND',version:VERSION},404);
+  await env.DB.prepare("UPDATE gerante_email_codes SET consumed_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE email=?)").bind(email).run();
+  return json({ok:true,version:VERSION,password_reset:true},200);
+}
+
 async function authStatus(request, env) {
   const auth = await getSessionUser(request, env);
   const count = env.DB ? await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first() : null;
@@ -2146,6 +2214,18 @@ async function handleBase(request, env) {
     return authStatus(request, env);
   }
 
+  if (url.pathname === '/api/auth/email-code') {
+    if (request.method !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405);
+    return requestGeranteCode(request,env);
+  }
+  if (url.pathname === '/api/auth/verify-email-code') {
+    if (request.method !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405);
+    return verifyGeranteCode(request,env);
+  }
+  if (url.pathname === '/api/auth/reset-password') {
+    if (request.method !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405);
+    return resetGerantePassword(request,env);
+  }
   if (url.pathname === '/api/auth/login') {
     if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return login(request, env);
@@ -2192,7 +2272,7 @@ async function handleBase(request, env) {
       routes: [
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
+        '/api/auth/status','/api/auth/email-code','/api/auth/verify-email-code','/api/auth/reset-password','/api/auth/login','/api/auth/logout','/api/auth/me',
         '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
