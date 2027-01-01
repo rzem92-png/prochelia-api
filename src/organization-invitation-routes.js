@@ -2,7 +2,7 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const emailOf=v=>typeof v==="string"?v.trim().toLowerCase():"";
 const roles=["CLIENT","PROVIDER"];
 const tokenBytes=()=>{const b=new Uint8Array(32);crypto.getRandomValues(b);return b;};
-const b64url=b=>{let s="";for(const x of b)s+=String.fromCharCode(x);return btoa(s).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");};
+const b64url=b=>{let s="";for(const x of b)s+=String.fromCharCode(x);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");};
 async function digest(v){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return b64url(new Uint8Array(d));}
 const id=()=>crypto.randomUUID();
 async function manager(db,org,user){return db.prepare("SELECT o.id FROM organizations o JOIN organization_memberships m ON m.organization_id=o.id WHERE o.id=? AND o.status='active' AND m.user_id=? AND m.status='active' AND m.role IN ('OWNER','MANAGER')").bind(org,user).first();}
@@ -15,10 +15,10 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
  if(!path.startsWith("/api/organizations/")&&!path.startsWith("/api/invitations/"))return null;
  if(!auth?.user?.id)return json({ok:false,error:"AUTH_REQUIRED"},401);
  if(!env?.DB)return json({ok:false,error:"DATABASE_UNAVAILABLE"},503);
- if(method==="POST"&&/^\\/api\\/organizations\\/[^/]+\\/invitations$/.test(path)){
+ if(method==="POST"&&/^\/api\/organizations\/[^/]+\/invitations$/.test(path)){
   const org=decodeURIComponent(path.split("/")[3]),body=await request.json().catch(()=>null);
   const email=emailOf(body?.email),role=String(body?.role||"").toUpperCase(),key=String(body?.idempotency_key||"");
-  if(!org||!/^\\S+@\\S+\\.\\S+$/.test(email)||!roles.includes(role)||key.length<8||key.length>128)return json({ok:false,error:"INVALID_INVITATION_INPUT"},400);
+  if(!org||!/^\S+@\S+\.\S+$/.test(email)||!roles.includes(role)||key.length<8||key.length>128)return json({ok:false,error:"INVALID_INVITATION_INPUT"},400);
   if(!await manager(env.DB,org,auth.user.id))return json({ok:false,error:"ORGANIZATION_MANAGER_REQUIRED"},403);
   const profile=await linkedProfile(env.DB,org,email,role);
   if(!profile)return json({ok:false,error:"CONFIRMED_LINKED_PROFILE_REQUIRED",message:"Le compte doit déjà exister, être confirmé et posséder un profil relié à cette organisation."},409);
@@ -53,7 +53,7 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   }catch{return json({ok:false,error:"INVITATION_ACCEPTANCE_REJECTED"},409);}
   return json({ok:true,status:"ACCEPTED",organization_id:row.organization_id,role:row.intended_role});
  }
- if(method==="POST"&&/^\\/api\\/organizations\\/[^/]+\\/invitations\\/[^/]+\\/revoke$/.test(path)){
+ if(method==="POST"&&/^\/api\/organizations\/[^/]+\/invitations\/[^/]+\/revoke$/.test(path)){
   const parts=path.split("/"),org=decodeURIComponent(parts[3]),inv=decodeURIComponent(parts[5]);
   if(!await manager(env.DB,org,auth.user.id))return json({ok:false,error:"ORGANIZATION_MANAGER_REQUIRED"},403);
   const row=await env.DB.prepare("SELECT id,status,email_normalized,intended_role FROM organization_invitations WHERE id=? AND organization_id=?").bind(inv,org).first();
