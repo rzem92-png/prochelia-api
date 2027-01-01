@@ -79,3 +79,34 @@ test("idempotency key cannot be reused for a different invitation",async()=>{
  assert.equal(response.status,409);
  assert.equal((await response.json()).error,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_INPUT");
 });
+
+test("invitation acceptance activates only the matching invited membership",async()=>{
+ const token="y".repeat(43),digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
+ let binary="";for(const byte of digest)binary+=String.fromCharCode(byte);
+ const hash=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+ const batches=[];
+ const acceptDb={
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){
+   if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-valid",organization_id:"org-1",email_normalized:"member@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};
+   if(sql.includes("FROM users u JOIN clients"))return {id:"user-1"};
+   if(sql.includes("FROM organization_memberships WHERE organization_id=? AND user_id=?"))return {id:"membership-1",role:"CLIENT",status:"invited"};
+   return null;
+  }};},
+  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:acceptDb},auth);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,status:"ACCEPTED",organization_id:"org-1",role:"CLIENT"});
+ assert.equal(batches.length,1);
+ assert.match(batches[0][0].sql,/status='active'/);
+ assert.match(batches[0][1].sql,/status='ACCEPTED'/);
+ assert.match(batches[0][2].sql,/'ACCEPTED','INVITEE_ACCEPTED'/);
+});
+
+test("invitation cannot be accepted by a different account email",async()=>{
+ const token="z".repeat(43);
+ const denyDb={prepare(sql){return {bind(){return this;},async first(){if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-valid",organization_id:"org-1",email_normalized:"other@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};return null;}};},async batch(){throw new Error("must not write");}};
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:denyDb},auth);
+ assert.equal(response.status,400);
+ assert.equal((await response.json()).error,"INVALID_OR_EXPIRED_TOKEN");
+});
