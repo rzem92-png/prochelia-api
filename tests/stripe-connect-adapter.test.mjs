@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import {
   createMissionPaymentIntent,
   createMissionTransfer,
-  createMissionRefund
+  createMissionRefund,
+  createExpressConnectedAccount,
+  createConnectedAccountLink,
+  getRecipientTransferCapability
 } from "../src/stripe-connect-adapter.js";
 
 const env = { STRIPE_SECRET_KEY: "sk_test_unit_test_only" };
@@ -61,4 +64,65 @@ test("transfer rejects missing mission or transfer group before calling Stripe",
     }),
     { message: "STRIPE_TRANSFER_INPUT_INVALID" }
   );
+});
+
+
+test("new French marketplace connected accounts use Accounts v2 recipient configuration", async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, init) => {
+    request = { url, init, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ id: "acct_test_v2" }), { status: 200 });
+  };
+  try {
+    const result = await createExpressConnectedAccount(env, {
+      email: "provider@example.test",
+      userId: "provider_123",
+      displayName: "Provider Test"
+    });
+    assert.equal(result.id, "acct_test_v2");
+    assert.equal(request.url, "https://api.stripe.com/v2/core/accounts");
+    assert.equal(request.init.headers["Stripe-Version"], "2026-12-16.preview");
+    assert.equal(request.init.headers["Idempotency-Key"], "belybuz-connect-v2-account-provider_123");
+    assert.equal(request.body.dashboard, "express");
+    assert.deepEqual(request.body.identity, { country: "fr", entity_type: "individual" });
+    assert.equal(request.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
+    assert.deepEqual(request.body.defaults.responsibilities, {
+      fees_collector: "application",
+      losses_collector: "application"
+    });
+    assert.equal("type" in request.body, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("v1 account-link endpoint remains fail-closed until v2 onboarding link is implemented", async () => {
+  await assert.rejects(
+    createConnectedAccountLink(env, {
+      accountId: "acct_test",
+      refreshUrl: "https://belybuz.example/refresh",
+      returnUrl: "https://belybuz.example/return"
+    }),
+    { message: "STRIPE_V2_ACCOUNT_LINK_NOT_IMPLEMENTED" }
+  );
+});
+
+test("recipient transfer capability must be explicitly active", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, "https://api.stripe.com/v2/core/accounts/acct_test_v2");
+    assert.equal(init.method, "GET");
+    return new Response(JSON.stringify({
+      id: "acct_test_v2",
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "pending" } } } } }
+    }), { status: 200 });
+  };
+  try {
+    const result = await getRecipientTransferCapability(env, "acct_test_v2");
+    assert.equal(result.status, "pending");
+    assert.equal(result.transfersActive, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
