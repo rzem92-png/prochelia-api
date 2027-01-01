@@ -45,7 +45,7 @@ test("Preview migration workflow validates the full canonical migration chain", 
     "0020_auth_login_rate_limits.sql",
     "0021_supra_audit_events.sql",
     "0022_supra_persisted_approvals.sql", "0023_organization_membership_foundation.sql",
-    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0032_repair_organizations_status_index.sql", "0033_user_language_preference.sql", "0034_organization_invitation_onboarding.sql", "0035_invitation_acceptance_guard_hardening.sql", "0036_nexus_supra_conversations.sql"
+    "0024_nullable_tenant_scope_columns.sql", "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql", "0032_repair_organizations_status_index.sql", "0033_user_language_preference.sql", "0034_organization_invitation_onboarding.sql", "0035_invitation_acceptance_guard_hardening.sql", "0036_nexus_supra_conversations.sql", "0037_gerante_email_verification.sql"
   ];
   for (const migration of expected) assert.ok(workflow.includes(`"${migration}"`), `missing canonical migration ${migration}`);
 });
@@ -318,6 +318,7 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0034_organization_invitation_onboarding.sql",
     "0035_invitation_acceptance_guard_hardening.sql",
     "0036_nexus_supra_conversations.sql",
+    "0037_gerante_email_verification.sql",
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
