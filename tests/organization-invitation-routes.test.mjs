@@ -169,7 +169,7 @@ test("revoked invitation tokens cannot be accepted and produce no writes",async(
 test("concurrent invitation acceptance that changes no row returns conflict",async()=>{
  const token="c".repeat(43),digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
  let binary="";for(const byte of digest)binary+=String.fromCharCode(byte);
- const hash=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+ const hash=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
  const acceptDb={
   prepare(sql){return {bind(){return this;},async first(){
    if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-race",organization_id:"org-1",email_normalized:"member@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};
