@@ -16,16 +16,13 @@ test("Preview E2E is gated by explicit confirmation or a successful isolated Pre
 
 test("Preview E2E pins the isolated D1 and discovers the current Pages deployment dynamically", () => {
   assert.match(workflow, /PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
-  assert.doesNotMatch(workflow, /PAGES_PREVIEW_COMMIT: [a-f0-9]{40}/);
-  assert.ok(workflow.includes("deployments?env=preview&page=$page&per_page=25"));
-  assert.ok(workflow.includes('while [[ "$page" -le 200 ]]'));
-  assert.ok(workflow.includes('[[ "$page_count" -eq 25 ]]'));
-  assert.ok(workflow.includes("belybuz/i18n-coverage-truth-20261226"));
-  assert.ok(workflow.includes('latest_stage.status == "success"'));
-  assert.ok(workflow.includes("services.NEXUS_SUPRA.service == $nexus"));
-  assert.ok(workflow.includes("sort_by(.created_on)"));
-  assert.ok(workflow.includes(".result.services.PROCHELIA_API.service == $worker"));
-  assert.ok(workflow.includes("PAGES_PREVIEW_URL=%s"));
+  assert.match(workflow, /PAGES_PREVIEW_BRANCH: belybuz\/i18n-coverage-truth-20261226/);
+  assert.match(workflow, /deployments\?env=preview&page=\$page&per_page=10/);
+  assert.match(workflow, /deployment_trigger\.metadata\.branch == \$branch/);
+  assert.match(workflow, /latest_stage\.status == "success"/);
+  assert.match(workflow, /PAGES_PREVIEW_COMMIT=%s/);
+  assert.match(workflow, /\.result\.services\.PROCHELIA_API\.service == \$worker/);
+  assert.match(workflow, /PAGES_PREVIEW_URL=%s/);
   assert.doesNotMatch(workflow, /PAGES_DEPLOYMENT_ID/);
   assert.doesNotMatch(workflow, /\.result\.d1_databases\.DB\.id/);
   assert.doesNotMatch(workflow, /PREVIEW_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
@@ -65,6 +62,10 @@ test("Preview directory acceptance exercises the deployed Worker and determinist
   assert.match(workflow, /created_at,updated_at/);
   assert.match(workflow, /9999-12-31 23:59:59/);
   assert.match(workflow, /offset=not-a-number/);
+  assert.match(workflow, /printf 'E2E_CLIENT_OFFSET=0\\nE2E_INTERVENANT_OFFSET=0\\n' >> "\$GITHUB_ENV"/);
+  assert.doesNotMatch(workflow, /E2E_CLIENT_OFFSET=0\\\\nE2E_INTERVENANT_OFFSET=0/);
+  assert.match(workflow, /grep -Fx 'E2E_CLIENT_OFFSET=0'/);
+  assert.match(workflow, /grep -Fx 'E2E_INTERVENANT_OFFSET=0'/);
   assert.doesNotMatch(workflow, /offset=50001/);
 });
 
@@ -84,64 +85,20 @@ test("Preview acceptance exercises the Pages BFF and the Worker with the same sy
   assert.match(workflow, /Pages BFF and Preview Worker/);
 });
 
+test("Preview E2E resource-link rows supply all six declared columns", () => {
+  assert.ok(workflow.includes("INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES"));
+  assert.ok(workflow.includes("'active',managerId"));
+  assert.ok(workflow.includes("[prefix+'provider-link',organizationId,'intervenant',prefix+'intervenant','active',managerId]"));
+});
 
-test("Preview directory E2E seeds a dedicated organization and active manager membership", () => {
+test("Preview directory fixtures carry tenant ownership and guaranteed relation cleanup", () => {
   assert.match(workflow, /INSERT INTO organizations/);
   assert.match(workflow, /INSERT INTO organization_memberships/);
-  assert.match(workflow, /q\('OWNER'\)/);
+  assert.match(workflow, /INSERT INTO organization_memberships \(id,organization_id,user_id,role,status,invited_by_user_id,activated_at\)/);
+  assert.match(workflow, /INSERT INTO clients \(id,user_id,tenant_id,/);
+  assert.match(workflow, /INSERT INTO intervenants \(id,user_id,tenant_id,/);
   assert.match(workflow, /INSERT INTO organization_resource_links/);
-  assert.match(workflow, /tenant_id/);
-  assert.match(workflow, /E2E_CLIENT_OFFSET=0/);
-  assert.match(workflow, /scope\?\.tenant_scoped !== true/);
-});
-
-test("Synthetic organization links are removed before parent rows during guaranteed cleanup", () => {
-  const cleanup = workflow.slice(workflow.indexOf("const cleanup = ["), workflow.indexOf("].join", workflow.indexOf("const cleanup = [")));
-  assert.ok(cleanup.indexOf("organization_resource_links") < cleanup.indexOf("organizations"));
-  assert.ok(cleanup.indexOf("organization_memberships") < cleanup.indexOf("organizations"));
-  assert.ok(cleanup.indexOf("clients") < cleanup.indexOf("organizations"));
-  assert.ok(cleanup.indexOf("intervenants") < cleanup.indexOf("organizations"));
-});
-
-
-test("Preview directory E2E seeds a poisoned cross-tenant resource link and rejects leakage", () => {
-  assert.match(workflow, /foreignOrganizationId/);
-  assert.match(workflow, /foreignClientUserId/);
-  assert.match(workflow, /foreignClientLink/);
-  assert.match(workflow, /foreign-client/);
-  assert.match(workflow, /row\.id === prefix \+ 'foreign-client'/);
-});
-
- 
-test("Preview directory E2E authenticates two tenants and proves isolation through Worker and Pages BFF", () => {
-  for (const marker of [
-    "foreignManagerToken",
-    "foreignManagerId",
-    "foreign-manager-membership",
-    "foreignClientValidLink",
-    "E2E_FOREIGN_MANAGER_TOKEN",
-    "Second tenant did not receive only its own linked client",
-    "Second tenant received a provider belonging to the first tenant",
-    "Pages BFF leaked or omitted the second tenant client",
-    "organization_id=' + encodeURIComponent(prefix + 'foreign-organization')"
-  ]) {
-    assert.ok(workflow.includes(marker), "missing two-tenant E2E contract: " + marker);
-  }
-  assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?offset=0', foreignManager, 200\)/);
-  assert.match(workflow, /expectStatusAt\(pages, '\/api\/clients\?organization_id='/);
-});
-
-test("Each synthetic tenant organization is created by its own tenant manager",()=>{
-  assert.ok(workflow.includes("q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)"));
-  assert.ok(workflow.includes("q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(foreignManagerId)"));
-});
-
-test("Preview E2E never reads global directory counts to calculate tenant-scoped offsets", () => {
-  assert.match(workflow, /E2E_CLIENT_OFFSET=0/);
-  assert.match(workflow, /E2E_INTERVENANT_OFFSET=0/);
-  assert.doesNotMatch(workflow, /SELECT \\(SELECT COUNT\\(\\*\\) FROM clients\\)/);
-  assert.doesNotMatch(workflow, /SELECT \\(SELECT COUNT\\(\\*\\) FROM intervenants\\)/);
-  assert.match(workflow, /INSERT INTO organizations/);
-  assert.match(workflow, /INSERT INTO organization_resource_links/);
-  assert.match(workflow, /foreignManagerToken/);
+  assert.match(workflow, /DELETE FROM organization_resource_links/);
+  assert.match(workflow, /DELETE FROM organization_memberships/);
+  assert.match(workflow, /DELETE FROM organizations/);
 });

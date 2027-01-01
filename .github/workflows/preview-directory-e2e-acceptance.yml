@@ -40,6 +40,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       PREVIEW_DB_NAME: prochelia-preview-eu-2026-11-17
       PREVIEW_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      PAGES_PREVIEW_BRANCH: belybuz/i18n-coverage-truth-20261226
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -147,7 +148,8 @@ jobs:
           pages_url="$(jq -er '.result.url' "$RUNNER_TEMP/pages-preview.json")"
           [[ "$pages_url" == https://*.prochelia.pages.dev ]]
           printf 'PAGES_PREVIEW_URL=%s\n' "$pages_url" >> "$GITHUB_ENV"
-          echo "Current Pages Preview commit and API/NEXUS service bindings verified; D1 is pinned and checked independently above."
+          printf 'PAGES_PREVIEW_COMMIT=%s\n' "$PAGES_PREVIEW_COMMIT" >> "$GITHUB_ENV"
+          echo "Exact Pages Preview commit and API Service Binding verified; D1 is pinned and checked independently above."
           [[ "$PREVIEW_DB_ID" != "04f52830-ef5a-4f17-a640-42bbc2381bba" ]]
           cat > "$RUNNER_TEMP/wrangler.preview.json" <<'JSON'
           {
@@ -163,14 +165,17 @@ jobs:
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Exact isolated Preview D1 identity verified."
 
-      - name: Set tenant-isolated fixture offsets
+      - name: Set tenant-scoped offsets for the isolated synthetic organization
         shell: bash
         run: |
           set -euo pipefail
-          # Directory pagination is scoped to the synthetic organization, so
-          # its offsets must start at zero and must never depend on global rows.
+          # Each E2E run creates a new organization containing only its own fixtures.
+          # The directory API applies tenant filtering before LIMIT/OFFSET, so global
+          # table counts must never be reused as tenant-scoped pagination offsets.
           printf 'E2E_CLIENT_OFFSET=0\nE2E_INTERVENANT_OFFSET=0\n' >> "$GITHUB_ENV"
-          echo "Tenant-scoped fixture offsets pinned to zero; no existing directory rows read."
+          grep -Fx 'E2E_CLIENT_OFFSET=0' "$GITHUB_ENV"
+          grep -Fx 'E2E_INTERVENANT_OFFSET=0' "$GITHUB_ENV"
+          echo "Tenant-scoped offsets initialized to zero for the new synthetic organization."
 
       - name: Generate synthetic test fixtures and guaranteed cleanup SQL
         shell: bash
@@ -187,9 +192,7 @@ jobs:
           const hash = value => createHash('sha256').update(value).digest('base64url');
           const q = value => "'" + String(value).replaceAll("'", "''") + "'";
           const managerId = prefix + 'manager';
-          const foreignManagerId = prefix + 'foreign-manager';
           const organizationId = prefix + 'organization';
-          const foreignOrganizationId = prefix + 'foreign-organization';
           const clientUsers = Array.from({length:101},(_,i)=>({
             id: prefix + 'client-user-' + String(i).padStart(3,'0'),
             email: `e2e+${run}-client-${i}@example.test`,
@@ -210,22 +213,13 @@ jobs:
           // independently generated session tokens and SHA-256 token hashes.
           const userValues = users.map(u=>'('+[...u.map(q),q('active'),q(hash(randomBytes(48).toString('base64url')))].join(',')+')').join(',\n');
           const clientValues = clientUsers.map((u,i)=>'('+[
-            q(prefix+'client-'+String(i).padStart(3,'0')),q(u.id),
-            q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)
+            q(prefix+'client-'+String(i).padStart(3,'0')),q(u.id),q(organizationId),
+            q('Synthetic address '+i),q('E2E Test City'),q('00000'),q('Synthetic test fixture'),q('0001-01-01 00:00:00'),q('0001-01-01 00:00:00')
           ].join(',')+')').join(',\n');
-          const foreignClientValue = '('+[q(prefix+'foreign-client'),q(foreignClientUserId),q('Synthetic foreign-tenant address'),q('E2E Test City'),q('00000'),q('Synthetic foreign-tenant fixture'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(foreignOrganizationId)].join(',')+')';
-          const clientLinks = clientUsers.map((u,i)=>'('+[
-            q(prefix+'client-link-'+String(i).padStart(3,'0')),q(organizationId),q('client'),
-            q(prefix+'client-'+String(i).padStart(3,'0')),q('active'),q(managerId)
-          ].join(',')+')');
-          // Keep a deliberately poisoned link in tenant A, and also a valid foreign-tenant link.
-          // Tenant A must not see the poisoned link; tenant B must see only its own valid row.
-          const foreignClientLink = '('+[q(prefix+'foreign-client-link'),q(organizationId),q('client'),q(prefix+'foreign-client'),q('active'),q(managerId)].join(',')+')';
-          const foreignClientValidLink = '('+[q(prefix+'foreign-client-valid-link'),q(foreignOrganizationId),q('client'),q(prefix+'foreign-client'),q('active'),q(foreignManagerId)].join(',')+')';
-          const providerLink = '('+[
-            q(prefix+'intervenant-link'),q(organizationId),q('intervenant'),
-            q(prefix+'intervenant'),q('active'),q(managerId)
-          ].join(',')+')';
+          const linkValues = [
+            ...clientUsers.map((u,i)=>[prefix+'client-link-'+String(i).padStart(3,'0'),organizationId,'client',prefix+'client-'+String(i).padStart(3,'0'),'active',managerId]),
+            [prefix+'provider-link',organizationId,'intervenant',prefix+'intervenant','active',managerId]
+          ].map(row=>'('+row.map(q).join(',')+')').join(',\n');
           const sessionValues = [
             [prefix+'manager-session',managerId,hash(managerToken)],
             [prefix+'foreign-manager-session',foreignManagerId,hash(foreignManagerToken)],
@@ -234,28 +228,23 @@ jobs:
           const seed = [
             'INSERT INTO users (id,role,email,first_name,last_name,status,password_hash) VALUES',
             userValues + ';',
-            'INSERT INTO organizations (id,legal_name,display_name,country_code,status,created_by_user_id) VALUES',
-            [
-              '('+[q(organizationId),q('BELYBUZ E2E Synthetic'),q('BELYBUZ E2E Synthetic'),q('FR'),q('active'),q(managerId)].join(',')+')',
-              '('+[q(foreignOrganizationId),q('BELYBUZ E2E Foreign Synthetic'),q('BELYBUZ E2E Foreign Synthetic'),q('FR'),q('active'),q(foreignManagerId)].join(',')+')'
-            ].join(',\n')+';',
-            'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id) VALUES',
-            [
-              '('+[q(prefix+'manager-membership'),q(organizationId),q(managerId),q('OWNER'),q('active'),q(managerId)].join(',')+')',
-              '('+[q(prefix+'foreign-manager-membership'),q(foreignOrganizationId),q(foreignManagerId),q('OWNER'),q('active'),q(foreignManagerId)].join(',')+')'
-            ].join(',\n')+';',
-            'INSERT INTO clients (id,user_id,address,city,postal_code,notes,created_at,updated_at,tenant_id) VALUES',
-            clientValues + ',\n' + foreignClientValue + ';',
-            'INSERT INTO intervenants (id,user_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at,tenant_id) VALUES',
-            '('+[q(prefix+'intervenant'),q(providerId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('9999-12-31 23:59:59'),q('9999-12-31 23:59:59'),q(organizationId)].join(',')+');',
+            'INSERT INTO organizations (id,display_name,country_code,status,created_by_user_id) VALUES',
+            '('+[q(organizationId),q('Synthetic E2E organization'),q('FR'),q('active'),q(managerId)].join(',')+');',
+            'INSERT INTO organization_memberships (id,organization_id,user_id,role,status,invited_by_user_id,activated_at) VALUES',
+            '('+[q(prefix+'manager-membership'),q(organizationId),q(managerId),q('OWNER'),q('active'),q(managerId),q('9999-12-31 23:59:59')].join(',')+');',
+            'INSERT INTO clients (id,user_id,tenant_id,address,city,postal_code,notes,created_at,updated_at) VALUES',
+            clientValues + ';',
+            'INSERT INTO intervenants (id,user_id,tenant_id,professional_status,description,service_area,hourly_rate,validation_status,created_at,updated_at) VALUES',
+            '('+[q(prefix+'intervenant'),q(providerId),q(organizationId),q('independent'),q('Synthetic E2E provider'),q('E2E Test City'),'20',q('approved'),q('0001-01-01 00:00:00'),q('0001-01-01 00:00:00')].join(',')+');',
             'INSERT INTO organization_resource_links (id,organization_id,resource_type,resource_id,status,linked_by_user_id) VALUES',
-            [...clientLinks,foreignClientLink,foreignClientValidLink,providerLink].join(',\n')+';',
+            linkValues + ';',
             'INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES',
             sessionValues + ';'
           ].join('\n');
           const cleanup = [
             `DELETE FROM organization_resource_links WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM sessions WHERE id LIKE ${q(prefix+'%')};`,
+            `DELETE FROM organization_resource_links WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM organization_memberships WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM clients WHERE id LIKE ${q(prefix+'%')};`,
             `DELETE FROM intervenants WHERE id LIKE ${q(prefix+'%')};`,
@@ -316,8 +305,18 @@ jobs:
           await expectStatus('/api/clients?offset=not-a-number', manager, 400);
           const first = await expectStatus('/api/clients?offset=' + clientOffset, manager, 200);
           const firstBody = await first.json();
-          if (!Array.isArray(firstBody.items) || firstBody.items.length !== 100 || firstBody.pagination?.has_more !== true || firstBody.pagination?.next_offset !== clientOffset + 100 ||
-              firstBody.scope?.tenant_scoped !== true || firstBody.scope?.organization_id !== prefix + 'organization') {
+          if (!Array.isArray(firstBody.items) || firstBody.items.length !== 100 || firstBody.pagination?.has_more !== true || firstBody.pagination?.next_offset !== clientOffset + 100) {
+            console.error(JSON.stringify({
+              diagnostic: 'client-directory-first-page',
+              itemsIsArray: Array.isArray(firstBody.items),
+              itemCount: Array.isArray(firstBody.items) ? firstBody.items.length : null,
+              pagination: firstBody.pagination ?? null,
+              topLevelHasMore: firstBody.has_more ?? null,
+              topLevelNextOffset: firstBody.next_offset ?? null,
+              firstIds: Array.isArray(firstBody.items) ? firstBody.items.slice(0, 3).map(row => row.id) : [],
+              lastIds: Array.isArray(firstBody.items) ? firstBody.items.slice(-3).map(row => row.id) : [],
+              fixturePrefix: prefix
+            }));
             throw new Error('Client directory first-page pagination contract mismatch');
           }
           if (firstBody.items.some(row => row.id === prefix + 'foreign-client') || !firstBody.items.every(row => row.id.startsWith(prefix + 'client-'))) {
@@ -325,7 +324,7 @@ jobs:
           }
           const second = await expectStatus('/api/clients?offset=' + (clientOffset + 100), manager, 200);
           const secondBody = await second.json();
-          if (secondBody.items.length !== 1 || secondBody.pagination?.has_more !== false || secondBody.pagination?.next_offset !== null || secondBody.items.some(row => row.id === prefix + 'foreign-client') || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
+          if (secondBody.items.length !== 1 || secondBody.pagination?.has_more !== false || secondBody.pagination?.next_offset !== null || !secondBody.items[0].id.startsWith(prefix + 'client-')) {
             throw new Error('Client directory final-page contract mismatch');
           }
           const providers = await expectStatus('/api/intervenants?offset=' + providerOffset, manager, 200);

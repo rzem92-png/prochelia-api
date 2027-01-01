@@ -1,0 +1,29 @@
+{
+  "name": "belybuz-nexus-supra-preview",
+  "main": "src/nexus-entry.js",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "ai": { "binding": "AI" },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "prochelia-preview-eu-2026-11-17",
+    "database_id": "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f",
+    "migrations_dir": "migrations-preview-canonical"
+  }],
+  "durable_objects": { "bindings": [
+    { "name": "NexusSupra", "class_name": "NexusSupraAgent" },
+    { "name": "NexusSupraDispatcher", "class_name": "NexusSupraDispatcher" }
+  ]},
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["NexusSupraAgent"] },
+    { "tag": "v2", "new_sqlite_classes": ["NexusSupraDispatcher"] }
+  ],
+  "triggers": { "crons": ["0 3 * * *", "*/15 * * * *", "15 4 * * *"] },
+  "workers_dev": true,
+  "vars": {
+    "APP_ENV": "preview",
+    "CORS_ORIGIN": "https://belybuz-fail-closed-pages-se.prochelia.pages.dev,https://201fac7e.prochelia.pages.dev,https://belybuz-preview.prochelia.pages.dev,https://*.prochelia.pages.dev",
+    "NEXUS_DISPATCH_ENABLED": "true"
+  },
+  "observability": { "logs": { "enabled": true, "invocation_logs": true } }
+}
