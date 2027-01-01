@@ -322,3 +322,14 @@ test("selected organization B receives only B support cases when A and B records
   const query = fx.calls.find(x => x.sql.includes("FROM support_cases"));
   assert.deepEqual(query.values, ["org-b"]);
 });
+
+
+test("malformed percent-encoded session cookie is rejected as unauthenticated without throwing", async () => {
+  const fx = fixture(["org-a"]);
+  const response = await worker.fetch(new Request("https://api.example.test/api/organizations/mine", {
+    headers: { cookie: "prochelia_session=%E0%A4%A" }
+  }), fx.env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "UNAUTHENTICATED");
+  assert.equal(fx.calls.some(x => x.sql.includes("FROM organization_memberships m")), false);
+});
