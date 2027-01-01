@@ -318,6 +318,7 @@ test("Preview post-migration registry expects each tenant migration exactly once
     "0034_organization_invitation_onboarding.sql",
     "0035_invitation_acceptance_guard_hardening.sql",
     "0036_nexus_supra_conversations.sql",
+    "0037_gerante_email_verification.sql",
   ]);
   assert.equal(new Set(names).size, names.length, "migration registry must not contain duplicate names");
 });
