@@ -62,14 +62,13 @@ export async function stripeV2Request(env, path, { method = "POST", payload, ide
   return result;
 }
 
-export async function createExpressConnectedAccount(env, { email, userId, displayName }) {
-  if (!email || !userId || !displayName) throw new Error("STRIPE_ACCOUNT_IDENTITY_REQUIRED");
+export async function createExpressConnectedAccount(env, { accountToken, userId }) {
+  if (!accountToken || !userId) throw new Error("STRIPE_ACCOUNT_TOKEN_REQUIRED");
   return stripeV2Request(env, "/core/accounts", {
     payload: {
-      contact_email: email,
-      display_name: displayName,
+      account_token: accountToken,
       dashboard: "express",
-      identity: { country: "fr", entity_type: "individual" },
+      identity: { country: "FR" },
       configuration: {
         recipient: {
           capabilities: {
