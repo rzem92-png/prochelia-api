@@ -198,3 +198,10 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - CircleCI `worker-preview-validation` for commit `294bd77211bc421e0865a83ecdc392bfaf9a77e4` reports `FAILURE`: https://app.circleci.com/workflow/0f973f9a-89bd-487f-8877-689121591f25/job/37480ae6-fddf-4c62-ba83-909d64ad1d10
 - The connected GitHub integration exposes GitHub Actions logs, not CircleCI logs; the CircleCI UI remains inaccessible in this session. Root cause is still undiagnosed. Do not retry speculative code changes or report green CI.
 - The latest source/test edits are committed, but their correctness is not certified by CircleCI. Keep PR #1284 Draft and production NO-GO until the failing step/log is inspected and a successful run is observed.
+
+
+## 20. Webhook fail-closed regression coverage (2027-01-01)
+
+- Extended `tests/payments-configured-guard.test.js` to assert that all currently recognized financial settlement webhook event types remain blocked behind the atomic-ledger gate, while unrelated/unknown event types are not classified as financial settlement.
+- Added this test file to the CircleCI targeted payment validation command alongside `tests/stripe-connect-adapter.test.mjs`.
+- This is regression coverage for the current safe refusal behavior, not an implementation of financial settlement. Payment events remain rejected until atomic D1 batch transitions and ledger idempotency are implemented and reviewed.
