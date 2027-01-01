@@ -101,6 +101,7 @@ test("invitation acceptance activates only the matching invited membership",asyn
  assert.match(batches[0][0].sql,/status='active'/);
  assert.match(batches[0][1].sql,/status='ACCEPTED'/);
  assert.match(batches[0][2].sql,/'ACCEPTED','INVITEE_ACCEPTED'/);
+ assert.match(batches[0][2].sql,/WHERE changes\(\)=1/);
 });
 
 test("invitation cannot be accepted by a different account email",async()=>{
@@ -130,6 +131,7 @@ test("only an active organization manager can revoke a pending invitation",async
  assert.match(batches[0][1].sql,/status='revoked'/);
  assert.deepEqual(batches[0][1].args,["org-1","member@example.test"]);
  assert.match(batches[0][2].sql,/'REVOKED','MANAGER_REVOKED'/);
+ assert.match(batches[0][2].sql,/WHERE changes\(\)=1/);
 });
 
 test("cross-organization invitation acceptance cannot activate another tenant membership",async()=>{
@@ -146,4 +148,18 @@ test("cross-organization invitation acceptance cannot activate another tenant me
  const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:denyDb},auth);
  assert.equal(response.status,403);
  assert.equal((await response.json()).error,"INVITED_MEMBERSHIP_REQUIRED");
+});
+
+test("revoked invitation tokens cannot be accepted and produce no writes",async()=>{
+ const token="r".repeat(43);
+ const denyDb={
+  prepare(sql){return {bind(){return this;},async first(){
+   if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-revoked",organization_id:"org-1",email_normalized:"member@example.test",intended_role:"CLIENT",status:"REVOKED",expires_at:"2099-01-01 00:00:00"};
+   return null;
+  }};},
+  async batch(){throw new Error("revoked invitation must not write");}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:denyDb},auth);
+ assert.equal(response.status,400);
+ assert.equal((await response.json()).error,"INVALID_OR_EXPIRED_TOKEN");
 });
