@@ -432,18 +432,35 @@ async function bootstrap(request, env) {
   const passwordHash = await hashPassword(password);
   const userId = crypto.randomUUID();
 
-  let created;
+  let bootstrapResults;
   try {
-    created = await createFirstManagerAtomically(env, {
-      id:userId, email, firstName, lastName, phone, passwordHash
-    });
+    // D1 batch is one SQLite transaction: the OTP claim and first-manager
+    // creation either commit together or neither change is committed.
+    bootstrapResults = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO users
+        (id, role, email, first_name, last_name, phone, status, password_hash)
+        SELECT ?, 'gerante', ?, ?, ?, ?, 'active', ?
+        WHERE NOT EXISTS (SELECT 1 FROM users)
+          AND EXISTS (
+            SELECT 1 FROM gerante_email_codes
+             WHERE id=? AND email=? AND purpose='bootstrap'
+               AND verified_at IS NOT NULL AND consumed_at IS NULL
+               AND expires_at>CURRENT_TIMESTAMP AND attempts<5
+          )`).bind(userId,email,firstName,lastName,phone,passwordHash,verifiedCode.id,email),
+      env.DB.prepare(`UPDATE gerante_email_codes
+         SET consumed_at=CURRENT_TIMESTAMP
+       WHERE id=? AND email=? AND purpose='bootstrap'
+         AND verified_at IS NOT NULL AND consumed_at IS NULL
+         AND expires_at>CURRENT_TIMESTAMP AND attempts<5
+         AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='gerante')`).bind(verifiedCode.id,email,userId)
+    ]);
   } catch (error) {
-    // A concurrent first-admin attempt can also collide on the unique email.
     console.error('BOOTSTRAP_CREATE_FAILED', error?.name || 'D1_ERROR');
     return json({ok:false,error:'BOOTSTRAP_CONFLICT_OR_DATABASE_ERROR',version:VERSION},409);
   }
-  if (!created) return json({ok:false,error:'BOOTSTRAP_ALREADY_USED',version:VERSION},409);
-  await env.DB.prepare("UPDATE gerante_email_codes SET consumed_at=CURRENT_TIMESTAMP WHERE id=?").bind(verifiedCode.id).run();
+  const created = Number(bootstrapResults?.[0]?.meta?.changes || 0) === 1;
+  const consumed = Number(bootstrapResults?.[1]?.meta?.changes || 0) === 1;
+  if (!created || !consumed) return json({ok:false,error:'BOOTSTRAP_ALREADY_USED_OR_CODE_INVALID',version:VERSION},409);
 
   return json({
     ok: true,
@@ -522,15 +539,37 @@ async function resetGerantePassword(request, env) {
   const row=await env.DB.prepare("SELECT id FROM gerante_email_codes WHERE email=? AND purpose='password_reset' AND code_hash=? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 ORDER BY created_at DESC LIMIT 1").bind(email,hash).first();
   if(!row) return json({ok:false,error:'VERIFICATION_REQUIRED',version:VERSION},401);
   const passwordHash=await hashPassword(password);
-  // Claim the verified OTP exactly once before changing credentials. The
-  // conditional update is the concurrency boundary: parallel reset requests
-  // cannot both pass the same verified code.
-  const claimed=await env.DB.prepare("UPDATE gerante_email_codes SET consumed_at=CURRENT_TIMESTAMP WHERE id=? AND email=? AND purpose='password_reset' AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 RETURNING id").bind(row.id,email).first();
-  if(!claimed) return json({ok:false,error:'VERIFICATION_ALREADY_USED',version:VERSION},409);
-  const changed=await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND role='gerante' AND status='active'").bind(passwordHash,email).run();
-  if(Number(changed?.meta?.changes||0)!==1) return json({ok:false,error:'ACCOUNT_NOT_FOUND',version:VERSION},404);
-  await env.DB.prepare("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE email=?)").bind(email).run();
-  return json({ok:true,version:VERSION,password_reset:true},200);
+  let resetResults;
+  try {
+    // D1 batch is transactional. The OTP claim is conditional on an active
+    // manager account; credential update and session revocation are gated by
+    // that same claimed OTP, so no intermediate state can be committed.
+    resetResults=await env.DB.batch([
+      env.DB.prepare(`UPDATE gerante_email_codes
+         SET consumed_at=CURRENT_TIMESTAMP
+       WHERE id=? AND email=? AND purpose='password_reset'
+         AND verified_at IS NOT NULL AND consumed_at IS NULL
+         AND expires_at>CURRENT_TIMESTAMP AND attempts<5
+         AND EXISTS (SELECT 1 FROM users WHERE email=? AND role='gerante' AND status='active')
+       RETURNING id`).bind(row.id,email,email),
+      env.DB.prepare(`UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP
+       WHERE email=? AND role='gerante' AND status='active'
+         AND EXISTS (SELECT 1 FROM gerante_email_codes
+           WHERE id=? AND consumed_at IS NOT NULL)`).bind(passwordHash,email,row.id),
+      env.DB.prepare(`DELETE FROM sessions
+       WHERE user_id=(SELECT id FROM users WHERE email=? AND role='gerante' AND status='active')
+         AND EXISTS (SELECT 1 FROM gerante_email_codes
+           WHERE id=? AND consumed_at IS NOT NULL)`).bind(email,row.id)
+    ]);
+  } catch (error) {
+    console.error('GERANTE_PASSWORD_RESET_BATCH_FAILED', error?.name || 'D1_ERROR');
+    return json({ok:false,error:'PASSWORD_RESET_NOT_COMMITTED',version:VERSION},503);
+  }
+  const claimed=Number(resetResults?.[0]?.meta?.changes || 0)===1;
+  const changed=Number(resetResults?.[1]?.meta?.changes || 0)===1;
+  if(!claimed) return json({ok:false,error:'VERIFICATION_ALREADY_USED_OR_ACCOUNT_UNAVAILABLE',version:VERSION},409);
+  if(!changed) return json({ok:false,error:'PASSWORD_RESET_NOT_COMMITTED',version:VERSION},503);
+  return json({ok:true,version:VERSION,password_reset:true,sessions_revoked:true},200);
 }
 
 async function authStatus(request, env) {
