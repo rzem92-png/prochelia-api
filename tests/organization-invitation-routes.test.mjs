@@ -198,3 +198,45 @@ test("concurrent invitation revocation that changes no row returns conflict",asy
  assert.equal(response.status,409);
  assert.equal((await response.json()).error,"INVITATION_REVOCATION_CONFLICT");
 });
+
+
+test("manager creates a pending invitation with a one-time token and audit batch",async()=>{
+ const batches=[];
+ const createDb={
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){
+   if(sql.includes("FROM organizations o JOIN organization_memberships"))return {id:"org-1"};
+   if(sql.includes("FROM organization_invitations WHERE organization_id=? AND idempotency_key=?"))return null;
+   if(sql.includes("FROM users u JOIN clients"))return {id:"user-1"};
+   if(sql.includes("FROM organization_memberships WHERE organization_id=? AND user_id=?"))return null;
+   return null;
+  }};},
+  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:"member@example.test",role:"CLIENT",idempotency_key:"invite-create-001"})}),{DB:createDb},{user:{id:"manager-1"}});
+ const body=await response.json();
+ assert.equal(response.status,201);
+ assert.equal(body.status,"PENDING");
+ assert.equal(typeof body.token,"string");
+ assert.equal(body.token.length,43);
+ assert.equal(body.token_delivery,"RETURNED_ONCE_PRIVATE_CHANNEL_REQUIRED");
+ assert.equal(batches.length,1);
+ assert.match(batches[0][0].sql,/ON CONFLICT\(organization_id,user_id\) DO NOTHING/);
+ assert.match(batches[0][1].sql,/INSERT INTO organization_invitations/);
+ assert.match(batches[0][2].sql,/'CREATED','MANAGER_CREATED'/);
+});
+
+test("invitation creation returns conflict when the D1 batch inserts no invitation",async()=>{
+ const createDb={
+  prepare(sql){return {bind(){return this;},async first(){
+   if(sql.includes("FROM organizations o JOIN organization_memberships"))return {id:"org-1"};
+   if(sql.includes("FROM organization_invitations WHERE organization_id=? AND idempotency_key=?"))return null;
+   if(sql.includes("FROM users u JOIN clients"))return {id:"user-1"};
+   if(sql.includes("FROM organization_memberships WHERE organization_id=? AND user_id=?"))return null;
+   return null;
+  }};},
+  async batch(){return [{meta:{changes:1}},{meta:{changes:0}},{meta:{changes:0}}];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:"member@example.test",role:"CLIENT",idempotency_key:"invite-create-race-01"})}),{DB:createDb},{user:{id:"manager-1"}});
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"MEMBERSHIP_INVITATION_CONFLICT");
+});
