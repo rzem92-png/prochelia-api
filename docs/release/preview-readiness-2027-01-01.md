@@ -160,3 +160,11 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - Added mocked unit tests for the v2 account create request, v2 Account Link request and capability status check. These tests are wired into CircleCI but have not yet been observed passing on the latest head.
 - Stripe's official API reference shows the `account_token_required` error for mandated countries including France, and the Connect account-token guide documents Stripe.js tokenization and the no-PII-through-platform-server principle.
 - No Stripe API request was executed and no account, payment or transfer was created. Sandbox E2E and the client-side token flow remain outstanding.
+
+
+## 15. Latest CI status — Accounts v2 onboarding candidate (2027-01-01)
+
+- CircleCI status for commit `6de7c80fbd16b34a968e801f12c40ca173d4eada` is `FAILURE` for `worker-preview-validation`.
+- The CircleCI job URL is `https://app.circleci.com/workflow/6a5abded-c076-4f4f-aff3-36fd12a91f75/job/c71662c4-c536-42f9-96fc-d2a84fb388c6`.
+- Job logs are not exposed by the currently connected GitHub/Cloudflare/Stripe tools, and the CircleCI dashboard URL is not accessible to the current web session. The failure cause is therefore NOT DIAGNOSED; no guess is recorded as fact.
+- Do not merge or deploy this candidate. Inspect the failed CircleCI step and its logs before changing code or claiming the new tests pass.
