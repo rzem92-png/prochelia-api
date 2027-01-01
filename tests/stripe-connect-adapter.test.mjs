@@ -81,7 +81,7 @@ test("new French marketplace connected accounts use Accounts v2 recipient config
     });
     assert.equal(result.id, "acct_test_v2");
     assert.equal(request.url, "https://api.stripe.com/v2/core/accounts");
-    assert.equal(request.init.headers["Stripe-Version"], "2026-12-16.preview");
+    assert.equal(request.init.headers["Stripe-Version"], "2026-12-16.endive");
     assert.equal(request.init.headers["Idempotency-Key"], "belybuz-connect-v2-account-provider_123");
     assert.equal(request.body.dashboard, "express");
     assert.deepEqual(request.body.identity, { country: "FR" });
