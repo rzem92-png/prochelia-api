@@ -17,6 +17,9 @@ function fixture(organizations = ["org-a"], supportCases = [{ id: "case-a", tena
           first_name: "Manager", last_name: "Test", status: "active",
           created_at: "2026-01-01", updated_at: "2026-01-01", session_id: "session-1"
         };
+        if (sql.includes("FROM support_cases WHERE id=? AND tenant_id=?")) {
+          return supportCases.find(row => row.id === q.values[0] && row.tenant_id === q.values[1]) || null;
+        }
         return null;
       };
       q.all = async () => {
@@ -45,6 +48,14 @@ function fixture(organizations = ["org-a"], supportCases = [{ id: "case-a", tena
       };
       q.run = async () => {
         calls.push({ sql, values: q.values, op: "run" });
+        if (sql.startsWith("UPDATE support_cases SET status='RESOLVED'")) {
+          const [resolution, id, tenantId, expectedStatus] = q.values;
+          const row = supportCases.find(item => item.id === id && item.tenant_id === tenantId);
+          if (!row || row.status !== expectedStatus) return { success: true, meta: { changes: 0 } };
+          row.status = "RESOLVED";
+          row.resolution = resolution;
+          return { success: true, meta: { changes: 1 } };
+        }
         return { success: true, meta: { changes: 1 } };
       };
       return q;
@@ -321,4 +332,85 @@ test("selected organization B receives only B support cases when A and B records
   assert.equal(payload.cases.some(item => item.id === "case-a"), false);
   const query = fx.calls.find(x => x.sql.includes("FROM support_cases"));
   assert.deepEqual(query.values, ["org-b"]);
+});
+
+
+function resolveRequest(caseId, organizationId = "org-a") {
+  return new Request("https://api.example.test/api/support/cases/resolve", {
+    method: "POST",
+    headers: {
+      cookie: "prochelia_session=valid-session-token",
+      "x-organization-id": organizationId,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ case_id: caseId, resolution: "Contrôle manuel effectué et décision motivée." })
+  });
+}
+
+test("manager resolution uses tenant-scoped compare-and-set and records one audit event", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "RESOLVED");
+  const update = fx.calls.find(x => x.sql.startsWith("UPDATE support_cases SET status='RESOLVED'"));
+  assert.ok(update);
+  assert.match(update.sql, /WHERE id=\? AND tenant_id=\? AND status=\?/);
+  assert.deepEqual(update.values.slice(1), ["case-a", "org-a", "OPEN"]);
+  assert.equal(cases[0].status, "RESOLVED");
+  const event = fx.calls.find(x => x.sql.includes("INSERT INTO support_case_events"));
+  assert.ok(event);
+  assert.equal(event.values[2], "org-a");
+});
+
+test("manager cannot resolve a case belonging to another organization", async () => {
+  const cases = [{ id: "case-b", tenant_id: "org-b", status: "OPEN", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  const response = await worker.fetch(resolveRequest("case-b", "org-a"), fx.env);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "CASE_NOT_FOUND");
+  assert.equal(fx.calls.some(x => x.sql.startsWith("UPDATE support_cases SET status='RESOLVED'")), false);
+  assert.equal(cases[0].status, "OPEN");
+});
+
+test("already resolved support cases are idempotent and do not duplicate audit events", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "RESOLVED", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).already, true);
+  assert.equal(fx.calls.some(x => x.sql.startsWith("UPDATE support_cases SET status='RESOLVED'")), false);
+  assert.equal(fx.calls.some(x => x.sql.includes("INSERT INTO support_case_events")), false);
+});
+
+test("manager resolution refuses an in-flight case instead of overwriting its state", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "PROCESSING", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "CASE_STATE_NOT_RESOLVABLE");
+  assert.equal(fx.calls.some(x => x.sql.startsWith("UPDATE support_cases SET status='RESOLVED'")), false);
+  assert.equal(cases[0].status, "PROCESSING");
+});
+
+test("concurrent state change prevents stale manager resolution", async () => {
+  const cases = [{ id: "case-a", tenant_id: "org-a", status: "OPEN", category: "GENERAL", severity: "LOW" }];
+  const fx = fixture(["org-a"], cases);
+  const originalPrepare = fx.env.DB.prepare.bind(fx.env.DB);
+  fx.env.DB.prepare = function(sql) {
+    const q = originalPrepare(sql);
+    if (sql.startsWith("UPDATE support_cases SET status='RESOLVED'")) {
+      q.run = async () => {
+        fx.calls.push({ sql, values: q.values, op: "run" });
+        cases[0].status = "CLOSED";
+        return { success: true, meta: { changes: 0 } };
+      };
+    }
+    return q;
+  };
+  const response = await worker.fetch(resolveRequest("case-a"), fx.env);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "CASE_STATE_CHANGED");
+  assert.equal(cases[0].status, "CLOSED");
+  assert.equal(fx.calls.some(x => x.sql.includes("INSERT INTO support_case_events")), false);
 });

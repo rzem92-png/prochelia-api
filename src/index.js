@@ -4598,8 +4598,20 @@ async function supportResolve(request,env){
   if(typeof resolutionValue!=='string'||resolutionValue.length>4000)return json({ok:false,error:'RESOLUTION_INVALID',version:VERSION},400);
   const row=await env.DB.prepare(`SELECT id,status,requires_manager FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
   if(!row)return json({ok:false,error:'CASE_NOT_FOUND',version:VERSION},404);
+  if(row.status==='RESOLVED') return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',already:true});
+  // A manager may close only cases awaiting a human decision. In-flight or
+  // terminal states must not be overwritten by a stale approval request.
+  if(!['OPEN','WAITING_ACTION'].includes(String(row.status||'').toUpperCase())) {
+    return json({ok:false,error:'CASE_STATE_NOT_RESOLVABLE',version:VERSION,status:row.status||null},409);
+  }
   const resolution=resolutionValue;
-  await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=?`).bind(resolution,id,a.tenantId).run();
+  const updated=await env.DB.prepare(`UPDATE support_cases SET status='RESOLVED',resolution=?,resolved_at=CURRENT_TIMESTAMP,requires_manager=0 WHERE id=? AND tenant_id=? AND status=?`)
+    .bind(resolution,id,a.tenantId,row.status).run();
+  if(Number(updated?.meta?.changes||0)!==1) {
+    const current=await env.DB.prepare(`SELECT id,status FROM support_cases WHERE id=? AND tenant_id=? LIMIT 1`).bind(id,a.tenantId).first();
+    if(current?.status==='RESOLVED') return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',already:true});
+    return json({ok:false,error:'CASE_STATE_CHANGED',version:VERSION,status:current?.status||null},409);
+  }
   await supportEvent(env,id,a.tenantId,a.role,a.auth.user.id,'MANAGER_RESOLVED',{resolution});
   await journal(env,a.role,a.auth.user.id,'SUPPORT_CASE_MANAGER_RESOLVE','support_cases',id,'RESOLVED',{resolution},a.tenantId);
   return json({ok:true,version:VERSION,case_id:id,status:'RESOLVED',resolution});
