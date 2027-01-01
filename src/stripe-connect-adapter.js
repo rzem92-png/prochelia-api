@@ -1,6 +1,6 @@
 const STRIPE_API = "https://api.stripe.com/v1";
 const STRIPE_V2_API = "https://api.stripe.com/v2";
-const STRIPE_V2_VERSION = "2026-12-16.preview";
+const STRIPE_V2_VERSION = "2026-12-16.endive";
 
 function stripeKey(env) {
   const key = typeof env?.STRIPE_SECRET_KEY === "string" ? env.STRIPE_SECRET_KEY.trim() : "";
