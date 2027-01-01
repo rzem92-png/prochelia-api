@@ -80,20 +80,35 @@ export async function createExpressConnectedAccount(env, { accountToken, userId 
         currency: "eur",
         responsibilities: { fees_collector: "application", losses_collector: "application" }
       },
+      include: ["configuration.recipient", "defaults"],
       metadata: { platform: "BELYBUZ", user_id: userId }
     },
     idempotencyKey: `belybuz-connect-v2-account-${userId}`
   });
 }
 
-export async function createConnectedAccountLink(_env, { accountId, refreshUrl, returnUrl }) {
-  if (!accountId || !isHttpsUrl(refreshUrl) || !isHttpsUrl(returnUrl)) throw new Error("STRIPE_ONBOARDING_URLS_REQUIRED");
-  throw new Error("STRIPE_V2_ACCOUNT_LINK_NOT_IMPLEMENTED");
+export async function createConnectedAccountLink(env, { accountId, refreshUrl, returnUrl }) {
+  if (!/^acct_[A-Za-z0-9]+$/.test(accountId || "") || !isHttpsUrl(refreshUrl) || !isHttpsUrl(returnUrl)) {
+    throw new Error("STRIPE_ONBOARDING_URLS_REQUIRED");
+  }
+  return stripeV2Request(env, "/core/account_links", {
+    payload: {
+      account: accountId,
+      use_case: {
+        type: "account_onboarding",
+        account_onboarding: {
+          refresh_url: refreshUrl,
+          return_url: returnUrl
+        }
+      }
+    },
+    idempotencyKey: `belybuz-v2-onboarding-${accountId}-${Date.now()}`
+  });
 }
 
 export async function getRecipientTransferCapability(env, accountId) {
   if (!/^acct_[A-Za-z0-9]+$/.test(accountId || "")) throw new Error("STRIPE_ACCOUNT_ID_INVALID");
-  const account = await stripeV2Request(env, `/core/accounts/${encodeURIComponent(accountId)}`, { method: "GET" });
+  const account = await stripeV2Request(env, `/core/accounts/${encodeURIComponent(accountId)}?include[]=configuration.recipient`, { method: "GET" });
   const status = account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status ?? "unknown";
   return { accountId, status, transfersActive: status === "active" };
 }
