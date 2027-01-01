@@ -107,3 +107,29 @@ Preview code and CI can continue to be validated. Production gate remains closed
 ### Updated release decision
 
 **NO-GO remains in force.** The next safe engineering increment is a dedicated Preview-only backup/restore workflow and its evidence tests. No merge, migration, deployment or money movement is authorized by this update.
+
+
+
+## 12. Follow-up engineering — backup isolation and payment guardrails (2027-01-01)
+
+### Backup-only workflow
+
+- Added `.github/workflows/backup-preview-d1.yml` as a separate manually gated workflow. It is restricted to `refs/heads/main` and requires the exact input `BACKUP_PREVIEW_ONLY`.
+- The workflow pins the exact Preview account, D1 database name/UUID and EU jurisdiction; denies the known Production D1 UUID; checks the R2 EU bucket and 90-day Object Lock; exports only the Preview D1; encrypts the SQL with AES-256; verifies the decrypted checksum; uploads the encrypted export and manifest to private R2; downloads both and verifies byte-for-byte equality plus decrypted checksum.
+- The backup-only workflow contains no D1 migration-apply or D1 execute command. A structural regression test was added to `tests/preview-migration-workflow.test.mjs`.
+- The workflow is not dispatchable from the feature branch until its definition exists on `main`. It has not been run; no real backup or restore evidence is claimed.
+
+### Stripe Sandbox adapter guardrails
+
+- Fixed refund input validation: an explicitly supplied invalid amount now fails closed instead of silently omitting the amount and turning the request into a full refund.
+- Mission PaymentIntent creation now requires a transfer group and a three-letter lowercase currency; transfer creation requires mission and transfer-group references.
+- Added `tests/stripe-connect-adapter.test.mjs` and wired syntax/unit checks into CircleCI.
+- Important architecture gap remains: the current adapter still creates connected accounts through legacy `POST /v1/accounts` with `type=express` and uses `/v1/account_links`. This does not implement the Accounts v2 approach selected for this new marketplace integration. Stripe's current guidance recommends `POST /v2/core/accounts` for new Connect integrations and v2 Account Links / embedded onboarding. Do not treat the adapter as production-ready or enable `paymentsConfigured()` until this gap, v2 capability checks, native Stripe webhook verification, atomic ledger transitions, refunds/reversals and sandbox E2E are complete.
+- No Stripe API call or money movement was performed by these changes.
+
+### Current commit and CI evidence
+
+- Latest candidate commit: `3353b971ec3587496ffd12d385fffb38fdf7b18b`.
+- The previous commit `ac5ef885f018115b2c9989cea9520fd275c9d3a5` reported a successful CircleCI status for `worker-preview-validation`.
+- The latest payment/CI commits have no new CircleCI status recorded at the time of this update; the new adapter unit test is therefore added but not yet claimed as passing.
+- PR #1284 remains open in Draft and unmerged. Production remains NO-GO.
