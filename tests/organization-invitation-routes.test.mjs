@@ -92,7 +92,7 @@ test("invitation acceptance activates only the matching invited membership",asyn
    if(sql.includes("FROM organization_memberships WHERE organization_id=? AND user_id=?"))return {id:"membership-1",role:"CLIENT",status:"invited"};
    return null;
   }};},
-  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [];}
+  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [{meta:{changes:1}},{meta:{changes:1}},{meta:{changes:1}}];}
  };
  const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:acceptDb},auth);
  assert.equal(response.status,200);
@@ -164,4 +164,22 @@ test("revoked invitation tokens cannot be accepted and produce no writes",async(
  const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:denyDb},auth);
  assert.equal(response.status,400);
  assert.equal((await response.json()).error,"INVALID_OR_EXPIRED_TOKEN");
+});
+
+test("concurrent invitation acceptance that changes no row returns conflict",async()=>{
+ const token="c".repeat(43),digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
+ let binary="";for(const byte of digest)binary+=String.fromCharCode(byte);
+ const hash=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+ const acceptDb={
+  prepare(sql){return {bind(){return this;},async first(){
+   if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-race",organization_id:"org-1",email_normalized:"member@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};
+   if(sql.includes("FROM users u JOIN clients"))return {id:"user-1"};
+   if(sql.includes("FROM organization_memberships WHERE organization_id=? AND user_id=?"))return {id:"membership-1",role:"CLIENT",status:"invited"};
+   return null;
+  }};},
+  async batch(){return [{meta:{changes:0}},{meta:{changes:0}},{meta:{changes:0}}];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:acceptDb},auth);
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).error,"INVITATION_ACCEPTANCE_CONFLICT");
 });
