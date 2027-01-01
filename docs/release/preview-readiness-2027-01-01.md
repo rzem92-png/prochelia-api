@@ -133,3 +133,10 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - The previous commit `ac5ef885f018115b2c9989cea9520fd275c9d3a5` reported a successful CircleCI status for `worker-preview-validation`.
 - The latest payment/CI commits have no new CircleCI status recorded at the time of this update; the new adapter unit test is therefore added but not yet claimed as passing.
 - PR #1284 remains open in Draft and unmerged. Production remains NO-GO.
+
+
+### Accounts v2 France-specific onboarding blocker
+
+- Official Stripe API reference for `POST /v2/core/accounts` confirms that France is among the countries where an `account_token` is required. The v2 onboarding flow must therefore include secure creation/use of the required Account Token before creating a connected account; simply replacing `/v1/accounts` with `/v2/core/accounts` would be incomplete.
+- For the selected Express marketplace setup where BELYBUZ is responsible for negative balances, the v2 configuration must explicitly align `dashboard: express`, `defaults.responsibilities.fees_collector: application`, `defaults.responsibilities.losses_collector: application`, and the recipient `stripe_transfers` capability. Stripe's API reference rejects incompatible Express/responsibility combinations.
+- The adapter is deliberately not marked ready. The current v1 account creation path must be replaced only together with the French Account Token capture flow, v2 recipient capability status checks, and v2 Account Links / embedded onboarding. No connected account has been created by these code changes.
