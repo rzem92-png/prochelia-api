@@ -1,0 +1,29 @@
+name: NEXUS Preview CORS regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/index.js"
+      - "tests/nexus-preview-cors-wildcard.test.js"
+      - ".github/workflows/nexus-preview-cors-regression.yml"
+permissions:
+  contents: read
+jobs:
+  nexus-preview-cors:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Assert source checkout
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+      - name: Run focused CORS regression tests
+        run: node --test tests/nexus-preview-cors-wildcard.test.js
