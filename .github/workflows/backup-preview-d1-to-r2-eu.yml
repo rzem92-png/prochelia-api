@@ -30,9 +30,9 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       EXPECTED_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
-      EXPECTED_DB_NAME: prochelia-preview-db
-      EXPECTED_DB_ID: 6adb95e5-e542-4bec-9008-fbea01042305
-      R2_BUCKET: prochelia-preview-backups-eu-v2
+      EXPECTED_DB_NAME: prochelia-preview-eu-2026-11-17
+      EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
+      R2_BUCKET: prochelia-preview-backups-eu-2027
       R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
     steps:
       - name: Enforce preview-only branch and exact workflow commit
@@ -54,33 +54,44 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout pinned reviewed Preview branch commit (D1 config)
+      - name: Checkout canonical repository configuration
         uses: actions/checkout@v4
         with:
-          ref: fa99307ba2c0f6dcebd154a462653690af40fb82
+          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Verify pinned preview D1 target
+      - name: Build and verify isolated Preview D1 export config
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json
           from pathlib import Path
-          c=json.loads(Path("wrangler.jsonc").read_text())
-          assert c["name"] == "prochelia-api-preview"
-          d=next(x for x in c["d1_databases"] if x["binding"]=="DB")
-          assert d["database_name"] == "prochelia-preview-db"
-          assert d["database_id"] == "6adb95e5-e542-4bec-9008-fbea01042305"
-          assert len(c["d1_databases"]) == 1
-          print("Preview Worker/D1 target verified.")
+          p=Path("wrangler.jsonc")
+          c=json.loads(p.read_text())
+          preview=c.get("previews", {}).get("d1_databases", [])
+          assert len(preview)==1, "Expected exactly one Preview D1 binding"
+          d=preview[0]
+          assert d["binding"]=="DB"
+          assert d["database_name"]=="prochelia-preview-eu-2026-11-17"
+          assert d["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          c["name"]="prochelia-api-preview"
+          c["d1_databases"]=preview
+          c.pop("previews", None)
+          c.pop("r2_buckets", None)
+          p.write_text(json.dumps(c, indent=2)+"\\n")
+          check=json.loads(p.read_text())
+          assert check["name"]=="prochelia-api-preview"
+          assert check["d1_databases"][0]["database_id"]=="e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          assert len(check["d1_databases"])==1
+          print("Preview D1 export target verified; production database is not configured.")
           PY
           identity="$(npx --yes wrangler@4 whoami 2>&1)"
-          printf '%s\n' "$identity"
+          printf '%s\\n' "$identity"
           printf '%s' "$identity" | grep -Fq "$EXPECTED_ACCOUNT_ID"
 
       - name: Install local restore-validation tools
@@ -89,21 +100,6 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends sqlite3 gnupg
-
-      - name: Create the Preview backup bucket in the EU jurisdiction when absent
-        shell: bash
-        run: |
-          set -euo pipefail
-          token="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/^[[:space:]]*Bearer[[:space:]]+//I; s/^[[:space:]]+//; s/[[:space:]]+$//' | tr -d '\\r\\n')"
-          status="$(curl --silent --show-error --output "$RUNNER_TEMP/preview-r2-create-check.json" --write-out '%{http_code}' \\
-            "https://api.cloudflare.com/client/v4/accounts/$EXPECTED_ACCOUNT_ID/r2/buckets/$R2_BUCKET" \\
-            -H "Authorization: Bearer $token" -H 'cf-r2-jurisdiction: eu')"
-          if [[ "$status" == "404" ]]; then
-            npx --yes wrangler@4 r2 bucket create "$R2_BUCKET" --jurisdiction eu --location weur
-          elif [[ "$status" != "200" ]]; then
-            echo "::error::Cannot inspect EU Preview bucket (HTTP $status); refusing D1 export."
-            exit 1
-          fi
 
       - name: Create the Preview backup bucket in the EU jurisdiction when absent
         shell: bash
