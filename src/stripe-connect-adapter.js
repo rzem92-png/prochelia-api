@@ -68,7 +68,7 @@ export async function createConnectedAccountLink(env, { accountId, refreshUrl, r
 export async function createMissionPaymentIntent(env, {
   amountCents, currency = "eur", transactionId, missionId, clientId, intervenantId, transferGroup
 }) {
-  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !transactionId || !missionId) {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !transactionId || !missionId || !transferGroup || !/^[a-z]{3}$/.test(currency)) {
     throw new Error("STRIPE_PAYMENT_INTENT_INPUT_INVALID");
   }
   return stripeRequest(env, "/payment_intents", {
@@ -90,7 +90,7 @@ export async function createMissionPaymentIntent(env, {
 export async function createMissionTransfer(env, {
   amountCents, connectedAccountId, sourceChargeId, transactionId, missionId, transferGroup
 }) {
-  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !connectedAccountId || !sourceChargeId || !transactionId) {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !connectedAccountId || !sourceChargeId || !transactionId || !missionId || !transferGroup) {
     throw new Error("STRIPE_TRANSFER_INPUT_INVALID");
   }
   return stripeRequest(env, "/transfers", {
@@ -109,7 +109,9 @@ export async function createMissionTransfer(env, {
 }
 
 export async function createMissionRefund(env, { paymentIntentId, amountCents, transactionId }) {
-  if (!paymentIntentId || !transactionId) throw new Error("STRIPE_REFUND_INPUT_INVALID");
+  if (!paymentIntentId || !transactionId || (amountCents !== undefined && (!Number.isSafeInteger(amountCents) || amountCents <= 0))) {
+    throw new Error("STRIPE_REFUND_INPUT_INVALID");
+  }
   return stripeRequest(env, "/refunds", {
     params: {
       payment_intent: paymentIntentId,
