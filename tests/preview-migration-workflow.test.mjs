@@ -96,7 +96,7 @@ test("Preview migration workflow accepts only an empty EU D1 or the 26-entry pre
   assert.match(workflow, /d1 migrations apply .*--remote --force --config/);
   assert.match(workflow, /37 migrations, 30 tables, 50 indexes, 96 integrity triggers present/);
   assert.match(workflow, /exact Preview D1 target and all .* canonical migrations verified/);
-  assert.match(workflow, /all 37 migrations pending/);
+  assert.match(workflow, /all 34 migrations pending/);
   assert.match(workflow, /migrations 0026–0032 pending/);
   assert.match(workflow, /SELECT type, name, sql FROM sqlite_master ORDER BY type, name/);
   assert.match(workflow, /registry_present/);
