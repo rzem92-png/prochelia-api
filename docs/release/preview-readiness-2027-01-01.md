@@ -184,3 +184,10 @@ Preview code and CI can continue to be validated. Production gate remains closed
 - Stripe's Accounts v2 marketplace onboarding guide confirms the v2 Account Link body with `use_case.type=account_onboarding`, `refresh_url`, `return_url`, and `collection_options.fields=currently_due` for incremental collection.
 - A redirect to `return_url` only indicates that the user exited the hosted flow; it does not prove that onboarding or recipient capability activation is complete. Re-fetch the account and verify `configuration.recipient.capabilities.stripe_balance.stripe_transfers.status === active` before any transfer.
 - Current implementation includes the v2 Account Link and capability read, but account status synchronization via `v2.core.account[requirements].updated` webhook events and the UI to resume onboarding remain outstanding.
+
+
+## 18. Enforced recipient capability gate for transfers (2027-01-01)
+
+- `createMissionTransfer` now retrieves the connected Account through Accounts v2 before issuing a transfer and rejects unless `configuration.recipient.capabilities.stripe_balance.stripe_transfers.status` is exactly `active`.
+- Added a mocked unit test proving a `pending` capability causes a fail-closed rejection and no `/v1/transfers` call.
+- This check is a code-level guard only; no Stripe API calls were made against the connected account and no transfers were created. CI on the latest candidate remains unverified.
