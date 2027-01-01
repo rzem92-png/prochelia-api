@@ -60,11 +60,12 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   const membership=await env.DB.prepare("SELECT id,role,status FROM organization_memberships WHERE organization_id=? AND user_id=?").bind(row.organization_id,auth.user.id).first();
   if(!membership||membership.role!==row.intended_role||membership.status!=="invited")return json({ok:false,error:"INVITED_MEMBERSHIP_REQUIRED"},403);
   try{
-   await env.DB.batch([
+   const results=await env.DB.batch([
     env.DB.prepare("UPDATE organization_memberships SET status='active',activated_at=CURRENT_TIMESTAMP WHERE id=? AND status='invited'").bind(membership.id),
     env.DB.prepare("UPDATE organization_invitations SET status='ACCEPTED',accepted_user_id=?,accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND changes()=1").bind(auth.user.id,row.id),
     env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'ACCEPTED','INVITEE_ACCEPTED' WHERE changes()=1").bind(id(),row.id,row.organization_id,auth.user.id)
    ]);
+   if(!Array.isArray(results)||!results[1]?.meta||Number(results[1].meta.changes)!==1)return json({ok:false,error:"INVITATION_ACCEPTANCE_CONFLICT"},409);
   }catch{return json({ok:false,error:"INVITATION_ACCEPTANCE_REJECTED"},409);}
   return json({ok:true,status:"ACCEPTED",organization_id:row.organization_id,role:row.intended_role});
  }
