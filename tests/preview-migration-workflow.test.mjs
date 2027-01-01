@@ -222,7 +222,10 @@ test("all 38 canonical migrations required by the remote apply gate physically e
     "0025_payment_tenant_scope.sql", "0026_organization_resource_links.sql",
     "0027_home_services_canonical_workflow.sql", "0028_home_services_private_evidence.sql",
     "0029_home_services_scan_leases.sql", "0030_home_services_consent_insert_guard.sql",
-    "0031_data_export_jobs.sql", "0032_repair_organizations_status_index.sql"
+    "0031_data_export_jobs.sql", "0032_repair_organizations_status_index.sql",
+    "0033_user_language_preference.sql", "0034_organization_invitation_onboarding.sql",
+    "0035_invitation_acceptance_guard_hardening.sql", "0036_nexus_supra_conversations.sql",
+    "0037_gerante_email_verification.sql"
   ];
   const actual = new Set(await readdir(new URL("../migrations-preview-canonical/", import.meta.url)));
   const missing = expected.filter(name => !actual.has(name));
@@ -340,7 +343,7 @@ test("Preview post-migration verification covers Home Services evidence, consent
     "trg_data_export_job_identity_immutable",
     "trg_data_export_audit_no_update",
     "trg_data_export_audit_no_delete",
-    "trg_data_export_job_no_delete"
+    "trg_data_export_job_no_delete", "gerante_email_codes", "idx_gerante_email_codes_lookup"
   ]) assert.ok(workflow.includes(name), `missing post-migration safety verification: ${name}`);
 });
 
