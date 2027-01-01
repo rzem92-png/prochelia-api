@@ -32,7 +32,7 @@ test("expired invitations are terminally recorded with an audit event",async()=>
  const token="x".repeat(43);
  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
  let binary="";for(const byte of digest)binary+=String.fromCharCode(byte);
- const hash=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+ const hash=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
  const statements=[];
  const expiredDb={
   prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-expired",organization_id:"org-1",email_normalized:"member@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2000-01-01 00:00:00"};return null;}};},
