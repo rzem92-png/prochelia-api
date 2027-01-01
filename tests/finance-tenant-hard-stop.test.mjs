@@ -299,3 +299,24 @@ test("organization finance membership is the only authority for finance workspac
     assert.equal(fx.calls.some(call => /INSERT\s+INTO\s+(finance_workspace_entries|finance_resolution_cases|activity_journal)/i.test(call.sql)), false);
   }
 });
+
+test("finance dashboard, exports and mutations stay fail-closed until authenticated Worker/D1 tenant A/B acceptance", async () => {
+  const routes = [
+    ["GET", "/api/finance/dashboard", "TENANT_SCOPED_FINANCE_DASHBOARD_NOT_READY"],
+    ["GET", "/api/finance/export", "TENANT_SCOPED_FINANCE_EXPORT_NOT_READY"],
+    ["POST", "/api/finance/entry", "TENANT_SCOPED_FINANCE_ENTRY_NOT_READY"],
+    ["POST", "/api/finance/problem", "TENANT_SCOPED_FINANCE_CASE_CREATE_NOT_READY"],
+    ["POST", "/api/finance/problem/resolve", "TENANT_SCOPED_FINANCE_CASE_RESOLVE_NOT_READY"]
+  ];
+  for (const [method, path, error] of routes) {
+    const fx = fixture([membership("org-a", "OWNER")], { allowWrites: true });
+    const req = method === "GET" ? request(path) : postRequest(path);
+    const response = await worker.fetch(req, fx.env);
+    const body = await response.json();
+    assert.equal(response.status, 503, method + " " + path);
+    assert.equal(body.error, error);
+    assert.equal(body.read_enabled, false);
+    assert.equal(body.write_enabled, false);
+    assert.equal(fx.calls.length, 0, "finance route must be blocked before any D1 query or write");
+  }
+});
