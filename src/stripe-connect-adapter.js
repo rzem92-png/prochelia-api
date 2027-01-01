@@ -98,7 +98,8 @@ export async function createConnectedAccountLink(env, { accountId, refreshUrl, r
         type: "account_onboarding",
         account_onboarding: {
           refresh_url: refreshUrl,
-          return_url: returnUrl
+          return_url: returnUrl,
+          collection_options: { fields: "currently_due" }
         }
       }
     },
