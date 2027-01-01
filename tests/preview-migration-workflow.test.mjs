@@ -358,3 +358,20 @@ test("Preview repair migration restores only the missing organization status ind
   assert.match(workflow, /exact 27-entry post-0026 baseline/);
   assert.match(workflow, /0032_repair_organizations_status_index\.sql/);
 });
+
+
+test("backup-only Preview workflow is separately gated, EU-locked and contains no schema apply", async () => {
+  const backup = await readFile(new URL("../.github/workflows/backup-preview-d1.yml", import.meta.url), "utf8");
+  assert.match(backup, /workflow_dispatch:/);
+  assert.match(backup, /inputs\.confirm_preview == 'BACKUP_PREVIEW_ONLY'/);
+  assert.match(backup, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(backup, /EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(backup, /FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
+  assert.match(backup, /condition\.maxAgeSeconds >= 7776000/);
+  assert.match(backup, /cipher-algo AES256/);
+  assert.match(backup, /aws s3 cp/);
+  assert.match(backup, /roundtrip\.sql\.gpg/);
+  assert.match(backup, /PRAGMA integrity_check/);
+  assert.doesNotMatch(backup, /wrangler(?:@[0-9]+)?\s+d1\s+migrations\s+apply/);
+  assert.doesNotMatch(backup, /wrangler(?:@[0-9]+)?\s+d1\s+execute/);
+});
