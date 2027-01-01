@@ -110,3 +110,40 @@ test("invitation cannot be accepted by a different account email",async()=>{
  assert.equal(response.status,400);
  assert.equal((await response.json()).error,"INVALID_OR_EXPIRED_TOKEN");
 });
+
+test("only an active organization manager can revoke a pending invitation",async()=>{
+ const batches=[];
+ const revokeDb={
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){
+   if(sql.includes("FROM organizations o JOIN organization_memberships"))return {id:"org-1"};
+   if(sql.includes("FROM organization_invitations WHERE id=? AND organization_id=?"))return {id:"inv-1",status:"PENDING",email_normalized:"member@example.test",intended_role:"CLIENT"};
+   return null;
+  }};},
+  async batch(items){batches.push(items.map(item=>({sql:item.sql,args:item.args})));return [];}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/organizations/org-1/invitations/inv-1/revoke",{method:"POST"}),{DB:revokeDb},{user:{id:"manager-1"}});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,status:"REVOKED"});
+ assert.equal(batches.length,1);
+ assert.match(batches[0][0].sql,/status='REVOKED'/);
+ assert.deepEqual(batches[0][0].args,["inv-1"]);
+ assert.match(batches[0][1].sql,/status='revoked'/);
+ assert.deepEqual(batches[0][1].args,["org-1","member@example.test"]);
+ assert.match(batches[0][2].sql,/'REVOKED','MANAGER_REVOKED'/);
+});
+
+test("cross-organization invitation acceptance cannot activate another tenant membership",async()=>{
+ const token="q".repeat(43);
+ const denyDb={
+  prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async first(){
+   if(sql.includes("FROM organization_invitations WHERE token_sha256"))return {id:"inv-other-org",organization_id:"org-other",email_normalized:"member@example.test",intended_role:"CLIENT",status:"PENDING",expires_at:"2099-01-01 00:00:00"};
+   if(sql.includes("FROM users u JOIN clients"))return {id:"user-1"};
+   if(sql.includes("FROM organization_memberships WHERE organization_id=? AND user_id=?"))return null;
+   return null;
+  }};},
+  async batch(){throw new Error("cross-tenant acceptance must not write");}
+ };
+ const response=await handleOrganizationInvitationRoute(new Request("https://example.test/api/invitations/accept",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})}),{DB:denyDb},auth);
+ assert.equal(response.status,403);
+ assert.equal((await response.json()).error,"INVITED_MEMBERSHIP_REQUIRED");
+});
