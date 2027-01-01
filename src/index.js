@@ -522,9 +522,13 @@ async function resetGerantePassword(request, env) {
   const row=await env.DB.prepare("SELECT id FROM gerante_email_codes WHERE email=? AND purpose='password_reset' AND code_hash=? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 ORDER BY created_at DESC LIMIT 1").bind(email,hash).first();
   if(!row) return json({ok:false,error:'VERIFICATION_REQUIRED',version:VERSION},401);
   const passwordHash=await hashPassword(password);
+  // Claim the verified OTP exactly once before changing credentials. The
+  // conditional update is the concurrency boundary: parallel reset requests
+  // cannot both pass the same verified code.
+  const claimed=await env.DB.prepare("UPDATE gerante_email_codes SET consumed_at=CURRENT_TIMESTAMP WHERE id=? AND email=? AND purpose='password_reset' AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 RETURNING id").bind(row.id,email).first();
+  if(!claimed) return json({ok:false,error:'VERIFICATION_ALREADY_USED',version:VERSION},409);
   const changed=await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND role='gerante' AND status='active'").bind(passwordHash,email).run();
   if(Number(changed?.meta?.changes||0)!==1) return json({ok:false,error:'ACCOUNT_NOT_FOUND',version:VERSION},404);
-  await env.DB.prepare("UPDATE gerante_email_codes SET consumed_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
   await env.DB.prepare("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE email=?)").bind(email).run();
   return json({ok:true,version:VERSION,password_reset:true},200);
 }
