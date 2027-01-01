@@ -32,11 +32,12 @@ export async function handleOrganizationInvitationRoute(request,env,auth){
   if(existing&&existing.role!==role)return json({ok:false,error:"MEMBERSHIP_ROLE_CONFLICT"},409);
   const raw=b64url(tokenBytes()),hash=await digest(raw),inv=id(),membership=existing?.id||id(),expires=new Date(Date.now()+7*86400000).toISOString().replace("T"," ").replace("Z","");
   try{
-   await env.DB.batch([
+   const results=await env.DB.batch([
     env.DB.prepare("INSERT INTO organization_memberships(id,organization_id,user_id,role,status,invited_by_user_id) VALUES(?,?,?,?, 'invited',?) ON CONFLICT(organization_id,user_id) DO NOTHING").bind(membership,org,profile.id,role,auth.user.id),
-    env.DB.prepare("INSERT INTO organization_invitations(id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at) VALUES(?,?,?,?,?,?,?,?)").bind(inv,org,email,role,hash,key,auth.user.id,expires),
-    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) VALUES(?,?,?,?,'CREATED','MANAGER_CREATED')").bind(id(),inv,org,auth.user.id)
+    env.DB.prepare("INSERT INTO organization_invitations(id,organization_id,email_normalized,intended_role,token_sha256,idempotency_key,invited_by_user_id,expires_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM organization_memberships WHERE organization_id=? AND user_id=? AND role=? AND status='invited')").bind(inv,org,email,role,hash,key,auth.user.id,expires,org,profile.id,role),
+    env.DB.prepare("INSERT INTO organization_invitation_events(id,invitation_id,organization_id,actor_user_id,event_type,reason_code) SELECT ?,?,?,?,'CREATED','MANAGER_CREATED' WHERE changes()=1").bind(id(),inv,org,auth.user.id)
    ]);
+   if(!Array.isArray(results)||!results[1]?.meta||Number(results[1].meta.changes)!==1)return json({ok:false,error:"MEMBERSHIP_INVITATION_CONFLICT"},409);
   }catch{return json({ok:false,error:"INVITATION_CREATE_CONFLICT"},409);}
   return json({ok:true,invitation_id:inv,status:"PENDING",expires_at:expires,token:raw,token_delivery:"RETURNED_ONCE_PRIVATE_CHANNEL_REQUIRED"},201);
  }
