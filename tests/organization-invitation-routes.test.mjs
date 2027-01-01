@@ -100,6 +100,7 @@ test("invitation acceptance activates only the matching invited membership",asyn
  assert.equal(batches.length,1);
  assert.match(batches[0][0].sql,/status='active'/);
  assert.match(batches[0][1].sql,/status='ACCEPTED'/);
+ assert.match(batches[0][1].sql,/AND changes\\(\\)=1/);
  assert.match(batches[0][2].sql,/'ACCEPTED','INVITEE_ACCEPTED'/);
  assert.match(batches[0][2].sql,/WHERE changes\(\)=1/);
 });
