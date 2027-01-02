@@ -1,0 +1,39 @@
+{
+  "name": "prochelia-api-preview",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-25",
+  "workers_dev": true,
+  "vars": {
+    "APP_ENV": "preview",
+    "BELYBUZ_HOME_SERVICES_ENABLED": "false",
+    "CORS_ORIGIN": "https://83a36d32.prochelia.pages.dev,https://c3ceec86.prochelia.pages.dev,https://staging-prochelia-v14-restor.prochelia.pages.dev,https://feat-supra-control-center-v1.prochelia.pages.dev,https://db884f74.prochelia.pages.dev,https://repair-prochelia-frontend-xs.prochelia.pages.dev,https://belybuz-frontend-reconcile-m.prochelia.pages.dev"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "prochelia-preview-eu-2026-11-17",
+      "database_id": "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BACKUP_BUCKET",
+      "bucket_name": "prochelia-preview-backups-eu-locked",
+      "jurisdiction": "eu"
+    },
+    {
+      "binding": "HOME_SERVICE_EVIDENCE",
+      "bucket_name": "belybuz-home-services-evidence-preview-eu",
+      "jurisdiction": "eu"
+    }
+  ],
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  }
+}

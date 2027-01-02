@@ -19,6 +19,12 @@ jobs:
             set -euo pipefail
             node scripts/generate-preview-wrangler-config.mjs
       - run:
+          name: Validate Stripe Sandbox adapter input safety
+          command: |
+            set -euo pipefail
+            node --check src/stripe-connect-adapter.js
+            node --test tests/stripe-connect-adapter.test.mjs tests/payments-configured-guard.test.js
+      - run:
           name: Validate Worker bundles without deploying
           command: |
             set -euo pipefail
