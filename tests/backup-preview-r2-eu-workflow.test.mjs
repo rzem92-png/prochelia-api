@@ -77,6 +77,8 @@ test("backup-preview-d1 is manually gated, Preview-only, EU-locked, encrypted an
   for (const marker of [
     "prochelia-preview-eu-2026-11-17",
     "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f",
+    "FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba",
+    'test "$DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"',
     "prochelia-preview-backups-eu-locked",
     'jurisdiction == "eu"',
     "maxAgeSeconds >= 7776000",
@@ -85,6 +87,7 @@ test("backup-preview-d1 is manually gated, Preview-only, EU-locked, encrypted an
     "PRAGMA integrity_check",
     "PRAGMA foreign_key_check",
     "roundtrip.gpg",
+    "awscli==1.46.3",
     "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
     "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
     "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
