@@ -372,7 +372,7 @@ test("backup-only Preview workflow is separately gated, EU-locked and contains n
   assert.match(backup, /condition\.maxAgeSeconds >= 7776000/);
   assert.match(backup, /cipher-algo AES256/);
   assert.match(backup, /aws s3 cp/);
-  assert.match(backup, /roundtrip\.sql\.gpg/);
+  assert.match(backup, /roundtrip\.gpg/);
   assert.match(backup, /PRAGMA integrity_check/);
   assert.doesNotMatch(backup, /wrangler(?:@[0-9]+)?\s+d1\s+migrations\s+apply/);
   assert.doesNotMatch(backup, /wrangler(?:@[0-9]+)?\s+d1\s+execute/);
