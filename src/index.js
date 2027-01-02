@@ -419,6 +419,11 @@ async function bootstrap(request, env) {
   const lastName = clean(body?.last_name);
   const phone = clean(body?.phone) || null;
   const password = body?.password;
+  const code = String(body?.email_code || '');
+  if (email !== GERANTE_OWNER_EMAIL || !/^\d{6}$/.test(code)) return json({ok:false,error:'EMAIL_VERIFICATION_REQUIRED',version:VERSION},401);
+  const codeHash = await sha256Base64url(email+':bootstrap:'+code);
+  const verifiedCode = await env.DB.prepare("SELECT id FROM gerante_email_codes WHERE email=? AND purpose='bootstrap' AND code_hash=? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 ORDER BY created_at DESC LIMIT 1").bind(email,codeHash).first();
+  if (!verifiedCode) return json({ok:false,error:'EMAIL_VERIFICATION_REQUIRED',version:VERSION},401);
 
   if (!validEmail(email) || !firstName || !lastName || !validPassword(password)) {
     return json({ ok: false, error: 'INVALID_BOOTSTRAP_DATA', version: VERSION, password_min_length: 10 }, 400);
@@ -427,17 +432,35 @@ async function bootstrap(request, env) {
   const passwordHash = await hashPassword(password);
   const userId = crypto.randomUUID();
 
-  let created;
+  let bootstrapResults;
   try {
-    created = await createFirstManagerAtomically(env, {
-      id:userId, email, firstName, lastName, phone, passwordHash
-    });
+    // D1 batch is one SQLite transaction: the OTP claim and first-manager
+    // creation either commit together or neither change is committed.
+    bootstrapResults = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO users
+        (id, role, email, first_name, last_name, phone, status, password_hash)
+        SELECT ?, 'gerante', ?, ?, ?, ?, 'active', ?
+        WHERE NOT EXISTS (SELECT 1 FROM users)
+          AND EXISTS (
+            SELECT 1 FROM gerante_email_codes
+             WHERE id=? AND email=? AND purpose='bootstrap'
+               AND verified_at IS NOT NULL AND consumed_at IS NULL
+               AND expires_at>CURRENT_TIMESTAMP AND attempts<5
+          )`).bind(userId,email,firstName,lastName,phone,passwordHash,verifiedCode.id,email),
+      env.DB.prepare(`UPDATE gerante_email_codes
+         SET consumed_at=CURRENT_TIMESTAMP
+       WHERE id=? AND email=? AND purpose='bootstrap'
+         AND verified_at IS NOT NULL AND consumed_at IS NULL
+         AND expires_at>CURRENT_TIMESTAMP AND attempts<5
+         AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='gerante')`).bind(verifiedCode.id,email,userId)
+    ]);
   } catch (error) {
-    // A concurrent first-admin attempt can also collide on the unique email.
     console.error('BOOTSTRAP_CREATE_FAILED', error?.name || 'D1_ERROR');
     return json({ok:false,error:'BOOTSTRAP_CONFLICT_OR_DATABASE_ERROR',version:VERSION},409);
   }
-  if (!created) return json({ok:false,error:'BOOTSTRAP_ALREADY_USED',version:VERSION},409);
+  const created = Number(bootstrapResults?.[0]?.meta?.changes || 0) === 1;
+  const consumed = Number(bootstrapResults?.[1]?.meta?.changes || 0) === 1;
+  if (!created || !consumed) return json({ok:false,error:'BOOTSTRAP_ALREADY_USED_OR_CODE_INVALID',version:VERSION},409);
 
   return json({
     ok: true,
@@ -453,6 +476,100 @@ async function bootstrap(request, env) {
     },
     note: 'Compte initial gerante créé. Le jeton de bootstrap ne peut pas être réutilisé car la table users n’est plus vide.'
   }, 201);
+}
+
+
+// BELYBUZ Gérante email verification: one-time codes, hashed at rest.
+const GERANTE_OWNER_EMAIL = 'razm92@gmail.com';
+const GERANTE_OTP_TTL_SECONDS = 600;
+async function sendBrevoCode(env, email, code, purpose) {
+  if (!env.BREVO_API_KEY) return false;
+  const subject = purpose === 'bootstrap' ? 'Votre code de première connexion BELYBUZ' : 'Votre code de récupération BELYBUZ';
+  const htmlContent = '<p>Votre code de sécurité BELYBUZ :</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">' + code + '</p><p>Ce code expire dans 10 minutes. Ne le partagez avec personne.</p>';
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method:'POST',
+    headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json','accept':'application/json'},
+    body:JSON.stringify({sender:{name:'BELYBUZ',email:GERANTE_OWNER_EMAIL},to:[{email}],subject,htmlContent})
+  });
+  return response.ok;
+}
+async function requestGeranteCode(request, env) {
+  if (!env.DB) return json({ok:false,error:'DATABASE_UNAVAILABLE',version:VERSION},503);
+  const body=await readJson(request), email=normalizeEmail(body?.email);
+  if (email !== GERANTE_OWNER_EMAIL) return json({ok:false,error:'REQUEST_NOT_AVAILABLE',version:VERSION},202);
+  const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
+  const bootstrap=Number(count?.total||0)===0;
+  if (!bootstrap) {
+    const owner=await env.DB.prepare("SELECT id FROM users WHERE email=? AND role='gerante' AND status='active' LIMIT 1").bind(email).first();
+    if (!owner) return json({ok:false,error:'REQUEST_NOT_AVAILABLE',version:VERSION},202);
+  }
+  const purpose=bootstrap?'bootstrap':'password_reset';
+  const recent=await env.DB.prepare("SELECT created_at FROM gerante_email_codes WHERE email=? AND purpose=? ORDER BY created_at DESC LIMIT 1").bind(email,purpose).first();
+  if (recent && Date.now()-Date.parse(recent.created_at+'Z')<60000) return json({ok:false,error:'CODE_RESEND_TOO_SOON',version:VERSION},429);
+  const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
+  const hash=await sha256Base64url(email+':'+purpose+':'+code);
+  await env.DB.prepare("DELETE FROM gerante_email_codes WHERE expires_at<=CURRENT_TIMESTAMP OR email=?").bind(email).run();
+  await env.DB.prepare("INSERT INTO gerante_email_codes(id,email,purpose,code_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(crypto.randomUUID(),email,purpose,hash).run();
+  const sent=await sendBrevoCode(env,email,code,purpose);
+  if (!sent) {
+    await env.DB.prepare("DELETE FROM gerante_email_codes WHERE email=? AND purpose=?").bind(email,purpose).run();
+    return json({ok:false,error:'EMAIL_DELIVERY_FAILED',version:VERSION},503);
+  }
+  return json({ok:true,version:VERSION,message:'CODE_SENT',expires_in:GERANTE_OTP_TTL_SECONDS},202);
+}
+async function verifyGeranteCode(request, env) {
+  const body=await readJson(request), email=normalizeEmail(body?.email), code=String(body?.code||'');
+  if(email!==GERANTE_OWNER_EMAIL||!/^\d{6}$/.test(code)) return json({ok:false,error:'INVALID_CODE',version:VERSION},400);
+  const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
+  const purpose=Number(count?.total||0)===0?'bootstrap':'password_reset';
+  const row=await env.DB.prepare("SELECT id,code_hash,attempts,expires_at FROM gerante_email_codes WHERE email=? AND purpose=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1").bind(email,purpose).first();
+  if(!row||Date.parse(row.expires_at+'Z')<=Date.now()||Number(row.attempts)>=5) return json({ok:false,error:'CODE_EXPIRED_OR_LOCKED',version:VERSION},401);
+  const expected=await sha256Base64url(email+':'+purpose+':'+code);
+  if(expected!==row.code_hash){
+    await env.DB.prepare("UPDATE gerante_email_codes SET attempts=attempts+1 WHERE id=?").bind(row.id).run();
+    return json({ok:false,error:'INVALID_CODE',version:VERSION},401);
+  }
+  await env.DB.prepare("UPDATE gerante_email_codes SET verified_at=CURRENT_TIMESTAMP WHERE id=? AND consumed_at IS NULL").bind(row.id).run();
+  return json({ok:true,version:VERSION,verified:true,purpose},200);
+}
+async function resetGerantePassword(request, env) {
+  const body=await readJson(request), email=normalizeEmail(body?.email), code=String(body?.code||''), password=body?.password;
+  if(email!==GERANTE_OWNER_EMAIL||!/^\d{6}$/.test(code)||!validPassword(password)) return json({ok:false,error:'INVALID_RESET_DATA',version:VERSION},400);
+  const hash=await sha256Base64url(email+':password_reset:'+code);
+  const row=await env.DB.prepare("SELECT id FROM gerante_email_codes WHERE email=? AND purpose='password_reset' AND code_hash=? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND attempts<5 ORDER BY created_at DESC LIMIT 1").bind(email,hash).first();
+  if(!row) return json({ok:false,error:'VERIFICATION_REQUIRED',version:VERSION},401);
+  const passwordHash=await hashPassword(password);
+  let resetResults;
+  try {
+    // D1 batch is transactional. The OTP claim is conditional on an active
+    // manager account; credential update and session revocation are gated by
+    // that same claimed OTP, so no intermediate state can be committed.
+    resetResults=await env.DB.batch([
+      env.DB.prepare(`UPDATE gerante_email_codes
+         SET consumed_at=CURRENT_TIMESTAMP
+       WHERE id=? AND email=? AND purpose='password_reset'
+         AND verified_at IS NOT NULL AND consumed_at IS NULL
+         AND expires_at>CURRENT_TIMESTAMP AND attempts<5
+         AND EXISTS (SELECT 1 FROM users WHERE email=? AND role='gerante' AND status='active')
+       RETURNING id`).bind(row.id,email,email),
+      env.DB.prepare(`UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP
+       WHERE email=? AND role='gerante' AND status='active'
+         AND EXISTS (SELECT 1 FROM gerante_email_codes
+           WHERE id=? AND consumed_at IS NOT NULL)`).bind(passwordHash,email,row.id),
+      env.DB.prepare(`DELETE FROM sessions
+       WHERE user_id=(SELECT id FROM users WHERE email=? AND role='gerante' AND status='active')
+         AND EXISTS (SELECT 1 FROM gerante_email_codes
+           WHERE id=? AND consumed_at IS NOT NULL)`).bind(email,row.id)
+    ]);
+  } catch (error) {
+    console.error('GERANTE_PASSWORD_RESET_BATCH_FAILED', error?.name || 'D1_ERROR');
+    return json({ok:false,error:'PASSWORD_RESET_NOT_COMMITTED',version:VERSION},503);
+  }
+  const claimed=Number(resetResults?.[0]?.meta?.changes || 0)===1;
+  const changed=Number(resetResults?.[1]?.meta?.changes || 0)===1;
+  if(!claimed) return json({ok:false,error:'VERIFICATION_ALREADY_USED_OR_ACCOUNT_UNAVAILABLE',version:VERSION},409);
+  if(!changed) return json({ok:false,error:'PASSWORD_RESET_NOT_COMMITTED',version:VERSION},503);
+  return json({ok:true,version:VERSION,password_reset:true,sessions_revoked:true},200);
 }
 
 async function authStatus(request, env) {
@@ -2146,6 +2263,18 @@ async function handleBase(request, env) {
     return authStatus(request, env);
   }
 
+  if (url.pathname === '/api/auth/email-code') {
+    if (request.method !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405);
+    return requestGeranteCode(request,env);
+  }
+  if (url.pathname === '/api/auth/verify-email-code') {
+    if (request.method !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405);
+    return verifyGeranteCode(request,env);
+  }
+  if (url.pathname === '/api/auth/reset-password') {
+    if (request.method !== 'POST') return json({ok:false,error:'METHOD_NOT_ALLOWED',version:VERSION},405);
+    return resetGerantePassword(request,env);
+  }
   if (url.pathname === '/api/auth/login') {
     if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED', version: VERSION }, 405);
     return login(request, env);
@@ -2192,7 +2321,7 @@ async function handleBase(request, env) {
       routes: [
         '/api/health','/api/prestations','/api/core/schema',
         '/api/missions/schema','/api/missions/validate','/api/missions',
-        '/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/me',
+        '/api/auth/status','/api/auth/email-code','/api/auth/verify-email-code','/api/auth/reset-password','/api/auth/login','/api/auth/logout','/api/auth/me',
         '/api/auth/bootstrap','/api/security/identity/start','/api/security/identity/approve','/api/security/mission/prepare','/api/security/presence','/api/security/code/verify','/api/security/resend','/api/security/client-code','/api/security/status','/api/payments/onboard','/api/payments/status','/api/payments/mission/create','/api/payments/mission/finalize','/api/payments/payout','/api/payments/webhook','/api/payments/dispute','/api/payments/dispute/resolve','/api/readiness','/api/info'
       ],
       writes: { missions: false, bootstrap: true },
