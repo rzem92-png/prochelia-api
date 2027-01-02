@@ -7,6 +7,8 @@ on:
         description: "Saisir exactement BACKUP_PREVIEW_ONLY pour autoriser une sauvegarde Preview sans migration"
         required: true
         type: string
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   backup-preview-only:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_preview == 'BACKUP_PREVIEW_ONLY' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.confirm_preview == 'BACKUP_PREVIEW_ONLY') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
