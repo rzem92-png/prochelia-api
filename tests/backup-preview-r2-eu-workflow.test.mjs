@@ -67,6 +67,8 @@ test("Preview backup token assignments close the command substitution and quoted
 
 test("backup-preview-d1 is manually gated, Preview-only, EU-locked, encrypted and read-only", () => {
   assert.ok(backupOnlyWorkflow.includes("workflow_dispatch:"));
+  assert.ok(backupOnlyWorkflow.includes('cron: "17 3 * * *"'), "daily 03:17 UTC backup schedule must be preserved");
+  assert.ok(backupOnlyWorkflow.includes("github.event_name == 'schedule' || inputs.confirm_preview == 'BACKUP_PREVIEW_ONLY'"), "scheduled and manually confirmed backups must both be allowed");
   assert.ok(backupOnlyWorkflow.includes("github.ref == 'refs/heads/main'"));
   assert.ok(backupOnlyWorkflow.includes("inputs.confirm_preview == 'BACKUP_PREVIEW_ONLY'"));
   for (const secret of ["CLOUDFLARE_API_TOKEN", "BACKUP_ENCRYPTION_KEY", "R2_EU_ACCESS_KEY_ID", "R2_EU_SECRET_ACCESS_KEY"]) {
