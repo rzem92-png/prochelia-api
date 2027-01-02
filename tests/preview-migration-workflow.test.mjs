@@ -363,6 +363,8 @@ test("Preview repair migration restores only the missing organization status ind
 test("backup-only Preview workflow is separately gated, EU-locked and contains no schema apply", async () => {
   const backup = await readFile(new URL("../.github/workflows/backup-preview-d1.yml", import.meta.url), "utf8");
   assert.match(backup, /workflow_dispatch:/);
+  assert.match(backup, /cron: "17 3 \* \* \*"/);
+  assert.match(backup, /github\.event_name == 'schedule' \|\| inputs\.confirm_preview == 'BACKUP_PREVIEW_ONLY'/);
   assert.match(backup, /inputs\.confirm_preview == 'BACKUP_PREVIEW_ONLY'/);
   assert.match(backup, /github\.ref == 'refs\/heads\/main'/);
   assert.match(backup, /EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
