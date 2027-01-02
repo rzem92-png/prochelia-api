@@ -1,9 +1,14 @@
-name: PROCHÉLIA — sauvegarde D1 préproduction chiffrée
+name: PROCHÉLIA — sauvegarde D1 Preview chiffrée (backup-only)
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_preview:
+        description: "Saisir exactement BACKUP_PREVIEW_ONLY pour une sauvegarde manuelle"
+        required: true
+        type: string
   schedule:
-    # UTC; décalé après l'heure pleine pour réduire les retards de planification.
+    # Conserve la sauvegarde quotidienne existante, à 03:17 UTC.
     - cron: "17 3 * * *"
 
 permissions:
@@ -14,120 +19,134 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backup-preview:
-    name: Exporter et chiffrer la D1 de préproduction
+  backup-preview-only:
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.confirm_preview == 'BACKUP_PREVIEW_ONLY') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_EU_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_EU_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
       DB_NAME: prochelia-preview-eu-2026-11-17
       DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f
-      # Identifiant de compte confirmé depuis le tableau de bord Cloudflare fourni.
-      CLOUDFLARE_ACCOUNT_ID: f2a79e9fa41566a8ec80fb24c02c60eb
+      FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba
+      R2_BUCKET: prochelia-preview-backups-eu-locked
+      R2_ENDPOINT: https://f2a79e9fa41566a8ec80fb24c02c60eb.eu.r2.cloudflarestorage.com
     steps:
-      - name: Vérifier les secrets requis et la cible Cloudflare
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Validate secrets and exact Preview target
         shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
-          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Secret requis manquant : $name"
-              exit 1
-            fi
+          for name in CLOUDFLARE_API_TOKEN BACKUP_ENCRYPTION_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            test -n "${!name:-}" || { echo "::error::Missing required secret: $name"; exit 1; }
           done
-          if [[ "$DB_NAME" != "prochelia-preview-eu-2026-11-17" || "$DB_ID" != "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f" ]]; then
-            echo "::error::Garde-fou : la cible n'est pas la D1 de préproduction attendue."
-            exit 1
-          fi
-          api_token="$CLOUDFLARE_API_TOKEN"
-          api_token="${api_token#Bearer }"
-          api_token="${api_token#bearer }"
-          api_token="$(printf "%s" "$api_token" | tr -d "\r\n")"
-          if [[ -z "$api_token" ]]; then echo "::error::Le secret CLOUDFLARE_API_TOKEN est vide après normalisation."; exit 1; fi
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "$api_token" >> "$GITHUB_ENV"
-
-          verify_file="$RUNNER_TEMP/cloudflare-token-verify.json"
-          verify_status="$(curl --silent --show-error --output "$verify_file" --write-out '%{http_code}' -H "Authorization: Bearer $api_token" "https://api.cloudflare.com/client/v4/user/tokens/verify")"
-          verify_response="$(cat "$verify_file")"
-          verify_success="$(printf '%s' "$verify_response" | jq -r '.success // false')"
-          verify_token_status="$(printf '%s' "$verify_response" | jq -r '.result.status // "inconnu"')"
-          if [[ "$verify_status" != "200" || "$verify_success" != "true" || "$verify_token_status" != "active" ]]; then
-            verify_codes="$(printf '%s' "$verify_response" | jq -r '[.errors[]?.code // empty] | join(",")')"
-            verify_messages="$(printf '%s' "$verify_response" | jq -r '[.errors[]?.message // empty] | join(" | ")')"
-            echo "::error::Jeton Cloudflare refusé par /user/tokens/verify (HTTP $verify_status, statut=$verify_token_status, codes=${verify_codes:-aucun}). ${verify_messages:-Vérifier le secret du jeton.}"
-            exit 1
-          fi
-          echo "Jeton Cloudflare valide et actif ; secret masqué."
-          response_file="$RUNNER_TEMP/cloudflare-d1-check.json"
-          http_status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' -H "Authorization: Bearer $api_token" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$DB_NAME")"
-          response="$(cat "$response_file")"
-          if [[ "$http_status" != "200" ]]; then
-            error_codes="$(printf '%s' "$response" | jq -r '[.errors[]?.code // empty] | join(",")')"
-            error_messages="$(printf '%s' "$response" | jq -r '[.errors[]?.message // empty] | join(" | ")')"
-            echo "::error::Échec de la liste D1 Cloudflare HTTP $http_status. Codes: ${error_codes:-non fournis}. Détails: ${error_messages:-aucun détail retourné}. Vérifier CLOUDFLARE_ACCOUNT_ID et les autorisations D1 Read du jeton."
-            exit 1
-          fi
-          success="$(printf '%s' "$response" | jq -r '.success // false')"
-          if [[ "$success" != "true" ]]; then
-            echo "::error::Cloudflare n'a pas confirmé la liste des bases D1."
-            exit 1
-          fi
-          match_count="$(printf '%s' "$response" | jq --arg name "$DB_NAME" --arg id "$DB_ID" '[.result[]? | select(.name == $name and .uuid == $id)] | length')"
-          eu_jurisdiction="$(printf '%s' "$response" | jq -r --arg name "$DB_NAME" --arg id "$DB_ID" '.result[]? | select(.name == $name and .uuid == $id) | .jurisdiction // ""')"
-          if [[ "$eu_jurisdiction" != "eu" ]]; then
-            echo "::error::La juridiction EU de la D1 de préproduction n'est pas confirmée."
-            exit 1
-          fi
-          if [[ "$match_count" != "1" ]]; then
-            actual_ids="$(printf '%s' "$response" | jq -r --arg name "$DB_NAME" '[.result[]? | select(.name == $name) | .uuid] | join(",")')"
-            echo "::error::La liste D1 est accessible, mais la correspondance exacte nom/UUID est absente. Base attendue: $DB_NAME ; UUID configuré: $DB_ID ; UUID trouvé pour ce nom: ${actual_ids:-aucun}. Vérifier DB_ID avant de poursuivre."
-            exit 1
-          fi
-
-      - name: Récupérer le dépôt et la configuration Preview
-        uses: actions/checkout@v4
-
-      - name: Installer Node.js
-        uses: actions/setup-node@v5
+          test "$DB_NAME" = "prochelia-preview-eu-2026-11-17"
+          test "$DB_ID" = "e3cf167c-37e1-4d72-9ac6-b3e27c14b97f"
+          test "$DB_ID" != "$FORBIDDEN_PRODUCTION_DB_ID"
+          test "$R2_BUCKET" = "prochelia-preview-backups-eu-locked"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          raw=Path('wrangler.preview-migrations.jsonc').read_text()
+          cfg=json.loads('\n'.join(x for x in raw.splitlines() if not x.lstrip().startswith('//')))
+          dbs=cfg.get('d1_databases', [])
+          assert len(dbs)==1
+          db=dbs[0]
+          assert db.get('database_name')=='prochelia-preview-eu-2026-11-17'
+          assert db.get('database_id')=='e3cf167c-37e1-4d72-9ac6-b3e27c14b97f'
+          print('PASS: exact Preview D1 configuration')
+          PY
+      - name: Verify D1 and R2 EU bucket and retention lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          d1="$RUNNER_TEMP/d1.json"
+          status="$(curl --silent --show-error --output "$d1" --write-out '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/d1/database/$DB_ID")"
+          test "$status" = 200
+          jq -e --arg id "$DB_ID" --arg name "$DB_NAME" '.success == true and .result.uuid == $id and .result.name == $name and .result.jurisdiction == "eu"' "$d1" >/dev/null
+          bucket="$RUNNER_TEMP/r2.json"
+          status="$(curl --silent --show-error --output "$bucket" --write-out '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'cf-r2-jurisdiction: eu' "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/r2/buckets/$R2_BUCKET")"
+          test "$status" = 200
+          jq -e --arg name "$R2_BUCKET" '.success == true and .result.name == $name and .result.jurisdiction == "eu"' "$bucket" >/dev/null
+          lock="$RUNNER_TEMP/lock.json"
+          status="$(curl --silent --show-error --output "$lock" --write-out '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'cf-r2-jurisdiction: eu' "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/r2/buckets/$R2_BUCKET/lock")"
+          test "$status" = 200
+          jq -e 'any(.result.rules[]?; .enabled == true and .prefix == "preview-d1/" and .condition.type == "Age" and .condition.maxAgeSeconds >= 7776000)' "$lock" >/dev/null
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-          package-manager-cache: false
-
-      - name: Exporter uniquement la D1 de préproduction
+      - name: Export Preview D1 and validate SQLite integrity
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          mkdir -p "$RUNNER_TEMP/prochelia-backup"
-          npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
-          test -s "$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
-
-      - name: Chiffrer et vérifier l'export
+          mkdir -p "$RUNNER_TEMP/preview-backup"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sqlite3
+          npx --yes wrangler@4 d1 export "$DB_NAME" --remote --config wrangler.preview-migrations.jsonc --skip-confirmation --output="$RUNNER_TEMP/preview-backup/preview.sql"
+          test -s "$RUNNER_TEMP/preview-backup/preview.sql"
+          sqlite3 "$RUNNER_TEMP/preview-backup/restore-check.sqlite" < "$RUNNER_TEMP/preview-backup/preview.sql"
+          test "$(sqlite3 "$RUNNER_TEMP/preview-backup/restore-check.sqlite" 'PRAGMA integrity_check;')" = ok
+          test -z "$(sqlite3 "$RUNNER_TEMP/preview-backup/restore-check.sqlite" 'PRAGMA foreign_key_check;')"
+          sha256sum "$RUNNER_TEMP/preview-backup/preview.sql" | awk '{print $1}' > "$RUNNER_TEMP/preview-backup/manifest.sha256"
+      - name: Encrypt AES-256 and verify decrypt round-trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$RUNNER_TEMP/preview-backup/preview.sql.gpg" "$RUNNER_TEMP/preview-backup/preview.sql"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/preview-backup/preview.sql.gpg" > "$RUNNER_TEMP/preview-backup/decrypted.sql"
+          test "$(sha256sum "$RUNNER_TEMP/preview-backup/decrypted.sql" | cut -d ' ' -f 1)" = "$(cat "$RUNNER_TEMP/preview-backup/manifest.sha256")"
+          rm -f "$RUNNER_TEMP/preview-backup/preview.sql" "$RUNNER_TEMP/preview-backup/decrypted.sql" "$RUNNER_TEMP/preview-backup/restore-check.sqlite"
+      - name: Install pinned AWS CLI in an isolated virtual environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/awscli-venv"
+          "$RUNNER_TEMP/awscli-venv/bin/python" -m pip install --disable-pip-version-check "awscli==1.46.3"
+          "$RUNNER_TEMP/awscli-venv/bin/aws" --version
+          echo "$RUNNER_TEMP/awscli-venv/bin" >> "$GITHUB_PATH"
+      - name: Upload encrypted archive and manifest to R2
+        id: upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          key="preview-d1/$DB_NAME/$(date -u +%Y/%m/%d)/${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}.sql.gpg"
+          echo "object_key=$key" >> "$GITHUB_OUTPUT"
+          aws s3 cp "$RUNNER_TEMP/preview-backup/preview.sql.gpg" "s3://$R2_BUCKET/$key" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/preview-backup/manifest.sha256" "s3://$R2_BUCKET/$key.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+      - name: Download R2 archive and verify checksum
         shell: bash
         env:
-          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          OBJECT_KEY: ${{ steps.upload.outputs.object_key }}
         run: |
           set -euo pipefail
-          umask 077
-          plaintext="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql"
-          encrypted="$RUNNER_TEMP/prochelia-backup/prochelia-preview.sql.gpg"
-          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$encrypted" "$plaintext"
-          test -s "$encrypted"
-          expected="$(sha256sum "$plaintext" | cut -d ' ' -f 1)"
-          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$encrypted" > "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql"
-          actual="$(sha256sum "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql" | cut -d ' ' -f 1)"
-          test "$expected" = "$actual"
-          rm -f "$plaintext" "$RUNNER_TEMP/prochelia-backup/decrypted-check.sql"
-          printf 'database=%s\ncreated_utc=%s\nencrypted_file=prochelia-preview.sql.gpg\n' "$DB_NAME" "$(date -u +%FT%TZ)" > "$RUNNER_TEMP/prochelia-backup/README.txt"
-
-      - name: Publier uniquement l'archive chiffrée
-        uses: actions/upload-artifact@v6
+          export PATH="$HOME/.local/bin:$PATH"
+          aws s3 cp "s3://$R2_BUCKET/$OBJECT_KEY" "$RUNNER_TEMP/preview-backup/roundtrip.gpg" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          aws s3 cp "s3://$R2_BUCKET/$OBJECT_KEY.sha256" "$RUNNER_TEMP/preview-backup/roundtrip.sha256" --endpoint-url "$R2_ENDPOINT" --region auto --only-show-errors
+          cmp "$RUNNER_TEMP/preview-backup/manifest.sha256" "$RUNNER_TEMP/preview-backup/roundtrip.sha256"
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$RUNNER_TEMP/preview-backup/roundtrip.gpg" > "$RUNNER_TEMP/preview-backup/roundtrip.sql"
+          test "$(sha256sum "$RUNNER_TEMP/preview-backup/roundtrip.sql" | cut -d ' ' -f 1)" = "$(cat "$RUNNER_TEMP/preview-backup/manifest.sha256")"
+          sqlite3 "$RUNNER_TEMP/preview-backup/roundtrip-check.sqlite" < "$RUNNER_TEMP/preview-backup/roundtrip.sql"
+          test "$(sqlite3 "$RUNNER_TEMP/preview-backup/roundtrip-check.sqlite" 'PRAGMA integrity_check;')" = ok
+          test -z "$(sqlite3 "$RUNNER_TEMP/preview-backup/roundtrip-check.sqlite" 'PRAGMA foreign_key_check;')"
+          rm -f "$RUNNER_TEMP/preview-backup/roundtrip.sql" "$RUNNER_TEMP/preview-backup/roundtrip-check.sqlite"
+      - name: Publish encrypted evidence artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: prochelia-preview-d1-encrypted-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/prochelia-backup/prochelia-preview.sql.gpg
-            ${{ runner.temp }}/prochelia-backup/README.txt
+            ${{ runner.temp }}/preview-backup/preview.sql.gpg
+            ${{ runner.temp }}/preview-backup/manifest.sha256
           if-no-files-found: error
           retention-days: 7
+      - name: Assert backup-only workflow has no schema writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Eiq 'wrangler(@[0-9]+)?[[:space:]]+d1[[:space:]]+migrations[[:space:]]+apply|wrangler(@[0-9]+)?[[:space:]]+d1[[:space:]]+execute|DROP[[:space:]]+DATABASE' .github/workflows/backup-preview-d1.yml; then exit 1; fi
+          echo 'PASS: backup-only workflow contains no D1 schema-write command.'
