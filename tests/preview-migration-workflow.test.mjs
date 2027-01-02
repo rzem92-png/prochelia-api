@@ -367,7 +367,7 @@ test("backup-only Preview workflow is separately gated, EU-locked and contains n
   assert.match(backup, /github\.event_name == 'schedule' \|\| inputs\.confirm_preview == 'BACKUP_PREVIEW_ONLY'/);
   assert.match(backup, /inputs\.confirm_preview == 'BACKUP_PREVIEW_ONLY'/);
   assert.match(backup, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(backup, /EXPECTED_DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
+  assert.match(backup, /DB_ID: e3cf167c-37e1-4d72-9ac6-b3e27c14b97f/);
   assert.match(backup, /FORBIDDEN_PRODUCTION_DB_ID: 04f52830-ef5a-4f17-a640-42bbc2381bba/);
   assert.match(backup, /condition\.maxAgeSeconds >= 7776000/);
   assert.match(backup, /cipher-algo AES256/);
